@@ -123,6 +123,8 @@ impl Locale for EngineLocale {
             language: self.language.clone(),
             // The engine has no location source yet, opted in or not.
             location: None,
+            // No folder is linked: the engine serves no files kit yet.
+            folders: Vec::new(),
         }
     }
 }

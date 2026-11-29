@@ -121,7 +121,7 @@ async fn rig(check: bool) -> Rig {
         version: "0.1.0".into(),
         icon: "message-circle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             models: Some(ModelAccess {
                 any: true,
                 ..Default::default()
@@ -267,7 +267,7 @@ async fn every_model_an_apps_own_preset_names_follows_its_manifest() {
         version: "0.1.0".into(),
         icon: "sparkle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             models: Some(ModelAccess {
                 ids: vec!["chat-default".into()],
                 ..Default::default()

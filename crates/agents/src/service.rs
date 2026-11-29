@@ -270,7 +270,8 @@ impl EngineAgents {
             Call::ApprovalsDecide(d) => {
                 let token = d.user_action.map(UserActionToken);
                 let decision = convert::decision(d.decision);
-                let decided = host.decide_approval(who, &d.session, &d.approval, decision, token);
+                let decided =
+                    host.decide_approval(who, &d.session, &d.approval, decision, d.remember, token);
                 done(decided.await)?
             }
             // `proto::auth` lets only the shell mint one.

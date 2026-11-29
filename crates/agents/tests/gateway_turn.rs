@@ -109,7 +109,7 @@ async fn a_chat_turn_streams_from_the_gateway_into_the_log() {
         version: "0.1.0".into(),
         icon: "sparkle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             ..Default::default()
         },
         schemas: vec![],
@@ -220,7 +220,7 @@ async fn a_stopped_reply_continues_from_its_partial_text() {
         version: "0.1.0".into(),
         icon: "sparkle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             ..Default::default()
         },
         schemas: vec![],

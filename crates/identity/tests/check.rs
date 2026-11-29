@@ -29,7 +29,7 @@ fn notes() -> Manifest {
         version: "0.1.0".into(),
         icon: "sparkle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             blobs: Some(BlobAccess::default()),
             ..Default::default()
         },

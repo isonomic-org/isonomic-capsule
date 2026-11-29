@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 broker.workspace = true
+cap-std.workspace = true
 capsule-core.workspace = true
 id-check.workspace = true
 id-core.workspace = true
@@ -16,9 +17,11 @@ id-grants.workspace = true
 id-keys.workspace = true
 id-resource.workspace = true
 isonomic-proto.workspace = true
+libc.workspace = true
 ring.workspace = true
 registry.workspace = true
 rusqlite.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
@@ -28,6 +31,7 @@ tokio.workspace = true
 security-framework.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 registry.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

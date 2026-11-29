@@ -10,7 +10,9 @@
 //! idle by the inference supervisor. The engine's memory gate is the only
 //! real one: it is checked here before a worker is started, so a refusal
 //! carries the gate's own numbers, and handed to the supervisor as well.
-//! Remote models are not served: V1 is local only.
+//!
+//! Remote models are served from the providers the person connected with
+//! their own key ([`providers`]); with none connected there is none.
 
 mod catalogue;
 mod chat_worker;
@@ -18,6 +20,9 @@ mod disk;
 mod downloads;
 pub mod fetch;
 mod fit;
+pub mod providers;
+mod remote;
+mod remote_models;
 mod service;
 mod setup;
 pub mod slots;
@@ -38,6 +43,7 @@ use isonomic_provider::{ChatStream, GatewayError, InferenceProvider, LocalLlama}
 pub use catalogue::{Catalogue, SLOW_CHAT_MODEL};
 pub use chat_worker::{CHAT_SAMPLING, CHAT_SLOTS, SLOT_CONTEXT};
 pub use disk::{DiskSpace, FixedDisk, SystemDisk, DISK_HEADROOM};
+pub use remote_models::REMOTE_CONTEXT;
 
 /// No local model runs on less memory than this: 16 GiB.
 pub const MEMORY_FLOOR: u64 = 16 << 30;
@@ -94,6 +100,8 @@ pub struct Gateway {
     /// How long a worker may sit idle before it is unloaded; `None` in the
     /// outer option keeps the inference supervisor's own default.
     idle_unload: Option<Option<std::time::Duration>>,
+    /// The person's remote model providers; `None` serves none.
+    providers: Option<Arc<providers::Providers>>,
 }
 
 /// The engine's memory gate, as the inference supervisor asks for it.
@@ -154,6 +162,7 @@ impl Gateway {
             disk: Arc::new(SystemDisk),
             stall: fetch::stall_limit(),
             idle_unload: None,
+            providers: None,
         }
     }
 
@@ -350,22 +359,16 @@ impl Gateway {
         caller: Caller<'_>,
         request: StreamRequest,
     ) -> Result<(String, ChatStream), WireError> {
+        if let Some(model) = request.model.clone() {
+            if let Some(opened) = self.remote_chat(caller, &model, request.clone()).await {
+                return opened;
+            }
+        }
         let entry = self.choose(caller, request.model.as_deref(), Capability::Chat)?;
         self.admit(entry)?;
         let worker = self.worker(entry, ServerMode::Chat)?;
         let id = entry.meta.id.as_str().to_string();
-        let chat = ChatRequest {
-            model: Some(id.clone()),
-            messages: request.messages.into_iter().map(message).collect(),
-            temperature: request.temperature,
-            max_tokens: request.max_tokens,
-            reasoning: request.reasoning.map(|on| match on {
-                true => ReasoningChoice::On,
-                false => ReasoningChoice::Off,
-            }),
-            tools: tools::offered(request.tools)?,
-            ..ChatRequest::default()
-        };
+        let chat = chat_request(id.clone(), request)?;
         let stream = worker.chat(chat).await.map_err(failure)?;
         Ok((id, stream))
     }
@@ -377,6 +380,9 @@ impl Gateway {
         named: Option<&str>,
         input: Vec<String>,
     ) -> Result<(String, Vec<Vec<f32>>), WireError> {
+        if let Some(model) = named {
+            self.local_only(caller, model, "it does not make embeddings")?;
+        }
         let entry = self.choose(caller, named, Capability::Embeddings)?;
         self.admit(entry)?;
         let worker = self.worker(entry, ServerMode::Embedding)?;
@@ -388,6 +394,22 @@ impl Gateway {
         let embeddings = worker.embeddings(request).await.map_err(failure)?;
         Ok((id, embeddings.vectors))
     }
+}
+
+/// A stream request as the inference layer takes it, for the model `id`.
+pub(crate) fn chat_request(id: String, request: StreamRequest) -> Result<ChatRequest, WireError> {
+    Ok(ChatRequest {
+        model: Some(id),
+        messages: request.messages.into_iter().map(message).collect(),
+        temperature: request.temperature,
+        max_tokens: request.max_tokens,
+        reasoning: request.reasoning.map(|on| match on {
+            true => ReasoningChoice::On,
+            false => ReasoningChoice::Off,
+        }),
+        tools: tools::offered(request.tools)?,
+        ..ChatRequest::default()
+    })
 }
 
 fn message(m: isonomic_proto::models::Message) -> ChatMessage {

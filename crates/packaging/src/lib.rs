@@ -12,6 +12,7 @@
 //!   program, or one program built from verified source.
 //! - `macho`: read which architectures a Mach-O file contains.
 //! - `bundle`: find a bundled binary at run time.
+//! - `usage`: the texts for the system's own folder prompts.
 //!
 //! Binaries are never committed. A download that does not match its pin, a
 //! pin that is missing, and a binary built for the wrong architecture all
@@ -26,6 +27,7 @@ mod minimum_tests;
 pub mod minos;
 pub mod notices;
 pub mod place;
+pub mod usage;
 
 pub use bundle::{host_triple, BinaryStatus, Bundle};
 pub use install::{install_one, Downloader, InstallError, Outcome};

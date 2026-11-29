@@ -1,0 +1,141 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Remote models in the gateway: the provider calls (`models.providers`,
+//! `provider_add`, `provider_remove`), and a chat on a connected
+//! provider's model. Connecting a provider is the person's opt-in; an app
+//! still needs `remote` in its `models` capability.
+
+use std::sync::Arc;
+
+use isonomic_proto::auth::{authorize_model, Caller};
+use isonomic_proto::models::{ModelDetail, ModelInfo, ModelState, StreamRequest};
+use isonomic_proto::{Call, ErrorCode, Reply, WireError};
+use isonomic_provider::ChatStream;
+
+use crate::providers::Providers;
+use crate::{failure, Gateway};
+
+/// What a remote model's conversation can hold when its provider does not
+/// say: compaction works from this number.
+pub const REMOTE_CONTEXT: u32 = 128_000;
+
+impl Gateway {
+    /// Serve the person's remote model providers.
+    pub fn with_providers(mut self, providers: Arc<Providers>) -> Self {
+        self.providers = Some(providers);
+        self
+    }
+
+    /// The providers, if this engine serves any.
+    pub fn providers(&self) -> Option<&Arc<Providers>> {
+        self.providers.as_ref()
+    }
+
+    /// A connected provider's model, by its id; `None` for any other id.
+    pub fn remote_info(&self, model: &str) -> Option<ModelInfo> {
+        self.providers.as_ref()?.info(model)
+    }
+
+    /// Every remote model `allowed` lets through.
+    pub(crate) fn remote_models(&self, allowed: impl Fn(&str) -> bool) -> Vec<ModelInfo> {
+        let Some(providers) = &self.providers else {
+            return Vec::new();
+        };
+        let mut models = providers.models();
+        models.retain(|m| allowed(&m.id));
+        models
+    }
+
+    /// Let `caller` use the remote model `id`, or answer as for a model
+    /// that does not exist: an app without remote models does not learn
+    /// which ones the person connected.
+    pub(crate) fn remote_allowed(&self, caller: Caller<'_>, id: &str) -> Result<(), WireError> {
+        authorize_model(caller, id, true)
+            .map_err(|_| WireError::new(ErrorCode::UnknownModel, format!("no model {id}")))
+    }
+
+    /// `models.info` for a remote model: always ready, with no file.
+    pub(crate) fn remote_detail(
+        &self,
+        caller: Caller<'_>,
+        info: ModelInfo,
+    ) -> Result<ModelDetail, WireError> {
+        self.remote_allowed(caller, &info.id)?;
+        Ok(ModelDetail {
+            info,
+            size_bytes: None,
+            license: None,
+            state: ModelState::Ready,
+        })
+    }
+
+    /// A call that only local models answer, named for a remote one.
+    pub(crate) fn local_only(
+        &self,
+        caller: Caller<'_>,
+        model: &str,
+        what: &str,
+    ) -> Result<(), WireError> {
+        match self.remote_info(model) {
+            None => Ok(()),
+            Some(info) => {
+                self.remote_allowed(caller, &info.id)?;
+                Err(WireError::new(
+                    ErrorCode::Unsupported,
+                    format!("{model} is a remote model; {what}"),
+                ))
+            }
+        }
+    }
+
+    /// Open a chat on the remote model `model`, if it is one.
+    pub(crate) async fn remote_chat(
+        &self,
+        caller: Caller<'_>,
+        model: &str,
+        request: StreamRequest,
+    ) -> Option<Result<(String, ChatStream), WireError>> {
+        let providers = self.providers.as_ref()?;
+        let info = providers.info(model)?;
+        let open = async {
+            self.remote_allowed(caller, &info.id)?;
+            let Some(found) = providers.find(model) else {
+                let message = "This provider's key is not in the computer's key store. \
+                               Connect the provider again.";
+                return Err(crate::unavailable(message));
+            };
+            let chat = crate::chat_request(found.info.id.clone(), request)?;
+            let stream = found.remote.chat(&found.upstream, &chat).await;
+            Ok((found.info.id, stream.map_err(failure)?))
+        };
+        Some(open.await)
+    }
+
+    /// Answer one provider call. The broker has kept apps out.
+    pub(crate) async fn providers_reply(&self, call: Call) -> Result<Reply, WireError> {
+        let Some(providers) = &self.providers else {
+            let message = "This engine has no remote model providers.";
+            return Err(WireError::new(ErrorCode::Unsupported, message));
+        };
+        match call {
+            Call::ModelsProviders(_) => Ok(Reply::Providers(providers.list())),
+            Call::ModelsProviderAdd(add) => providers.add(add).await.map(Reply::Provider),
+            Call::ModelsProviderRemove(remove) => {
+                providers.remove(&remove.id)?;
+                Ok(Reply::Done {})
+            }
+            other => Err(WireError::new(
+                ErrorCode::UnknownMethod,
+                format!("{} is not a provider call", other.method()),
+            )),
+        }
+    }
+
+    /// List every provider's models again; the engine calls it at start.
+    pub async fn refresh_providers(&self) {
+        if let Some(providers) = &self.providers {
+            providers.refresh().await;
+        }
+    }
+}
