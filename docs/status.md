@@ -14,6 +14,13 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-11-29 · Remote model providers with the person's own key
+
+- **Pins:** `SDK_REF` 78e4df6 (the head of the SDK's provider pull request; it moves to the merge commit once that lands), the harness at d9511fb, as that SDK pins it, `UI_REF` cf92803. `INFERENCE_REF` stays 6f71866.
+- **`models.providers`, `provider_add` and `provider_remove`** (shell only): the person connects a remote model provider with their own key. The key is checked by listing the provider's models, kept in the computer's key store and nowhere else, and the models are listed as remote under `<provider id>/<model id>`. `models.stream` and agent sessions run on them for callers whose manifest allows remote models. See [Gateway](status/gateway.md).
+- **The harness move is compile-only.** The agents adapter passes no folder grants, no files kit and no skill store, and hands `remember` on `approvals.decide` to the host. Nothing of the `permissions` interface is served yet.
+- **Blocked:** the conformance run fails `permissions.shell_only`, `permissions.scoped` and `permissions.request_needs_person`, which came with this SDK. They need the engine's permissions service, which is not built. Every other check passes, the new `models.provider_unknown` among them.
+
 ## 2026-11-27 · Connected apps in chat sessions
 
 - **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it. `UI_REF` stays 6e0c4a5.
@@ -140,22 +147,6 @@ Newest first. This file is the engine's status from now on. The history of each 
   - a path with spaces, `#` and `%` is checked where it is;
   - stamps read as UTC;
   - the fuzz run above.
-
-## 2026-11-16 · Engine core and reports: the engine's own log rotates; a run of identical panics is one report
-
-- **`logs/engine.log` is written by the engine now**, through `capsule_core::log`. It is rotated past 1 MiB, keeping one previous file (`engine.log.1`), like the services' logs. Lines also go to the terminal when the engine runs in one.
-  - Lines from before the Capsule is accepted still go to standard error, so a refused Capsule gets no log written into it.
-  - Until now the login agent sent standard error straight into `engine.log` and nothing rotated it.
-  - The window's plist should point `StandardErrorPath` at `logs/engine.stderr`, which then holds only what comes before the log opens and a panic's own output. I asked isonomic-desktop for this through the orchestrator.
-- **A run of identical panics is one report.** A panic with the same message and component as a pending panic report from the last 10 minutes updates that report rather than writing another:
-  - `repeats` counts the panics after the first;
-  - `when.last_unix_secs` says when the latest was;
-  - the report keeps its `id`.
-  An engine that panics at every start is relaunched by the login agent each time, so this replaces up to 20 identical reports with one. Other kinds are never merged.
-- **Checked:**
-  - the log rotates, keeping one previous file, and reopening appends;
-  - five panics two minutes apart make one report with `repeats` 4, while a different panic, or the same one after 10 minutes, is its own report;
-  - a refused Capsule gets neither a report nor an `engine.log`.
 
 ## Known limitations of version 1
 

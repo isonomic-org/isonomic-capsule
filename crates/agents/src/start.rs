@@ -60,6 +60,10 @@ pub async fn start(parts: Parts) -> Result<EngineAgents, harness_host::HostError
         clock: Arc::new(WallClock),
         executor: Arc::new(InProcessExecutor::new(spawner)),
         locale: Arc::new(parts.locale.clone()),
+        // Linked folders, the files kit and skills are not served yet.
+        grants: None,
+        files: None,
+        skills: None,
     };
     let mut config = memory_config();
     config.tools = match parts.engine_tools {

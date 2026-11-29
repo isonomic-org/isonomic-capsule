@@ -78,6 +78,8 @@ impl GatewayModel {
         let catalogue = self.gateway.catalogue();
         let id = |e: &ModelEntry| e.meta.id.as_str().to_string();
         match model.trim().strip_prefix("local:").unwrap_or(model.trim()) {
+            // A connected provider's model, by its own id.
+            name if self.gateway.remote_info(name).is_some() => Ok(Some(name.to_string())),
             "default" => Ok(catalogue.default_for(Capability::Chat).map(id)),
             "smallest" => Ok(catalogue.smallest(Capability::Chat).map(id)),
             name => catalogue
@@ -121,6 +123,16 @@ fn error(message: impl Into<String>) -> ErrorInfo {
 
 impl ModelClient for GatewayModel {
     fn caps(&self, model: &str) -> ModelCaps {
+        if let Some(remote) = self.gateway.remote_info(model.trim()) {
+            return ModelCaps {
+                // Providers differ on continuing a final assistant message,
+                // and some refuse it: the harness is told it cannot.
+                prefill: false,
+                reasoning: true,
+                tools: true,
+                context_tokens: u64::from(remote.context_length.unwrap_or(gateway::REMOTE_CONTEXT)),
+            };
+        }
         // What one conversation can hold: the model's own window, cut to
         // the chat worker's slot. Compaction works from this number.
         let context = self

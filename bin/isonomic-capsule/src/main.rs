@@ -170,6 +170,15 @@ async fn run() -> Result<(), AnyError> {
     let server = (llama_status == packaging::BinaryStatus::Executable).then_some(llama);
     // Intel Macs run models on the CPU: talk to the smallest by default.
     let slow = cfg!(all(target_os = "macos", target_arch = "x86_64")) || profile == Profile::Low;
+    // The person's remote model providers, their keys beside the
+    // connections' secrets. An unreadable list serves none and is left as
+    // it is.
+    let providers = gateway::providers::Providers::open(
+        paths.root(),
+        Arc::new(ProviderKeys(connections::wire::engine_vault(
+            marker.scratch,
+        ))),
+    );
     let gateway = Arc::new(
         gateway::Gateway::new(
             isonomic_model_library::Manifest::builtin(),
@@ -187,6 +196,23 @@ async fn run() -> Result<(), AnyError> {
         .with_idle_unload(profile.model_idle_unload())
         .with_on_worker(problems::on_worker(&reporter)),
     );
+    let gateway = match providers {
+        Ok(providers) => {
+            let gateway = Arc::new(
+                Arc::try_unwrap(gateway)
+                    .unwrap_or_else(|_| unreachable!("the gateway is not shared yet"))
+                    .with_providers(Arc::new(providers)),
+            );
+            // List each provider's models again, off the start path.
+            let listing = Arc::clone(&gateway);
+            tokio::spawn(async move { listing.refresh_providers().await });
+            gateway
+        }
+        Err(e) => {
+            log(format!("providers unavailable: {e}"));
+            gateway
+        }
+    };
     // The agents host, on the gateway's models.
     let locale = agents::deps::EngineLocale::from_system();
     log(format!(
@@ -319,5 +345,22 @@ async fn main() -> ExitCode {
             log(format!("fatal: {error}"));
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The gateway's provider keys, kept where the connections' secrets are.
+struct ProviderKeys(Arc<dyn connections::Vault>);
+
+impl gateway::providers::Keys for ProviderKeys {
+    fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        self.0.get(name)
+    }
+
+    fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
+        self.0.set(name, value)
+    }
+
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.0.delete(name)
     }
 }

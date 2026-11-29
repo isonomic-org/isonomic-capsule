@@ -116,90 +116,105 @@ impl Gateway {
         call: Call,
     ) -> Result<ModelsAnswer, WireError> {
         let who = caller(manifest);
-        let reply =
-            match call {
-                Call::ModelsList => {
-                    let recommended = self.recommended_id();
-                    let models =
-                        self.catalogue()
-                            .installed_entries()
-                            .filter(|e| match manifest {
-                                None => true,
-                                Some(m) => m.capabilities.models.as_ref().is_some_and(|access| {
-                                    access.permits(e.meta.id.as_str(), false)
-                                }),
-                            })
-                            .map(|e| info(e, recommended.as_deref() == Some(e.meta.id.as_str())))
-                            .collect();
-                    Reply::Models(models)
-                }
-                Call::ModelsInfo { model } => {
-                    let entry = self.catalogue().get(&model).ok_or_else(|| {
-                        WireError::new(ErrorCode::UnknownModel, format!("no model {model}"))
-                    })?;
-                    isonomic_proto::auth::authorize_model(who, &model, false)?;
-                    let marked = self.recommended_id().as_deref() == Some(entry.meta.id.as_str());
-                    Reply::Model(detail(entry, self.state(entry), marked))
-                }
-                Call::ModelsStream(request) => {
-                    let (model, stream) = self.chat(who, request).await?;
-                    return Ok(ModelsAnswer::Stream {
-                        model,
-                        start: forward(stream),
-                    });
-                }
-                Call::ModelsDownload(d) => {
-                    let entry = self.catalogue().get(&d.model).ok_or_else(|| {
-                        WireError::new(ErrorCode::UnknownModel, format!("no model {}", d.model))
-                    })?;
-                    let (total_bytes, start) = if self.catalogue().installed(entry) {
-                        crate::downloads::already_installed(entry)
-                    } else {
-                        let dir = self.catalogue().dir().to_path_buf();
-                        let spec = (self.source)(entry);
-                        // A download already running has its room.
-                        if self.downloads.received(&d.model).is_none() {
-                            let left = entry
-                                .meta
-                                .size_bytes
-                                .saturating_sub(crate::fetch::part_len(&dir, &spec));
-                            let name = entry.meta.name.as_str();
-                            crate::disk::check(self.disk.as_ref(), &dir, name, left)?;
-                        }
-                        self.downloads
-                            .start(entry, spec, dir, std::sync::Arc::clone(&self.stall))
-                    };
-                    return Ok(ModelsAnswer::Download {
-                        model: d.model,
-                        total_bytes,
-                        start,
-                    });
-                }
-                Call::ModelsDownloadCancel(d) => {
-                    self.downloads.cancel(&d.model)?;
-                    Reply::Cancelled {}
-                }
-                Call::ModelsRecommended(r) => Reply::Recommended(self.recommend(r.profile)?),
-                Call::ModelsCatalogue(_) => {
-                    shell_only(manifest, "models.catalogue")?;
-                    Reply::Catalogue(self.catalogue_entries())
-                }
-                Call::ModelsRemove(r) => {
-                    shell_only(manifest, "models.remove")?;
-                    self.remove(&r.id).await?;
-                    Reply::Done {}
-                }
-                Call::ModelsEmbed { model, input } => {
-                    let (model, vectors) = self.embed(who, model.as_deref(), input).await?;
-                    Reply::Embeddings { model, vectors }
-                }
-                other => {
-                    return Err(WireError::new(
-                        ErrorCode::UnknownMethod,
-                        format!("{} is not a models method", other.method()),
-                    ))
-                }
-            };
+        let reply = match call {
+            Call::ModelsList => {
+                let recommended = self.recommended_id();
+                let permits = |id: &str, remote: bool| match manifest {
+                    None => true,
+                    Some(m) => m
+                        .capabilities
+                        .models
+                        .as_ref()
+                        .is_some_and(|access| access.permits(id, remote)),
+                };
+                let mut models: Vec<_> = self
+                    .catalogue()
+                    .installed_entries()
+                    .filter(|e| permits(e.meta.id.as_str(), false))
+                    .map(|e| info(e, recommended.as_deref() == Some(e.meta.id.as_str())))
+                    .collect();
+                models.extend(self.remote_models(|id| permits(id, true)));
+                Reply::Models(models)
+            }
+            Call::ModelsInfo { model } if self.remote_info(&model).is_some() => {
+                let info = self.remote_info(&model).expect("checked by the guard");
+                Reply::Model(self.remote_detail(who, info)?)
+            }
+            Call::ModelsInfo { model } => {
+                let entry = self.catalogue().get(&model).ok_or_else(|| {
+                    WireError::new(ErrorCode::UnknownModel, format!("no model {model}"))
+                })?;
+                isonomic_proto::auth::authorize_model(who, &model, false)?;
+                let marked = self.recommended_id().as_deref() == Some(entry.meta.id.as_str());
+                Reply::Model(detail(entry, self.state(entry), marked))
+            }
+            Call::ModelsStream(request) => {
+                let (model, stream) = self.chat(who, request).await?;
+                return Ok(ModelsAnswer::Stream {
+                    model,
+                    start: forward(stream),
+                });
+            }
+            Call::ModelsDownload(d) => {
+                self.local_only(&d.model, "there is nothing to download")?;
+                let entry = self.catalogue().get(&d.model).ok_or_else(|| {
+                    WireError::new(ErrorCode::UnknownModel, format!("no model {}", d.model))
+                })?;
+                let (total_bytes, start) = if self.catalogue().installed(entry) {
+                    crate::downloads::already_installed(entry)
+                } else {
+                    let dir = self.catalogue().dir().to_path_buf();
+                    let spec = (self.source)(entry);
+                    // A download already running has its room.
+                    if self.downloads.received(&d.model).is_none() {
+                        let left = entry
+                            .meta
+                            .size_bytes
+                            .saturating_sub(crate::fetch::part_len(&dir, &spec));
+                        let name = entry.meta.name.as_str();
+                        crate::disk::check(self.disk.as_ref(), &dir, name, left)?;
+                    }
+                    self.downloads
+                        .start(entry, spec, dir, std::sync::Arc::clone(&self.stall))
+                };
+                return Ok(ModelsAnswer::Download {
+                    model: d.model,
+                    total_bytes,
+                    start,
+                });
+            }
+            Call::ModelsDownloadCancel(d) => {
+                self.downloads.cancel(&d.model)?;
+                Reply::Cancelled {}
+            }
+            Call::ModelsRecommended(r) => Reply::Recommended(self.recommend(r.profile)?),
+            Call::ModelsCatalogue(_) => {
+                shell_only(manifest, "models.catalogue")?;
+                Reply::Catalogue(self.catalogue_entries())
+            }
+            Call::ModelsRemove(r) => {
+                shell_only(manifest, "models.remove")?;
+                self.local_only(&r.id, "there is no file to remove")?;
+                self.remove(&r.id).await?;
+                Reply::Done {}
+            }
+            call @ (Call::ModelsProviders(_)
+            | Call::ModelsProviderAdd(_)
+            | Call::ModelsProviderRemove(_)) => {
+                shell_only(manifest, call.method())?;
+                self.providers_reply(call).await?
+            }
+            Call::ModelsEmbed { model, input } => {
+                let (model, vectors) = self.embed(who, model.as_deref(), input).await?;
+                Reply::Embeddings { model, vectors }
+            }
+            other => {
+                return Err(WireError::new(
+                    ErrorCode::UnknownMethod,
+                    format!("{} is not a models method", other.method()),
+                ))
+            }
+        };
         Ok(ModelsAnswer::Reply(reply))
     }
 }
@@ -249,6 +264,12 @@ impl Gateway {
         manifest: Option<&Manifest>,
         model: &str,
     ) -> Result<String, WireError> {
+        // A connected provider's model: the caller's manifest must allow
+        // remote models.
+        if let Some(info) = self.remote_info(model) {
+            isonomic_proto::auth::authorize_model(caller(manifest), &info.id, true)?;
+            return Ok(info.id);
+        }
         let entry = self.choose(
             caller(manifest),
             Some(model),
