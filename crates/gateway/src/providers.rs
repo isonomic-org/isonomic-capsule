@@ -179,8 +179,21 @@ impl Providers {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(unreadable(e.to_string())),
         };
+        // The file is not trusted: a record whose address the rule would
+        // refuse today is left out, so an edited file cannot send a key
+        // anywhere a person could not have typed.
         let held = records
             .into_iter()
+            .filter(|record| {
+                let kept = address(&record.url).is_ok_and(|url| url == record.url)
+                    && slug(&record.id) == record.id;
+                if !kept {
+                    let line =
+                        format!("providers: left out {}: its record is not valid", record.id);
+                    capsule_core::log::line(&line);
+                }
+                kept
+            })
             .map(|record| Held {
                 record,
                 error: None,

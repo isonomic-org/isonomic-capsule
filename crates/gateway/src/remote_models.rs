@@ -47,13 +47,21 @@ impl Gateway {
         models
     }
 
+    /// Let `caller` use the remote model `id`, or answer as for a model
+    /// that does not exist: an app without remote models does not learn
+    /// which ones the person connected.
+    pub(crate) fn remote_allowed(&self, caller: Caller<'_>, id: &str) -> Result<(), WireError> {
+        authorize_model(caller, id, true)
+            .map_err(|_| WireError::new(ErrorCode::UnknownModel, format!("no model {id}")))
+    }
+
     /// `models.info` for a remote model: always ready, with no file.
     pub(crate) fn remote_detail(
         &self,
         caller: Caller<'_>,
         info: ModelInfo,
     ) -> Result<ModelDetail, WireError> {
-        authorize_model(caller, &info.id, true)?;
+        self.remote_allowed(caller, &info.id)?;
         Ok(ModelDetail {
             info,
             size_bytes: None,
@@ -63,13 +71,21 @@ impl Gateway {
     }
 
     /// A call that only local models answer, named for a remote one.
-    pub(crate) fn local_only(&self, model: &str, what: &str) -> Result<(), WireError> {
+    pub(crate) fn local_only(
+        &self,
+        caller: Caller<'_>,
+        model: &str,
+        what: &str,
+    ) -> Result<(), WireError> {
         match self.remote_info(model) {
             None => Ok(()),
-            Some(_) => Err(WireError::new(
-                ErrorCode::Unsupported,
-                format!("{model} is a remote model; {what}"),
-            )),
+            Some(info) => {
+                self.remote_allowed(caller, &info.id)?;
+                Err(WireError::new(
+                    ErrorCode::Unsupported,
+                    format!("{model} is a remote model; {what}"),
+                ))
+            }
         }
     }
 
@@ -83,7 +99,7 @@ impl Gateway {
         let providers = self.providers.as_ref()?;
         let info = providers.info(model)?;
         let open = async {
-            authorize_model(caller, &info.id, true)?;
+            self.remote_allowed(caller, &info.id)?;
             let Some(found) = providers.find(model) else {
                 let message = "This provider's key is not in the computer's key store. \
                                Connect the provider again.";

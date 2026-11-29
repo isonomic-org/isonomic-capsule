@@ -323,8 +323,9 @@ async fn a_chat_format_provider_is_connected_listed_and_used() {
             .unwrap(),
         "example/small"
     );
+    // An app without remote models is answered as if there were none.
     let refused = gateway.check_session_model(Some(&app(false)), "example/small");
-    assert_eq!(refused.unwrap_err().code, ErrorCode::CapabilityDenied);
+    assert_eq!(refused.unwrap_err().code, ErrorCode::UnknownModel);
     let manifest = app(false);
     let denied = gateway
         .chat(
@@ -335,7 +336,7 @@ async fn a_chat_format_provider_is_connected_listed_and_used() {
             hello("example/small"),
         )
         .await;
-    assert_eq!(denied.err().unwrap().code, ErrorCode::CapabilityDenied);
+    assert_eq!(denied.err().unwrap().code, ErrorCode::UnknownModel);
 }
 
 #[tokio::test]
@@ -442,8 +443,11 @@ async fn a_provider_outlives_the_engine_and_removing_it_forgets_the_key() {
     assert_eq!(list[0].state, ProviderState::Failed);
     assert!(list[0].error.is_some());
     assert_eq!(list[0].models, 2);
-    let (text, _) = said(&again, Caller::Shell, "example/small").await;
-    assert_eq!(text, "Hello");
+    // A reply that says why it stopped is whole without a closing frame.
+    let unclosed = CHAT_REPLY.replace("data: [DONE]\n\n", "");
+    provider.route("/v1/chat/completions", 200, &unclosed);
+    let (text, finish) = said(&again, Caller::Shell, "example/small").await;
+    assert_eq!((text.as_str(), finish.as_deref()), ("Hello", Some("stop")));
 
     let remove = || {
         Call::ModelsProviderRemove(RemoveProvider {
