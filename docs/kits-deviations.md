@@ -40,11 +40,12 @@ behaviour for the four calls, and the engine follows its deviations 4 to
    approved exactly this use", so one answers a grant's "ask first" and
    allows nothing once that grant is gone.
 4. **"Always" is kept only where a grant on exactly that scope stands.**
-   A scope covered by a grant on every scope of its kind (a site, under
-   the web grant) is remembered for the session at most, as the design's
-   scope table says ("a session approval for that site, and nothing
-   else"). The harness's in-memory grants would issue a standing grant
-   for the site; the engine does not.
+   For a scope covered only by a grant on every scope of its kind (a
+   site, under the web grant), "always" records nothing: the design's
+   scope table gives a site a session approval and nothing else, and the
+   harness offers no more than "this session" there. Should one arrive
+   anyway, the person is asked again on the next call. The harness's
+   in-memory grants would issue a standing grant for the site.
 5. **A grant for one session or until a time answers `unsupported`.** The
    design gives `permissions.grant` an optional session and end time. The
    design also says narrowing a folder to one session arrives later, with
@@ -70,11 +71,18 @@ behaviour for the four calls, and the engine follows its deviations 4 to
    the Capsule directory is refused with it, and names are compared
    without regard to letter case. System folders are a fixed list; the
    person's scratch space inside them (the temporary folders) is not
-   refused. The home rules need the home folder's path: an engine started
-   without one applies the Capsule and system rules only.
-10. **A path is judged after the system resolved it, and opened once.**
-    The folder is resolved, judged, opened as a handle (R3), and the
-    handle is kept only if it is the same file the path names. Resolving
+   refused. Another person's home folder has no rules of its own.
+10. **A folder is resolved, judged, opened and confirmed, every time.**
+    The design says a path is resolved by the engine and that nothing may
+    be swapped between the check and the use. One function
+    (`permissions/folder.rs`) links a folder and opens a linked one
+    again: it resolves the path, requires a linked folder to resolve to
+    the very path it was linked under, judges it against the
+    never-linkable list, opens it without following a final link (R3
+    holds the handle), and keeps the handle only if it is the folder the
+    path itself names and the path still resolves to itself. A folder
+    moved away or swapped for a link is not reachable and yields no
+    handle, also when the link points somewhere harmless. Resolving
     paths inside a folder step by step is the file service's (#89).
 11. **Without the person's key nothing can be granted.** Grants are signed
     by the person. On a computer with no key store the engine can make no
@@ -91,3 +99,10 @@ behaviour for the four calls, and the engine follows its deviations 4 to
     broker hands `permissions.*` to the service that holds the person's
     ID, since every answer is a grant from that ID. No host interface of
     the harness changed.
+15. **With no home folder known, nothing is linked.** The design does not
+    say what an engine started without a home path does. The home rules
+    cannot be applied then, so every link answers `not_linkable`.
+16. **A path that is not full answers `not_linkable`.** The design has the
+    window pass what its folder picker chose. A relative path would be
+    resolved against the engine's working directory; it is refused before
+    it is resolved.

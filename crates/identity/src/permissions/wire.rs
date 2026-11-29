@@ -6,13 +6,12 @@
 //! revoke, out of other apps' lists, and away from kits their manifests do
 //! not name.
 //!
-//! A folder is judged and opened before anything is written: a place that
-//! can never be linked answers `not_linkable` and leaves no trace.
+//! A folder is judged and opened (`folder.rs`) before anything is written:
+//! a place that can never be linked answers `not_linkable` and leaves no
+//! trace.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use cap_std::fs::Dir;
 use isonomic_proto::agents::kits::{Effect, Remember, Scope, ScopeKind, KITS};
 use isonomic_proto::agents::AppId;
 use isonomic_proto::auth::authorize_kit;
@@ -22,6 +21,7 @@ use isonomic_proto::permissions::{
 };
 use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 
+use super::folder::{self, Refused};
 use super::store::{Folder, Held};
 use super::{Open, Permissions, ANY};
 use crate::person::IdentityError;
@@ -77,29 +77,6 @@ fn on_the_web(held: &Held) -> bool {
     matches!(held.scope.kind, ScopeKind::Web | ScopeKind::Site)
 }
 
-/// Open `path` as a folder and hold it (R3). The handle must be the very
-/// folder that was judged: the same device and file as the path names now.
-fn opened(path: &Path) -> Option<Arc<Dir>> {
-    use cap_std::fs::MetadataExt as _;
-    use std::os::unix::fs::MetadataExt as _;
-    let dir = Dir::open_ambient_dir(path, cap_std::ambient_authority()).ok()?;
-    let (held, named) = (dir.dir_metadata().ok()?, std::fs::metadata(path).ok()?);
-    let same = held.dev() == named.dev() && held.ino() == named.ino();
-    (same && named.is_dir()).then(|| Arc::new(dir))
-}
-
-impl Open {
-    /// The folder's handle, opened again if it is not held.
-    pub(super) fn handle(&mut self, folder: &Folder) -> Option<Arc<Dir>> {
-        if let Some(held) = self.handles.get(&folder.n) {
-            return Some(Arc::clone(held));
-        }
-        let dir = opened(Path::new(&folder.path))?;
-        self.handles.insert(folder.n, Arc::clone(&dir));
-        Some(dir)
-    }
-}
-
 impl Permissions {
     /// The path to show the person: from the home folder where it is
     /// inside it.
@@ -121,6 +98,7 @@ impl Permissions {
             .filter(|f| f.app == app)
             .cloned()
             .collect();
+        let places = self.places();
         let folders = folders
             .iter()
             .map(|f| LinkedFolder {
@@ -128,10 +106,9 @@ impl Permissions {
                 name: f.name.clone(),
                 path: self.shown(&f.path),
                 access: f.access,
-                // Asked afresh: a drive may be unplugged since.
-                reachable: opened(Path::new(&f.path))
-                    .map(|dir| open.handles.insert(f.n, dir))
-                    .is_some(),
+                // Judged and opened afresh: a drive may be unplugged since,
+                // or the folder moved away or swapped for a link.
+                reachable: open.handle(&places, f).is_some(),
             })
             .collect();
         let named = manifest.capabilities.agents.as_ref();
@@ -173,14 +150,13 @@ impl Permissions {
         if link.access == FolderAccess::Unrecognized {
             return Err(error(ErrorCode::BadRequest, "no such folder access"));
         }
-        // Judged as the system resolves it, so a link to a refused place
-        // is refused as that place.
+        // Resolved, judged, opened and confirmed before anything is written.
         let cannot = "This folder cannot be opened, so it cannot be linked.";
-        let real = std::fs::canonicalize(&link.path).map_err(|_| not_linkable(cannot))?;
-        if let Some(why) = self.places().refused(&real) {
-            return Err(not_linkable(why));
-        }
-        let dir = opened(&real).ok_or_else(|| not_linkable(cannot))?;
+        let found = folder::opened(&self.places(), Path::new(&link.path), None);
+        let (real, dir) = found.map_err(|refused| match refused {
+            Refused::Unopenable => not_linkable(cannot),
+            Refused::Place(why) => not_linkable(why),
+        })?;
         let path = real.to_string_lossy().into_owned();
         let write = Effect::ModifiesData;
         let writes =
@@ -420,6 +396,12 @@ impl Permissions {
 
     /// Answer one `permissions.*` call for `caller` (`None` is the shell).
     pub fn answer(&self, caller: Option<&Manifest>, call: Call) -> Result<Reply, WireError> {
+        // Only the window grants and revokes, whoever asks here.
+        let shell_only = matches!(call, Call::PermissionsGrant(_) | Call::PermissionsRevoke(_));
+        if let Some(app) = caller.filter(|_| shell_only) {
+            let message = format!("app {} may not call {}", app.id, call.method());
+            return Err(error(ErrorCode::CapabilityDenied, message));
+        }
         match call {
             Call::PermissionsGrant(request) => self.grant(request),
             Call::PermissionsList(request) => {

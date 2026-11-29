@@ -24,6 +24,7 @@
 //! verified chains and resources already in memory: it reads nothing from
 //! disk.
 
+mod folder;
 pub mod places;
 mod store;
 mod wire;
@@ -409,11 +410,13 @@ impl Permissions {
     }
 
     /// The linked folder `id` of `app`, held open, for the service that
-    /// reads and changes files in it.
+    /// reads and changes files in it. Judged again on every call: a folder
+    /// moved away or swapped for a link yields nothing.
     pub fn folder(&self, app: &str, id: &str) -> Option<Arc<cap_std::fs::Dir>> {
+        let places = self.places();
         let found = self.with(|open| {
             let folder = open.folders.iter().find(|f| f.app == app && f.id() == id)?;
-            open.handle(&folder.clone())
+            open.handle(&places, &folder.clone())
         });
         found.ok().flatten()
     }

@@ -55,7 +55,9 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
         identity::memory_backend(),
         Arc::new(SystemClock),
     ))
-    .with_apps(Arc::clone(&apps));
+    .with_apps(Arc::clone(&apps))
+    // A home folder of the test's own: without one nothing can be linked.
+    .with_home(&paths.root().join("home"));
     let grants = Arc::new(agents::EngineGrants(identity.permissions()));
     let host = agents::start_with_grants(parts, Some(grants))
         .await

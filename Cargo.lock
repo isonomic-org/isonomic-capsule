@@ -1233,6 +1233,7 @@ dependencies = [
  "id-keys",
  "id-resource",
  "isonomic-proto",
+ "libc",
  "proptest",
  "registry",
  "ring",

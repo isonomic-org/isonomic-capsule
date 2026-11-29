@@ -9,7 +9,8 @@
 //! place is refused as that place. Names are compared without regard to
 //! letter case: a file system that folds case must not let another
 //! spelling through. A folder that holds a refused place (a parent of the
-//! home folder or of the Capsule directory) is refused with it.
+//! home folder or of the Capsule directory) is refused with it. When the
+//! home folder is not known, nothing can be linked.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -21,6 +22,7 @@ pub const HOLDS_CAPSULE: &str = "A folder that holds Isonomic's own data cannot 
 pub const KEY_STORE: &str = "A folder that keeps keys or passwords cannot be linked.";
 pub const APP_DATA: &str = "A folder that keeps other apps' data cannot be linked.";
 pub const SYSTEM: &str = "A system folder cannot be linked.";
+pub const NO_HOME: &str = "Isonomic does not know your home folder, so no folder can be linked.";
 
 /// Folders under the home folder that keep keys or passwords.
 const KEY_STORES: &[&str] = &[
@@ -139,6 +141,11 @@ impl Places {
         let Some(path) = steps(path) else {
             return Some(SYSTEM);
         };
+        // Without the home folder its private places cannot be told
+        // apart, so nothing is linked at all.
+        if self.home.is_none() {
+            return Some(NO_HOME);
+        }
         let capsule = !self.capsule.is_empty();
         if capsule && within(&path, &self.capsule) {
             return Some(CAPSULE);
@@ -272,11 +279,14 @@ mod tests {
         }
     }
 
-    /// The canary: a judge that knows neither the Capsule nor the home
+    /// The canary: a judge with the wrong Capsule and the wrong home
     /// folder must be caught by the same rows.
     #[test]
     fn the_table_catches_a_judge_that_forgot_the_capsule_and_the_home() {
-        let broken = Places::new(Path::new("/nowhere/capsule"), None);
+        let broken = Places::new(
+            Path::new("/nowhere/capsule"),
+            Some(Path::new("/nowhere/home")),
+        );
         let capsule = "/Users/ana/Library/Application Support/Isonomic/capsule";
         for path in [capsule, "/Users/ana", "/Users/ana/.ssh"] {
             assert_ne!(
@@ -315,14 +325,12 @@ mod tests {
         }
     }
 
-    /// Without a known home folder the home rules cannot apply; the
-    /// Capsule and system rules still do.
+    /// Without a known home folder nothing can be linked at all.
     #[test]
-    fn the_capsule_and_system_rules_hold_without_a_home() {
+    fn without_a_home_every_folder_is_refused() {
         let places = Places::new(Path::new("/data/capsule"), None);
-        assert_eq!(places.refused(Path::new("/data/capsule")), Some(CAPSULE));
-        assert_eq!(places.refused(Path::new("/data")), Some(HOLDS_CAPSULE));
-        assert_eq!(places.refused(Path::new("/etc")), Some(SYSTEM));
-        assert_eq!(places.refused(Path::new("/data/work")), None);
+        for path in ["/data/capsule", "/etc", "/data/work", "/Users/ana/Design"] {
+            assert_eq!(places.refused(Path::new(path)), Some(NO_HOME), "{path}");
+        }
     }
 }

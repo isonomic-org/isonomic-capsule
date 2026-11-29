@@ -106,7 +106,8 @@ async fn engine(root: &Path) -> (Client, Permissions, tokio::task::JoinHandle<()
         GrantStore::open(&paths.registry_db()).unwrap(),
         TokenKey::load_or_create(&paths.token_key()).unwrap(),
     ));
-    let identity = identity(root, Some(&apps));
+    let home = root.with_file_name("home");
+    let identity = identity(root, Some(&apps)).with_home(&home);
     let permissions = identity.permissions();
     let parts = Parts {
         store: Arc::new(SqliteSessionStore::open(&paths.registry_db()).unwrap()),
