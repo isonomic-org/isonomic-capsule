@@ -77,9 +77,13 @@ impl GatewayModel {
     fn resolve(&self, model: &str) -> Result<Option<String>, String> {
         let catalogue = self.gateway.catalogue();
         let id = |e: &ModelEntry| e.meta.id.as_str().to_string();
-        match model.trim().strip_prefix("local:").unwrap_or(model.trim()) {
-            // A connected provider's model, by its own id.
-            name if self.gateway.remote_info(name).is_some() => Ok(Some(name.to_string())),
+        let model = model.trim();
+        // A connected provider's model, by its own id; `local:` never
+        // names one.
+        if self.gateway.remote_info(model).is_some() {
+            return Ok(Some(model.to_string()));
+        }
+        match model.strip_prefix("local:").unwrap_or(model) {
             "default" => Ok(catalogue.default_for(Capability::Chat).map(id)),
             "smallest" => Ok(catalogue.smallest(Capability::Chat).map(id)),
             name => catalogue

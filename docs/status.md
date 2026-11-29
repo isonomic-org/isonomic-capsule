@@ -16,9 +16,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 ## 2026-11-29 · Remote model providers with the person's own key
 
-- **Pins:** `SDK_REF` 78e4df6 (the head of the SDK's provider pull request; it moves to the merge commit once that lands), the harness at d9511fb, as that SDK pins it, `UI_REF` cf92803. `INFERENCE_REF` stays 6f71866.
+- **Pins:** `SDK_REF` 06f8b88 (the head of the SDK's provider pull request; it moves to the merge commit once that lands), the harness at d9511fb, as that SDK pins it, `UI_REF` cf92803. `INFERENCE_REF` stays 6f71866.
 - **`models.providers`, `provider_add` and `provider_remove`** (shell only): the person connects a remote model provider with their own key. The key is checked by listing the provider's models, kept in the computer's key store and nowhere else, and the models are listed as remote under `<provider id>/<model id>`. `models.stream` and agent sessions run on them for callers whose manifest allows remote models. See [Gateway](status/gateway.md).
 - **The harness move is compile-only.** The agents adapter passes no folder grants, no files kit and no skill store, and hands `remember` on `approvals.decide` to the host. Nothing of the `permissions` interface is served yet.
+- **After review:** a plain `http` (loopback) provider is never called through a proxy; a provider that goes quiet for 120 seconds ends the reply; a chat reply that gave its finish reason is whole without the closing frame; records in `providers.json` are checked against the address rule at start and left out if they fail; an app without remote models is answered `unknown_model` for a remote id; `local:` never names a remote model.
 - **Blocked:** the conformance run fails `permissions.shell_only`, `permissions.scoped` and `permissions.request_needs_person`, which came with this SDK. They need the engine's permissions service, which is not built. Every other check passes, the new `models.provider_unknown` among them.
 
 ## 2026-11-27 · Connected apps in chat sessions

@@ -31,6 +31,9 @@ const MESSAGES_KEY: &str = "x-api-key";
 
 /// How long a provider may take to accept a connection.
 const CONNECT: Duration = Duration::from_secs(15);
+/// How long a provider may go quiet: before it answers, and between the
+/// pieces of a reply.
+const QUIET: Duration = Duration::from_secs(120);
 /// How long a provider may take to list its models.
 const LIST: Duration = Duration::from_secs(30);
 /// The most of a model list or an error body that is read.
@@ -63,10 +66,17 @@ pub(crate) struct Remote {
 
 impl Remote {
     pub(crate) fn new(format: ProviderFormat, base: &str, key: String) -> Self {
-        let http = reqwest::Client::builder()
+        let mut http = reqwest::Client::builder()
             // The key goes to the address the person gave, nowhere else.
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(CONNECT)
+            .read_timeout(QUIET);
+        if base.starts_with("http://") {
+            // A plain address is this computer's own: a proxy named in the
+            // environment would be handed the key in the clear.
+            http = http.no_proxy();
+        }
+        let http = http
             .build()
             .expect("a client with these settings always builds");
         Self {
@@ -210,6 +220,7 @@ impl Remote {
             ready: VecDeque::new(),
             failed: None,
             ended: false,
+            stopped: false,
             remote: self.clone(),
         };
         Ok(Box::pin(futures_util::stream::unfold(state, Reading::next)))
@@ -250,6 +261,8 @@ struct Reading<W: WireClient> {
     /// What ended the reply early; handed out after `ready`.
     failed: Option<GatewayError>,
     ended: bool,
+    /// The reply said why it stopped, so it is whole.
+    stopped: bool,
     remote: Remote,
 }
 
@@ -279,9 +292,13 @@ impl<W: WireClient> Reading<W> {
         };
         let Some(next) = self.bytes.next().await else {
             self.ended = true;
-            // A stream cut before its closing frame is an error, not an
-            // answer that happens to be short.
-            return self.decoder.finish().map_err(|e| protocol(&self.remote, e));
+            // A stream cut before it said why it stopped is an error, not
+            // an answer that happens to be short. One that said so is whole,
+            // with or without the format's closing frame.
+            return match self.decoder.finish() {
+                Err(_) if self.stopped => Ok(()),
+                other => other.map_err(|e| protocol(&self.remote, e)),
+            };
         };
         let bytes = next.map_err(|e| GatewayError::Unavailable(unreachable_words(&e)))?;
         let deltas = self
@@ -290,7 +307,10 @@ impl<W: WireClient> Reading<W> {
             .map_err(|e| protocol(&self.remote, e))?;
         for delta in deltas {
             match convert::chunk(delta) {
-                Ok(Some(chunk)) => self.ready.push_back(chunk),
+                Ok(Some(chunk)) => {
+                    self.stopped |= chunk.finish_reason.is_some();
+                    self.ready.push_back(chunk);
+                }
                 Ok(None) => {}
                 Err(message) => {
                     let message = self.remote.scrub(&message);

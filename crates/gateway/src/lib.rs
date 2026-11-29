@@ -381,7 +381,7 @@ impl Gateway {
         input: Vec<String>,
     ) -> Result<(String, Vec<Vec<f32>>), WireError> {
         if let Some(model) = named {
-            self.local_only(model, "it does not make embeddings")?;
+            self.local_only(caller, model, "it does not make embeddings")?;
         }
         let entry = self.choose(caller, named, Capability::Embeddings)?;
         self.admit(entry)?;

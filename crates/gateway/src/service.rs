@@ -156,7 +156,7 @@ impl Gateway {
                 });
             }
             Call::ModelsDownload(d) => {
-                self.local_only(&d.model, "there is nothing to download")?;
+                self.local_only(who, &d.model, "there is nothing to download")?;
                 let entry = self.catalogue().get(&d.model).ok_or_else(|| {
                     WireError::new(ErrorCode::UnknownModel, format!("no model {}", d.model))
                 })?;
@@ -194,7 +194,7 @@ impl Gateway {
             }
             Call::ModelsRemove(r) => {
                 shell_only(manifest, "models.remove")?;
-                self.local_only(&r.id, "there is no file to remove")?;
+                self.local_only(who, &r.id, "there is no file to remove")?;
                 self.remove(&r.id).await?;
                 Reply::Done {}
             }
@@ -267,7 +267,7 @@ impl Gateway {
         // A connected provider's model: the caller's manifest must allow
         // remote models.
         if let Some(info) = self.remote_info(model) {
-            isonomic_proto::auth::authorize_model(caller(manifest), &info.id, true)?;
+            self.remote_allowed(caller(manifest), &info.id)?;
             return Ok(info.id);
         }
         let entry = self.choose(
