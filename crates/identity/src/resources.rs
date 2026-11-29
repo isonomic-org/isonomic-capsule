@@ -32,6 +32,9 @@ pub mod kind {
     pub const EVENTS: &str = "events";
     pub const BLOB: &str = "blob";
     pub const SESSION: &str = "session";
+    /// A folder the person linked to an app. It is not in the app's space:
+    /// the app's grant on its own data must not reach the person's files.
+    pub const FOLDER: &str = "folder";
 }
 
 pub struct Resources {
@@ -48,7 +51,7 @@ struct Cache {
     metas: HashMap<ResourceId, ResourceMeta>,
 }
 
-fn id_from(bytes: Vec<u8>) -> Option<ResourceId> {
+pub(crate) fn id_from(bytes: Vec<u8>) -> Option<ResourceId> {
     let raw: [u8; 16] = bytes.try_into().ok()?;
     Some(ResourceId::from_parts(
         u64::from_be_bytes([0, 0, raw[0], raw[1], raw[2], raw[3], raw[4], raw[5]]),
@@ -175,6 +178,28 @@ impl Resources {
             "INSERT INTO id_resources (id, kind, app, name, parent, collection)
              VALUES (?1, ?2, '', ?3, NULL, ?1)",
             params![id.as_bytes().to_vec(), kind::SCHEMA, name],
+        )?;
+        Ok(id)
+    }
+
+    /// `kind`/`name` of `app` on its own, in no space, recorded if it is
+    /// not yet: a linked folder, or what a kit's switch covers. Only a
+    /// grant that names it reaches it.
+    pub fn alone(
+        &self,
+        app: &str,
+        kind: &str,
+        name: &str,
+        now_ms: u64,
+    ) -> rusqlite::Result<ResourceId> {
+        if let Some(id) = self.find(app, kind, name) {
+            return Ok(id);
+        }
+        let id = ResourceId::new(now_ms);
+        self.lock().execute(
+            "INSERT INTO id_resources (id, kind, app, name, parent, collection)
+             VALUES (?1, ?2, ?3, ?4, NULL, ?1)",
+            params![id.as_bytes().to_vec(), kind, app, name],
         )?;
         Ok(id)
     }

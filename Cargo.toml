@@ -35,6 +35,10 @@ identity = { path = "crates/identity" }
 reports = { path = "crates/reports" }
 connections = { path = "crates/connections" }
 bytes = "1"
+# Linked folders are held open as capability handles (design, R3).
+cap-std = "4.0.3"
+# Property tests (design, D4). Development only.
+proptest = { version = "1", default-features = false, features = ["std"] }
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

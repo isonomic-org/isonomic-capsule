@@ -193,8 +193,24 @@ impl AppIds {
             .map_err(|e| IdentityError::Save(e.to_string()))
     }
 
+    /// Record grants as revoked, for good. Kept before whatever held them
+    /// is forgotten, so a copy of a revoked grant stays refused.
+    pub(crate) fn revoke(&self, ids: &[GrantId]) -> std::io::Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let _one = self.lock.lock().unwrap_or_else(|p| p.into_inner());
+        let file = self.root.join("revoked");
+        let mut revoked = std::fs::read_to_string(&file).unwrap_or_default();
+        for id in ids {
+            revoked.push_str(&id.to_hex());
+            revoked.push('\n');
+        }
+        write_whole(&file, revoked.as_bytes())
+    }
+
     /// The app's ID, made on its first grant.
-    fn ensure_principal(
+    pub(crate) fn ensure_principal(
         &self,
         person: &Person,
         owner: &PrincipalId,
