@@ -65,7 +65,11 @@ fn web_grants() -> [(Effect, Scope, bool); 2] {
     let fetch = Effect::IngestsUntrustedContent;
     [
         (fetch, scope(ScopeKind::Web, "The web"), false),
-        (Effect::ActsOutward, scope(ScopeKind::Site, "Any site"), true),
+        (
+            Effect::ActsOutward,
+            scope(ScopeKind::Site, "Any site"),
+            true,
+        ),
     ]
 }
 
@@ -101,7 +105,8 @@ impl Permissions {
     /// inside it.
     fn shown(&self, path: &str) -> String {
         let home = self.0.permissions.home.lock().ok().and_then(|h| h.clone());
-        let inside = home.and_then(|home| Path::new(path).strip_prefix(home).ok().map(PathBuf::from));
+        let inside =
+            home.and_then(|home| Path::new(path).strip_prefix(home).ok().map(PathBuf::from));
         match inside {
             Some(rest) => format!("~/{}", rest.display()),
             None => path.to_string(),
@@ -110,7 +115,12 @@ impl Permissions {
 
     fn list(&self, open: &mut Open, manifest: &Manifest) -> Listed {
         let app = manifest.id.as_str();
-        let folders: Vec<Folder> = open.folders.iter().filter(|f| f.app == app).cloned().collect();
+        let folders: Vec<Folder> = open
+            .folders
+            .iter()
+            .filter(|f| f.app == app)
+            .cloned()
+            .collect();
         let folders = folders
             .iter()
             .map(|f| LinkedFolder {
@@ -173,14 +183,21 @@ impl Permissions {
         let dir = opened(&real).ok_or_else(|| not_linkable(cannot))?;
         let path = real.to_string_lossy().into_owned();
         let write = Effect::ModifiesData;
-        let writes = |g: &Held, scope: &Scope| g.app == app && g.scope == *scope && g.effect == write;
+        let writes =
+            |g: &Held, scope: &Scope| g.app == app && g.scope == *scope && g.effect == write;
 
-        if let Some(at) = open.folders.iter().position(|f| f.app == app && f.path == path) {
+        if let Some(at) = open
+            .folders
+            .iter()
+            .position(|f| f.app == app && f.path == path)
+        {
             // Linked already: its access changes, its id and name stay.
             let folder = open.folders[at].clone();
             let scope = folder_scope(&folder);
             match link.access {
-                FolderAccess::Read => open.revoke(&self.0, |g| writes(g, &scope)).map_err(failed)?,
+                FolderAccess::Read => open
+                    .revoke(&self.0, |g| writes(g, &scope))
+                    .map_err(failed)?,
                 _ if open.grants.iter().any(|g| writes(g, &scope)) => {}
                 _ => {
                     let on = Some(folder.resource);
@@ -188,7 +205,9 @@ impl Permissions {
                         .map_err(failed)?;
                 }
             }
-            open.store.set_access(folder.n, link.access).map_err(internal)?;
+            open.store
+                .set_access(folder.n, link.access)
+                .map_err(internal)?;
             open.folders[at].access = link.access;
             open.handles.insert(folder.n, dir);
             return Ok(());
@@ -198,8 +217,14 @@ impl Permissions {
         let (owner, _) = self.0.person.signer().map_err(failed)?;
         let resources = self.0.resources(&owner).map_err(failed)?;
         let now_ms = self.0.person.now() * 1000;
-        let resource = resources.alone(app, kind::FOLDER, &path, now_ms).map_err(internal)?;
-        let base = real.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let resource = resources
+            .alone(app, kind::FOLDER, &path, now_ms)
+            .map_err(internal)?;
+        let base = real
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         // Names are how files are addressed, so each is unique in the app.
         let taken = |name: &str| open.folders.iter().any(|f| f.app == app && f.name == name);
         let name = (1..)
@@ -220,7 +245,14 @@ impl Permissions {
         open.store.add_folder(&mut folder).map_err(internal)?;
         let scope = folder_scope(&folder);
         let on = Some(resource);
-        let mut issued = self.issue_in(open, app, &Effect::ReadsPrivateData, &scope, on, (false, false));
+        let mut issued = self.issue_in(
+            open,
+            app,
+            &Effect::ReadsPrivateData,
+            &scope,
+            on,
+            (false, false),
+        );
         if issued.is_ok() && link.access == FolderAccess::ReadWrite {
             issued = self.issue_in(open, app, &write, &scope, on, (true, false));
         }
@@ -237,12 +269,15 @@ impl Permissions {
     fn unlink(&self, open: &mut Open, folder: &Folder) -> Result<(), WireError> {
         let scope = folder_scope(folder);
         let app = folder.app.clone();
-        open.revoke(&self.0, |g| g.app == app && g.scope.kind == scope.kind && g.scope.id == scope.id)
-            .map_err(failed)?;
+        open.revoke(&self.0, |g| {
+            g.app == app && g.scope.kind == scope.kind && g.scope.id == scope.id
+        })
+        .map_err(failed)?;
         open.store.remove_folder(folder.n).map_err(internal)?;
         open.folders.retain(|f| f.n != folder.n);
         open.handles.remove(&folder.n);
-        open.approvals.retain(|a| !(a.app == app && super::same(&a.scope, &scope)));
+        open.approvals
+            .retain(|a| !(a.app == app && super::same(&a.scope, &scope)));
         if let Ok(Some(owner)) = self.0.person.peek() {
             if let Ok(resources) = self.0.resources(&owner) {
                 let _ = resources.remove(&folder.resource);
@@ -256,10 +291,12 @@ impl Permissions {
             let mine = |g: &Held| g.app == app && on_the_web(g);
             if !on {
                 open.revoke(&self.0, mine).map_err(failed)?;
-                open.approvals.retain(|a| !(a.app == app && a.scope.kind == ScopeKind::Site));
+                open.approvals
+                    .retain(|a| !(a.app == app && a.scope.kind == ScopeKind::Site));
             } else if !open.grants.iter().any(mine) {
                 for (effect, scope, ask_first) in web_grants() {
-                    let issued = self.issue_in(open, app, &effect, &scope, None, (ask_first, false));
+                    let issued =
+                        self.issue_in(open, app, &effect, &scope, None, (ask_first, false));
                     if let Err(e) = issued {
                         let _ = open.revoke(&self.0, mine);
                         return Err(failed(e));
@@ -271,12 +308,20 @@ impl Permissions {
             true => KitState::On,
             false => KitState::Off,
         };
-        open.store.set_switch(app, kit, Some(state)).map_err(internal)?;
-        open.switches.insert((app.to_string(), kit.to_string()), state);
+        open.store
+            .set_switch(app, kit, Some(state))
+            .map_err(internal)?;
+        open.switches
+            .insert((app.to_string(), kit.to_string()), state);
         Ok(())
     }
 
-    fn revoke(&self, open: &mut Open, manifest: &Manifest, what: Revocable) -> Result<(), WireError> {
+    fn revoke(
+        &self,
+        open: &mut Open,
+        manifest: &Manifest,
+        what: Revocable,
+    ) -> Result<(), WireError> {
         let app = manifest.id.as_str();
         match what {
             Revocable::Folder(id) => {
@@ -293,11 +338,13 @@ impl Permissions {
             }
             Revocable::Approval(id) => {
                 let before = open.approvals.len();
-                open.approvals.retain(|a| !(a.app == app && format!("approval-s{}", a.n) == id));
+                open.approvals
+                    .retain(|a| !(a.app == app && format!("approval-s{}", a.n) == id));
                 if open.approvals.len() < before {
                     return Ok(());
                 }
-                let mine = |g: &Held| g.app == app && g.remembered && format!("approval-{}", g.n) == id;
+                let mine =
+                    |g: &Held| g.app == app && g.remembered && format!("approval-{}", g.n) == id;
                 if !open.grants.iter().any(mine) {
                     return Err(not_found());
                 }
@@ -314,13 +361,19 @@ impl Permissions {
         let app = manifest.id.as_str();
         let named = |kit: &str| authorize_kit(manifest, kit).is_ok();
         if !named(FILES_KIT) {
-            let folders: Vec<Folder> = open.folders.iter().filter(|f| f.app == app).cloned().collect();
+            let folders: Vec<Folder> = open
+                .folders
+                .iter()
+                .filter(|f| f.app == app)
+                .cloned()
+                .collect();
             for folder in folders {
                 self.unlink(open, &folder)?;
             }
         }
         if !named(WEB_KIT) {
-            open.revoke(&self.0, |g| g.app == app && on_the_web(g)).map_err(failed)?;
+            open.revoke(&self.0, |g| g.app == app && on_the_web(g))
+                .map_err(failed)?;
         }
         let dropped: Vec<String> = open
             .switches
@@ -382,7 +435,9 @@ impl Permissions {
             Call::PermissionsRevoke(request) => {
                 // Another app's permissions, and an app the engine never
                 // approved, answer as if they did not exist.
-                let manifest = self.manifest_of(request.app.as_str()).map_err(|_| not_found())?;
+                let manifest = self
+                    .manifest_of(request.app.as_str())
+                    .map_err(|_| not_found())?;
                 let mut kept = self.open().map_err(failed)?;
                 let open = kept.as_mut().expect("opened above");
                 self.revoke(open, &manifest, request.permission)?;
@@ -404,5 +459,8 @@ impl Permissions {
 }
 
 fn internal(e: rusqlite::Error) -> WireError {
-    error(ErrorCode::Internal, format!("could not record the permission: {e}"))
+    error(
+        ErrorCode::Internal,
+        format!("could not record the permission: {e}"),
+    )
 }

@@ -10,6 +10,7 @@
 
 mod convert;
 pub mod deps;
+mod grants;
 mod model;
 mod model_request;
 mod scopes;
@@ -19,8 +20,9 @@ mod start;
 mod store;
 mod tool_calls;
 
+pub use grants::EngineGrants;
 pub use model::{is_title, GatewayModel, TITLE_QUIET, YIELDED};
 pub use scopes::{EngineScopes, USER_ACTION_TTL_SECS};
 pub use service::{EngineAgents, MAX_MODEL_NAME};
-pub use start::{start, Parts};
+pub use start::{start, start_with_grants, Parts};
 pub use store::SqliteSessionStore;

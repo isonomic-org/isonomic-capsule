@@ -14,6 +14,13 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-11-29 · Linked folders, grants and the permissions calls (#88)
+
+- **The `permissions` interface is served** (`identity::permissions`): `grant`, `list` and `revoke` for the window, `list` for an app's own. A linked folder is a folder resource the person owns plus signed grants to the app (read; write marked "ask first"); web access is two grants; other kits are a switch (not asked, on, off). `permissions.request` is refused for everyone until a token for it can be minted (SDK open points).
+- **Never linkable:** the Capsule directory, key stores, other apps' data, system folders, the home folder and what holds it answer `not_linkable` and write nothing.
+- **The agents host checks these grants** (`agents::EngineGrants`): the identity check function over grants held in memory, so a warm check reads nothing from disk. Session approvals live in memory and go on purge. No kit tool is offered yet: the file service is #89.
+- **Conformance passes with the permissions group on.** Deviations: `docs/kits-deviations.md`. The check's cost: `cargo test --release -p identity --test permissions_warm -- --ignored --nocapture`.
+
 ## 2026-11-29 · Remote model providers with the person's own key
 
 - **Pins:** `SDK_REF` 06f8b88 (the head of the SDK's provider pull request; it moves to the merge commit once that lands), the harness at d9511fb, as that SDK pins it, `UI_REF` cf92803. `INFERENCE_REF` stays 6f71866.

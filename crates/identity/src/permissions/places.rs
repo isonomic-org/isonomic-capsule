@@ -272,6 +272,21 @@ mod tests {
         }
     }
 
+    /// The canary: a judge that knows neither the Capsule nor the home
+    /// folder must be caught by the same rows.
+    #[test]
+    fn the_table_catches_a_judge_that_forgot_the_capsule_and_the_home() {
+        let broken = Places::new(Path::new("/nowhere/capsule"), None);
+        let capsule = "/Users/ana/Library/Application Support/Isonomic/capsule";
+        for path in [capsule, "/Users/ana", "/Users/ana/.ssh"] {
+            assert_ne!(
+                broken.refused(Path::new(path)),
+                places().refused(Path::new(path))
+            );
+            assert_eq!(broken.refused(Path::new(path)), None, "{path}");
+        }
+    }
+
     #[test]
     fn a_path_that_is_not_absolute_and_plain_is_refused() {
         let places = places();

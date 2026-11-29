@@ -66,14 +66,26 @@ fn a_linked_folder_is_read_without_asking_and_changed_asking_first() {
     let p = world.service().permissions();
     let held = link(&p, CHAT, &world.folder("Design"), FolderAccess::ReadWrite).unwrap();
     let design = &held.folders[0];
-    assert_eq!((design.name.as_str(), design.path.as_str()), ("Design", "~/Design"));
+    assert_eq!(
+        (design.name.as_str(), design.path.as_str()),
+        ("Design", "~/Design")
+    );
     assert_eq!(design.access, FolderAccess::ReadWrite);
     assert!(design.reachable);
-    assert!(p.folder(CHAT, &design.id).is_some(), "the folder is held open");
+    assert!(
+        p.folder(CHAT, &design.id).is_some(),
+        "the folder is held open"
+    );
     assert_eq!(check(&p, CHAT, "s1", &READ, &design.id), GrantAnswer::Allow);
     assert_eq!(check(&p, CHAT, "s1", &WRITE, &design.id), GrantAnswer::Ask);
     // No grant lets a command run there, and no other app reaches it.
-    assert!(denied(check(&p, CHAT, "s1", &Effect::ExecutesCode, &design.id)));
+    assert!(denied(check(
+        &p,
+        CHAT,
+        "s1",
+        &Effect::ExecutesCode,
+        &design.id
+    )));
     assert!(denied(check(&p, NOTES, "s1", &READ, &design.id)));
     assert!(list(&p, NOTES).folders.is_empty());
 
@@ -116,7 +128,10 @@ fn a_revoked_folder_is_refused_on_the_next_check_and_after_a_restart() {
     for effect in [&READ, &WRITE] {
         assert!(denied(check(&p, CHAT, "s1", effect, &design)));
     }
-    assert!(list(&p, CHAT).approvals.is_empty(), "they rested on the folder");
+    assert!(
+        list(&p, CHAT).approvals.is_empty(),
+        "they rested on the folder"
+    );
     assert!(p.folder(CHAT, &design).is_none());
     let again = revoke(&p, CHAT, Revocable::Folder(design.clone())).unwrap_err();
     assert_eq!(again.code, ErrorCode::NotFound);
@@ -130,8 +145,14 @@ fn a_revoked_folder_is_refused_on_the_next_check_and_after_a_restart() {
     assert_eq!(check(&p, CHAT, "s1", &WRITE, &notes), GrantAnswer::Ask);
     let held = list(&p, CHAT);
     assert_eq!(held.folders.len(), 1);
-    assert_eq!((held.folders[0].id.as_str(), held.folders[0].name.as_str()), (notes.as_str(), "Notes"));
-    assert!(p.folder(CHAT, &notes).is_some(), "opened again after the restart");
+    assert_eq!(
+        (held.folders[0].id.as_str(), held.folders[0].name.as_str()),
+        (notes.as_str(), "Notes")
+    );
+    assert!(
+        p.folder(CHAT, &notes).is_some(),
+        "opened again after the restart"
+    );
     revoke(&p, CHAT, Revocable::Folder(notes.clone())).unwrap();
     let p = world.service().permissions();
     assert!(denied(check(&p, CHAT, "s1", &READ, &notes)));
@@ -218,7 +239,10 @@ fn a_kit_switch_has_three_states_and_web_access_is_two_grants() {
         let error = revoke(&p, CHAT, Revocable::Kit(kit.into())).unwrap_err();
         assert_eq!(error.code, ErrorCode::NotFound, "{kit}");
     }
-    assert_eq!(kit_on(&p, CHAT, "files").unwrap_err().code, ErrorCode::BadRequest);
+    assert_eq!(
+        kit_on(&p, CHAT, "files").unwrap_err().code,
+        ErrorCode::BadRequest
+    );
     let never = kit_on(&p, "com.isonomic.never", "web").unwrap_err();
     assert_eq!(never.code, ErrorCode::NotFound);
 }
@@ -268,7 +292,10 @@ fn what_is_not_built_is_refused_in_plain_words() {
         session: session.map(support::session),
         expires_at,
     };
-    for request in [timed(Some("s1"), None), timed(None, Some(1_900_000_000_000))] {
+    for request in [
+        timed(Some("s1"), None),
+        timed(None, Some(1_900_000_000_000)),
+    ] {
         let error = p.answer(None, Call::PermissionsGrant(request)).unwrap_err();
         assert_eq!(error.code, ErrorCode::Unsupported);
     }

@@ -244,7 +244,12 @@ impl Store {
     }
 
     /// Record a kit's switch; `None` forgets that the person was asked.
-    pub fn set_switch(&self, app: &str, kit: &str, state: Option<KitState>) -> rusqlite::Result<()> {
+    pub fn set_switch(
+        &self,
+        app: &str,
+        kit: &str,
+        state: Option<KitState>,
+    ) -> rusqlite::Result<()> {
         match state {
             Some(state) => self.conn.execute(
                 "INSERT INTO id_kit_switches (app, kit, state) VALUES (?1, ?2, ?3)

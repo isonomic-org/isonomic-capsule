@@ -336,10 +336,9 @@ impl Permissions {
             // A person approved exactly this use, for this session.
             context.approved = approved;
             let mut ask = false;
-            let covering = open
-                .grants
-                .iter()
-                .filter(|g| g.app == app.as_str() && g.effect == *effect && covers(&g.scope, scope));
+            let covering = open.grants.iter().filter(|g| {
+                g.app == app.as_str() && g.effect == *effect && covers(&g.scope, scope)
+            });
             for held in covering {
                 let request = Request {
                     principal: &principal,

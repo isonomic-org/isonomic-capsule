@@ -238,28 +238,6 @@ async fn run() -> Result<(), AnyError> {
                 None
             }
         };
-    let host = agents::start(agents::Parts {
-        store: Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?),
-        scopes: Arc::new(agents::EngineScopes::new(
-            Arc::clone(&apps),
-            Arc::new(capsule_core::SystemClock),
-        )),
-        // A title waits for quiet after its turn and yields to the person's
-        // next prompt, so a quick follow-up never waits behind one.
-        model: Arc::new(
-            agents::GatewayModel::new(Arc::clone(&gateway)).with_title_quiet(agents::TITLE_QUIET),
-        ),
-        locale,
-        profile,
-        engine_tools: false,
-        gateway: Some(Arc::clone(&gateway)),
-        // The connected apps' tools, over the person's connections.
-        connections: connections
-            .as_ref()
-            .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
-    })
-    .await
-    .map_err(|e| format!("the agents host did not start: {e:?}"))?;
     // The person's Isonomic ID, made from the computer's key store the first
     // time the window asks for it, and the directory of accepted logs.
     // A scratch Capsule (the window's self-check) may keep its keys in
@@ -278,7 +256,11 @@ async fn run() -> Result<(), AnyError> {
     for note in person.logs().notes() {
         log(note);
     }
-    let identity = identity::IdentityService::new(person).with_apps(Arc::clone(&apps));
+    let mut identity = identity::IdentityService::new(person).with_apps(Arc::clone(&apps));
+    // The home folder and the private places in it can never be linked.
+    if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
+        identity = identity.with_home(&home);
+    }
     // Apps approved before they got grants (a Capsule from an earlier
     // build) get them now, in the background, once the person has an ID.
     {
@@ -291,6 +273,34 @@ async fn run() -> Result<(), AnyError> {
             Err(e) => log(format!("could not issue grants yet: {e}")),
         });
     }
+    // What the person lets each app's sessions reach: the host asks these.
+    let grants = Arc::new(agents::EngineGrants(identity.permissions()));
+    let host = agents::start_with_grants(
+        agents::Parts {
+            store: Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?),
+            scopes: Arc::new(agents::EngineScopes::new(
+                Arc::clone(&apps),
+                Arc::new(capsule_core::SystemClock),
+            )),
+            // A title waits for quiet after its turn and yields to the person's
+            // next prompt, so a quick follow-up never waits behind one.
+            model: Arc::new(
+                agents::GatewayModel::new(Arc::clone(&gateway))
+                    .with_title_quiet(agents::TITLE_QUIET),
+            ),
+            locale,
+            profile,
+            engine_tools: false,
+            gateway: Some(Arc::clone(&gateway)),
+            // The connected apps' tools, over the person's connections.
+            connections: connections
+                .as_ref()
+                .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
+        },
+        Some(grants),
+    )
+    .await
+    .map_err(|e| format!("the agents host did not start: {e:?}"))?;
     let services = broker::Services {
         apps,
         blobs: broker::Blobs::open(&paths.blobs_dir(), &paths.registry_db())

@@ -82,14 +82,24 @@ impl World {
     pub fn service(&self) -> IdentityService {
         let clock = Arc::new(ManualClock::at(1_800_000_000));
         let capsule = self.capsule();
-        let person = Person::new(&capsule, "dddddddddddddddddddddddddddddddd", memory_backend(), clock);
+        let person = Person::new(
+            &capsule,
+            "dddddddddddddddddddddddddddddddd",
+            memory_backend(),
+            clock,
+        );
         IdentityService::new(person)
             .with_apps(Arc::clone(&self.apps))
             .with_home(&self.home())
     }
 }
 
-pub fn link(p: &Permissions, app: &str, path: &str, access: FolderAccess) -> Result<Listed, WireError> {
+pub fn link(
+    p: &Permissions,
+    app: &str,
+    path: &str,
+    access: FolderAccess,
+) -> Result<Listed, WireError> {
     let request = GrantPermission {
         app: AppId::from(app),
         grant: Grantable::Folder(LinkFolder {
@@ -150,7 +160,12 @@ pub const READ: Effect = Effect::ReadsPrivateData;
 pub const WRITE: Effect = Effect::ModifiesData;
 
 pub fn check(p: &Permissions, app: &str, s: &str, effect: &Effect, folder: &str) -> GrantAnswer {
-    p.check(&AppId::from(app), &session(s), effect, &folder_scope(folder))
+    p.check(
+        &AppId::from(app),
+        &session(s),
+        effect,
+        &folder_scope(folder),
+    )
 }
 
 pub fn denied(answer: GrantAnswer) -> bool {
