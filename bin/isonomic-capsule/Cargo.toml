@@ -16,6 +16,7 @@ capsule-core.workspace = true
 connections.workspace = true
 identity.workspace = true
 packaging.workspace = true
+projects.workspace = true
 registry.workspace = true
 reports.workspace = true
 serde_json.workspace = true

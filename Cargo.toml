@@ -12,6 +12,7 @@ members = [
     "crates/identity",
     "crates/reports",
     "crates/connections",
+    "crates/projects",
     "xtask",
     "bin/isonomic-capsule",
 ]
@@ -34,6 +35,7 @@ gateway = { path = "crates/gateway" }
 identity = { path = "crates/identity" }
 reports = { path = "crates/reports" }
 connections = { path = "crates/connections" }
+projects = { path = "crates/projects" }
 bytes = "1"
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }
@@ -57,6 +59,7 @@ harness-core = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git",
 harness-host = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
 harness-preset = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
 harness-toolkit = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
+harness-tools = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
 harness-log = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
 # Local models, from the isonomic-inference sibling checkout at INFERENCE_REF.
 isonomic-inference-core = { path = "../isonomic-inference/crates/inference-core" }
@@ -83,6 +86,8 @@ libc = "0.2"
 rusqlite = { version = "0.32", features = ["bundled"] }
 sysinfo = "0.33"
 tempfile = "3"
+# Composes a project's preset from the built-in chat preset.
+toml = "0.9"
 thiserror = "2"
 # The apps' database client, over the Capsule's Unix socket; no TLS.
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }

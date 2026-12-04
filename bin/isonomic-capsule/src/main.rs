@@ -212,8 +212,15 @@ async fn run() -> Result<(), AnyError> {
                 None
             }
         };
+    // Chat projects: their presets reach the host once it runs, and the
+    // model reads and updates a project's memory through the project tools.
+    let sessions = Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?);
+    let projects = Arc::new(projects::Projects::new(
+        projects::ProjectStore::open(&paths.registry_db())?,
+        Arc::new(capsule_core::SystemClock),
+    ));
     let host = agents::start(agents::Parts {
-        store: Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?),
+        store: Arc::clone(&sessions),
         scopes: Arc::new(agents::EngineScopes::new(
             Arc::clone(&apps),
             Arc::new(capsule_core::SystemClock),
@@ -231,9 +238,14 @@ async fn run() -> Result<(), AnyError> {
         connections: connections
             .as_ref()
             .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
+        tools: projects::tools::project_tools(Arc::clone(&projects), sessions),
     })
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;
+    projects
+        .attach(Arc::new(host.host().clone()))
+        .await
+        .map_err(|e| format!("the projects did not reach the agents host: {e}"))?;
     // The person's Isonomic ID, made from the computer's key store the first
     // time the window asks for it, and the directory of accepted logs.
     // A scratch Capsule (the window's self-check) may keep its keys in

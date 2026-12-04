@@ -88,6 +88,7 @@ async fn rig() -> Rig {
         engine_tools: false,
         gateway: Some(Arc::clone(&gateway)),
         connections: None,
+        tools: Vec::new(),
     })
     .await
     .unwrap();

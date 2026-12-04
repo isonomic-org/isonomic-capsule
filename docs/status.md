@@ -12,7 +12,15 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Connections](status/connections.md): the person's tool servers, their sign-ins and tools.
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
+- [Projects](status/projects.md): Chat projects, their files and memory.
 - [Later modules](status/engine-later.md): reserved crates.
+
+## 2026-12-04 · Chat V2: projects and memory (engine side)
+
+- **A new crate, `projects`,** keeps an app's projects (name, instructions, text files) and each project's memory, in the registry database. Plan: [projects](plans/projects.md); status: [Projects](status/projects.md).
+- **A project is a preset of its app** (`project-<n>`, version = the project's revision), composed from the built-in `chat` preset with a `project` prompt section. With the wire as it is, `sessions.create { preset: "project-<n>" }` starts a conversation in the project and `sessions.list { preset }` lists them. The engine registers every project's preset again at start.
+- **Memory tools:** `memory_read`, `memory_write`, `memory_forget` and `project_file`, offered to apps with a project, serving only the session's own project. `agents::Parts` takes more engine tools (`tools`).
+- **Needs master, not merged here:** the `projects.*` methods (`projects::wire`) need their `Call` variants in the SDK's proto crate. They are additive; until they land the broker does not route them.
 
 ## 2026-11-27 · Connected apps in chat sessions
 

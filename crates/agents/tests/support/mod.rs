@@ -99,6 +99,7 @@ pub async fn shell_with(root: &Path, port: u16, title_quiet: Option<Duration>) -
         engine_tools: false,
         gateway: Some(Arc::clone(&gateway)),
         connections: None,
+        tools: Vec::new(),
     })
     .await
     .unwrap();

@@ -23,6 +23,7 @@ dependencies = [
  "harness-log",
  "harness-preset",
  "harness-toolkit",
+ "harness-tools",
  "identity",
  "isonomic-client",
  "isonomic-conformance",
@@ -1221,6 +1222,7 @@ dependencies = [
  "identity",
  "isonomic-model-library",
  "packaging",
+ "projects",
  "registry",
  "reports",
  "serde_json",
@@ -1655,6 +1657,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "projects"
+version = "0.9.0"
+dependencies = [
+ "agents",
+ "appdb",
+ "broker",
+ "capsule-core",
+ "harness-core",
+ "harness-host",
+ "harness-log",
+ "harness-preset",
+ "harness-tools",
+ "isonomic-client",
+ "isonomic-proto",
+ "registry",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "supervisor",
+ "tempfile",
+ "tokio",
+ "toml",
 ]
 
 [[package]]
@@ -2467,10 +2494,12 @@ version = "0.9.12+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf92845e79fc2e2def6a5d828f0801e29a2f8acc037becc5ab08595c7d5e9863"
 dependencies = [
+ "indexmap",
  "serde_core",
  "serde_spanned",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow 0.7.15",
 ]
 
@@ -2491,6 +2520,12 @@ checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
 dependencies = [
  "winnow 1.0.5",
 ]
+
+[[package]]
+name = "toml_writer"
+version = "1.2.0+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tower"
