@@ -212,6 +212,13 @@ async fn run() -> Result<(), AnyError> {
                 None
             }
         };
+    // Scheduled runs, kept beside the session log and read in the
+    // person's local time.
+    let schedules = Arc::new(agents::Schedules::new(
+        agents::schedule::ScheduleStore::open(&paths.registry_db())?,
+        Arc::new(agents::deps::WallClock),
+        Arc::new(locale.clone()),
+    ));
     let host = agents::start(agents::Parts {
         store: Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?),
         scopes: Arc::new(agents::EngineScopes::new(
@@ -231,6 +238,7 @@ async fn run() -> Result<(), AnyError> {
         connections: connections
             .as_ref()
             .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
+        schedules: Some(schedules),
     })
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;

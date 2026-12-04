@@ -57,6 +57,7 @@ harness-core = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git",
 harness-host = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
 harness-preset = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
 harness-toolkit = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
+harness-tools = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
 harness-log = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
 # Local models, from the isonomic-inference sibling checkout at INFERENCE_REF.
 isonomic-inference-core = { path = "../isonomic-inference/crates/inference-core" }

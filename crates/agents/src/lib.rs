@@ -12,6 +12,7 @@ mod convert;
 pub mod deps;
 mod model;
 mod model_request;
+pub mod schedule;
 mod scopes;
 mod service;
 pub mod settle;
@@ -20,6 +21,7 @@ mod store;
 mod tool_calls;
 
 pub use model::{is_title, GatewayModel, TITLE_QUIET, YIELDED};
+pub use schedule::Schedules;
 pub use scopes::{EngineScopes, USER_ACTION_TTL_SECS};
 pub use service::{EngineAgents, MAX_MODEL_NAME};
 pub use start::{start, Parts};

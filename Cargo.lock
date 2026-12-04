@@ -23,6 +23,7 @@ dependencies = [
  "harness-log",
  "harness-preset",
  "harness-toolkit",
+ "harness-tools",
  "identity",
  "isonomic-client",
  "isonomic-conformance",

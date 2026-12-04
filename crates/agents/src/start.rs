@@ -12,6 +12,7 @@ use harness_host::{
 use harness_toolkit::toolkit;
 
 use crate::deps::{EngineLocale, NoClientTools, TokioSpawner, WallClock};
+use crate::schedule::{self, Scheduler, Schedules};
 use crate::{EngineAgents, EngineScopes, SqliteSessionStore};
 
 /// What the engine supplies to the agents host.
@@ -34,6 +35,11 @@ pub struct Parts {
     /// preset allows them; `connection_act` goes through the harness's
     /// approval, never run without asking.
     pub connections: Option<Arc<dyn harness_toolkit::services::Connections>>,
+    /// Scheduled runs: the book is kept, the scheduler sends each due run
+    /// through the host, and `schedule_prompt`, `scheduled_runs` and
+    /// `cancel_schedule` are offered to sessions whose preset allows them.
+    /// `None`: no schedules run.
+    pub schedules: Option<Arc<Schedules>>,
 }
 
 fn profile(p: capsule_core::Profile) -> Profile {
@@ -58,7 +64,7 @@ pub async fn start(parts: Parts) -> Result<EngineAgents, harness_host::HostError
         blobs: Arc::new(MemoryBlobs::default()),
         spawner: Arc::clone(&spawner),
         clock: Arc::new(WallClock),
-        executor: Arc::new(InProcessExecutor::new(spawner)),
+        executor: Arc::new(InProcessExecutor::new(Arc::clone(&spawner))),
         locale: Arc::new(parts.locale.clone()),
     };
     let mut config = memory_config();
@@ -69,8 +75,19 @@ pub async fn start(parts: Parts) -> Result<EngineAgents, harness_host::HostError
     if let Some(service) = parts.connections {
         config.tools.extend(harness_toolkit::connected(service));
     }
+    if let Some(book) = &parts.schedules {
+        let sessions: Arc<dyn harness_log::SessionStore> = parts.store.clone();
+        config
+            .tools
+            .extend(schedule::tools(Arc::clone(book), sessions));
+    }
     config.profile = Some(profile(parts.profile));
     let host = Host::new(deps, config);
     host.recover().await?;
+    // Runs go out only once the host has sealed what a previous engine
+    // left open.
+    if let Some(book) = parts.schedules {
+        Scheduler::new(host.clone(), book, spawner).spawn();
+    }
     Ok(EngineAgents::new(host, parts.store, parts.gateway).with_scopes(parts.scopes))
 }

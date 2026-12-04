@@ -88,6 +88,7 @@ async fn rig(check: bool) -> Rig {
         engine_tools: false,
         gateway: check.then(|| Arc::clone(&gateway)),
         connections: None,
+        schedules: None,
     })
     .await
     .unwrap();

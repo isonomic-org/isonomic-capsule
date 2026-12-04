@@ -14,6 +14,12 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-12-04 · Scheduled runs (engine side)
+
+- **A prompt can be scheduled** once (`At`) or on a five-field cron rule in local time. Each run is a new conversation of the owning app, created from the schedule's preset, with the prompt as its first message. The reply lands in that conversation. Schedules and runs are kept in the registry database and survive a restart. A missed run comes once at the next start, and a run cut off by a stop is failed, never sent twice. Design: [docs/plans/scheduled-runs.md](plans/scheduled-runs.md). See [Agents](status/agents.md).
+- **Agents schedule through three engine tools:** `schedule_prompt` (acts outward, so the person approves it under the supervised policy), `scheduled_runs` and `cancel_schedule`. They are offered to sessions whose preset allows them.
+- **Not yet reachable from the window.** The `schedules.*` wire calls are a proposal in the design note. They change the SDK's wire interface, which is **needs-master**. The built-in `chat` preset does not yet allow the tools; that is a request to the harness.
+
 ## 2026-11-27 · Connected apps in chat sessions
 
 - **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it. `UI_REF` stays 6e0c4a5.

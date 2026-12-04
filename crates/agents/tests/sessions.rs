@@ -60,6 +60,7 @@ async fn engine() -> Engine {
         engine_tools: false,
         gateway: None,
         connections: None,
+        schedules: None,
     };
     let host = agents::start(parts).await.unwrap();
     let services = Services {

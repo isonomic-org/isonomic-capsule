@@ -46,6 +46,7 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
         engine_tools: false,
         gateway: None,
         connections: None,
+        schedules: None,
     };
     let host = agents::start(parts).await.unwrap();
     let services = Services {

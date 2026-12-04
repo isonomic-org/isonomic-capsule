@@ -2,6 +2,27 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host.
 
+## 2026-12-04 · Agents: scheduled runs
+
+- **`agents::schedule`** has these parts:
+  - `ScheduleStore`: SQLite, beside the session log.
+  - `Schedules`: the book. It checks, keeps, cancels and lists schedules, and publishes each change after it is written.
+  - `Scheduler`: sends each due run through the host as the owning app.
+  - `Cron`: five-field rules, names and `@` shortcuts.
+  - The three agent tools.
+- **`Parts.schedules`** turns it on. `start` offers the tools, seals open turns, then spawns the scheduler. The engine binary keeps the book in `registry_db`, read in the locale's zone.
+- **Each run:**
+  1. It is claimed in one transaction: the schedule moves on and the run is written `started`.
+  2. A session is created with the schedule's preset, model and title.
+  3. The prompt is sent, and the run is `sent`.
+  4. If any step fails, the run is `failed`, with a sentence that says why.
+- **Missed and cut-off runs:** runs missed while the engine was stopped come as one, started late (`due_at` and `started_at` both kept). An engine that stopped mid-run leaves that run to be failed at the next start; it is not sent again.
+- **Known limit:** a cron rule uses the UTC offset read at start, so across a change of daylight saving time it runs an hour off until the engine restarts.
+- **Dependency:** `harness-tools`, at the harness rev the SDK pins, for the `Tool` trait.
+- **Tests:**
+  - `schedule/{cron,book,tool}_tests.rs`;
+  - `tests/scheduled_runs.rs`: a due run as a conversation, a missing preset, a schedule outliving its engine, and an agent's schedule running later.
+
 ## 2026-11-27 · Agents: tool calls on local models
 
 - **`GatewayModel`** now says `tools: true`. The harness's tools go to the model as tool definitions (their input schema as JSON text). Earlier calls go back on the assistant message under the harness's call id, and each result is a tool message answering that id; structured results are sent as JSON text.

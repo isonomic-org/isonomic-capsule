@@ -237,6 +237,7 @@ async fn rig(clock: Shared) -> (tempfile::TempDir, AppClient) {
         engine_tools: false,
         gateway: Some(Arc::clone(&gateway)),
         connections: None,
+        schedules: None,
     })
     .await
     .unwrap();
