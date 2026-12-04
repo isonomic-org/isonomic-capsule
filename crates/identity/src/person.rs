@@ -227,7 +227,20 @@ impl Person {
     ) -> Result<(Log, [u8; SEED_BYTES]), IdentityError> {
         let mut known = self.known.lock().unwrap_or_else(|p| p.into_inner());
         let backend = self.backend()?;
-        let generation = self.generation() + 1;
+        // The first generation past this one with no kept seed: an attempt
+        // that failed after storing its seed, or an ID set aside after a
+        // restore, holds labels the key store will not overwrite.
+        let mut generation = self.generation() + 1;
+        while backend
+            .secrets
+            .get(&self.label_at(generation, "recovery-seed"))
+            .map_err(IdentityError::KeyStore)?
+            .is_some()
+        {
+            generation = generation
+                .checked_add(1)
+                .ok_or_else(|| IdentityError::KeyStore("no key generation is left".into()))?;
+        }
         let label = |what: &str| self.label_at(generation, what);
         // The new seed is kept before anything commits to it.
         let fresh = new_seed().map_err(|_| IdentityError::KeyStore("no random bytes".into()))?;

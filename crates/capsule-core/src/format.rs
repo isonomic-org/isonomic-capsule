@@ -191,8 +191,15 @@ fn write(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    // Synced before the rename: the marker is rewritten on every open, and a
+    // power cut must not leave an empty one that refuses the Capsule.
     let part = path.with_extension("json.part");
-    std::fs::write(&part, text)?;
+    {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&part)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+    }
     std::fs::rename(&part, path)
 }
 
