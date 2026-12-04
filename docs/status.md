@@ -14,6 +14,11 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-12-04 · Tests on the new chat preset
+
+- **The chat preset at the harness pin (version 8) offers display widgets** whenever the model calls tools, so a local chat session's request now carries tools even with `engine_tools` off. The inference testkit's fake model server answers any request with tools by calling tools, so the plain-reply tests (`gateway_turn`, `session_model`, `crash_recovery`, `older_capsule`, `title_yields`) ran each turn to its steps budget. Their model is now wrapped as one that calls no tools (`PlainReplies` in the agents test support); the engine itself is unchanged.
+- **The supervisor tests write their stand-in programs from a child process.** Written from the test process, a file open for writing while another test forks made an exec of it fail now and then with "text file busy".
+
 ## 2026-11-29 · Linked folders, grants and the permissions calls (#88)
 
 - **The `permissions` interface is served** (`identity::permissions`): `grant`, `list` and `revoke` for the window, `list` for an app's own. A linked folder is a folder resource the person owns plus signed grants to the app (read; write marked "ask first"); web access is two grants; other kits are a switch (not asked, on, off). `permissions.request` is refused for everyone until a token for it can be minted (SDK open points).
@@ -111,28 +116,6 @@ Newest first. This file is the engine's status from now on. The history of each 
   - the same approval succeeds;
   - Chat's data calls pass the check;
   - a new app's approval is refused with the plain message.
-
-## 2026-11-16 · Registry: a damaged registry gives back what it still can
-
-- **Before the engine starts on a new registry,** what can still be read from the set-aside copy is copied into it (`registry::salvage`). Order:
-  - the chats (`sessions` and their `session_events`);
-  - the list of stored files (`blobs`);
-  - the approvals (`grants` and `tokens`) and the ID's records;
-  - indexes, which are made anew last, so a damaged index costs nothing.
-  `services` is not copied: it is rebuilt at start.
-- **The set-aside copy is never opened.** The work runs on a throwaway duplicate with its `-wal`, so the latest writes are read too, and the duplicate is removed afterwards.
-- **Row by row, by key,** because a damaged page then costs only its own rows:
-  - tables with rowids are read one rowid at a time;
-  - a chat's events are read one sequence number at a time;
-  - a row that fails to read is counted as lost, and a row that is not there was deleted;
-  - probes are bounded, so a table whose root is damaged cannot hold up the start.
-- **The start message says what came back,** for example "297 chats recovered, 3 could not be read. Approved apps keep their approvals." If nothing in the file could be read, it says so, and that apps must be approved again. In every case it says that data and files are kept, and that what was not recovered stays in the set-aside copy.
-- **Checked, on a registry built with the engine's own table definitions:**
-  - a damaged header gives back nothing, and says so;
-  - one damaged page of the chats table costs only that page's chats, while every approval, every stored file and every recovered chat's history comes back;
-  - a damaged page inside one chat's history: that chat comes back with the events on both sides of the page and is reported as missing part of its history, and every other chat is whole;
-  - a damaged index costs nothing;
-  - in each case the set-aside copy is unchanged byte for byte, no working copy is left, and the new registry passes the check.
 
 ## 2026-11-16 · Engine core and broker: a damaged registry is set aside; the socket under hostile input
 

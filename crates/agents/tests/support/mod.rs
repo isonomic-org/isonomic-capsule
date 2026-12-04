@@ -13,12 +13,39 @@ use agents::{deps::EngineLocale, EngineScopes, GatewayModel, Parts, SqliteSessio
 use broker::{Apps, Blobs, Events, Services, Sql, StackSystem, TokenKey};
 use capsule_core::{CapsulePaths, FixedHardware, Profile, RamDenial, RamGate, SystemClock};
 use gateway::Gateway;
+use harness_core::future::BoxStream;
+use harness_core::ErrorInfo;
+use harness_host::{CancelToken, ModelCaps, ModelClient};
+use harness_log::{ModelEvent, ModelRequest};
 use isonomic_client::{unix_connector, AppClient, Client, Options};
 use isonomic_inference_testkit::write_script;
 use isonomic_model_library::Manifest;
 use isonomic_proto::manifest::AgentsAccess;
 use isonomic_proto::Capabilities;
 use registry::GrantStore;
+
+/// A model that is told it calls no tools, so a session offers it none:
+/// not the display or ask widgets the chat preset adds whenever the model
+/// can call tools. The fake model server answers any request that offers
+/// tools with tool calls, so a plain reply needs a request without them.
+pub struct PlainReplies<M>(pub M);
+
+impl<M: ModelClient> ModelClient for PlainReplies<M> {
+    fn caps(&self, model: &str) -> ModelCaps {
+        ModelCaps {
+            tools: false,
+            ..self.0.caps(model)
+        }
+    }
+
+    fn stream(
+        &self,
+        req: ModelRequest,
+        cancel: CancelToken,
+    ) -> BoxStream<'static, Result<ModelEvent, ErrorInfo>> {
+        self.0.stream(req, cancel)
+    }
+}
 
 pub struct Open;
 impl RamGate for Open {
@@ -86,10 +113,10 @@ pub async fn shell_with(root: &Path, port: u16, title_quiet: Option<Duration>) -
     let host = agents::start(Parts {
         store: Arc::new(SqliteSessionStore::open(&paths.registry_db()).unwrap()),
         scopes: Arc::new(EngineScopes::new(Arc::clone(&apps), Arc::new(SystemClock))),
-        model: Arc::new(match title_quiet {
+        model: Arc::new(PlainReplies(match title_quiet {
             Some(quiet) => GatewayModel::new(Arc::clone(&gateway)).with_title_quiet(quiet),
             None => GatewayModel::new(Arc::clone(&gateway)),
-        }),
+        })),
         locale: EngineLocale {
             zone: "UTC".into(),
             offset_minutes: 0,
