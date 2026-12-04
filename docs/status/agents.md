@@ -12,7 +12,7 @@ Newest first. The host for agent sessions (`crates/agents`), over the harness ho
   - The three agent tools.
 - **`Parts.schedules`** turns it on. `start` offers the tools, seals open turns, then spawns the scheduler. The engine binary keeps the book in `registry_db`, read in the locale's zone.
 - **Each run:**
-  1. It is claimed in one transaction: the schedule moves on and the run is written `started`.
+  1. It is claimed in one transaction: the schedule moves on and the run is written `started`. The claim holds only if the schedule is still active and still due at the time it was read, so a cancel that lands between reading and claiming wins and no run is made.
   2. A session is created with the schedule's preset, model and title.
   3. The prompt is sent, and the run is `sent`.
   4. If any step fails, the run is `failed`, with a sentence that says why.

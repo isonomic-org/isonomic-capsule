@@ -215,12 +215,16 @@ impl Schedules {
                     outcome: Outcome::Started,
                     error: None,
                 };
-                self.store.claim(&s, &run).map(|()| run)
+                self.store
+                    .claim(&s, due_at, &run)
+                    .map(|claimed| claimed.then_some(run))
             });
             // One schedule the store fails on stays due and is tried
-            // again; the runs already claimed still go out.
+            // again; the runs already claimed still go out. One cancelled
+            // (or moved on) since it was read is left as it is.
             let run = match claim {
-                Ok(run) => run,
+                Ok(Some(run)) => run,
+                Ok(None) => continue,
                 Err(e) => {
                     capsule_core::log::line(&format!("schedules: could not claim {}: {e}", s.id));
                     continue;

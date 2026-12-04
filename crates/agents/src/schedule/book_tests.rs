@@ -191,3 +191,77 @@ fn a_long_prompt_gets_a_short_title() {
     );
     assert_eq!(default_title("\n  Hello there \nmore"), "Hello there");
 }
+
+#[test]
+fn a_cancel_between_reading_and_claiming_wins() {
+    let (book, clock) = book("2026-12-04 08:00");
+    let s = book
+        .create(&chat(), new(When::Cron("@hourly".into())))
+        .unwrap();
+    clock.advance(60 * 60_000);
+    // The scheduler reads the schedule as due ...
+    let due = book.store.due(book.now()).unwrap();
+    assert_eq!(due.len(), 1);
+    let mut moved = due[0].clone();
+    let due_at = moved.next_at.unwrap();
+    moved.next_at = Some(due_at + 60 * 60_000);
+    let run = Run {
+        schedule: s.id.clone(),
+        n: 1,
+        due_at,
+        started_at: book.now(),
+        session: None,
+        outcome: Outcome::Started,
+        error: None,
+    };
+    // ... the person cancels it ...
+    book.cancel(None, &s.id).unwrap();
+    // ... and the claim that follows changes nothing.
+    assert!(!book.store.claim(&moved, due_at, &run).unwrap());
+    let s = book.get(None, &s.id).unwrap();
+    assert_eq!((s.state, s.next_at), (State::Cancelled, None));
+    assert!(book.runs(None, &s.id).unwrap().is_empty());
+}
+
+#[test]
+fn a_claim_of_a_schedule_already_moved_on_changes_nothing() {
+    let (book, clock) = book("2026-12-04 08:00");
+    let s = book
+        .create(&chat(), new(When::Cron("@hourly".into())))
+        .unwrap();
+    clock.advance(60 * 60_000);
+    let stale = book.store.due(book.now()).unwrap().remove(0);
+    let due_at = stale.next_at.unwrap();
+    assert_eq!(book.claim_due().unwrap().len(), 1);
+    let run = Run {
+        schedule: s.id.clone(),
+        n: 2,
+        due_at,
+        started_at: book.now(),
+        session: None,
+        outcome: Outcome::Started,
+        error: None,
+    };
+    assert!(!book.store.claim(&stale, due_at, &run).unwrap());
+    assert_eq!(book.runs(None, &s.id).unwrap().len(), 1, "claimed once");
+}
+
+#[test]
+fn a_cancelled_schedule_is_never_claimed() {
+    let (book, clock) = book("2026-12-04 08:00");
+    let one_off = book
+        .create(&chat(), new(When::At(at("2026-12-04 09:00"))))
+        .unwrap();
+    let rule = book
+        .create(&chat(), new(When::Cron("*/5 * * * *".into())))
+        .unwrap();
+    book.cancel(None, &one_off.id).unwrap();
+    book.cancel(None, &rule.id).unwrap();
+    for _ in 0..3 {
+        clock.advance(60 * 60_000);
+        assert!(book.claim_due().unwrap().is_empty());
+    }
+    assert!(book.runs(None, &one_off.id).unwrap().is_empty());
+    assert!(book.runs(None, &rule.id).unwrap().is_empty());
+    assert_eq!(book.next_due().unwrap(), None);
+}

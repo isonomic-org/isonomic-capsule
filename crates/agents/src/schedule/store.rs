@@ -197,13 +197,27 @@ impl ScheduleStore {
     }
 
     /// Claim a run: the schedule moved on and the run begun, in one
-    /// transaction, so a run is never claimed twice.
-    pub fn claim(&self, s: &Schedule, run: &Run) -> Result<(), ScheduleError> {
+    /// transaction, so a run is never claimed twice. The schedule moves on
+    /// only if it is still active and still due at `due_at`, as
+    /// [`ScheduleStore::due`] read it; otherwise (it was cancelled or moved
+    /// on meanwhile) nothing is written and the claim is `false`.
+    pub fn claim(&self, s: &Schedule, due_at: Millis, run: &Run) -> Result<bool, ScheduleError> {
         let mut conn = self.lock();
         let tx = conn.transaction().map_err(store)?;
-        write_schedule(&tx, s)?;
+        let body = serde_json::to_string(s).map_err(store)?;
+        let moved = tx
+            .execute(
+                "UPDATE schedules SET state = ?2, next_at = ?3, body = ?4
+                 WHERE id = ?1 AND state = 'active' AND next_at = ?5",
+                params![s.id, state(s.state), s.next_at, body, due_at],
+            )
+            .map_err(store)?;
+        if moved == 0 {
+            return Ok(false);
+        }
         write_run(&tx, run)?;
-        tx.commit().map_err(store)
+        tx.commit().map_err(store)?;
+        Ok(true)
     }
 
     pub fn put_run(&self, run: &Run) -> Result<(), ScheduleError> {
