@@ -14,12 +14,18 @@ use std::time::Duration;
 use connections::{Connections, MemoryVault, NewConnection, Options, Server, State, Vault};
 
 async fn until(connections: &Connections, id: &str, state: State) {
+    // Woken by the list's own changes, not by a timer: subscribed before
+    // the first look, so no change is missed. The timeout only bounds a
+    // failing test.
+    let mut changes = connections.subscribe();
     let wait = async {
         loop {
             if connections.get(id).map(|c| c.state) == Some(state) {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            if let Err(tokio::sync::broadcast::error::RecvError::Closed) = changes.recv().await {
+                panic!("the list stopped sending changes");
+            }
         }
     };
     tokio::time::timeout(Duration::from_secs(10), wait)

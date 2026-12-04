@@ -334,9 +334,6 @@ async fn bind_is_user_only_replaces_a_stale_socket_and_refuses_a_live_one() {
     drop(live);
 }
 
-/// Write a stand-in program from a short-lived child: a file this process
-/// held open for writing can fail to run with "text file busy" when another
-/// test thread forks meanwhile and inherits the descriptor.
 /// Stand-in service plus a fake protocol server for its readiness probe.
 async fn stand_in(dir: &Path) -> supervisor::ServiceConfig {
     let bin = dir.join("fake-service");

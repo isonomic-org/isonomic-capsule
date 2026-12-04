@@ -373,18 +373,21 @@ impl Connections {
         Ok(browser)
     }
 
-    /// Keep a finished sign-in's grant. Run on a blocking thread: the
-    /// vault write happens under the list's lock, and only while the
-    /// connection is still there, so a sign-in that finishes after
-    /// `remove` cannot put its credential back for a connection that no
-    /// longer exists.
+    /// Keep a finished sign-in's grant. Run on a blocking thread, with no
+    /// lock held across the vault write. The connection is looked up after
+    /// the write: if `remove` took it meanwhile, the grant is deleted again,
+    /// so a sign-in that finishes after a remove keeps no credential.
+    /// `remove` drops the connection from the list before it clears the
+    /// vault, so either it or this check sees the write.
     fn keep_sign_in(&self, id: &str, grant: &oauth::Grant) -> Result<(), String> {
         let bytes = serde_json::to_vec(grant).map_err(|e| e.to_string())?;
-        let live = lock(&self.live);
-        if !live.iter().any(|l| l.record.id == id) {
-            return Err(format!("There is no connection {id}."));
+        let name = vault::sign_in_name(id);
+        self.vault.set(&name, &bytes)?;
+        if lock(&self.live).iter().any(|l| l.record.id == id) {
+            return Ok(());
         }
-        self.vault.set(&vault::sign_in_name(id), &bytes)
+        let _ = self.vault.delete(&name);
+        Err(format!("There is no connection {id}."))
     }
 
     fn mint(&self) -> String {

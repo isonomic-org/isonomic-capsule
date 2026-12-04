@@ -18,6 +18,11 @@ pub const SIGN_IN_WAIT: Duration = Duration::from_secs(600);
 /// How long one connection to the page may take to send its request.
 const READ_WAIT: Duration = Duration::from_secs(5);
 
+/// How many connections to the page are read at once. Past this, a new
+/// one is closed at once: a local process opening sockets without end
+/// cannot hold the engine's descriptors.
+const MAX_READING: usize = 16;
+
 pub struct Loopback {
     listener: TcpListener,
     port: u16,
@@ -58,6 +63,9 @@ impl Loopback {
                 let (mut stream, buf, n) = tokio::select! {
                     accepted = self.listener.accept() => {
                         let (mut stream, _) = accepted.map_err(|e| e.to_string())?;
+                        if reading.len() >= MAX_READING {
+                            continue;
+                        }
                         reading.spawn(async move {
                             let mut buf = vec![0u8; 8192];
                             match tokio::time::timeout(READ_WAIT, stream.read(&mut buf)).await {
@@ -134,7 +142,8 @@ mod tests {
             .await
             .unwrap();
         let request = format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
-        stream.write_all(request.as_bytes()).await.unwrap();
+        // A page that closed the connection unread may refuse the write.
+        let _ = stream.write_all(request.as_bytes()).await;
         let mut reply = String::new();
         let _ = stream.read_to_string(&mut reply).await;
         reply
@@ -161,6 +170,36 @@ mod tests {
         visit(port, "/callback?%zz").await;
         let done = visit(port, "/callback?state=s1&code=good").await;
         assert!(done.contains("signed in"), "{done}");
+        assert_eq!(waiting.await.unwrap(), Ok("good".to_string()));
+    }
+
+    #[tokio::test]
+    async fn silent_clients_past_the_limit_are_closed_and_the_page_stays() {
+        let page = Loopback::bind().await.unwrap();
+        let port = page.port;
+        let waiting = tokio::spawn(page.code("s1"));
+
+        let mut silent = Vec::new();
+        for _ in 0..MAX_READING {
+            silent.push(
+                tokio::net::TcpStream::connect(("127.0.0.1", port))
+                    .await
+                    .unwrap(),
+            );
+        }
+        // Accepted in order, so this one finds every reader busy.
+        assert_eq!(visit(port, "/callback?state=s1&code=early").await, "");
+
+        // Once they hang up their readers finish, and the return gets in.
+        drop(silent);
+        loop {
+            let reply = visit(port, "/callback?state=s1&code=good").await;
+            if reply.contains("signed in") {
+                break;
+            }
+            assert_eq!(reply, "", "only a closed connection while readers drain");
+            tokio::task::yield_now().await;
+        }
         assert_eq!(waiting.await.unwrap(), Ok("good".to_string()));
     }
 }

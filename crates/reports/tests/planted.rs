@@ -25,9 +25,6 @@ const PROMPT: &str = "Plan one day in Lisbon for my sister";
 const VALUE: &str = "Lisbon with my sister";
 const TOKEN: &str = "iso_tok_7f3a9c21b04e5d6f8a1b2c3d4e5f6a7b";
 
-/// Write a stand-in program from a short-lived child: a file this process
-/// held open for writing can fail to run with "text file busy" when another
-/// test thread forks meanwhile and inherits the descriptor.
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
     test_support::write_executable(&path, body);

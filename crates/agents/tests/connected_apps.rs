@@ -66,9 +66,6 @@ async fn until(stream: &mut isonomic_client::SessionStream, wanted: &str) -> Vec
     }
 }
 
-/// Write a stand-in program from a short-lived child: a file this process
-/// held open for writing can fail to run with "text file busy" when another
-/// test thread forks meanwhile and inherits the descriptor.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
     let dir = tempfile::tempdir().unwrap();
