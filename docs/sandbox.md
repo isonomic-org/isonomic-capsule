@@ -21,7 +21,7 @@ A `Policy` holds:
 
 `Command` is an absolute program, its arguments, and a working directory that must sit inside a write path. `Policy::resolve` canonicalises every path first, so a symlink cannot widen the policy and every backend sees the same paths. Read paths missing on this machine are dropped. A missing write path is an error.
 
-`Sandboxed` is the running command. It leads its own process group; `kill` signals the whole group, and dropping the handle kills it too. `output(cap, deadline)` keeps at most `cap` bytes of stdout and of stderr. When the command exits, `output` and `wait` kill what is left of its group, so a background process cannot hold the pipes open until the deadline. Neither signals that group id again after that. When the deadline passes, `output` kills the group.
+`Sandboxed` is the running command. It leads its own process group; `kill` signals the whole group, and dropping the handle kills it too. `output(cap, deadline)` (or `output_until(cap, future)`, whose deadline is any future) keeps at most `cap` bytes of stdout and of stderr. When the command exits, `output` and `wait` kill what is left of its group, so a background process cannot hold the pipes open until the deadline. Neither signals that group id again after that. When the deadline passes, `output` kills the group.
 
 **Fail closed.** A backend that cannot enforce the file and network rules refuses to spawn (`SandboxError::Unavailable`). Nothing runs unsandboxed because a kernel feature is missing.
 
@@ -43,7 +43,7 @@ The engine probes the kernel once, at start (`LinuxSandbox::probe`). Without Lan
 
 A mount namespace is not used: Landlock already decides every path, and a private mount table would need setup that runs as root inside the namespace.
 
-Tests (`crates/sandbox/tests/linux.rs`) run the test binary itself as the command, which acts and prints its result. They need no installed tool and no outside network: the network checks connect to a listener the test opens on loopback. Each check runs with and without namespaces.
+Tests (`crates/sandbox/tests/linux.rs`) run the test binary itself as the command, which acts and prints its result. They need no installed tool and no outside network: the network checks connect to a listener the test opens on loopback. No check waits on a timer: the deadline test's deadline is a FIFO the command writes once its output has been read. Each check runs with and without namespaces.
 
 ## Mac: Seatbelt
 
@@ -61,7 +61,7 @@ The launcher is deprecated but present on every Mac. If a future release removes
 
 ## Windows: not yet
 
-`windows::WindowsSandbox` refuses every spawn. The TODOs in `src/windows.rs` give the design:
+`windows::WindowsSandbox` refuses every spawn, and `sandbox::platform()` reports no backend on Windows, so the engine offers no `run_command` there. The TODOs in `src/windows.rs` give the design:
 
 - an AppContainer profile per workspace, its SID granted the policy's paths;
 - no capabilities with the network off, `internetClient` with it on;
@@ -82,5 +82,6 @@ The launcher is deprecated but present on every Mac. If a future release removes
 ## Known limits
 
 - With the network on, a command can connect to the engine's Unix sockets. Every call on them needs a token, which the command is not given.
+- Below Landlock ABI 6 there is no signal scope, and no PID namespace is used, so a command can signal any process of the same user, the engine included.
 - A command that leaves its process group (`setsid`) escapes `kill`. A PID namespace or a cgroup would close this; neither is used yet.
 - No address-space limit by default: some runtimes reserve far more address space than they use.

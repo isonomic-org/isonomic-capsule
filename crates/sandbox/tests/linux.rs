@@ -10,11 +10,11 @@
 mod support;
 
 use std::os::unix::process::ExitStatusExt;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use sandbox::linux::LinuxSandbox;
 use sandbox::{Limits, Network, Sandbox};
-use support::{path, result, run, run_for, Layout, PROBE};
+use support::{path, result, run, run_for, signal_fifo, Layout, PROBE};
 
 /// Not a test: the command's side of every test below.
 #[test]
@@ -166,12 +166,12 @@ async fn output_ends_when_the_command_does_even_if_it_left_a_child() {
     for sandbox in backends() {
         let layout = Layout::new();
         let policy = layout.policy(Network::Off, "background");
-        let started = Instant::now();
-        let output = run_for(&sandbox, &layout, &policy, 4096, Duration::from_secs(60)).await;
+        // The deadline only stops a broken build from hanging; a passing
+        // run never reaches it.
+        let output = run_for(&sandbox, &layout, &policy, 4096, Duration::from_secs(120)).await;
         assert!(!output.timed_out, "{output:?}");
         assert!(output.status.unwrap().success(), "{output:?}");
         assert_eq!(result(&output), Ok(()));
-        assert!(started.elapsed() < Duration::from_secs(30));
     }
 }
 
@@ -179,9 +179,11 @@ async fn output_ends_when_the_command_does_even_if_it_left_a_child() {
 async fn the_deadline_kills_the_command_and_keeps_what_it_printed() {
     for sandbox in backends() {
         let layout = Layout::new();
-        let policy = layout.policy(Network::Off, "spew");
-        let deadline = Duration::from_secs(5);
-        let output = run_for(&sandbox, &layout, &policy, 1024, deadline).await;
+        let fifo = layout.work.join("printed");
+        let deadline = signal_fifo(&fifo);
+        let policy = layout.policy(Network::Off, &format!("spew:{}", path(&fifo)));
+        let child = sandbox.spawn(&layout.command("probe"), &policy).unwrap();
+        let output = child.output_until(1024, deadline).await.unwrap();
         assert!(output.timed_out, "{output:?}");
         assert_eq!(output.status, None);
         assert_eq!(output.stdout.len(), 1024);

@@ -66,11 +66,9 @@ pub fn platform() -> Result<Box<dyn Sandbox>, SandboxError> {
     {
         Ok(Box::new(macos::MacSandbox::new()))
     }
-    #[cfg(windows)]
-    {
-        Ok(Box::new(windows::WindowsSandbox))
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    // Windows has only the stub that refuses every spawn, so it has no
+    // backend to offer: sessions there get no way to run anything.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         Err(SandboxError::Unavailable("no sandbox for this OS".into()))
     }

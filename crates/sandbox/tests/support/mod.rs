@@ -80,11 +80,19 @@ pub fn act(action: &str) {
             .env(PROBE, "hold")
             .spawn()
             .map(drop),
+        // Print more than a pipe holds, so the write returns only once the
+        // engine has read part of it; then say so through the FIFO `rest`
+        // and wait to be killed.
         "spew" => {
             use std::io::Write;
             let mut out = std::io::stdout();
-            out.write_all(&vec![b'x'; 1 << 16]).unwrap();
+            out.write_all(&vec![b'x'; 1 << 18]).unwrap();
             out.flush().unwrap();
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(rest)
+                .and_then(|mut fifo| fifo.write_all(b"!"))
+                .unwrap();
             loop {
                 std::thread::park();
             }
@@ -169,6 +177,24 @@ pub async fn run_for(
 ) -> Output {
     let child = sandbox.spawn(&layout.command("probe"), policy).unwrap();
     child.output(cap, deadline).await.unwrap()
+}
+
+/// A FIFO at `at`, and a future that completes once something writes
+/// to it: a deadline the command itself sets off, with no timer.
+pub fn signal_fifo(at: &Path) -> impl std::future::Future<Output = ()> {
+    let name = std::ffi::CString::new(path(at)).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    // Opened for reading and writing, so it never reads end-of-file before
+    // the command opens it.
+    let mut fifo = tokio::net::unix::pipe::OpenOptions::new()
+        .read_write(true)
+        .open_receiver(at)
+        .unwrap();
+    async move {
+        use tokio::io::AsyncReadExt;
+        let mut byte = [0u8; 1];
+        fifo.read_exact(&mut byte).await.unwrap();
+    }
 }
 
 /// The probe's result line: `Ok(())` or the errno.

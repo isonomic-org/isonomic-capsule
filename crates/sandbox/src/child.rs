@@ -4,6 +4,7 @@
 //! A running sandboxed command: its group, its pipes, and a bounded read of
 //! what it printed.
 
+use std::future::Future;
 use std::io;
 use std::process::ExitStatus;
 use std::time::Duration;
@@ -76,20 +77,34 @@ impl Sandboxed {
     /// the command ends or `deadline` passes. Either way its whole group is
     /// killed: when the command ends, so anything it left running cannot
     /// hold the pipes open; at the deadline, with the command.
-    pub async fn output(mut self, cap: usize, deadline: Duration) -> io::Result<Output> {
+    pub async fn output(self, cap: usize, deadline: Duration) -> io::Result<Output> {
+        self.output_until(cap, tokio::time::sleep(deadline)).await
+    }
+
+    /// [`Sandboxed::output`], with the deadline as a future: the command
+    /// times out when `deadline` completes.
+    pub async fn output_until(
+        mut self,
+        cap: usize,
+        deadline: impl Future<Output = ()>,
+    ) -> io::Result<Output> {
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let mut out_pipe = self.child.stdout.take();
         let mut err_pipe = self.child.stderr.take();
         let (mut out_cut, mut err_cut) = (false, false);
+        let mut reaped = false;
         let group = self.group;
         let child = &mut self.child;
         let run = async {
             let ended = async {
                 let status = child.wait().await;
-                #[cfg(unix)]
-                if let Some(group) = group {
-                    crate::unix::kill_group(group);
+                if status.is_ok() {
+                    reaped = true;
+                    #[cfg(unix)]
+                    if let Some(group) = group {
+                        crate::unix::kill_group(group);
+                    }
                 }
                 #[cfg(not(unix))]
                 let _ = group;
@@ -104,9 +119,18 @@ impl Sandboxed {
             b?;
             status
         };
-        let (status, timed_out) = match tokio::time::timeout(deadline, run).await {
-            Ok(status) => (Some(status?), false),
-            Err(_) => (None, true),
+        let finished = tokio::select! {
+            status = run => Some(status),
+            () = deadline => None,
+        };
+        // Once the command is reaped its group was ended above; that id is
+        // never signalled again, here or on drop.
+        if reaped {
+            self.group = None;
+        }
+        let (status, timed_out) = match finished {
+            Some(status) => (Some(status?), false),
+            None => (None, true),
         };
         if timed_out {
             self.kill()?;
