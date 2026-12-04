@@ -15,7 +15,7 @@ use crate::spawn::resolve_args;
 
 fn write_script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
-    crate::test_exec::write_executable(&path, body.as_bytes());
+    test_support::write_executable(&path, body.as_bytes());
     path
 }
 
@@ -370,7 +370,7 @@ fn stand_in_service() {
 
 fn stand_in(dir: &std::path::Path, name: &str) -> PathBuf {
     let path = dir.join(name);
-    crate::test_exec::copy_executable(&std::env::current_exe().unwrap(), &path);
+    test_support::copy_executable(&std::env::current_exe().unwrap(), &path);
     path
 }
 

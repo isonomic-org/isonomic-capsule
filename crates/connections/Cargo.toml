@@ -23,6 +23,5 @@ tokio.workspace = true
 security-framework.workspace = true
 
 [dev-dependencies]
+test-support.workspace = true
 tempfile.workspace = true
-# The paused clock, for the sign-in page's waits.
-tokio = { workspace = true, features = ["test-util"] }

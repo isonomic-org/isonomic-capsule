@@ -22,7 +22,7 @@ fn recorder(dir: &Path, name: &str) -> PathBuf {
         dir.display()
     );
     let path = dir.join(name);
-    crate::test_exec::write_executable(&path, body.as_bytes());
+    test_support::write_executable(&path, body.as_bytes());
     path
 }
 
@@ -105,7 +105,7 @@ fn stand_in(dir: &Path, name: &str, fail: bool) -> PathBuf {
         "#!/bin/sh\ntrap 'exit 0' TERM\nwhile :; do sleep 0.05; done\n"
     };
     let path = dir.join(format!("{name}.sh"));
-    crate::test_exec::write_executable(&path, body.as_bytes());
+    test_support::write_executable(&path, body.as_bytes());
     path
 }
 

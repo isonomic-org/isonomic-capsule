@@ -89,6 +89,24 @@ pub struct Connections {
     live: Mutex<Vec<Live>>,
     events: broadcast::Sender<Connection>,
     next: AtomicU64,
+    /// How many sign-ins are still finishing in the background.
+    sign_ins: tokio::sync::watch::Sender<usize>,
+}
+
+/// Counts one background sign-in until it is dropped.
+struct SignIn(tokio::sync::watch::Sender<usize>);
+
+impl SignIn {
+    fn start(count: &tokio::sync::watch::Sender<usize>) -> Self {
+        count.send_modify(|n| *n += 1);
+        Self(count.clone())
+    }
+}
+
+impl Drop for SignIn {
+    fn drop(&mut self) {
+        self.0.send_modify(|n| *n -= 1);
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -152,6 +170,7 @@ impl Connections {
             live: Mutex::new(live),
             events,
             next: AtomicU64::new(1),
+            sign_ins: tokio::sync::watch::channel(0).0,
         });
         let ids: Vec<String> = lock(&this.live)
             .iter()
@@ -166,6 +185,12 @@ impl Connections {
     /// Each change to a connection, as it happens.
     pub fn subscribe(&self) -> broadcast::Receiver<Connection> {
         self.events.subscribe()
+    }
+
+    /// Wait until every sign-in started so far has finished, kept or not.
+    pub async fn sign_ins_done(&self) {
+        let mut count = self.sign_ins.subscribe();
+        let _ = count.wait_for(|n| *n == 0).await;
     }
 
     pub fn list(&self) -> Vec<Connection> {
@@ -323,29 +348,43 @@ impl Connections {
         let browser = pending.url()?;
         let this = Arc::clone(self);
         let id = id.to_string();
+        let counted = SignIn::start(&self.sign_ins);
         tokio::spawn(async move {
+            let _counted = counted;
             let done = match page.code(&pending.state).await {
                 Ok(code) => pending.finish(&this.options.client, &code).await,
                 Err(e) => Err(e),
             };
-            let kept = done.and_then(|grant| {
-                let bytes = serde_json::to_vec(&grant).map_err(|e| e.to_string())?;
-                // Kept under the list's lock, and only while the connection
-                // is still there: a sign-in that finishes after `remove`
-                // must not put its credential back for a connection that
-                // no longer exists.
-                let live = lock(&this.live);
-                if !live.iter().any(|l| l.record.id == id) {
-                    return Err(format!("There is no connection {id}."));
+            let kept = match done {
+                Ok(grant) => {
+                    let keeper = Arc::clone(&this);
+                    let id = id.clone();
+                    tokio::task::spawn_blocking(move || keeper.keep_sign_in(&id, &grant))
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()))
                 }
-                this.vault.set(&vault::sign_in_name(&id), &bytes)
-            });
+                Err(e) => Err(e),
+            };
             match kept {
                 Ok(()) => this.connect(id),
                 Err(e) => this.set_state(&id, State::Failed, Some(e), None),
             }
         });
         Ok(browser)
+    }
+
+    /// Keep a finished sign-in's grant. Run on a blocking thread: the
+    /// vault write happens under the list's lock, and only while the
+    /// connection is still there, so a sign-in that finishes after
+    /// `remove` cannot put its credential back for a connection that no
+    /// longer exists.
+    fn keep_sign_in(&self, id: &str, grant: &oauth::Grant) -> Result<(), String> {
+        let bytes = serde_json::to_vec(grant).map_err(|e| e.to_string())?;
+        let live = lock(&self.live);
+        if !live.iter().any(|l| l.record.id == id) {
+            return Err(format!("There is no connection {id}."));
+        }
+        self.vault.set(&vault::sign_in_name(id), &bytes)
     }
 
     fn mint(&self) -> String {

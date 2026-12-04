@@ -20,6 +20,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **A recovery restore can be retried** after one that failed having stored its seed: it takes the next key generation with no kept seed. A fork kept before a restart is no longer overwritten by the next one.
 - **Connections:** a tool server's or sign-in server's answer is refused as soon as it passes the cap, not after it is all read. Only the return carrying the sign-in's own `state` can end a sign-in, and a silent client no longer holds the page. A sign-in finishing after its connection was removed no longer keeps its credential. Tested.
 - **Flaky tests:** stand-in programs are written by a child process, so a fork elsewhere cannot make them "text file busy". The connected-apps test waits for the first turn's title before scripting the next turn.
+- **Review fixes:** the sign-in page reads each connection on its own, so a silent client never holds it, and its test runs on the real clock with no wait to pass. A sign-in's credential is written on a blocking thread, still under the list's lock. `Connections::sign_ins_done` waits for background sign-ins, so the remove-then-sign-in test needs no sleeps. `write_executable` lives in the new `test-support` crate.
 - **Open, ported supervisor (needs approval):** a failed spawn leaves a service at Starting; the log pump stops at the first line that is not UTF-8.
 
 ## 2026-11-27 · Connected apps in chat sessions

@@ -12,6 +12,7 @@ members = [
     "crates/identity",
     "crates/reports",
     "crates/connections",
+    "crates/test-support",
     "xtask",
     "bin/isonomic-capsule",
 ]
@@ -34,6 +35,7 @@ gateway = { path = "crates/gateway" }
 identity = { path = "crates/identity" }
 reports = { path = "crates/reports" }
 connections = { path = "crates/connections" }
+test-support = { path = "crates/test-support" }
 bytes = "1"
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }

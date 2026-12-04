@@ -174,7 +174,6 @@ async fn a_sign_in_that_finishes_after_a_remove_keeps_no_credential() {
     let list = Connections::open(dir.path(), vault.clone(), Options::default()).unwrap();
     let added = list.add(remote(server.url(), None)).unwrap();
     until(&list, &added.id, State::NeedsSignIn).await;
-    let held = Arc::strong_count(&list);
 
     let page = list.sign_in(&added.id).await.unwrap();
     let page = reqwest::Url::parse(&page).unwrap();
@@ -189,15 +188,8 @@ async fn a_sign_in_that_finishes_after_a_remove_keeps_no_credential() {
         query["redirect_uri"], query["state"]
     );
     reqwest::get(&back).await.unwrap().text().await.unwrap();
-    // The sign-in's task holds the list until it is done.
-    let done = async {
-        while Arc::strong_count(&list) > held {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(10), done)
-        .await
-        .expect("the sign-in never finished");
+    // The sign-in is counted until its outcome is settled.
+    list.sign_ins_done().await;
     let kept = vault.get(&format!("{}:sign-in", added.id)).unwrap();
     assert!(kept.is_none(), "a removed connection kept its sign-in");
     assert!(list.get(&added.id).is_none());

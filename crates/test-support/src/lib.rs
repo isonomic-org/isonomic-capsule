@@ -1,12 +1,13 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Stand-in programs for the tests, written by a short-lived child process.
+//! Helpers the engine's tests share.
 //!
-//! A file written here and run at once can fail with "text file busy": while
-//! this process holds the file open for writing, a fork on another test
-//! thread inherits that descriptor until it execs, and the kernel refuses to
-//! run a file someone may still be writing. Writing from a child keeps the
+//! Stand-in programs are written by a short-lived child process. A file
+//! written here and run at once can fail with "text file busy": while this
+//! process holds the file open for writing, a fork on another test thread
+//! inherits that descriptor until it execs, and the kernel refuses to run a
+//! file someone may still be writing. Writing from a child keeps the
 //! descriptor out of this process altogether.
 
 use std::io::Write;
@@ -14,7 +15,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// Write `body` to `path` and make it executable.
-pub(crate) fn write_executable(path: &Path, body: &[u8]) {
+pub fn write_executable(path: &Path, body: impl AsRef<[u8]>) {
     let mut child = Command::new("/bin/sh")
         .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
         .arg(path)
@@ -25,13 +26,13 @@ pub(crate) fn write_executable(path: &Path, body: &[u8]) {
         .stdin
         .take()
         .expect("writer stdin")
-        .write_all(body)
+        .write_all(body.as_ref())
         .expect("write the stand-in");
     assert!(child.wait().expect("writer").success(), "write {path:?}");
 }
 
 /// Copy the program at `from` to `to`, executable.
-pub(crate) fn copy_executable(from: &Path, to: &Path) {
+pub fn copy_executable(from: &Path, to: &Path) {
     let status = Command::new("/bin/sh")
         .args(["-c", "cat \"$1\" > \"$2\" && chmod 755 \"$2\"", "sh"])
         .arg(from)

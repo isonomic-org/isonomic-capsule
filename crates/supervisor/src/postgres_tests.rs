@@ -13,7 +13,7 @@ use crate::endpoint::Endpoint;
 
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
-    crate::test_exec::write_executable(&path, body.as_bytes());
+    test_support::write_executable(&path, body.as_bytes());
     path
 }
 

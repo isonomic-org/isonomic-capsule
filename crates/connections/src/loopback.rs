@@ -50,14 +50,27 @@ impl Loopback {
     /// Wait for the browser's return with `state`, and give its code.
     pub async fn code(self, state: &str) -> Result<String, String> {
         let wait = async {
+            // Each connection's request is read on its own, so a client
+            // that connects and says nothing holds only itself, never the
+            // page, and is dropped after `READ_WAIT`.
+            let mut reading = tokio::task::JoinSet::new();
             loop {
-                let (mut stream, _) = self.listener.accept().await.map_err(|e| e.to_string())?;
-                // A client that connects and says nothing must not hold
-                // the page for the rest of the sign-in.
-                let mut buf = vec![0u8; 8192];
-                let n = match tokio::time::timeout(READ_WAIT, stream.read(&mut buf)).await {
-                    Ok(Ok(n)) => n,
-                    _ => continue,
+                let (mut stream, buf, n) = tokio::select! {
+                    accepted = self.listener.accept() => {
+                        let (mut stream, _) = accepted.map_err(|e| e.to_string())?;
+                        reading.spawn(async move {
+                            let mut buf = vec![0u8; 8192];
+                            match tokio::time::timeout(READ_WAIT, stream.read(&mut buf)).await {
+                                Ok(Ok(n)) => Some((stream, buf, n)),
+                                _ => None,
+                            }
+                        });
+                        continue;
+                    }
+                    Some(read) = reading.join_next() => match read {
+                        Ok(Some(read)) => read,
+                        _ => continue,
+                    },
                 };
                 let head = String::from_utf8_lossy(&buf[..n]);
                 let target = head
@@ -127,9 +140,10 @@ mod tests {
         reply
     }
 
-    /// On the paused clock: the silent client's wait passes as soon as
-    /// nothing else can run, and no real time goes by.
-    #[tokio::test(start_paused = true)]
+    /// On the real clock: the page's sockets are real, so a paused clock
+    /// could pass the read wait while a request is still on its way. The
+    /// silent client is never waited on, so no wait has to pass.
+    #[tokio::test]
     async fn only_the_matching_return_ends_the_sign_in() {
         let page = Loopback::bind().await.unwrap();
         let port = page.port;

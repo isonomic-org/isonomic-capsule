@@ -21,8 +21,6 @@ pub mod probe;
 pub mod service;
 mod spawn;
 pub mod stack;
-#[cfg(test)]
-mod test_exec;
 pub mod vector;
 
 use std::time::Duration;
