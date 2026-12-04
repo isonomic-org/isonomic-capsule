@@ -14,6 +14,14 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-12-04 · Local agent sandboxes (off by default)
+
+- **A new crate, `sandbox`:** one `Sandbox` trait and one `Policy` (read paths, write paths, network on or off, a `ChildEnv`, resource limits; `kill` ends the command's process group). A backend that cannot enforce the policy refuses to spawn. Design: [sandbox.md](sandbox.md).
+- **Linux:** Landlock (files, TCP, signal and abstract-socket scopes), seccomp (no sockets with the network off, no namespace, mount, trace, module, BPF or io_uring calls), and user, network and IPC namespaces when the kernel allows them unprivileged. Tested against the real kernel, with and without namespaces.
+- **Mac:** a Seatbelt profile generated from the policy, with paths passed as parameters, run through the system's sandbox launcher. It compiles for `aarch64-apple-darwin` and the profile is unit-tested. It has not run on a Mac yet.
+- **Windows:** a stub that refuses every spawn; the AppContainer and Job Object design is in its TODOs.
+- **`run_command`**, an agent tool behind `ISONOMIC_AGENT_SANDBOX=on`. It declares `ExecutesCode`, so the person approves each run. Each session works in `<capsule>/agents/workspaces/<session>`, with the network off. Off, or without a backend, sessions are offered nothing that runs commands.
+
 ## 2026-11-27 · Connected apps in chat sessions
 
 - **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it. `UI_REF` stays 6e0c4a5.

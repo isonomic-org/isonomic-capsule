@@ -23,6 +23,7 @@ dependencies = [
  "harness-log",
  "harness-preset",
  "harness-toolkit",
+ "harness-tools",
  "identity",
  "isonomic-client",
  "isonomic-conformance",
@@ -33,6 +34,7 @@ dependencies = [
  "libc",
  "registry",
  "rusqlite",
+ "sandbox",
  "serde",
  "serde_json",
  "supervisor",
@@ -1223,6 +1225,7 @@ dependencies = [
  "packaging",
  "registry",
  "reports",
+ "sandbox",
  "serde_json",
  "supervisor",
  "tempfile",
@@ -1989,6 +1992,17 @@ name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+
+[[package]]
+name = "sandbox"
+version = "0.9.0"
+dependencies = [
+ "capsule-core",
+ "libc",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
 
 [[package]]
 name = "schannel"

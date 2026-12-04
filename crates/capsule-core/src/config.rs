@@ -15,6 +15,9 @@ use crate::paths::{CapsulePaths, ENV_CAPSULE_DIR};
 pub const ENV_BUNDLE_DIR: &str = "ISONOMIC_BUNDLE_DIR";
 /// Forces a hardware profile (`low`, `standard`, `high`).
 pub const ENV_PROFILE: &str = "ISONOMIC_PROFILE";
+/// `on` lets agent sessions run commands in the local sandbox
+/// (`docs/sandbox.md`), each after the person approves it. Off unless set.
+pub const ENV_AGENT_SANDBOX: &str = "ISONOMIC_AGENT_SANDBOX";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineConfig {
@@ -28,6 +31,9 @@ pub struct EngineConfig {
     /// The override as given, when it could not be read, so the engine can
     /// say why it probed instead.
     pub profile_override_invalid: Option<String>,
+    /// Offer agent sessions the sandboxed `run_command` tool. Only the exact
+    /// value `on` turns it on.
+    pub agent_sandbox: bool,
 }
 
 impl EngineConfig {
@@ -51,11 +57,13 @@ impl EngineConfig {
         let raw = var(ENV_PROFILE).map(|v| v.to_string_lossy().into_owned());
         let profile_override = raw.as_deref().and_then(Profile::parse);
         let profile_override_invalid = raw.filter(|_| profile_override.is_none());
+        let agent_sandbox = var(ENV_AGENT_SANDBOX).is_some_and(|v| v == "on");
         Ok(Self {
             paths,
             bundle_dir,
             profile_override,
             profile_override_invalid,
+            agent_sandbox,
         })
     }
 
@@ -94,6 +102,24 @@ mod tests {
         assert_eq!(config.paths.root(), std::path::Path::new("/data/capsule"));
         assert_eq!(config.bundle_dir, None);
         assert_eq!(config.profile_override, None);
+        assert!(!config.agent_sandbox);
+    }
+
+    #[test]
+    fn the_agent_sandbox_is_on_only_when_asked() {
+        let resolve = |value: &'static str| {
+            let pairs: &'static [(&str, &str)] = match value {
+                "on" => &[(ENV_CAPSULE_DIR, "/c"), (ENV_AGENT_SANDBOX, "on")],
+                "1" => &[(ENV_CAPSULE_DIR, "/c"), (ENV_AGENT_SANDBOX, "1")],
+                _ => &[(ENV_CAPSULE_DIR, "/c"), (ENV_AGENT_SANDBOX, "")],
+            };
+            EngineConfig::resolve(lookup(pairs), None)
+                .unwrap()
+                .agent_sandbox
+        };
+        assert!(resolve("on"));
+        assert!(!resolve("1"));
+        assert!(!resolve(""));
     }
 
     #[test]

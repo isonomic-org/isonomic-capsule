@@ -34,6 +34,10 @@ pub struct Parts {
     /// preset allows them; `connection_act` goes through the harness's
     /// approval, never run without asking.
     pub connections: Option<Arc<dyn harness_toolkit::services::Connections>>,
+    /// Sandboxed commands (`ISONOMIC_AGENT_SANDBOX=on`): offers
+    /// `run_command`, which the harness asks the person about every time.
+    /// `None` offers no way to run anything.
+    pub commands: Option<crate::AgentCommands>,
 }
 
 fn profile(p: capsule_core::Profile) -> Profile {
@@ -68,6 +72,11 @@ pub async fn start(parts: Parts) -> Result<EngineAgents, harness_host::HostError
     };
     if let Some(service) = parts.connections {
         config.tools.extend(harness_toolkit::connected(service));
+    }
+    if let Some(commands) = parts.commands {
+        config
+            .tools
+            .push(Arc::new(crate::RunCommand::new(commands)));
     }
     config.profile = Some(profile(parts.profile));
     let host = Host::new(deps, config);

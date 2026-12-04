@@ -1,0 +1,189 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The Linux backend against the real kernel, with this binary as the
+//! command (see `support`). Each check runs with namespaces, when the
+//! kernel allows them, and without, as on a kernel that forbids them.
+
+#![cfg(target_os = "linux")]
+
+mod support;
+
+use std::os::unix::process::ExitStatusExt;
+
+use sandbox::linux::LinuxSandbox;
+use sandbox::{Limits, Network, Sandbox};
+use support::{path, result, run, Layout, PROBE};
+
+/// Not a test: the command's side of every test below.
+#[test]
+fn probe() {
+    if let Ok(action) = std::env::var(PROBE) {
+        support::act(&action);
+    }
+}
+
+/// The backend in each form this kernel supports. Empty, with a note, when
+/// Landlock is off: the backend refuses to run anything then.
+fn backends() -> Vec<LinuxSandbox> {
+    match LinuxSandbox::probe() {
+        Ok(full) => {
+            let mut all = vec![full.without_namespaces()];
+            if full.namespaces() {
+                all.push(full);
+            } else {
+                eprintln!("namespaces unavailable here: testing without them only");
+            }
+            all
+        }
+        Err(e) => {
+            eprintln!("skipped: {e}");
+            Vec::new()
+        }
+    }
+}
+
+async fn probe_result(
+    sandbox: &LinuxSandbox,
+    layout: &Layout,
+    network: Network,
+    action: &str,
+) -> Result<(), i32> {
+    let output = run(sandbox, layout, &layout.policy(network, action)).await;
+    result(&output)
+}
+
+#[tokio::test]
+async fn writes_land_only_inside_the_write_paths() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let inside = layout.work.join("made");
+        let action = format!("write:{}", path(&inside));
+        assert_eq!(
+            probe_result(&sandbox, &layout, Network::Off, &action).await,
+            Ok(())
+        );
+        assert_eq!(std::fs::read(&inside).unwrap(), b"x");
+
+        let outside = layout.outside.join("planted");
+        let action = format!("write:{}", path(&outside));
+        let denied = probe_result(&sandbox, &layout, Network::Off, &action).await;
+        assert_eq!(denied, Err(libc::EACCES), "{sandbox:?}");
+        assert!(!outside.exists());
+    }
+}
+
+#[tokio::test]
+async fn reads_outside_the_policy_are_refused() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let action = format!("read:{}", path(&layout.outside.join("secret")));
+        let denied = probe_result(&sandbox, &layout, Network::Off, &action).await;
+        assert_eq!(denied, Err(libc::EACCES), "{sandbox:?}");
+    }
+}
+
+#[tokio::test]
+async fn with_the_network_off_no_network_socket_opens() {
+    // A listener on loopback, in this process: the only network here.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    for sandbox in backends() {
+        let layout = Layout::new();
+        for family in ["inet", "inet6", "unix"] {
+            let action = format!("socket:{family}");
+            let denied = probe_result(&sandbox, &layout, Network::Off, &action).await;
+            assert_eq!(denied, Err(libc::EACCES), "{family} {sandbox:?}");
+        }
+        let action = format!("connect:{address}");
+        assert!(probe_result(&sandbox, &layout, Network::Off, &action)
+            .await
+            .is_err());
+        // Socket pairs, to its own children, still work.
+        let pair = probe_result(&sandbox, &layout, Network::Off, "socketpair").await;
+        assert_eq!(pair, Ok(()));
+    }
+}
+
+#[tokio::test]
+async fn with_the_network_on_loopback_is_reachable() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let action = format!("connect:{address}");
+        assert_eq!(
+            probe_result(&sandbox, &layout, Network::On, &action).await,
+            Ok(())
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_environment_is_the_policy_s_alone() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let output = run(&sandbox, &layout, &layout.policy(Network::Off, "env")).await;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut names: Vec<&str> = text
+            .lines()
+            .filter_map(|l| l.split_once("ENV ").map(|(_, r)| r))
+            .map(|l| l.split('=').next().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["ISONOMIC_SANDBOX_PROBE", "LANG", "LC_ALL", "PATH", "TZ"]
+        );
+    }
+}
+
+#[tokio::test]
+async fn calls_that_would_undo_the_sandbox_are_refused() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let denied = probe_result(&sandbox, &layout, Network::On, "unshare").await;
+        assert_eq!(denied, Err(libc::EPERM));
+    }
+}
+
+#[tokio::test]
+async fn the_file_size_limit_holds() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let action = format!("big:{}", path(&layout.work.join("big")));
+        let mut policy = layout.policy(Network::Off, &action);
+        policy.limits = Limits {
+            file_bytes: Some(4096),
+            ..Limits::default()
+        };
+        let output = run(&sandbox, &layout, &policy).await;
+        let status = output.status.unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGXFSZ), "{output:?}");
+        assert!(std::fs::metadata(layout.work.join("big")).unwrap().len() <= 4096);
+    }
+}
+
+#[tokio::test]
+async fn kill_ends_the_command() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let policy = layout.policy(Network::Off, "hold");
+        let mut child = sandbox.spawn(&layout.command("probe"), &policy).unwrap();
+        child.kill().unwrap();
+        let status = child.wait().await.unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGKILL));
+    }
+}
+
+#[tokio::test]
+async fn a_working_directory_outside_the_write_paths_is_refused() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let policy = layout.policy(Network::Off, "hold");
+        let mut command = layout.command("probe");
+        command.cwd = layout.outside.clone();
+        let refused = sandbox.spawn(&command, &policy);
+        assert!(matches!(refused, Err(sandbox::SandboxError::Policy(_))));
+    }
+}

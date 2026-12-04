@@ -1,0 +1,77 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Local agent sandboxes (design: `docs/sandbox.md`). An agent's command
+//! runs under one [`Policy`]: the paths it may read, the paths it may
+//! write, network on or off, its whole environment and its resource
+//! limits. Each OS has a backend behind the [`Sandbox`] trait:
+//!
+//! - Linux: Landlock for files (and TCP, and signals), seccomp for sockets
+//!   and the calls a command never needs, user, network and IPC namespaces
+//!   where the kernel lets an unprivileged process have them.
+//! - Mac: a Seatbelt profile generated from the policy.
+//! - Windows: not yet ([`windows`]); every spawn is refused.
+//!
+//! A backend that cannot enforce the file and network rules refuses to
+//! spawn. Nothing ever runs unsandboxed because a feature was missing.
+
+mod child;
+mod policy;
+
+#[cfg(target_os = "linux")]
+pub mod linux;
+// The profile is plain text, so it is built and tested on every OS; only
+// the spawn needs a Mac.
+pub mod macos;
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+pub mod windows;
+
+pub use capsule_core::ChildEnv;
+pub use child::{Output, Sandboxed};
+pub use policy::{system_reads, system_writes, Command, Limits, Network, Policy, Resolved};
+
+/// Why a command did not start.
+#[derive(Debug, thiserror::Error)]
+pub enum SandboxError {
+    /// The policy or command is not one any backend accepts.
+    #[error("sandbox policy: {0}")]
+    Policy(String),
+    /// This machine cannot enforce the policy, so nothing runs.
+    #[error("sandbox unavailable: {0}")]
+    Unavailable(String),
+    #[error("sandbox spawn: {0}")]
+    Spawn(#[from] std::io::Error),
+}
+
+/// Runs commands under a policy.
+pub trait Sandbox: Send + Sync {
+    /// The backend's name, for logs.
+    fn name(&self) -> &'static str;
+
+    /// Start `command` under `policy`, with stdin closed and stdout and
+    /// stderr piped. The command and everything it starts form one group
+    /// that [`Sandboxed::kill`] ends.
+    fn spawn(&self, command: &Command, policy: &Policy) -> Result<Sandboxed, SandboxError>;
+}
+
+/// This OS's backend, or why there is none.
+pub fn platform() -> Result<Box<dyn Sandbox>, SandboxError> {
+    #[cfg(target_os = "linux")]
+    {
+        Ok(Box::new(linux::LinuxSandbox::probe()?))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Ok(Box::new(macos::MacSandbox::new()))
+    }
+    #[cfg(windows)]
+    {
+        Ok(Box::new(windows::WindowsSandbox))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        Err(SandboxError::Unavailable("no sandbox for this OS".into()))
+    }
+}
