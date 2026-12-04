@@ -41,6 +41,13 @@ impl TokenKey {
     /// random source. A file of the wrong length is an error, not replaced:
     /// replacing it would silently invalidate every token.
     pub fn load_or_create(path: &Path) -> std::io::Result<Self> {
+        match Self::load(path)? {
+            Some(key) => Ok(key),
+            None => Self::create(path),
+        }
+    }
+
+    fn load(path: &Path) -> std::io::Result<Option<Self>> {
         match std::fs::read(path) {
             Ok(bytes) => {
                 let key = bytes.try_into().map_err(|_| {
@@ -49,26 +56,45 @@ impl TokenKey {
                         format!("{} is not a {KEY_BYTES}-byte key", path.display()),
                     )
                 })?;
-                return Ok(Self(key));
+                Ok(Some(Self(key)))
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
         }
+    }
+
+    /// Write a new key beside `path`, synced, then link it into place. The
+    /// key file is never seen part-written, so a crash here cannot leave a
+    /// short key that stops every later start. The link fails if another
+    /// engine got there first; its key is kept.
+    fn create(path: &Path) -> std::io::Result<Self> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let key = crate::random::bytes::<KEY_BYTES>()?;
-        let mut file = {
+        let mut part = path.as_os_str().to_owned();
+        part.push(format!(".part-{}", std::process::id()));
+        let part = std::path::PathBuf::from(part);
+        let linked = (|| {
             use std::os::unix::fs::OpenOptionsExt;
-            std::fs::OpenOptions::new()
+            let mut file = std::fs::OpenOptions::new()
                 .write(true)
-                .create_new(true)
+                .create(true)
+                .truncate(true)
                 .mode(0o600)
-                .open(path)?
-        };
-        file.write_all(&key)?;
-        file.sync_all()?;
-        Ok(Self(key))
+                .open(&part)?;
+            file.write_all(&key)?;
+            file.sync_all()?;
+            std::fs::hard_link(&part, path)
+        })();
+        let _ = std::fs::remove_file(&part);
+        match linked {
+            Ok(()) => Ok(Self(key)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                Self::load(path)?.ok_or(error)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// HMAC-SHA256 of `message` under this key.

@@ -15,6 +15,9 @@ use tokio::net::TcpListener;
 /// How long a sign-in may take in the browser.
 pub const SIGN_IN_WAIT: Duration = Duration::from_secs(600);
 
+/// How long one connection to the page may take to send its request.
+const READ_WAIT: Duration = Duration::from_secs(5);
+
 pub struct Loopback {
     listener: TcpListener,
     port: u16,
@@ -49,10 +52,12 @@ impl Loopback {
         let wait = async {
             loop {
                 let (mut stream, _) = self.listener.accept().await.map_err(|e| e.to_string())?;
+                // A client that connects and says nothing must not hold
+                // the page for the rest of the sign-in.
                 let mut buf = vec![0u8; 8192];
-                let n = match stream.read(&mut buf).await {
-                    Ok(n) => n,
-                    Err(_) => continue,
+                let n = match tokio::time::timeout(READ_WAIT, stream.read(&mut buf)).await {
+                    Ok(Ok(n)) => n,
+                    _ => continue,
                 };
                 let head = String::from_utf8_lossy(&buf[..n]);
                 let target = head
@@ -67,8 +72,10 @@ impl Loopback {
                         .await;
                     continue;
                 }
-                let url = Url::parse(&format!("http://127.0.0.1{target}"))
-                    .map_err(|_| "The sign-in came back malformed.".to_string())?;
+                let Ok(url) = Url::parse(&format!("http://127.0.0.1{target}")) else {
+                    respond(&mut stream, REFUSED).await;
+                    continue;
+                };
                 let get = |k: &str| {
                     url.query_pairs()
                         .find(|(name, _)| name == k)
@@ -76,8 +83,10 @@ impl Loopback {
                 };
                 let outcome = match (get("state"), get("code"), get("error")) {
                     (Some(s), Some(code), None) if s == state => Ok(code),
-                    (Some(s), _, _) if s != state => {
-                        // Not this sign-in's return: keep waiting.
+                    (s, _, _) if s.as_deref() != Some(state) => {
+                        // Not this sign-in's return, or no state at all:
+                        // anything on this machine can reach the page, so
+                        // only the matching return may end the sign-in.
                         respond(&mut stream, REFUSED).await;
                         continue;
                     }
@@ -101,4 +110,43 @@ async fn respond(stream: &mut tokio::net::TcpStream, body: &str) {
         body.len()
     );
     let _ = stream.write_all(reply.as_bytes()).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn visit(port: u16, target: &str) -> String {
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        let request = format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut reply = String::new();
+        let _ = stream.read_to_string(&mut reply).await;
+        reply
+    }
+
+    /// On the paused clock: the silent client's wait passes as soon as
+    /// nothing else can run, and no real time goes by.
+    #[tokio::test(start_paused = true)]
+    async fn only_the_matching_return_ends_the_sign_in() {
+        let page = Loopback::bind().await.unwrap();
+        let port = page.port;
+        let waiting = tokio::spawn(page.code("s1"));
+
+        // A client that connects and says nothing is dropped, not waited on.
+        let _silent = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        // Returns with no state, another state, or a malformed target are
+        // answered and ignored.
+        visit(port, "/callback?code=stolen").await;
+        visit(port, "/callback?error=access_denied").await;
+        visit(port, "/callback?state=other&code=x").await;
+        visit(port, "/callback?%zz").await;
+        let stray = visit(port, "/callback?state=s1&code=good").await;
+        assert!(stray.contains("signed in"), "{stray}");
+        assert_eq!(waiting.await.unwrap(), Ok("good".to_string()));
+    }
 }

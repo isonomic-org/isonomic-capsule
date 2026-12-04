@@ -96,6 +96,8 @@ fn the_key_is_created_once_user_only_and_then_reused() {
     let first = TokenKey::load_or_create(&path).unwrap();
     let mode = std::fs::metadata(&path).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
+    let files = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+    assert_eq!(files, 1, "no part-written key is left beside it");
     let again = TokenKey::load_or_create(&path).unwrap();
     assert_eq!(first.0, again.0);
     assert_eq!(format!("{first:?}"), "TokenKey(..)");

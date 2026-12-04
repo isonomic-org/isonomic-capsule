@@ -29,11 +29,29 @@ while IFS= read -r line; do
 done
 "#;
 
+/// Write a stand-in program from a short-lived child: a file this process
+/// held open for writing can fail to run with "text file busy" when another
+/// test thread forks meanwhile and inherits the descriptor.
+fn write_executable(path: &std::path::Path, body: &str) {
+    use std::io::Write;
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(body.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success(), "write {path:?}");
+}
+
 fn script(dir: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join("stand-in.sh");
-    std::fs::write(&path, SERVER).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_executable(&path, SERVER);
     path.to_string_lossy().into_owned()
 }
 

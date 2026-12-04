@@ -334,12 +334,30 @@ async fn bind_is_user_only_replaces_a_stale_socket_and_refuses_a_live_one() {
     drop(live);
 }
 
+/// Write a stand-in program from a short-lived child: a file this process
+/// held open for writing can fail to run with "text file busy" when another
+/// test thread forks meanwhile and inherits the descriptor.
+fn write_executable(path: &std::path::Path, body: &str) {
+    use std::io::Write;
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(body.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success(), "write {path:?}");
+}
+
 /// Stand-in service plus a fake protocol server for its readiness probe.
 async fn stand_in(dir: &Path) -> supervisor::ServiceConfig {
-    use std::os::unix::fs::PermissionsExt;
     let bin = dir.join("fake-service");
-    std::fs::write(&bin, "#!/bin/sh\necho started\nexec sleep 3600\n").unwrap();
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_executable(&bin, "#!/bin/sh\necho started\nexec sleep 3600\n");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {

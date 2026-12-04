@@ -66,14 +66,32 @@ async fn until(stream: &mut isonomic_client::SessionStream, wanted: &str) -> Vec
     }
 }
 
+/// Write a stand-in program from a short-lived child: a file this process
+/// held open for writing can fail to run with "text file busy" when another
+/// test thread forks meanwhile and inherits the descriptor.
+fn write_executable(path: &std::path::Path, body: &str) {
+    use std::io::Write;
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(body.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success(), "write {path:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let paths = CapsulePaths::new(dir.path());
     let script = dir.path().join("stand-in.sh");
-    std::fs::write(&script, SERVER).unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_executable(&script, SERVER);
 
     let options = connections::Options {
         child_env: vec![("PATH".into(), "/usr/bin:/bin".into())],
@@ -165,7 +183,13 @@ async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
         .send_text(&session, "What is on Friday?")
         .await
         .unwrap();
-    until(&mut stream, "turn.end").await;
+    let mut seen = until(&mut stream, "turn.end").await;
+    // The first turn is followed by its title, which is a model call of its
+    // own: wait for it, or it can take the reply scripted for the next turn.
+    if !seen.iter().any(|k| k == "title") {
+        seen = until(&mut stream, "title").await;
+    }
+    assert!(seen.iter().any(|k| k == "title"), "{seen:?}");
 
     // The tools were offered, and the server's answer reached the model.
     let requests = model.requests.lock().unwrap().clone();

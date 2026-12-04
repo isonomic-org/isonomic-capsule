@@ -330,6 +330,14 @@ impl Connections {
             };
             let kept = done.and_then(|grant| {
                 let bytes = serde_json::to_vec(&grant).map_err(|e| e.to_string())?;
+                // Kept under the list's lock, and only while the connection
+                // is still there: a sign-in that finishes after `remove`
+                // must not put its credential back for a connection that
+                // no longer exists.
+                let live = lock(&this.live);
+                if !live.iter().any(|l| l.record.id == id) {
+                    return Err(format!("There is no connection {id}."));
+                }
                 this.vault.set(&vault::sign_in_name(&id), &bytes)
             });
             match kept {

@@ -14,10 +14,8 @@ use crate::env::SYSTEM_PATH;
 use crate::spawn::resolve_args;
 
 fn write_script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join(name);
-    std::fs::write(&path, body).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::test_exec::write_executable(&path, body.as_bytes());
     path
 }
 
@@ -372,7 +370,7 @@ fn stand_in_service() {
 
 fn stand_in(dir: &std::path::Path, name: &str) -> PathBuf {
     let path = dir.join(name);
-    std::fs::copy(std::env::current_exe().unwrap(), &path).unwrap();
+    crate::test_exec::copy_executable(&std::env::current_exe().unwrap(), &path);
     path
 }
 
