@@ -6,9 +6,11 @@
 //! write, network on or off, its whole environment and its resource
 //! limits. Each OS has a backend behind the [`Sandbox`] trait:
 //!
-//! - Linux: Landlock for files (and TCP, and signals), seccomp for sockets
-//!   and the calls a command never needs, user, network and IPC namespaces
-//!   where the kernel lets an unprivileged process have them.
+//! - Linux: Landlock for files (and TCP, and from ABI 6 signals), seccomp
+//!   for sockets and the calls a command never needs, user, network and
+//!   IPC namespaces where the kernel lets an unprivileged process have
+//!   them. Below Landlock ABI 6 signals are not confined, and
+//!   [`Sandbox::confines_signals`] says so.
 //! - Mac: a Seatbelt profile generated from the policy.
 //! - Windows: not yet ([`windows`]); every spawn is refused.
 //!
@@ -54,9 +56,18 @@ pub trait Sandbox: Send + Sync {
     /// stderr piped. The command and everything it starts form one group
     /// that [`Sandboxed::kill`] ends.
     fn spawn(&self, command: &Command, policy: &Policy) -> Result<Sandboxed, SandboxError>;
+
+    /// Whether a command is kept from signalling processes outside its
+    /// sandbox, the engine among them. Not part of the policy, so a backend
+    /// that cannot confine signals still spawns; callers that need the
+    /// guarantee check this first. No, unless the backend says otherwise.
+    fn confines_signals(&self) -> bool {
+        false
+    }
 }
 
-/// This OS's backend, or why there is none.
+/// This OS's backend, or why there is none. Whether it confines signals
+/// depends on the kernel: see [`Sandbox::confines_signals`].
 pub fn platform() -> Result<Box<dyn Sandbox>, SandboxError> {
     #[cfg(target_os = "linux")]
     {

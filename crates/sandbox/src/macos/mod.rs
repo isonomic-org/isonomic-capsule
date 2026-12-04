@@ -41,6 +41,11 @@ mod spawn {
             "mac-seatbelt"
         }
 
+        /// The profile lets a command signal its own sandbox only.
+        fn confines_signals(&self) -> bool {
+            true
+        }
+
         fn spawn(&self, command: &Command, policy: &Policy) -> Result<Sandboxed, SandboxError> {
             let launcher = Path::new(LAUNCHER);
             if !launcher.exists() {

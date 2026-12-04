@@ -35,9 +35,11 @@ The engine probes the kernel once, at start (`LinuxSandbox::probe`). Without Lan
    - every file right up to ABI 5;
    - TCP bind and connect when the network is off (ABI 4);
    - the abstract Unix socket and signal scopes (ABI 6), so the command can neither signal the engine nor reach its abstract sockets.
+   - Below ABI 6 there are no scopes. The backend still spawns, but `Sandbox::confines_signals()` returns false, so a caller that needs the guarantee can refuse.
+   - `/proc` is not a read path: with no PID namespace it lists every process of the same user. `system_reads()` has only system-wide files (`cpuinfo`, `meminfo`, `stat`, `loadavg`, `uptime`, `version`, `filesystems`, `sys`). The child adds one rule of its own, before the limits: read access to its own `/proc/<pid>`, which `/proc/self` names after the fork and still names after exec. It keeps that `O_PATH` descriptor open through exec so the rule's inode stays the one the kernel looks up. Processes the command starts cannot read their own `/proc/<pid>`.
 4. **seccomp**, last, so it also blocks undoing the steps before it:
    - A call from another ABI (32-bit, x32) kills the process.
-   - These fail with `EPERM`: `ptrace`, namespaces, mounts, modules, keyrings, BPF, performance counters, `userfaultfd`, and io_uring (seccomp never sees io_uring's requests).
+   - These fail with `EPERM`: `setsid` and `setpgid` (so the command cannot leave the group that `kill` ends), `ptrace`, namespaces, mounts, modules, keyrings, BPF, performance counters, `userfaultfd`, and io_uring (seccomp never sees io_uring's requests).
    - `clone` with any namespace flag fails with `EPERM`, as `unshare` does. `clone3` takes its flags in memory the filter cannot read, so it fails with `ENOSYS`; the C library then falls back to `clone` for threads and processes.
    - With the network off, `socket` fails with `EACCES` for every family. That includes Unix sockets, because Landlock does not decide who may connect to a Unix socket by its path, and the engine's sockets have paths. `socketpair` still works.
 
@@ -82,6 +84,6 @@ The launcher is deprecated but present on every Mac. If a future release removes
 ## Known limits
 
 - With the network on, a command can connect to the engine's Unix sockets. Every call on them needs a token, which the command is not given.
-- Below Landlock ABI 6 there is no signal scope, and no PID namespace is used, so a command can signal any process of the same user, the engine included.
-- A command that leaves its process group (`setsid`) escapes `kill`. A PID namespace or a cgroup would close this; neither is used yet.
+- Below Landlock ABI 6 there is no signal scope, and no PID namespace is used, so a command can signal any process of the same user, the engine included. `confines_signals()` is false there.
+- A process the command starts cannot read its own `/proc/<pid>`; only the command's own is allowed.
 - No address-space limit by default: some runtimes reserve far more address space than they use.

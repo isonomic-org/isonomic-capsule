@@ -9,7 +9,9 @@
 //! - Calls a command never needs, that would undo the sandbox or reach
 //!   around it, fail with `EPERM`: tracing other processes, namespaces,
 //!   mounts, modules, keyrings, BPF, performance counters and io_uring
-//!   (whose requests seccomp never sees). `clone` with any namespace flag
+//!   (whose requests seccomp never sees). `setsid` and `setpgid` fail too:
+//!   a command that left its process group would outlive the kill that
+//!   ends the group. `clone` with any namespace flag
 //!   fails too, as `unshare` would. `clone3` passes its flags in memory
 //!   the filter cannot read, so it fails with `ENOSYS` and the C library
 //!   falls back to `clone`.
@@ -95,6 +97,9 @@ const DENIED: &[libc::c_long] = &[
     libc::SYS_io_uring_register,
     libc::SYS_acct,
     libc::SYS_quotactl,
+    // Leaving the process group would escape the kill that ends it.
+    libc::SYS_setsid,
+    libc::SYS_setpgid,
 ];
 
 fn stmt(code: u16, k: u32) -> libc::sock_filter {
@@ -184,6 +189,13 @@ mod tests {
             .unwrap();
         assert_eq!(off[clone + 1].k, OFFSET_ARG0);
         assert_eq!(off[clone + 2].k, CLONE_NAMESPACES);
+        for nr in [libc::SYS_setsid, libc::SYS_setpgid] {
+            let at = off
+                .iter()
+                .position(|i| i.code == JEQ_K && i.k == nr as u32)
+                .unwrap();
+            assert_eq!(off[at + 1].k, RET_ERRNO | libc::EPERM as u32);
+        }
         assert!(!on
             .iter()
             .any(|i| i.k == libc::SYS_socket as u32 && i.code == JEQ_K));

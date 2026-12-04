@@ -86,6 +86,10 @@ pub struct Resolved {
 /// What a command needs from the system to run at all: its programs and
 /// libraries, the system's settings, and the null and random devices. Paths
 /// this machine lacks are dropped when the policy is resolved.
+///
+/// On Linux, `/proc` is not among them: with no PID namespace, every other
+/// process of the same user is listed there. Only system-wide files are
+/// read; the backend adds the command's own `/proc/<pid>` in the child.
 pub fn system_reads() -> Vec<PathBuf> {
     let paths: &[&str] = if cfg!(target_os = "macos") {
         &[
@@ -106,7 +110,14 @@ pub fn system_reads() -> Vec<PathBuf> {
             "/lib",
             "/lib64",
             "/etc",
-            "/proc",
+            "/proc/cpuinfo",
+            "/proc/meminfo",
+            "/proc/stat",
+            "/proc/loadavg",
+            "/proc/uptime",
+            "/proc/version",
+            "/proc/filesystems",
+            "/proc/sys",
             "/dev/zero",
             "/dev/random",
             "/dev/urandom",
@@ -192,6 +203,15 @@ mod tests {
         assert_eq!(resolved.read, [dir.path().canonicalize().unwrap()]);
         assert_eq!(resolved.write, [work.canonicalize().unwrap()]);
         assert_eq!(resolved.cwd, work.canonicalize().unwrap());
+    }
+
+    #[test]
+    fn no_other_process_s_proc_directory_is_read() {
+        for path in system_reads() {
+            assert_ne!(path, Path::new("/proc"));
+            assert!(!path.starts_with("/proc/self"), "{}", path.display());
+            assert!(!path.starts_with("/proc/thread-self"), "{}", path.display());
+        }
     }
 
     #[test]

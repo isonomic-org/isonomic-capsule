@@ -7,7 +7,11 @@
 //! Handled: every file right the kernel knows (up to ABI 5), TCP bind and
 //! connect when the network is off (ABI 4), and the abstract Unix socket
 //! and signal scopes (ABI 6), so the command cannot reach the engine's
-//! processes by either.
+//! processes by either. Below ABI 6 there are no scopes: the command can
+//! signal any process of the same user, and [`scopes_signals`] says so.
+//!
+//! `/proc` is not a read path; the child adds a rule for its own
+//! `/proc/<pid>` ([`allow_own_proc`]) before it enforces the ruleset.
 
 use std::ffi::CString;
 use std::io;
@@ -63,6 +67,12 @@ pub fn abi() -> u32 {
     u32::try_from(rc).unwrap_or(0)
 }
 
+/// Whether the ruleset at `abi` keeps the command from signalling
+/// processes outside its sandbox.
+pub fn scopes_signals(abi: u32) -> bool {
+    abi >= 6
+}
+
 /// The file rights handled at `abi`.
 pub fn handled_fs(abi: u32) -> u64 {
     let mut bits = ABI1_FS;
@@ -116,7 +126,7 @@ impl Ruleset {
                 (true, Network::Off) => NET_BIND_TCP | NET_CONNECT_TCP,
                 _ => 0,
             },
-            scoped: match abi >= 6 {
+            scoped: match scopes_signals(abi) {
                 true => SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL,
                 false => 0,
             },
@@ -188,6 +198,46 @@ impl Ruleset {
     }
 }
 
+/// In the child, before [`restrict`]: let the command read its own
+/// `/proc/<pid>`, which `/proc/self` names once the child has forked. Its
+/// pid is the command's after exec too. Processes it starts cannot read
+/// theirs.
+///
+/// The descriptor stays open through exec, on purpose: it keeps the
+/// directory's entry cached, so a later lookup finds the inode the rule
+/// names and not a fresh one. It is an `O_PATH` descriptor to the
+/// command's own directory, so it grants nothing more.
+pub fn allow_own_proc(ruleset: RawFd) -> io::Result<()> {
+    let fd = unsafe { libc::open(c"/proc/self".as_ptr(), libc::O_PATH | libc::O_DIRECTORY) };
+    if fd < 0 {
+        let e = io::Error::last_os_error();
+        // No procfs here: there is nothing to allow.
+        return match e.raw_os_error() {
+            Some(libc::ENOENT) => Ok(()),
+            _ => Err(e),
+        };
+    }
+    let rule = PathBeneath {
+        allowed_access: read_rights(true),
+        parent_fd: fd,
+    };
+    let rc = unsafe {
+        libc::syscall(
+            libc::SYS_landlock_add_rule,
+            ruleset,
+            RULE_PATH_BENEATH,
+            &rule as *const PathBeneath,
+            0u32,
+        )
+    };
+    if rc < 0 {
+        let e = io::Error::last_os_error();
+        unsafe { libc::close(fd) };
+        return Err(e);
+    }
+    Ok(())
+}
+
 /// In the child: give up new privileges and enforce the ruleset on itself.
 pub fn restrict(ruleset: RawFd) -> io::Result<()> {
     crate::unix::check(unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) })?;
@@ -213,5 +263,7 @@ mod tests {
         assert_eq!(file & (READ_DIR | REFER), 0);
         assert_eq!(file & WRITE_FILE, WRITE_FILE);
         assert_eq!(std::mem::size_of::<PathBeneath>(), 12);
+        assert!(!scopes_signals(5));
+        assert!(scopes_signals(6));
     }
 }

@@ -1,7 +1,9 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The Linux backend. In the child, in order: resource limits, namespaces
+//! The Linux backend. In the child, in order: a Landlock rule for the
+//! command's own `/proc/<pid>` (before the limits, which may cap open
+//! files), resource limits, namespaces
 //! (when usable), no new privileges and Landlock, then the seccomp filter,
 //! which also refuses the calls that would undo the steps before it.
 
@@ -61,6 +63,13 @@ impl Sandbox for LinuxSandbox {
         "linux-landlock-seccomp"
     }
 
+    /// Only from Landlock ABI 6, which has the signal scope. Below it no
+    /// PID namespace stands in, so this says no and the command can signal
+    /// any process of the same user.
+    fn confines_signals(&self) -> bool {
+        landlock::scopes_signals(self.abi)
+    }
+
     fn spawn(&self, command: &Command, policy: &Policy) -> Result<Sandboxed, SandboxError> {
         let resolved = policy.resolve(command)?;
         let ruleset = landlock::Ruleset::build(&resolved, policy.network, self.abi)?;
@@ -71,6 +80,7 @@ impl Sandbox for LinuxSandbox {
             .then(|| namespaces::Plan::new(policy.network));
         let ruleset_fd = ruleset.raw();
         let confine = move || {
+            landlock::allow_own_proc(ruleset_fd)?;
             limits.apply()?;
             if let Some(plan) = &plan {
                 plan.enter()?;
@@ -83,5 +93,21 @@ impl Sandbox for LinuxSandbox {
         // The child has its own copy; the engine's closes here.
         drop(ruleset);
         Ok(child)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signals_are_confined_only_with_the_signal_scope() {
+        let old = LinuxSandbox {
+            abi: 5,
+            namespaces: true,
+        };
+        assert!(!old.confines_signals());
+        let new = LinuxSandbox { abi: 6, ..old };
+        assert!(new.confines_signals());
     }
 }

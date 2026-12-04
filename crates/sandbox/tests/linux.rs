@@ -149,6 +149,53 @@ async fn calls_that_would_undo_the_sandbox_are_refused() {
 }
 
 #[tokio::test]
+async fn the_command_cannot_leave_its_process_group() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        for action in ["setsid", "setpgid"] {
+            let denied = probe_result(&sandbox, &layout, Network::On, action).await;
+            assert_eq!(denied, Err(libc::EPERM), "{action} {sandbox:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn only_the_command_s_own_proc_directory_is_readable() {
+    let engine = std::process::id();
+    for sandbox in backends() {
+        let layout = Layout::new();
+        for file in ["cmdline", "environ", "status"] {
+            let action = format!("read:/proc/{engine}/{file}");
+            let other = probe_result(&sandbox, &layout, Network::On, &action).await;
+            assert_eq!(other, Err(libc::EACCES), "{action} {sandbox:?}");
+        }
+        for action in ["read:/proc/self/status", "read:/proc/thread-self/stat"] {
+            let own = probe_result(&sandbox, &layout, Network::On, action).await;
+            assert_eq!(own, Ok(()), "{action} {sandbox:?}");
+        }
+        let system = probe_result(&sandbox, &layout, Network::On, "read:/proc/meminfo").await;
+        assert_eq!(system, Ok(()), "{sandbox:?}");
+    }
+}
+
+#[tokio::test]
+async fn signals_to_the_engine_are_refused_when_the_backend_says_so() {
+    let engine = std::process::id();
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let action = format!("kill:{engine}");
+        let signalled = probe_result(&sandbox, &layout, Network::On, &action).await;
+        match sandbox.confines_signals() {
+            true => assert_eq!(signalled, Err(libc::EPERM), "{sandbox:?}"),
+            false => {
+                eprintln!("Landlock ABI {}: signals not confined", sandbox.abi());
+                assert_eq!(signalled, Ok(()), "{sandbox:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn clone_cannot_make_namespaces_but_threads_still_start() {
     for sandbox in backends() {
         let layout = Layout::new();

@@ -71,6 +71,19 @@ pub fn act(action: &str) {
             0 => Ok(()),
             _ => Err(std::io::Error::last_os_error()),
         },
+        "setsid" => match unsafe { libc::setsid() } {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        },
+        "setpgid" => match unsafe { libc::setpgid(0, 0) } {
+            0 => Ok(()),
+            _ => Err(std::io::Error::last_os_error()),
+        },
+        // Signal 0 to the process `rest`: whether it could be signalled.
+        "kill" => match unsafe { libc::kill(rest.parse().unwrap(), 0) } {
+            0 => Ok(()),
+            _ => Err(std::io::Error::last_os_error()),
+        },
         "thread" => std::thread::spawn(|| ())
             .join()
             .map_err(|_| std::io::Error::other("join")),
