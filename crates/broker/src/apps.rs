@@ -72,15 +72,19 @@ impl TokenKey {
             std::fs::create_dir_all(dir)?;
         }
         let key = crate::random::bytes::<KEY_BYTES>()?;
+        // A name of its own, made new: two creates at once, in this
+        // process or another, never write into the same part file.
         let mut part = path.as_os_str().to_owned();
-        part.push(format!(".part-{}", std::process::id()));
+        part.push(format!(
+            ".part-{}",
+            crate::random::hex(&crate::random::bytes::<8>()?)
+        ));
         let part = std::path::PathBuf::from(part);
         let linked = (|| {
             use std::os::unix::fs::OpenOptionsExt;
             let mut file = std::fs::OpenOptions::new()
                 .write(true)
-                .create(true)
-                .truncate(true)
+                .create_new(true)
                 .mode(0o600)
                 .open(&part)?;
             file.write_all(&key)?;

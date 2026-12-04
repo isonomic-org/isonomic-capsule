@@ -145,8 +145,8 @@ mod tests {
         visit(port, "/callback?error=access_denied").await;
         visit(port, "/callback?state=other&code=x").await;
         visit(port, "/callback?%zz").await;
-        let stray = visit(port, "/callback?state=s1&code=good").await;
-        assert!(stray.contains("signed in"), "{stray}");
+        let done = visit(port, "/callback?state=s1&code=good").await;
+        assert!(done.contains("signed in"), "{done}");
         assert_eq!(waiting.await.unwrap(), Ok("good".to_string()));
     }
 }

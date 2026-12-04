@@ -165,3 +165,40 @@ async fn a_server_that_takes_no_registration_cannot_be_signed_in_to() {
     let far = remote("http://tools.example.com/api".into(), None);
     assert!(list.add(far).is_err());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_that_finishes_after_a_remove_keeps_no_credential() {
+    let server = fake::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Arc::new(MemoryVault::default());
+    let list = Connections::open(dir.path(), vault.clone(), Options::default()).unwrap();
+    let added = list.add(remote(server.url(), None)).unwrap();
+    until(&list, &added.id, State::NeedsSignIn).await;
+    let held = Arc::strong_count(&list);
+
+    let page = list.sign_in(&added.id).await.unwrap();
+    let page = reqwest::Url::parse(&page).unwrap();
+    let query: std::collections::HashMap<_, _> = page.query_pairs().into_owned().collect();
+    server.state().challenge = Some(query["code_challenge"].clone());
+    server.state().accepted.push("tok-1".into());
+    list.remove(&added.id).await.unwrap();
+
+    // The browser comes back after the connection is gone.
+    let back = format!(
+        "{}?code=code-1&state={}",
+        query["redirect_uri"], query["state"]
+    );
+    reqwest::get(&back).await.unwrap().text().await.unwrap();
+    // The sign-in's task holds the list until it is done.
+    let done = async {
+        while Arc::strong_count(&list) > held {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), done)
+        .await
+        .expect("the sign-in never finished");
+    let kept = vault.get(&format!("{}:sign-in", added.id)).unwrap();
+    assert!(kept.is_none(), "a removed connection kept its sign-in");
+    assert!(list.get(&added.id).is_none());
+}

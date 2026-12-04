@@ -107,6 +107,22 @@ fn the_key_is_created_once_user_only_and_then_reused() {
 }
 
 #[test]
+fn creates_at_once_all_get_the_one_key_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("secrets/token.key");
+    let keys: Vec<_> = std::thread::scope(|s| {
+        let made: Vec<_> = (0..8)
+            .map(|_| s.spawn(|| TokenKey::load_or_create(&path).unwrap()))
+            .collect();
+        made.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    let on_disk = std::fs::read(&path).unwrap();
+    assert!(keys.iter().all(|k| k.0[..] == on_disk[..]));
+    let files = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+    assert_eq!(files, 1, "no part-written key is left beside it");
+}
+
+#[test]
 fn tokens_survive_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("registry.db");
