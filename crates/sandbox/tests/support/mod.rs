@@ -54,6 +54,41 @@ pub fn act(action: &str) {
             0 => Ok(()),
             _ => Err(std::io::Error::last_os_error()),
         },
+        "clone_ns" => {
+            let flags = (libc::CLONE_NEWUSER | libc::SIGCHLD) as libc::c_ulong;
+            let pid =
+                unsafe { libc::syscall(libc::SYS_clone, flags, 0usize, 0usize, 0usize, 0usize) };
+            match pid {
+                0 => unsafe { libc::_exit(0) },
+                pid if pid < 0 => Err(std::io::Error::last_os_error()),
+                pid => {
+                    unsafe { libc::waitpid(pid as libc::pid_t, std::ptr::null_mut(), 0) };
+                    Ok(())
+                }
+            }
+        }
+        "clone3" => match unsafe { libc::syscall(libc::SYS_clone3, 0usize, 0usize) } {
+            0 => Ok(()),
+            _ => Err(std::io::Error::last_os_error()),
+        },
+        "thread" => std::thread::spawn(|| ())
+            .join()
+            .map_err(|_| std::io::Error::other("join")),
+        // Leave a child holding stdout open, then exit at once.
+        "background" => std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "probe", "--nocapture", "--test-threads=1"])
+            .env(PROBE, "hold")
+            .spawn()
+            .map(drop),
+        "spew" => {
+            use std::io::Write;
+            let mut out = std::io::stdout();
+            out.write_all(&vec![b'x'; 1 << 16]).unwrap();
+            out.flush().unwrap();
+            loop {
+                std::thread::park();
+            }
+        }
         "env" => {
             for (name, value) in std::env::vars() {
                 println!("ENV {name}={value}");
@@ -121,11 +156,19 @@ impl Layout {
 
 /// Run the probe `action` under `policy` and return its output.
 pub async fn run(sandbox: &dyn Sandbox, layout: &Layout, policy: &Policy) -> Output {
+    run_for(sandbox, layout, policy, 64 * 1024, Duration::from_secs(120)).await
+}
+
+/// The same, with another output cap and deadline.
+pub async fn run_for(
+    sandbox: &dyn Sandbox,
+    layout: &Layout,
+    policy: &Policy,
+    cap: usize,
+    deadline: Duration,
+) -> Output {
     let child = sandbox.spawn(&layout.command("probe"), policy).unwrap();
-    child
-        .output(64 * 1024, Duration::from_secs(120))
-        .await
-        .unwrap()
+    child.output(cap, deadline).await.unwrap()
 }
 
 /// The probe's result line: `Ok(())` or the errno.

@@ -56,49 +56,68 @@ impl Sandboxed {
         }
     }
 
-    /// Wait for the command to end.
+    /// Wait for the command to end, then end what is left of its group.
     pub async fn wait(&mut self) -> io::Result<ExitStatus> {
-        self.child.wait().await
+        let status = self.child.wait().await?;
+        self.end_group();
+        Ok(status)
+    }
+
+    /// Kill what is left of the group once the command is reaped, and never
+    /// signal that id again: once the group is empty the kernel may reuse it.
+    fn end_group(&mut self) {
+        #[cfg(unix)]
+        if let Some(group) = self.group.take() {
+            crate::unix::kill_group(group);
+        }
     }
 
     /// Read stdout and stderr, keeping at most `cap` bytes of each, until
-    /// the command ends or `deadline` passes; then kill its group.
+    /// the command ends or `deadline` passes. Either way its whole group is
+    /// killed: when the command ends, so anything it left running cannot
+    /// hold the pipes open; at the deadline, with the command.
     pub async fn output(mut self, cap: usize, deadline: Duration) -> io::Result<Output> {
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let mut out_pipe = self.child.stdout.take();
         let mut err_pipe = self.child.stderr.take();
-        let mut truncated = false;
+        let (mut out_cut, mut err_cut) = (false, false);
+        let group = self.group;
+        let child = &mut self.child;
         let run = async {
+            let ended = async {
+                let status = child.wait().await;
+                #[cfg(unix)]
+                if let Some(group) = group {
+                    crate::unix::kill_group(group);
+                }
+                #[cfg(not(unix))]
+                let _ = group;
+                status
+            };
             let (a, b, status) = tokio::join!(
-                drain(out_pipe.as_mut(), &mut stdout, cap),
-                drain(err_pipe.as_mut(), &mut stderr, cap),
-                self.child.wait(),
+                drain(out_pipe.as_mut(), &mut stdout, cap, &mut out_cut),
+                drain(err_pipe.as_mut(), &mut stderr, cap, &mut err_cut),
+                ended,
             );
-            Ok::<_, io::Error>((a? || b?, status?))
+            a?;
+            b?;
+            status
         };
         let (status, timed_out) = match tokio::time::timeout(deadline, run).await {
-            Ok(result) => {
-                let (cut, status) = result?;
-                truncated = cut;
-                (Some(status), false)
-            }
+            Ok(status) => (Some(status?), false),
             Err(_) => (None, true),
         };
-        // The command may have left something behind in its group, or the
-        // deadline passed: end the whole group either way.
-        self.kill()?;
         if timed_out {
+            self.kill()?;
             self.child.wait().await?;
-            truncated = stdout.len() >= cap || stderr.len() >= cap;
         }
-        // Reaped and its group killed: never signal that id again.
-        self.group = None;
+        self.end_group();
         Ok(Output {
             status,
             stdout,
             stderr,
-            truncated,
+            truncated: out_cut || err_cut,
             timed_out,
         })
     }
@@ -110,23 +129,24 @@ impl Drop for Sandboxed {
     }
 }
 
-/// Read `pipe` to its end into `into`, keeping `cap` bytes. True when some
-/// were dropped.
+/// Read `pipe` to its end into `into`, keeping `cap` bytes; `cut` turns
+/// true as soon as some are dropped, so it holds even if the read is cut
+/// short by the deadline.
 async fn drain<R: AsyncRead + Unpin>(
     pipe: Option<&mut R>,
     into: &mut Vec<u8>,
     cap: usize,
-) -> io::Result<bool> {
-    let Some(pipe) = pipe else { return Ok(false) };
+    cut: &mut bool,
+) -> io::Result<()> {
+    let Some(pipe) = pipe else { return Ok(()) };
     let mut buf = [0u8; 8192];
-    let mut cut = false;
     loop {
         let n = pipe.read(&mut buf).await?;
         if n == 0 {
-            return Ok(cut);
+            return Ok(());
         }
         let room = cap.saturating_sub(into.len());
         into.extend_from_slice(&buf[..n.min(room)]);
-        cut |= n > room;
+        *cut |= n > room;
     }
 }

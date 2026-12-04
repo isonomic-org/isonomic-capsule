@@ -9,7 +9,10 @@
 //! - Calls a command never needs, that would undo the sandbox or reach
 //!   around it, fail with `EPERM`: tracing other processes, namespaces,
 //!   mounts, modules, keyrings, BPF, performance counters and io_uring
-//!   (whose requests seccomp never sees).
+//!   (whose requests seccomp never sees). `clone` with any namespace flag
+//!   fails too, as `unshare` would. `clone3` passes its flags in memory
+//!   the filter cannot read, so it fails with `ENOSYS` and the C library
+//!   falls back to `clone`.
 //! - With the network off, `socket` fails with `EACCES` for every family,
 //!   Unix sockets too: Landlock does not decide who may connect to a Unix
 //!   socket by its path, and the engine's own sockets have paths.
@@ -22,6 +25,7 @@ use crate::policy::Network;
 const LD_W_ABS: u16 = 0x20;
 const JEQ_K: u16 = 0x15;
 const JGE_K: u16 = 0x35;
+const JSET_K: u16 = 0x45;
 const RET_K: u16 = 0x06;
 
 const RET_KILL_PROCESS: u32 = 0x8000_0000;
@@ -30,6 +34,19 @@ const RET_ALLOW: u32 = 0x7fff_0000;
 
 const OFFSET_NR: u32 = 0;
 const OFFSET_ARCH: u32 = 4;
+/// The low 32 bits of the first argument (little-endian on both arches).
+const OFFSET_ARG0: u32 = 16;
+
+/// Every namespace flag `clone` takes. `CLONE_NEWTIME` shares its bit with
+/// the exit signal there, so only `unshare` and `clone3` can pass it, and
+/// both are refused whole.
+const CLONE_NAMESPACES: u32 = (libc::CLONE_NEWNS
+    | libc::CLONE_NEWCGROUP
+    | libc::CLONE_NEWUTS
+    | libc::CLONE_NEWIPC
+    | libc::CLONE_NEWUSER
+    | libc::CLONE_NEWPID
+    | libc::CLONE_NEWNET) as u32;
 
 #[cfg(target_arch = "x86_64")]
 const ARCH: u32 = 0xC000_003E;
@@ -116,6 +133,13 @@ pub fn program(network: Network) -> Vec<libc::sock_filter> {
         p.push(jump(JEQ_K, libc::SYS_socket as u32, 0, 1));
         p.push(stmt(RET_K, RET_ERRNO | libc::EACCES as u32));
     }
+    p.push(jump(JEQ_K, libc::SYS_clone3 as u32, 0, 1));
+    p.push(stmt(RET_K, RET_ERRNO | libc::ENOSYS as u32));
+    // Last of the checks on the call number: past here A holds an argument.
+    p.push(jump(JEQ_K, libc::SYS_clone as u32, 0, 3));
+    p.push(stmt(LD_W_ABS, OFFSET_ARG0));
+    p.push(jump(JSET_K, CLONE_NAMESPACES, 0, 1));
+    p.push(stmt(RET_K, RET_ERRNO | libc::EPERM as u32));
     p.push(stmt(RET_K, RET_ALLOW));
     p
 }
@@ -151,6 +175,15 @@ mod tests {
         assert_eq!(off.last().unwrap().k, RET_ALLOW);
         assert_eq!(off.len(), on.len() + 2);
         assert!(off.len() < 256, "every jump offset fits in a byte");
+        assert!(off.windows(2).any(
+            |w| w[0].k == libc::SYS_clone3 as u32 && w[1].k == RET_ERRNO | libc::ENOSYS as u32
+        ));
+        let clone = off
+            .iter()
+            .position(|i| i.code == JEQ_K && i.k == libc::SYS_clone as u32)
+            .unwrap();
+        assert_eq!(off[clone + 1].k, OFFSET_ARG0);
+        assert_eq!(off[clone + 2].k, CLONE_NAMESPACES);
         assert!(!on
             .iter()
             .any(|i| i.k == libc::SYS_socket as u32 && i.code == JEQ_K));

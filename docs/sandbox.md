@@ -21,7 +21,7 @@ A `Policy` holds:
 
 `Command` is an absolute program, its arguments, and a working directory that must sit inside a write path. `Policy::resolve` canonicalises every path first, so a symlink cannot widen the policy and every backend sees the same paths. Read paths missing on this machine are dropped. A missing write path is an error.
 
-`Sandboxed` is the running command. It leads its own process group; `kill` signals the whole group, and dropping the handle kills it too. `output(cap, deadline)` keeps at most `cap` bytes of stdout and of stderr. When the deadline passes it kills the group.
+`Sandboxed` is the running command. It leads its own process group; `kill` signals the whole group, and dropping the handle kills it too. `output(cap, deadline)` keeps at most `cap` bytes of stdout and of stderr. When the command exits, `output` and `wait` kill what is left of its group, so a background process cannot hold the pipes open until the deadline. Neither signals that group id again after that. When the deadline passes, `output` kills the group.
 
 **Fail closed.** A backend that cannot enforce the file and network rules refuses to spawn (`SandboxError::Unavailable`). Nothing runs unsandboxed because a kernel feature is missing.
 
@@ -38,6 +38,7 @@ The engine probes the kernel once, at start (`LinuxSandbox::probe`). Without Lan
 4. **seccomp**, last, so it also blocks undoing the steps before it:
    - A call from another ABI (32-bit, x32) kills the process.
    - These fail with `EPERM`: `ptrace`, namespaces, mounts, modules, keyrings, BPF, performance counters, `userfaultfd`, and io_uring (seccomp never sees io_uring's requests).
+   - `clone` with any namespace flag fails with `EPERM`, as `unshare` does. `clone3` takes its flags in memory the filter cannot read, so it fails with `ENOSYS`; the C library then falls back to `clone` for threads and processes.
    - With the network off, `socket` fails with `EACCES` for every family. That includes Unix sockets, because Landlock does not decide who may connect to a Unix socket by its path, and the engine's sockets have paths. `socketpair` still works.
 
 A mount namespace is not used: Landlock already decides every path, and a private mount table would need setup that runs as root inside the namespace.

@@ -10,10 +10,11 @@
 mod support;
 
 use std::os::unix::process::ExitStatusExt;
+use std::time::{Duration, Instant};
 
 use sandbox::linux::LinuxSandbox;
 use sandbox::{Limits, Network, Sandbox};
-use support::{path, result, run, Layout, PROBE};
+use support::{path, result, run, run_for, Layout, PROBE};
 
 /// Not a test: the command's side of every test below.
 #[test]
@@ -144,6 +145,47 @@ async fn calls_that_would_undo_the_sandbox_are_refused() {
         let layout = Layout::new();
         let denied = probe_result(&sandbox, &layout, Network::On, "unshare").await;
         assert_eq!(denied, Err(libc::EPERM));
+    }
+}
+
+#[tokio::test]
+async fn clone_cannot_make_namespaces_but_threads_still_start() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let clone = probe_result(&sandbox, &layout, Network::On, "clone_ns").await;
+        assert_eq!(clone, Err(libc::EPERM), "{sandbox:?}");
+        let clone3 = probe_result(&sandbox, &layout, Network::On, "clone3").await;
+        assert_eq!(clone3, Err(libc::ENOSYS), "{sandbox:?}");
+        let thread = probe_result(&sandbox, &layout, Network::On, "thread").await;
+        assert_eq!(thread, Ok(()), "{sandbox:?}");
+    }
+}
+
+#[tokio::test]
+async fn output_ends_when_the_command_does_even_if_it_left_a_child() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let policy = layout.policy(Network::Off, "background");
+        let started = Instant::now();
+        let output = run_for(&sandbox, &layout, &policy, 4096, Duration::from_secs(60)).await;
+        assert!(!output.timed_out, "{output:?}");
+        assert!(output.status.unwrap().success(), "{output:?}");
+        assert_eq!(result(&output), Ok(()));
+        assert!(started.elapsed() < Duration::from_secs(30));
+    }
+}
+
+#[tokio::test]
+async fn the_deadline_kills_the_command_and_keeps_what_it_printed() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let policy = layout.policy(Network::Off, "spew");
+        let deadline = Duration::from_secs(5);
+        let output = run_for(&sandbox, &layout, &policy, 1024, deadline).await;
+        assert!(output.timed_out, "{output:?}");
+        assert_eq!(output.status, None);
+        assert_eq!(output.stdout.len(), 1024);
+        assert!(output.truncated);
     }
 }
 
