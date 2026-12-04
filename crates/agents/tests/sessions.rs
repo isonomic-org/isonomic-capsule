@@ -58,6 +58,7 @@ async fn engine() -> Engine {
         },
         profile: Profile::Standard,
         engine_tools: false,
+        commands: None,
         gateway: None,
         connections: None,
     };

@@ -88,6 +88,12 @@ impl CapsulePaths {
         self.run.join("engine.sock")
     }
 
+    /// Where sandboxed agent commands work, one directory per session. The
+    /// only place such a command may write.
+    pub fn agent_workspaces_dir(&self) -> PathBuf {
+        self.root.join("agents").join("workspaces")
+    }
+
     pub fn logs_dir(&self) -> PathBuf {
         self.root.join("logs")
     }

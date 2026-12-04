@@ -212,6 +212,7 @@ async fn run() -> Result<(), AnyError> {
                 None
             }
         };
+    let commands = agent_commands(config.agent_sandbox, paths);
     let host = agents::start(agents::Parts {
         store: Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?),
         scopes: Arc::new(agents::EngineScopes::new(
@@ -231,6 +232,7 @@ async fn run() -> Result<(), AnyError> {
         connections: connections
             .as_ref()
             .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
+        commands,
     })
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;
@@ -318,6 +320,31 @@ async fn main() -> ExitCode {
         Err(error) => {
             log(format!("fatal: {error}"));
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// Sandboxed agent commands, when `ISONOMIC_AGENT_SANDBOX=on` and this OS
+/// has a sandbox. Without one, sessions are offered no way to run anything.
+fn agent_commands(on: bool, paths: &capsule_core::CapsulePaths) -> Option<agents::AgentCommands> {
+    if !on {
+        return None;
+    }
+    match sandbox::platform() {
+        Ok(backend) => {
+            log(format!(
+                "agent commands run in the {} sandbox",
+                backend.name()
+            ));
+            let backend: Arc<dyn sandbox::Sandbox> = Arc::from(backend);
+            Some(agents::AgentCommands::new(
+                backend,
+                paths.agent_workspaces_dir(),
+            ))
+        }
+        Err(e) => {
+            log(format!("agent commands are off: {e}"));
+            None
         }
     }
 }

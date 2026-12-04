@@ -8,6 +8,7 @@
 //! Built so far: the session log and registry on SQLite, and the token
 //! resolver with user-action tokens.
 
+mod command;
 mod convert;
 pub mod deps;
 mod model;
@@ -19,6 +20,7 @@ mod start;
 mod store;
 mod tool_calls;
 
+pub use command::{AgentCommands, RunCommand, COMMAND_DEADLINE, OUTPUT_CAP, RUN_COMMAND};
 pub use model::{is_title, GatewayModel, TITLE_QUIET, YIELDED};
 pub use scopes::{EngineScopes, USER_ACTION_TTL_SECS};
 pub use service::{EngineAgents, MAX_MODEL_NAME};

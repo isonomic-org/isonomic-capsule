@@ -97,6 +97,7 @@ pub async fn shell_with(root: &Path, port: u16, title_quiet: Option<Duration>) -
         },
         profile: Profile::Standard,
         engine_tools: false,
+        commands: None,
         gateway: Some(Arc::clone(&gateway)),
         connections: None,
     })
