@@ -212,6 +212,24 @@ async fn run() -> Result<(), AnyError> {
                 None
             }
         };
+    // The shared knowledge base. Edits made to its files while the engine
+    // was stopped are taken in now. Without it, agents simply get no
+    // knowledge tools.
+    let knowledge = match knowledge::KnowledgeBase::open(
+        &paths.knowledge_dir(),
+        Arc::new(capsule_core::SystemClock),
+    ) {
+        Ok((kb, report)) => {
+            if report != knowledge::SyncReport::default() {
+                log(format!("knowledge base: {report:?}"));
+            }
+            Some(Arc::new(kb))
+        }
+        Err(e) => {
+            log(format!("knowledge base unavailable: {e}"));
+            None
+        }
+    };
     let host = agents::start(agents::Parts {
         store: Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?),
         scopes: Arc::new(agents::EngineScopes::new(
@@ -231,6 +249,9 @@ async fn run() -> Result<(), AnyError> {
         connections: connections
             .as_ref()
             .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
+        // Search and read the knowledge base. Its wire interface waits for
+        // the SDK (docs/knowledge-base.md).
+        tools: knowledge.map(knowledge::tools::tools).unwrap_or_default(),
     })
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;

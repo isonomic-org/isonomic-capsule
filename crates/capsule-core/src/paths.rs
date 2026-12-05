@@ -77,6 +77,12 @@ impl CapsulePaths {
         self.root.join("blobs")
     }
 
+    /// The shared knowledge base: each document in the editor's format,
+    /// its Markdown shadow, and the search index.
+    pub fn knowledge_dir(&self) -> PathBuf {
+        self.root.join("knowledge")
+    }
+
     /// Where sockets live. Usually `<root>/run`; a short per-user directory
     /// when the root is too deep for a socket path.
     pub fn run_dir(&self) -> &Path {

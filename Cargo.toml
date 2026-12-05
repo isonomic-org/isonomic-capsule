@@ -12,6 +12,7 @@ members = [
     "crates/identity",
     "crates/reports",
     "crates/connections",
+    "crates/knowledge",
     "crates/test-support",
     "xtask",
     "bin/isonomic-capsule",
@@ -35,6 +36,7 @@ gateway = { path = "crates/gateway" }
 identity = { path = "crates/identity" }
 reports = { path = "crates/reports" }
 connections = { path = "crates/connections" }
+knowledge = { path = "crates/knowledge" }
 test-support = { path = "crates/test-support" }
 bytes = "1"
 flate2 = "1"
@@ -59,6 +61,7 @@ harness-core = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git",
 harness-host = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
 harness-preset = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
 harness-toolkit = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
+harness-tools = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
 harness-log = { git = "ssh://git@github.com/isonomic-org/isonomic-harness.git", rev = "d7d8ab64996ecabe671fa5b9f618e909e16d6c0d" }
 # Local models, from the isonomic-inference sibling checkout at INFERENCE_REF.
 isonomic-inference-core = { path = "../isonomic-inference/crates/inference-core" }
@@ -82,6 +85,8 @@ futures-util = "0.3"
 # The model library's HTTP client, with the same features, so types unify.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
 libc = "0.2"
+# The Markdown shadow is read back with a CommonMark parser.
+pulldown-cmark = { version = "0.13", default-features = false }
 rusqlite = { version = "0.32", features = ["bundled"] }
 sysinfo = "0.33"
 tempfile = "3"

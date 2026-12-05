@@ -15,6 +15,7 @@ broker.workspace = true
 capsule-core.workspace = true
 connections.workspace = true
 identity.workspace = true
+knowledge.workspace = true
 packaging.workspace = true
 registry.workspace = true
 reports.workspace = true

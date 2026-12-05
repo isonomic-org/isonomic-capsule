@@ -10,9 +10,17 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Services](status/engine-services.md): the database, the cache, the vector database.
 - [Packaging](status/packaging.md): bundled services and the app bundle.
 - [Connections](status/connections.md): the person's tool servers, their sign-ins and tools.
+- [Knowledge base](status/knowledge.md): the shared documents, their Markdown shadows, search.
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
+- [Older entries](status/archive.md) of this file, moved there to keep it under the size limit.
+
+## 2026-12-05 · The shared knowledge base
+
+- **A new crate, `knowledge`,** stores shared documents in the editor's format (version 1, defined provisionally in [knowledge-base.md](knowledge-base.md)), each with a Markdown shadow kept in sync both ways, and indexes them for full-text search. See [Knowledge base](status/knowledge.md).
+- **Agents** can search and read it: `knowledge_search` and `knowledge_read`, offered through the new `agents::Parts::tools`. `CapsulePaths::knowledge_dir()` is `<capsule>/knowledge`.
+- **Wire change, needs the SDK (needs-master):** the `knowledge.*` calls are built and tested engine-side in `knowledge::wire`, but they are not routed. The broker can only route them once the SDK's wire types carry the variants. The design note gives the request.
 
 ## 2026-12-04 · Robustness pass
 
@@ -127,44 +135,6 @@ Newest first. This file is the engine's status from now on. The history of each 
   - a damaged page inside one chat's history: that chat comes back with the events on both sides of the page and is reported as missing part of its history, and every other chat is whole;
   - a damaged index costs nothing;
   - in each case the set-aside copy is unchanged byte for byte, no working copy is left, and the new registry passes the check.
-
-## 2026-11-16 · Engine core and broker: a damaged registry is set aside; the socket under hostile input
-
-- **A damaged `registry.db` no longer stops the engine.** Before anything opens it, the engine runs SQLite's `quick_check` (`registry::check`). The check opens the file read-only and immutable, so it writes nothing and leaves `-wal` and `-shm` as they were.
-- **When the file fails the check,** it is moved whole, never deleted, into the Capsule's `unreadable/` folder, as `registry-<UTC stamp>.db` with its `-wal` and `-shm` beside it. The engine then starts with an empty registry and logs plainly what that means:
-  - apps must be approved again;
-  - their data in the database and their files are kept;
-  - the chats from before stay in the set-aside copy and are not shown.
-  Re-approval gives an app the same token, since tokens are derived from `token.key`.
-- **The socket under hostile input** (`crates/agents/tests/wire_fuzz.rs`). The test engine is sent:
-  - random bytes before any greeting;
-  - lengths of 0, 1, just over the limit and `u32::MAX`;
-  - a frame cut short and held open, and a connection that never greets;
-  - JSON nested 100,000 deep;
-  - 400 client requests from the SDK's frozen fixtures, mutated on four connections at once (flipped bytes, cut short, spliced junk, huge values).
-  The engine never panicked, answered at least nine in ten of the mutated requests (every frame with an intact length is answered), and a well-behaved client kept getting answers throughout. It is seeded, so every run sends the same input.
-- **Checked:**
-  - a healthy or missing registry is left alone, and the check touches nothing;
-  - a damaged one is moved aside byte for byte with its `-wal`;
-  - a path with spaces, `#` and `%` is checked where it is;
-  - stamps read as UTC;
-  - the fuzz run above.
-
-## 2026-11-16 · Engine core and reports: the engine's own log rotates; a run of identical panics is one report
-
-- **`logs/engine.log` is written by the engine now**, through `capsule_core::log`. It is rotated past 1 MiB, keeping one previous file (`engine.log.1`), like the services' logs. Lines also go to the terminal when the engine runs in one.
-  - Lines from before the Capsule is accepted still go to standard error, so a refused Capsule gets no log written into it.
-  - Until now the login agent sent standard error straight into `engine.log` and nothing rotated it.
-  - The window's plist should point `StandardErrorPath` at `logs/engine.stderr`, which then holds only what comes before the log opens and a panic's own output. I asked isonomic-desktop for this through the orchestrator.
-- **A run of identical panics is one report.** A panic with the same message and component as a pending panic report from the last 10 minutes updates that report rather than writing another:
-  - `repeats` counts the panics after the first;
-  - `when.last_unix_secs` says when the latest was;
-  - the report keeps its `id`.
-  An engine that panics at every start is relaunched by the login agent each time, so this replaces up to 20 identical reports with one. Other kinds are never merged.
-- **Checked:**
-  - the log rotates, keeping one previous file, and reopening appends;
-  - five panics two minutes apart make one report with `repeats` 4, while a different panic, or the same one after 10 minutes, is its own report;
-  - a refused Capsule gets neither a report nor an `engine.log`.
 
 ## Known limitations of version 1
 

@@ -34,6 +34,10 @@ pub struct Parts {
     /// preset allows them; `connection_act` goes through the harness's
     /// approval, never run without asking.
     pub connections: Option<Arc<dyn harness_toolkit::services::Connections>>,
+    /// More engine tools, offered beside the others to sessions whose
+    /// preset allows them: the shared knowledge base's `knowledge_search`
+    /// and `knowledge_read`, say.
+    pub tools: Vec<Arc<dyn harness_tools::Tool>>,
 }
 
 fn profile(p: capsule_core::Profile) -> Profile {
@@ -69,6 +73,7 @@ pub async fn start(parts: Parts) -> Result<EngineAgents, harness_host::HostError
     if let Some(service) = parts.connections {
         config.tools.extend(harness_toolkit::connected(service));
     }
+    config.tools.extend(parts.tools);
     config.profile = Some(profile(parts.profile));
     let host = Host::new(deps, config);
     host.recover().await?;
