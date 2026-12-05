@@ -10,7 +10,7 @@ Area: the headless engine (`isonomic-capsule`) and the person's data it keeps, t
 |---|---|
 | `capsule-core` | Paths, config, clock, data format marker, hardware probe, profiles, memory reading, the RAM gate, the engine log. |
 | `registry` | `registry.db`: service state, grants and tokens; the start-up check and salvage. |
-| `supervisor` | Child processes (`ChildEnv`), tiers, readiness probes, restarts, guardians, orphans, the database and cache services. Ported code (CLAUDE.md rule 10). |
+| `supervisor` | Child processes (`ChildEnv`), tiers, readiness probes, restarts, guardians, orphans, the database and cache services. Ported: by project rule a behaviour change needs the owner's approval. |
 | `broker` | The Unix-socket server and wire dispatch; traits `System`, `Agents`, `Models`, `Identity`, `Connections`; concrete `Apps`, `Blobs`, `Events`, `Sql`; and `StackSystem`. |
 | `agents` | The harness host's adapters: SQLite `SessionStore`, scopes, the model client over the gateway. |
 | `gateway` | Local models: catalogue, fit, downloads, chat workers, slot settle. |
@@ -40,7 +40,7 @@ Layout and versioning: `docs/capsule-format.md`. In short: `capsule.json` (forma
 | `broker::Blobs` | `blobs` | 5 s |
 | `identity::Resources` (lazy) | `id_resources` + UNIQUE(kind, app, name) | 5 s |
 
-No PRAGMA is set anywhere. So the journal is the default rollback journal (not WAL), `synchronous` is FULL, and foreign keys are off, which means `tokens → grants` is never enforced. Yet `registry::check` and `salvage` assume WAL (`-wal`, `-shm`, "the main file as of its last checkpoint"). Nothing records a schema version (`user_version`), and `format::open` has no migrations yet.
+No PRAGMA is set (only `quick_check` at start-up). So the journal is the default rollback journal (not WAL), `synchronous` is FULL, and foreign keys are off, which means `tokens → grants` is never enforced. Yet `registry::check` and `salvage` assume WAL (`-wal`, `-shm`, "the main file as of its last checkpoint"). Nothing records a schema version (`user_version`), and `format::open` has no migrations yet.
 
 ### Write paths
 
@@ -77,7 +77,7 @@ No PRAGMA is set anywhere. So the journal is the default rollback journal (not W
   - service-registry writes and reads (`StackSystem::describe` reads one row per service per status);
   - cold identity reads (`held` mutex held during file reads);
   - keychain reads in `connections::bearer`.
-  - Only blobs and identity's `granted`, `fill_in` and kit calls use `spawn_blocking`.
+  - Only blobs, identity's `granted`, `fill_in` and kit calls, and the connections sign-in save use `spawn_blocking`.
 - **App databases.** `appdb::PgDatabase::client` holds the global `clients` map lock while it awaits a role's connection lock, so one slow query blocks every app's SQL. Each statement is BEGIN, SET LOCAL, prepare, run, a txid query, COMMIT. Live queries rerun on every committed write anywhere (one global `written` broadcast).
 - **Models.**
   - Two server slots per chat worker (`-np 2 -c 16384`): the conversation takes one, the title the other.
@@ -94,7 +94,7 @@ No PRAGMA is set anywhere. So the journal is the default rollback journal (not W
 |---|---|---|---|
 | F1 | A reply too large to frame ends the writer task, but the read loop goes on. The client then gets no reply and no error, on an open socket. Only SQL replies are size-checked first. | `broker/src/conn.rs` `write_loop` | Confirmed in code |
 | F2 | `system.subscribe` starts its forwarder before the `subscribed` reply is queued, so an event can arrive before its reply. The other subscriptions start after it. | `conn.rs` | Confirmed in code |
-| F3 | A model stream that ends with no finish reason and no error is recorded as a complete reply (`Done`), so the host's transient-retry path never runs. A mid-stream error is `model_unavailable` and, probably, not transient, so the turn fails with no retry. | `agents/src/model.rs` | Confirmed (end); probable (transient) |
+| F3 | A model stream that ends with no finish reason and no error is recorded as a complete reply (`Done`), so the host's transient-retry path never runs. A mid-stream error is `model_unavailable` and not transient, so the turn fails with no retry. | `agents/src/model.rs` | Confirmed |
 | F4 | The engine never calls the harness host's `shutdown()` ("cancel in-flight turns and flush"), though `docs/plans/agents.md` requires it. On SIGTERM mid-turn, queued events are dropped and the next `recover()` seals the turn. | `bin/isonomic-capsule/src/main.rs` | Confirmed |
 | F5 | The start-up check opens with `immutable=1` and moves `""`, `-wal` and `-shm`, never `-journal`. After a crash mid-commit, the main file is checked without its hot journal. A recoverable database can then be set aside and salvaged from torn pages, with a stale journal left behind. | `registry/src/check.rs` | Probable, untested |
 | F6 | Signal handlers are installed only after `start_tier_0_1`. A SIGTERM during a slow start (up to 300 s after an unclean shutdown) kills the engine outright, and only the guardians stop the services. | `main.rs` | Confirmed |
@@ -107,7 +107,7 @@ No PRAGMA is set anywhere. So the journal is the default rollback journal (not W
 
 - **To the SDK.** Every method in `Call::METHODS` is routed except **`system.retry`**, which is documented in the SDK's `interfaces/system.md`. The supervisor can already reset a breaker, but `System` has no `retry`. Frames are length-prefixed JSON with a 1 MiB cap, written with one `write_all` and flush per message and no buffering. SQL results are serialised twice, once only to measure them. Blobs travel as base64, 512 KiB per call.
 - **To the harness** (git rev d7d8ab6, which must equal the SDK's pin or two copies of `harness-core` build):
-  - `Host` and its 22 methods, `Subscription`, `SessionStore`, `ModelClient`/`ModelCaps`, `ModelRequest`;
+  - `Host` and its methods, `Subscription`, `SessionStore`, `ModelClient`/`ModelCaps`, `ModelRequest`;
   - `history::TITLE_PROMPT`: titles are recognised by this exact text.
 - **To inference** (path dependency at `INFERENCE_REF`):
   - the worker supervisor, local provider, worker config, `GatewayError` and `RamGate`;
@@ -116,7 +116,7 @@ No PRAGMA is set anywhere. So the journal is the default rollback journal (not W
 
 ### Spec and docs vs code
 
-- The area spec (`isonomic-desktop/docs/architecture/`) was not available here; the in-repo status docs and plans stood in for it.
+- The area spec (in the desktop app's repo, `isonomic-desktop/docs/architecture/`) was not available here, so this part is partial; the in-repo status docs and plans stood in for it.
 - `docs/plans/agents.md` is out of date:
   - it says "the model client waits on the gateway", but that is done;
   - `BlobStore` is `MemoryBlobs`, not the content store;
@@ -154,14 +154,14 @@ Impact H/M/L. Effort S (under a day), M (days), L (more). Risk: chance of a regr
 
 | Rank | Change | Impact | Effort | Risk | Notes |
 |---|---|---|---|---|---|
-| 1 | One `open()` for `registry.db`: WAL, `synchronous=NORMAL`, a busy timeout on every connection (`ServiceRegistry` has none), `foreign_keys=ON`. Align `check` and `salvage` with it: drop `immutable=1` or move `-journal` too (F5). | H | S | M | About half the syncs per commit, and readers stop blocking on writers. NORMAL in WAL can lose the last commits on power loss but stays consistent. Run the salvage and format-1 fixture tests. |
+| 1 | One `open()` for `registry.db`: WAL, `synchronous=NORMAL`, a busy timeout on every connection (`ServiceRegistry` has none), `foreign_keys=ON`. Align `check` and `salvage` with it: drop `immutable=1` or move `-journal` too (F5). | H | S-M | M | About half the syncs per commit, and readers stop blocking on writers. NORMAL in WAL can lose the last commits on power loss but stays consistent. Run the salvage and format-1 fixture tests. |
 | 2 | Take SQLite off the runtime: a writer thread (or `spawn_blocking`) for `SessionStore`, `GrantStore`, `ServiceRegistry`; `prepare_cached`; drop the existence query per page. | H | M | L | Removes stalls of up to 5 s on worker threads during turns. |
 | 3 | Broker fixes: an error reply on encode failure (F1); start `system.subscribe` after its reply (F2); drop finished subscriptions; poison-tolerant grants lock (F8). | H | S | L | Each is a few lines, with a hermetic test. |
 | 4 | Model stream integrity: an end without a finish reason becomes an error; a worker error is transient (F3); report real token counts, not chunk counts. | H | S | L | Ends silent truncation; lets the host retry. |
 | 5 | Lifecycle: signals before the tier start (F6); call `Host::shutdown()` (F4); the shutdown order of target item 7. | M-H | S | L | Matches `docs/plans/agents.md`. |
-| 6 | A RAM reservation ledger, gating on the running estimate, made atomic with the worker start. | H | M | L | Stops two cold starts at once from overcommitting a 16 GB machine. |
+| 6 | A RAM reservation ledger, gating on the running estimate, made atomic with the worker start. | H | M | L | Stops two cold starts at once from overcommitting a small machine. |
 | 7 | appdb: release the `clients` map lock before awaiting a role; a small pool per role; skip the txid query on reads; cache prepared statements. | H under load | S-M | L | One slow app no longer blocks all SQL. |
-| 8 | Supervisor fixes (F7): reset backoff after Healthy, reset state on a failed spawn, a lossy log pump, stand the guardian down, kill the whole group, do not hold the lock through readiness, retry a failed first start. | H | S | L | **Ported code: needs approval first** (rule 10). |
+| 8 | Supervisor fixes (F7): reset backoff after Healthy, reset state on a failed spawn, a lossy log pump, stand the guardian down, kill the whole group, do not hold the lock through readiness, retry a failed first start. | H | S | M | **Ported code: needs approval first.** |
 | 9 | Gateway admission: a slot semaphore per worker, the foreground ahead of titles, settle per slot. | H with more than one session | M | M | Measure re-read time on the Intel Mac before and after. |
 | 10 | A token → `Arc<Manifest>` cache in `Apps`, cleared on grant or revoke. Identity: remember resource misses per version and stop re-granting on every `NeedsGrants`. | M | S | L-M | Invalidation must follow revocation exactly. |
 | 11 | `has_call` against the host's memory or a `(session, call)` index. Split `list_meta` so its index is used. | M | S | L | An index table is a new table, not a format change. |
