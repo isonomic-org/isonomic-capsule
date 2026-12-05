@@ -2,6 +2,16 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host.
 
+## 2026-12-05 · Agents: channels
+
+- **`agents::channels`** keeps channels, members, messages and one delivery row per message and recipient in the registry database. A message and its deliveries are written in one transaction before any watcher, pump or session hears of it.
+- **A channel is an app's.** The host refuses `send` from the shell, so deliveries go to the host as the channel's owner. An app reaches only its own channels. The shell reaches every channel, and may read and post for the person.
+- **Delivery** goes through `Host::send`. A running session queues the message behind its turn; an idle one opens a turn on it (the wake-up). Each delivered text starts with `[channel chn_… message N from …]`, which is how the engine finds it in the session's log.
+- **Answers:** one relay per membership follows the session's log from a stored cursor. It posts the reply text of each turn that held the channel's messages, and moves the cursor in the same write. Direct prompts to the session stay out of the channel. Agents reach each other below `MAX_HOPS` (3); the person sees every message.
+- **After a crash,** a delivery that was only in the host's memory goes back to `pending` and is handed again. One already in the log becomes `delivered`.
+- **Checked:** store unit tests; `tests/channels.rs` (an idle agent is woken and answers, a running agent takes the message after its turn, two agents stop at the hop limit, scope, a purged session fails its delivery); `tests/channel_recovery.rs` (an engine stopped with the message in the host's inbox; on restart it is delivered and answered once, and a third start posts nothing twice).
+- **Open:** wire methods in the SDK (needs-master). A host input that logs `turn.start` with `cause: wake` and a channel source, and a `channel_post` tool (harness).
+
 ## 2026-11-27 · Agents: tool calls on local models
 
 - **`GatewayModel`** now says `tools: true`. The harness's tools go to the model as tool definitions (their input schema as JSON text). Earlier calls go back on the assistant message under the harness's call id, and each result is a tool message answering that id; structured results are sent as JSON text.

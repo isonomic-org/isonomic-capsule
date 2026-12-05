@@ -212,8 +212,9 @@ async fn run() -> Result<(), AnyError> {
                 None
             }
         };
+    let session_log = Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?);
     let host = agents::start(agents::Parts {
-        store: Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?),
+        store: Arc::clone(&session_log),
         scopes: Arc::new(agents::EngineScopes::new(
             Arc::clone(&apps),
             Arc::new(capsule_core::SystemClock),
@@ -234,6 +235,23 @@ async fn run() -> Result<(), AnyError> {
     })
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;
+    // Agent channels, after the host has recovered: what a stopped engine
+    // still owed is handed again. Not on the wire yet; kept for the
+    // engine's life.
+    let _channels = match agents::ChannelStore::open(&paths.registry_db()) {
+        Ok(store) => {
+            let clock = Arc::new(capsule_core::SystemClock);
+            let started =
+                agents::Channels::start(store, host.host().clone(), session_log, clock).await;
+            started
+                .map_err(|e| log(format!("channels unavailable: {e}")))
+                .ok()
+        }
+        Err(e) => {
+            log(format!("channels unavailable: {e}"));
+            None
+        }
+    };
     // The person's Isonomic ID, made from the computer's key store the first
     // time the window asks for it, and the directory of accepted logs.
     // A scratch Capsule (the window's self-check) may keep its keys in
