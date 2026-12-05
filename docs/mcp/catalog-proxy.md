@@ -1,6 +1,6 @@
 # Tool server catalog: vendor servers
 
-Rows whose build is `proxy`: batches C1 to C6 and C12. The engine connects to the vendor's own server. The columns are explained in [`catalog.md`](catalog.md); the same rows, machine-readable, are in [`catalog.json`](catalog.json).
+Rows whose build is `proxy`: batches C1 to C6 and C12. The engine connects to the vendor's own server. One row, `github`, has no address in these files yet (see `vendor-hosted` in the legend). The columns are explained in [`catalog.md`](catalog.md); the same rows, machine-readable, are in [`catalog.json`](catalog.json).
 
 | Key | Name | Vendor | Category | On | Server | Tr. | Auth | Reg. | Key tools | Build | Batch | Conf. |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -56,6 +56,7 @@ Rows whose build is `proxy`: batches C1 to C6 and C12. The engine connects to th
 | gtasks | Google Tasks | Google | tasks | - | `tasksmcp.googleapis.com/mcp/v1` | http | app | y | list tasks; add task; complete task | proxy | C4 | med |
 | gchat | Google Chat | Google | chat | - | `chatmcp.googleapis.com/mcp/v1` | http | app | y | list spaces; read messages; send | proxy | C4 | med |
 | bigquery | BigQuery | Google | data warehouse | a | `bigquery.googleapis.com/mcp` | http | app | y | execute SQL; list datasets; get table | proxy | C4 | med |
+| github | GitHub | GitHub | code | ab | vendor-hosted | http | app+key | y | issues; pull requests; repositories; actions | proxy | C5 | high |
 | slack | Slack | Slack | chat | ab | `mcp.slack.com/mcp` | http | app | y | search messages; read channel; send message; canvases | proxy | C5 | high |
 | hubspot | HubSpot | HubSpot | CRM | ab | `mcp.hubspot.com` | http | app | y | search CRM objects; manage objects; user details | proxy | C5 | high |
 | box | Box | Box | files | ab | `mcp.box.com` | http | app | y | search; read file; ask about files; list folder | proxy | C5 | high |

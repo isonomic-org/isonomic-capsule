@@ -5,6 +5,7 @@ Newest first. The person's tool servers (`crates/connections`): kept, signed in 
 ## 2026-12-05 · The connector catalog and its build plan
 
 - **Plan, not code.** [`docs/mcp/catalog.md`](../mcp/catalog.md) (its row files, `catalog.json` and `catalog-partners.json`) holds 112 connectors with their server, auth and build approach. [`docs/mcp/build-plan.md`](../mcp/build-plan.md) lists the gaps between them and this crate: no catalogue, no registered clients, no event-stream transport or account addresses, and no built-in servers. It orders the work as four framework batches and twelve connector batches.
+- **GitHub is a proxy** over its vendor's server in C5 (pasted token, then the device flow), not a built-in. Its address stays out of the repo until the owner rules on it: its host name names another AI system. `cargo xtask catalog-check` now compares every column, and skips only a table's separator row.
 
 ## 2026-11-27 · Connection tools only when something is connected
 

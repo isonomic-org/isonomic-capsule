@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! `cargo xtask catalog-check`: the connector catalog's markdown row files
-//! and its JSON files hold the same rows. Compared per key: the server
-//! address, transport, auth, registration, build approach and batch.
+//! and its JSON files hold the same rows. Every column is compared per key.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -27,17 +26,32 @@ const URL_STATUS: [&str; 6] = [
     "vendor-hosted",
 ];
 
-/// One row reduced to the fields both forms carry.
+/// The text columns both forms carry: (markdown title, JSON column).
+const TEXT: [(&str, &str); 10] = [
+    ("Name", "name"),
+    ("Vendor", "vendor"),
+    ("Category", "category"),
+    ("On", "on"),
+    ("Tr.", "transport"),
+    ("Auth", "auth"),
+    ("Key tools", "tools"),
+    ("Build", "approach"),
+    ("Batch", "batch"),
+    ("Conf.", "confidence"),
+];
+
+/// Where the build approach sits in `TEXT`.
+const APPROACH: usize = 7;
+
+/// One row, as both forms carry it.
 #[derive(Debug, PartialEq, Eq)]
 struct Row {
     file: String,
     url: Option<String>,
     url_status: String,
-    transport: String,
-    auth: String,
     registration: bool,
-    approach: String,
-    batch: String,
+    /// The `TEXT` columns, in order.
+    text: Vec<String>,
 }
 
 /// Reads the catalog under `docs/mcp` of `root` and compares it.
@@ -122,13 +136,25 @@ fn markdown_rows(
     };
     let header = cells(header);
     let column = |title: &str| header.iter().position(|h| h == title);
-    let wanted = ["Key", "Server", "Tr.", "Auth", "Reg.", "Build", "Batch"];
-    let Some(at): Option<Vec<usize>> = wanted.iter().map(|t| column(t)).collect() else {
-        errors.push(format!("{name}: the table lacks one of {wanted:?}"));
+    let titles = ["Key", "Server", "Reg."];
+    let fixed: Option<Vec<usize>> = titles.iter().map(|t| column(t)).collect();
+    let text: Option<Vec<usize>> = TEXT.iter().map(|(t, _)| column(t)).collect();
+    let (Some(at), Some(text_at)) = (fixed, text) else {
+        errors.push(format!("{name}: the table lacks one of its columns"));
         return Vec::new();
     };
+    // The line after the header is its separator: only dashes, colons and
+    // bars. A data row is never skipped for what its text contains.
+    let separator = lines.next().filter(|l| {
+        l.chars()
+            .all(|ch| matches!(ch, '|' | '-' | ':') || ch.is_whitespace())
+    });
+    if separator.is_none() {
+        errors.push(format!("{name}: the table has no separator row"));
+        return Vec::new();
+    }
     let mut rows = Vec::new();
-    for line in lines.filter(|l| !l.contains("---")) {
+    for line in lines {
         let c = cells(line);
         if c.len() != header.len() {
             errors.push(format!(
@@ -138,6 +164,7 @@ fn markdown_rows(
             ));
             continue;
         }
+        let key = c[at[0]].clone();
         let server = &c[at[1]];
         let (url, url_status) = match server.strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
             Some(address) => {
@@ -150,35 +177,30 @@ fn markdown_rows(
             }
             None => (None, server.clone()),
         };
-        let registration = match c[at[4]].as_str() {
+        let registration = match c[at[2]].as_str() {
             "y" => true,
             "n" => false,
             other => {
-                errors.push(format!(
-                    "{name}: {}: Reg. is {other:?}, not y or n",
-                    c[at[0]]
-                ));
+                errors.push(format!("{name}: {key}: Reg. is {other:?}, not y or n"));
                 false
             }
         };
+        let text: Vec<String> = text_at.iter().map(|&i| c[i].clone()).collect();
         let allowed = FILES.iter().find(|f| f.0 == name).map(|f| f.2);
-        if allowed.is_some_and(|a| !a.contains(&c[at[5]].as_str())) {
+        if allowed.is_some_and(|a| !a.contains(&text[APPROACH].as_str())) {
             errors.push(format!(
-                "{name}: {}: build {} does not belong here",
-                c[at[0]], c[at[5]]
+                "{name}: {key}: build {} does not belong here",
+                text[APPROACH]
             ));
         }
         let row = Row {
             file: target.to_string(),
             url,
             url_status,
-            transport: c[at[2]].clone(),
-            auth: c[at[3]].clone(),
             registration,
-            approach: c[at[5]].clone(),
-            batch: c[at[6]].clone(),
+            text,
         };
-        rows.push((c[at[0]].clone(), row));
+        rows.push((key, row));
     }
     rows
 }
@@ -195,22 +217,14 @@ fn json_rows(name: &str, text: &str, errors: &mut Vec<String>) -> Vec<(String, R
         .as_array()
         .map(|a| a.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    let wanted = [
-        "key",
-        "url",
-        "url_status",
-        "transport",
-        "auth",
-        "registration",
-        "approach",
-        "batch",
-    ];
-    let Some(at): Option<Vec<usize>> = wanted
+    let column = |name: &str| columns.iter().position(|c| *c == name);
+    let fixed: Option<Vec<usize>> = ["key", "url", "url_status", "registration"]
         .iter()
-        .map(|w| columns.iter().position(|c| c == w))
-        .collect()
-    else {
-        errors.push(format!("{name}: columns lack one of {wanted:?}"));
+        .map(|c| column(c))
+        .collect();
+    let text: Option<Vec<usize>> = TEXT.iter().map(|(_, c)| column(c)).collect();
+    let (Some(at), Some(text_at)) = (fixed, text) else {
+        errors.push(format!("{name}: columns lack one of the catalog's fields"));
         return Vec::new();
     };
     let Some(list) = value["rows"].as_array() else {
@@ -219,14 +233,16 @@ fn json_rows(name: &str, text: &str, errors: &mut Vec<String>) -> Vec<(String, R
     };
     let mut rows = Vec::new();
     for raw in list {
-        let text = |i: usize| raw[at[i]].as_str().unwrap_or_default().to_string();
-        let key = text(0);
+        let key = raw[at[0]].as_str().unwrap_or_default().to_string();
         if raw.as_array().map(Vec::len) != Some(columns.len()) {
             errors.push(format!("{name}: {key}: not {} fields", columns.len()));
             continue;
         }
-        let strings = [0, 2, 3, 4, 6, 7].iter().all(|&i| raw[at[i]].is_string());
-        if !strings || !raw[at[5]].is_boolean() {
+        let strings = [at[0], at[2]]
+            .iter()
+            .chain(&text_at)
+            .all(|&i| raw[i].is_string());
+        if !strings || !raw[at[3]].is_boolean() {
             errors.push(format!("{name}: {key}: a field has the wrong type"));
             continue;
         }
@@ -246,7 +262,7 @@ fn json_rows(name: &str, text: &str, errors: &mut Vec<String>) -> Vec<(String, R
                 None
             }
         };
-        let url_status = text(2);
+        let url_status = raw[at[2]].as_str().unwrap_or_default().to_string();
         if !URL_STATUS.contains(&url_status.as_str()) {
             errors.push(format!("{name}: {key}: unknown url_status {url_status:?}"));
         }
@@ -260,11 +276,11 @@ fn json_rows(name: &str, text: &str, errors: &mut Vec<String>) -> Vec<(String, R
             file: name.to_string(),
             url,
             url_status,
-            transport: text(3),
-            auth: text(4),
-            registration: raw[at[5]] == Value::Bool(true),
-            approach: text(6),
-            batch: text(7),
+            registration: raw[at[3]] == Value::Bool(true),
+            text: text_at
+                .iter()
+                .map(|&i| raw[i].as_str().unwrap_or_default().to_string())
+                .collect(),
         };
         rows.push((key, row));
     }
@@ -275,16 +291,18 @@ fn json_rows(name: &str, text: &str, errors: &mut Vec<String>) -> Vec<(String, R
 mod tests {
     use super::*;
 
-    const MD: &str =
-        "| Key | Server | Tr. | Auth | Reg. | Build | Batch |\n|---|---|---|---|---|---|---|\n\
-        | one | `a.example/mcp` | http | dcr | n | proxy | C1 |\n\
-        | two | none | - | key | n | own | C9 |\n";
+    const MD: &str = "\
+| Key | Name | Vendor | Category | On | Server | Tr. | Auth | Reg. | Key tools | Build | Batch | Conf. |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| one | One | Vendor A | docs | ab | `a.example/mcp` | http | dcr | n | search; fetch | proxy | C1 | high |
+| two | Two | Vendor B | mail | b | none | - | key | n | read --- or send | own | C9 | low |
+";
 
     fn json(transport: &str) -> String {
         format!(
-            r#"{{"columns": ["key", "url", "url_status", "transport", "auth", "registration", "approach", "batch"],
-            "rows": [["one", "https://a.example/mcp", "public", "{transport}", "dcr", false, "proxy", "C1"],
-                     ["two", null, "none", "-", "key", false, "own", "C9"]]}}"#
+            r#"{{"columns": ["key", "name", "vendor", "category", "on", "url", "url_status", "transport", "auth", "registration", "tools", "approach", "batch", "confidence"],
+            "rows": [["one", "One", "Vendor A", "docs", "ab", "https://a.example/mcp", "public", "{transport}", "dcr", false, "search; fetch", "proxy", "C1", "high"],
+                     ["two", "Two", "Vendor B", "mail", "b", null, "none", "-", "key", false, "read --- or send", "own", "C9", "low"]]}}"#
         )
     }
 
@@ -306,16 +324,45 @@ mod tests {
 
     #[test]
     fn a_missing_row_is_reported() {
-        let text = json("http").replace(
-            r#"["two", null, "none", "-", "key", false, "own", "C9"]"#,
-            "",
-        );
-        let text = text.replace("],\n", "]\n");
+        let text = json("http");
+        let cut = text
+            .find(
+                r#",
+                     ["two""#,
+            )
+            .unwrap();
+        let text = format!("{}]}}}}", &text[..cut]);
         let error = run(text).unwrap_err();
         assert!(
             error.contains("two: in the markdown for t.json, missing there"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_differing_name_or_tool_list_is_reported() {
+        let error = run(json("http").replace("\"Vendor B\"", "\"Vendor C\"")).unwrap_err();
+        assert!(error.starts_with("two:"), "{error}");
+        let error = run(json("http").replace("search; fetch\"", "search\"")).unwrap_err();
+        assert!(error.starts_with("one:"), "{error}");
+    }
+
+    #[test]
+    fn a_row_with_dashes_in_its_text_is_still_compared() {
+        let error = run(json("http").replace("read --- or send", "read")).unwrap_err();
+        assert!(error.starts_with("two:"), "{error}");
+    }
+
+    #[test]
+    fn a_table_without_a_separator_is_reported() {
+        let md = MD.replacen(
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|\n",
+            "",
+            1,
+        );
+        let md = [("t.md".to_string(), "t.json".to_string(), md)];
+        let error = compare(&md, &[("t.json".to_string(), json("http"))]).unwrap_err();
+        assert!(error.contains("no separator row"), "{error}");
     }
 
     #[test]

@@ -10,7 +10,7 @@ Headless engine for Isonomic Desktop. A Rust workspace. The spec is `isonomic-de
 4. **The engine owns ports and paths.** Nothing hardcodes one. Services listen on Unix sockets inside the Capsule directory where they can.
 5. **Probes speak the real protocol.** No probe shells out to a client tool.
 6. **Small files.** Every source and doc file stays under 20 KB. Split by responsibility.
-7. **Names.** `ISONOMIC_` for environment variables, `com.isonomic.` for identifiers. No other product, repo or account name anywhere: code, comments, commits, branches, issues, docs.
+7. **Names.** `ISONOMIC_` for environment variables, `com.isonomic.` for identifiers. No other product, repo or account name anywhere: code, comments, commits, branches, issues, docs. Exception (owner-approved), which the standing rule on names below also follows: third-party vendor and product names are allowed in `docs/mcp/**` and in connector code and data only; other AI systems stay unnamed (the two assistant directories are platforms `a` and `b`).
 8. **Binaries are never committed.** Bundled services are downloaded, pinned and verified.
 9. **The engine knows nothing about windows.**
 10. **Ported code keeps its behaviour and its tests.** A behaviour change to a ported module needs Omar's approval first.

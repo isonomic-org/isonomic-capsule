@@ -4,7 +4,6 @@ Rows whose build is `own` or `own+proxy`: batches C7 to C11. The engine runs its
 
 | Key | Name | Vendor | Category | On | Server | Tr. | Auth | Reg. | Key tools | Build | Batch | Conf. |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| github | GitHub | GitHub | code | ab | vendor-hosted | - | app+key | y | issues; pull requests; repositories; actions | own | C10 | high |
 | m365 | Microsoft 365 | Microsoft | email, files, chat | a | host-only | - | app | y | mail; calendar; file search; Teams (the C7 and C8 servers together) | own | C7 | high |
 | outlook-mail | Outlook Email | Microsoft | email | b | none | - | app | y | search mail; read; draft; send | own | C7 | med |
 | outlook-calendar | Outlook Calendar | Microsoft | calendar | b | none | - | app | y | list, create events; availability | own | C7 | med |
