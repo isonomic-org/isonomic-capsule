@@ -277,6 +277,7 @@ dependencies = [
  "futures-util",
  "harness-core",
  "harness-toolkit",
+ "harness-tools",
  "isonomic-proto",
  "reqwest",
  "ring",

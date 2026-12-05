@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 isonomic-model-library.workspace = true
 broker.workspace = true
+connections.workspace = true
 futures-util.workspace = true
 gateway.workspace = true
 isonomic-inference-core.workspace = true
@@ -27,7 +28,6 @@ tokio.workspace = true
 
 [dev-dependencies]
 test-support.workspace = true
-connections.workspace = true
 identity.workspace = true
 libc.workspace = true
 isonomic-inference-testkit.workspace = true

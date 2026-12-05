@@ -29,11 +29,13 @@ pub struct Parts {
     /// Checks the model a session is created with (the stream rule);
     /// `None` passes any name, for hosts on a scripted model.
     pub gateway: Option<Arc<gateway::Gateway>>,
-    /// The person's connected apps. Their tools (`connections`,
-    /// `connection_read`, `connection_act`) are offered to sessions whose
-    /// preset allows them; `connection_act` goes through the harness's
-    /// approval, never run without asking.
-    pub connections: Option<Arc<dyn harness_toolkit::services::Connections>>,
+    /// The person's connected apps, with the connections each project
+    /// attached. Their tools (`connections`, `connection_read`,
+    /// `connection_act`) are offered to sessions whose preset allows them,
+    /// and a session in a project reaches only its project's connections;
+    /// `connection_act` goes through the harness's approval, never run
+    /// without asking.
+    pub connections: Option<Arc<connections::Projects>>,
 }
 
 fn profile(p: capsule_core::Profile) -> Profile {
@@ -66,11 +68,16 @@ pub async fn start(parts: Parts) -> Result<EngineAgents, harness_host::HostError
         true => toolkit(Arc::new(parts.locale)),
         false => Vec::new(),
     };
-    if let Some(service) = parts.connections {
-        config.tools.extend(harness_toolkit::connected(service));
+    if let Some(projects) = &parts.connections {
+        let tools = connections::project_tools::project_tools(Arc::clone(projects));
+        config.tools.extend(tools);
     }
     config.profile = Some(profile(parts.profile));
     let host = Host::new(deps, config);
     host.recover().await?;
-    Ok(EngineAgents::new(host, parts.store, parts.gateway).with_scopes(parts.scopes))
+    let agents = EngineAgents::new(host, parts.store, parts.gateway).with_scopes(parts.scopes);
+    Ok(match parts.connections {
+        Some(projects) => agents.with_projects(projects),
+        None => agents,
+    })
 }

@@ -2,6 +2,13 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-05 · A project's connections
+
+- **`Projects`** (`connections::projects`): `attach`, `detach`, `attached` and `forget` for one app's project (named by the app, at most 256 bytes); `join` puts a session in a project or none; `scope(app, session)` is `All` for a session in no project and `Only(ids)` for one in a project. A session another app's project names reaches nothing. A removed connection's id is ignored when read and dropped at the next write. Kept in `projects.json`, written whole and renamed into place before a `ProjectConnections` change goes out on `subscribe()`.
+- **`service::Scoped`**: the harness service for one session, narrowed by its scope. A call outside it is `connection.not_attached`; the harness's own tools refuse an unlisted handle before that.
+- **`project_tools::project_tools`**: the three tools, each call run over its session's `Scoped`. `offered` is still "something is ready": it is decided when the session is made, before it can join a project.
+- **Open:** the wire calls that reach this (see the engine status, 2026-12-05). The note above, "every app sees every ready connection", holds for sessions in no project.
+
 ## 2026-11-27 · Connection tools only when something is connected
 
 - **`Service::offered`** is true only while a connection is ready, so a new chat session with nothing connected is not offered `connections`, `connection_read` or `connection_act`, and the preset's tools section is left out of its prompt. Before this, the small local model answered plain requests with "I don't have access to a ... connected to your device". A session keeps the tools it started with.

@@ -212,6 +212,11 @@ async fn run() -> Result<(), AnyError> {
                 None
             }
         };
+    let projects = connections.as_ref().and_then(|list| {
+        connections::Projects::open(paths.root(), Arc::clone(list))
+            .map_err(|e| log(format!("projects unavailable: {e}")))
+            .ok()
+    });
     let host = agents::start(agents::Parts {
         store: Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?),
         scopes: Arc::new(agents::EngineScopes::new(
@@ -227,10 +232,9 @@ async fn run() -> Result<(), AnyError> {
         profile,
         engine_tools: false,
         gateway: Some(Arc::clone(&gateway)),
-        // The connected apps' tools, over the person's connections.
-        connections: connections
-            .as_ref()
-            .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
+        // The connected apps' tools, over the person's connections and
+        // the connections each project attached.
+        connections: projects.clone(),
     })
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;

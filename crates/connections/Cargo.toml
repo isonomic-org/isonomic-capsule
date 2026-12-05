@@ -11,6 +11,7 @@ broker.workspace = true
 futures-util.workspace = true
 harness-core.workspace = true
 harness-toolkit.workspace = true
+harness-tools.workspace = true
 isonomic-proto.workspace = true
 reqwest.workspace = true
 ring.workspace = true

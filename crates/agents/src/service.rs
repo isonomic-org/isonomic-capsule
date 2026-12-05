@@ -38,6 +38,9 @@ pub struct EngineAgents {
     /// Mints the tokens `approvals.user_action` hands the window; `None`
     /// answers that call `unsupported`.
     scopes: Option<Arc<EngineScopes>>,
+    /// The sessions' projects: a fork joins its source's, a purge leaves
+    /// them. `None` when the engine has no connections.
+    projects: Option<Arc<connections::Projects>>,
 }
 
 /// The longest model name `sessions.create` takes, as the SDK checks it.
@@ -48,6 +51,11 @@ fn caller(manifest: Option<&Manifest>) -> Caller {
         None => Caller::shell(),
         Some(m) => Caller::app(&m.id, AppKind::FirstParty),
     }
+}
+
+/// The projects file could not be written.
+fn unavailable(message: String) -> WireError {
+    WireError::new(ErrorCode::Internal, message)
 }
 
 fn done(result: Result<(), HostError>) -> Result<Reply, WireError> {
@@ -63,6 +71,7 @@ impl EngineAgents {
             store,
             gateway,
             scopes: None,
+            projects: None,
         }
     }
 
@@ -70,6 +79,12 @@ impl EngineAgents {
     /// host verifies them with.
     pub fn with_scopes(mut self, scopes: Arc<EngineScopes>) -> Self {
         self.scopes = Some(scopes);
+        self
+    }
+
+    /// Keep the sessions' projects in step with forks and purges.
+    pub fn with_projects(mut self, projects: Arc<connections::Projects>) -> Self {
+        self.projects = Some(projects);
         self
     }
 
@@ -206,9 +221,14 @@ impl EngineAgents {
                 let reason = f.reason.unwrap_or(harness_core::ForkReason::Branch);
                 let at = convert::fork_point(f.at);
                 let session = host.fork_session(who, &f.session, at, reason).await;
-                Reply::SessionCreated {
-                    session: session.map_err(err)?,
+                let session = session.map_err(err)?;
+                if let Some(projects) = &self.projects {
+                    // A fork reaches what its source reached, never more.
+                    projects
+                        .forked(f.session.as_str(), session.as_str())
+                        .map_err(unavailable)?;
                 }
+                Reply::SessionCreated { session }
             }
             Call::SessionsArchive(a) => {
                 done(host.archive_session(who, &a.session, a.archived).await)?
@@ -254,7 +274,11 @@ impl EngineAgents {
                         return Err(WireError::new(ErrorCode::BadRequest, message));
                     }
                 };
-                Reply::Purged(convert::purge(host.purge(who, &app).await.map_err(err)?))
+                let purged = host.purge(who, &app).await.map_err(err)?;
+                if let Some(projects) = &self.projects {
+                    projects.purged(app.as_str()).map_err(unavailable)?;
+                }
+                Reply::Purged(convert::purge(purged))
             }
             Call::SessionsSubscribe(s) => {
                 let sub = host.subscribe(who, &s.session, s.from_seq).await;

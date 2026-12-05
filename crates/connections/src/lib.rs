@@ -10,11 +10,15 @@
 //! person's browser and a loopback page, and calls tools. Every change of
 //! state is persisted first, then published. [`wire::Wire`] answers the
 //! broker's `connections.*` calls; [`service::Service`] gives the harness
-//! the connected apps.
+//! the connected apps. [`Projects`] keeps the connections each of an app's
+//! projects attached, and [`project_tools::project_tools`] narrows a
+//! session's connected-app tools to its project's.
 
 pub mod http;
 mod loopback;
 pub mod oauth;
+pub mod project_tools;
+pub mod projects;
 mod record;
 pub mod rpc;
 pub mod service;
@@ -23,6 +27,7 @@ mod store;
 mod vault;
 pub mod wire;
 
+pub use projects::{ProjectConnections, Projects, Scope};
 pub use record::{Connection, NewConnection, Server, State, ToolInfo};
 pub use rpc::CallOutcome;
 pub use vault::{MacVault, MemoryVault, Vault};
