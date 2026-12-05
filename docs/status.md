@@ -16,7 +16,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 ## 2026-12-05 · Connections: the connector catalog and its build plan
 
-- **Docs only.** `docs/mcp/catalog.md` and `catalog.json` list 112 connectors from the two big assistant directories. Each has its vendor's server, transport, auth and whether Isonomic must register an app; 95 can be built, and 17 wait on partnerships.
+- **Docs and a check.** `docs/mcp/catalog.md` (legend; rows in three files by build approach) and `catalog.json` with `catalog-partners.json` list 112 connectors from the two big assistant directories. Each has its vendor's server, transport, auth and whether Isonomic must register an app; 95 can be built, and 17 wait on partnerships. In the JSON, `url` is `https://` or `null` and `url_status` says why. `cargo xtask catalog-check`, also run by `cargo test`, keeps the markdown and JSON in step.
 - **The plan** (`docs/mcp/build-plan.md`) builds on `crates/connections` with four framework pull requests: the catalogue and `cargo xtask connectors-check`, registered OAuth clients, the older transport with account addresses, and built-in servers. Twelve connector batches follow, then a list of the developer apps Omar must register. See [Connections](status/connections.md).
 - The 2026-11-16 engine core and reports entry moved to [Problem reports](status/reports.md).
 

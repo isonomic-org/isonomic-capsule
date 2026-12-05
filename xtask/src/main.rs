@@ -1,7 +1,9 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Build tasks. `cargo xtask fetch-sidecars` downloads the pinned services
+//! Build tasks. `cargo xtask catalog-check` checks that the connector
+//! catalog's markdown and JSON agree (see `catalog.rs`).
+//! `cargo xtask fetch-sidecars` downloads the pinned services
 //! into `sidecars/`, verifying each against `sidecars.json`.
 //!
 //!   (default)   fetch, verify and install every pinned service. On macOS
@@ -10,6 +12,8 @@
 //!   --record    download every declared target, write the hashes, and
 //!               un-draft entries once all their targets are pinned
 //!   --target=T  operate on one target triple only
+
+mod catalog;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -127,9 +131,11 @@ fn fetch_sidecars(args: &[String]) -> Result<(), String> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
+        Some("catalog-check") => catalog::check(&repo_root())
+            .map(|rows| println!("catalog: {rows} rows agree")),
         Some("fetch-sidecars") => fetch_sidecars(&args[1..]),
         _ => Err(
-            "usage: cargo xtask fetch-sidecars [--check] [--record] [--target=<triple>]"
+            "usage: cargo xtask catalog-check | fetch-sidecars [--check] [--record] [--target=<triple>]"
                 .to_string(),
         ),
     };

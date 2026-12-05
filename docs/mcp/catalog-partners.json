@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "date": "2026-12-05",
+  "legend": "docs/mcp/catalog.md",
+  "columns": ["key", "name", "vendor", "category", "on", "url", "url_status", "transport", "auth", "registration", "tools", "approach", "batch", "confidence"],
+  "rows": [
+    ["booking", "Booking.com", "Booking.com", "travel", "b", null, "host-only", "-", "partner", true, "search stays; prices; deep links", "partner", "X", "high"],
+    ["expedia", "Expedia", "Expedia Group", "travel", "b", null, "host-only", "-", "partner", true, "search hotels, flights", "partner", "X", "high"],
+    ["zillow", "Zillow", "Zillow", "real estate", "b", null, "host-only", "-", "partner", true, "search homes; map; details", "partner", "X", "high"],
+    ["uber", "Uber", "Uber", "rides, food", "b", null, "host-only", "-", "partner", true, "ride estimate, request; food order", "partner", "X", "med"],
+    ["doordash", "DoorDash", "DoorDash", "food delivery", "b", null, "host-only", "-", "partner", true, "restaurant, grocery search; cart", "partner", "X", "med"],
+    ["opentable", "OpenTable", "OpenTable", "dining", "b", null, "host-only", "-", "partner", true, "availability; book", "partner", "X", "med"],
+    ["thefork", "TheFork", "Tripadvisor", "dining", "b", null, "host-only", "-", "partner", true, "search; book", "partner", "X", "low"],
+    ["target", "Target", "Target", "retail", "b", null, "host-only", "-", "partner", true, "product search; cart", "partner", "X", "med"],
+    ["alltrails", "AllTrails", "AllTrails", "outdoors", "b", null, "host-only", "-", "partner", true, "trail search; maps", "partner", "X", "med"],
+    ["peloton", "Peloton", "Peloton", "fitness", "b", null, "host-only", "-", "partner", true, "class picks; plans", "partner", "X", "med"],
+    ["coursera", "Coursera", "Coursera", "education", "b", null, "host-only", "-", "partner", true, "search courses; previews", "partner", "X", "high"],
+    ["khan", "Khan Academy", "Khan Academy", "education", "b", null, "host-only", "-", "partner", true, "lessons; practice", "partner", "X", "low"],
+    ["adobe", "Adobe Photoshop, Express, Acrobat", "Adobe", "creative, documents", "b", null, "host-only", "-", "partner", true, "edit image; make design; edit PDF", "partner", "X", "med"],
+    ["lovable", "Lovable", "Lovable", "app builder", "b", null, "host-only", "-", "partner", true, "build app; iterate", "partner", "X", "low"],
+    ["replit", "Replit", "Replit", "app builder", "b", null, "host-only", "-", "partner", true, "create app from a prompt", "partner", "X", "low"],
+    ["base44", "Base44", "Wix", "app builder", "b", null, "host-only", "-", "partner", true, "build app", "partner", "X", "low"],
+    ["zoominfo", "ZoomInfo", "ZoomInfo", "sales data", "b", null, "host-only", "-", "partner", true, "company, contact lookup", "partner", "X", "low"]
+  ]
+}

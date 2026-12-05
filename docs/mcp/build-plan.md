@@ -1,6 +1,6 @@
 # Plan: every catalogued connector as a working connection
 
-Status: plan, 2026-12-05. Nothing here is built yet. The connectors and their facts are in [`catalog.md`](catalog.md) and [`catalog.json`](catalog.json): 112 rows, 95 buildable, 17 waiting on partnerships.
+Status: plan, 2026-12-05. Nothing here is built yet. The connectors and their facts are in [`catalog.md`](catalog.md), the row files and JSON it links: 112 rows, 95 buildable (`catalog.json`), 17 waiting on partnerships (`catalog-partners.json`).
 
 ## What the engine has today
 
@@ -99,11 +99,11 @@ Each batch is one branch and one pull request. Each connector batch adds catalog
 | 16 | **C12** entitled finance and science data | F1, F3; addresses confirmed | Morningstar, S&P Global, FactSet, PitchBook, Daloopa, LSEG, Moody's, Benchling, BioRender, 10x Genomics, Synapse, Scholar Gateway (12) | S |
 | - | **X** partnerships | agreements | Booking.com, Expedia, Zillow, Uber, DoorDash, OpenTable, TheFork, Target, AllTrails, Peloton, Coursera, Khan Academy, Adobe, Lovable, Replit, Base44, ZoomInfo (17): nothing to build until a vendor opens a route; each then joins the batch its auth fits | - |
 
-Sizes: S is entries and tests only, M adds one framework piece or many vendors, L is new code per connector. GitHub is a built-in (C10), not a proxy: its vendor's server address carries another product's name, so it cannot appear in this repo's data (rule 7). C4 comes before C2 because the Google servers are the most used and are the first that need a registered app. C3 is late because most of its rows still have to be confirmed, and it waits for F3 for its three event-stream servers. A batch whose `connectors-check` shows a row's auth differs from the catalog moves that row to the batch its real auth fits, and corrects both catalog files.
+Sizes: S is entries and tests only, M adds one framework piece or many vendors, L is new code per connector. GitHub is a built-in (C10), not a proxy: its vendor's server address carries another product's name, so it cannot appear in this repo's data (rule 7). C4 comes before C2 because the Google servers are the most used and are the first that need a registered app. C3 is late because most of its rows still have to be confirmed, and it waits for F3 for its three event-stream servers. A batch whose `connectors-check` shows a row's auth differs from the catalog moves that row to the batch its real auth fits, and corrects its row in the catalog markdown and JSON.
 
-## Registrations Omar must create
+## Registrations the owner must create
 
-All are under Isonomic's accounts. A paid step, or a secret to give the CI, goes to Omar through the orchestrator.
+All are under Isonomic's accounts. A paid step, or a secret to give the CI, goes to the owner through the orchestrator.
 
 | For | What to create | Batch | Notes |
 | --- | --- | --- | --- |
