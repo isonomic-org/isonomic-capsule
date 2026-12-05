@@ -62,21 +62,24 @@ pub fn section(detail: &Detail) -> String {
     out
 }
 
-/// The project's preset TOML, from the built-in chat preset's text.
-pub fn compose(detail: &Detail) -> Result<String, String> {
-    let (base, _) = harness_preset::builtin(BASE_PRESET)
-        .ok_or_else(|| format!("no built-in preset {BASE_PRESET}"))?;
-    compose_from(base, detail)
+/// The built-in chat preset's text, which a project's preset is made from.
+pub fn builtin_base() -> Result<&'static str, String> {
+    harness_preset::builtin(BASE_PRESET)
+        .map(|(text, _)| text)
+        .ok_or_else(|| format!("no built-in preset {BASE_PRESET}"))
 }
 
-pub(crate) fn compose_from(base: &str, detail: &Detail) -> Result<String, String> {
+/// The project's preset TOML at `version`, from the built-in chat preset.
+pub fn compose(detail: &Detail, version: u32) -> Result<String, String> {
+    compose_from(builtin_base()?, detail, version)
+}
+
+/// The project's preset TOML at `version`, from the base preset `base`.
+pub fn compose_from(base: &str, detail: &Detail, version: u32) -> Result<String, String> {
     use toml::Value;
     let mut table: toml::Table = base.parse().map_err(|e| format!("base preset: {e}"))?;
     table.insert("id".into(), Value::String(detail.project.id.clone()));
-    table.insert(
-        "version".into(),
-        Value::Integer(i64::from(detail.project.revision)),
-    );
+    table.insert("version".into(), Value::Integer(i64::from(version)));
     table.insert("name".into(), Value::String(detail.project.name.clone()));
 
     let mut prompt = match table.remove("prompt") {
@@ -150,7 +153,7 @@ mod tests {
 
     #[test]
     fn the_preset_parses_and_carries_the_project() {
-        let text = compose(&detail()).unwrap();
+        let text = compose(&detail(), 4).unwrap();
         let parsed = harness_preset::parse(&text);
         assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
         let preset = parsed.preset.unwrap();

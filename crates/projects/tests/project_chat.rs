@@ -64,10 +64,11 @@ async fn engine(root: &std::path::Path) -> Engine {
     })
     .await
     .unwrap();
-    projects
+    let failed = projects
         .attach(Arc::new(host.host().clone()))
         .await
         .unwrap();
+    assert!(failed.is_empty(), "{failed:?}");
     let services = Services {
         apps,
         blobs: Blobs::open(&paths.blobs_dir(), &paths.registry_db()).unwrap(),

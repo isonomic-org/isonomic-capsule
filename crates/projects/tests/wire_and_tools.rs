@@ -4,18 +4,17 @@
 //! The proposed `projects.*` methods and the project tools, without a host:
 //! scoping, errors, and what the tools answer in and out of a project.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use agents::SqliteSessionStore;
 use capsule_core::ManualClock;
-use harness_core::future::BoxFuture;
 use harness_core::ToolOutcome;
 use harness_core::{AppId, CallId, PresetRef, SessionClass, SessionId, Status, Value};
 use harness_log::{SessionMeta, SessionStore};
 use harness_tools::{ToolCtx, ToolOutput};
 use isonomic_proto::ErrorCode;
 use projects::wire::{handle, WireCaller};
-use projects::{Author, Presets, ProjectChange, ProjectStore, Projects};
+use projects::{Author, ProjectStore, Projects};
 use serde_json::json;
 
 fn chat() -> AppId {
@@ -122,60 +121,6 @@ async fn bad_calls_are_refused() {
     .await
     .unwrap_err();
     assert_eq!(err.code, ErrorCode::BadRequest);
-}
-
-/// Presets as the host keeps them: versions per (app, id).
-#[derive(Default)]
-struct Recorded(Mutex<Vec<(AppId, u32, String)>>);
-
-impl Presets for Recorded {
-    fn version(&self, app: &AppId, id: &str) -> BoxFuture<'_, Option<u32>> {
-        let found = self.0.lock().unwrap().iter().rev().find_map(|(a, v, t)| {
-            (a == app && t.contains(&format!("id = \"{id}\""))).then_some(*v)
-        });
-        Box::pin(async move { found })
-    }
-
-    fn put(&self, app: &AppId, toml: String) -> BoxFuture<'_, Result<(), String>> {
-        let parsed = harness_preset::parse(&toml).preset.unwrap();
-        let version = parsed.reference.version;
-        self.0.lock().unwrap().push((app.clone(), version, toml));
-        Box::pin(async { Ok(()) })
-    }
-}
-
-#[tokio::test]
-async fn every_change_is_stored_then_registered_then_published() {
-    let p = projects();
-    let early = p.create(&chat(), "Before", "").await.unwrap();
-    let host = Arc::new(Recorded::default());
-    p.attach(host.clone()).await.unwrap();
-    // Registered at attach, with its revision as the version.
-    assert_eq!(host.0.lock().unwrap()[0].1, early.revision);
-    // Attaching again registers nothing new.
-    p.attach(host.clone()).await.unwrap();
-    assert_eq!(host.0.lock().unwrap().len(), 1);
-
-    let heard = Arc::new(Mutex::new(Vec::new()));
-    let (h, recorded) = (Arc::clone(&heard), Arc::clone(&host));
-    p.listen(move |change| {
-        // By the time a listener hears of a change, the host has it.
-        if let ProjectChange::Changed(project) = change {
-            let has = recorded
-                .0
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|(_, v, _)| *v == project.revision);
-            h.lock().unwrap().push((project.revision, has));
-        }
-    });
-    p.put_note(&chat(), &early.id, "k", "v", Author::Person)
-        .await
-        .unwrap();
-    assert_eq!(*heard.lock().unwrap(), [(2, true)]);
-    let versions: Vec<u32> = host.0.lock().unwrap().iter().map(|(_, v, _)| *v).collect();
-    assert_eq!(versions, [1, 2]);
 }
 
 fn meta(id: &str, app: &AppId, preset: &str) -> SessionMeta {

@@ -28,7 +28,7 @@ Tables `projects`, `project_files` and `project_memory` in the registry database
 
 ## How a conversation joins a project
 
-A project is offered to the host as a **preset of the owner app**, with the id of the project (`project-<n>`) and the project's revision as its version. The engine composes it from the built-in `chat` preset:
+A project is offered to the host as a **preset of the owner app**, with the id of the project (`project-<n>`) and the project's revision as its version (or one past the host's latest, when the host already has that revision with other text, as after a change to the built-in `chat` preset). The engine composes it from the built-in `chat` preset:
 
 - its name is the project's;
 - a prompt section `project` follows the persona: the instructions, then the files (whole, up to a 24 KiB budget; the rest by name only), then the memory as it stood;
@@ -40,7 +40,7 @@ So with the wire as it is:
 - `sessions.list { preset: "project-3" }` lists the project's conversations;
 - `presets.list` shows the projects as presets.
 
-A conversation keeps the preset version it was created with, as every session does. Changes to the instructions and files reach the next conversation; memory is current in every conversation through `memory_read`. The host keeps presets in memory, so the engine registers every live project's preset again at start, before the broker serves.
+A conversation keeps the preset version it was created with, as every session does. Changes to the instructions and files reach the next conversation; memory is current in every conversation through `memory_read`. The host keeps presets in memory, so the engine registers every live project's preset again at start, before the broker serves. A project is skipped only when the host's latest version is at its revision or past it with exactly the text the engine composes now; a changed built-in preset registers again. A project that fails to register is logged and left out; the engine and the other projects still start, and its next change registers it.
 
 ## Memory tools
 

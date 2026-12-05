@@ -242,10 +242,20 @@ async fn run() -> Result<(), AnyError> {
     })
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;
-    projects
-        .attach(Arc::new(host.host().clone()))
-        .await
-        .map_err(|e| format!("the projects did not reach the agents host: {e}"))?;
+    // A project whose preset does not register is logged and left out; the
+    // engine and every other project still start, and its next change
+    // registers it again.
+    match projects.attach(Arc::new(host.host().clone())).await {
+        Ok(failed) => {
+            for f in failed {
+                log(format!(
+                    "project {} of {} did not reach the agents host: {}",
+                    f.id, f.app, f.error
+                ));
+            }
+        }
+        Err(e) => log(format!("the projects could not be read: {e}")),
+    }
     // The person's Isonomic ID, made from the computer's key store the first
     // time the window asks for it, and the directory of accepted logs.
     // A scratch Capsule (the window's self-check) may keep its keys in

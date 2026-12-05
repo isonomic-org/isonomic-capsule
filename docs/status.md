@@ -15,6 +15,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Projects](status/projects.md): Chat projects, their files and memory.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-12-05 · Projects: re-registration at start
+
+- **A project's preset registers again when the built-in `chat` preset changes**, one version past the host's latest; a project whose preset fails to register is logged and the engine still starts. See [Projects](status/projects.md).
+
 ## 2026-12-04 · Chat V2: projects and memory (engine side)
 
 - **A new crate, `projects`,** keeps an app's projects (name, instructions, text files) and each project's memory, in the registry database. Plan: [projects](plans/projects.md); status: [Projects](status/projects.md).

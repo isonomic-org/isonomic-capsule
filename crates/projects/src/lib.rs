@@ -11,6 +11,9 @@
 //!
 //! Every change is committed first, then the project's preset is
 //! registered, then listeners hear of it.
+//!
+//! The preset's version is the project's revision, or one past the host's
+//! latest when the base preset changed under a revision already there.
 
 pub mod model;
 pub mod preset;
@@ -32,8 +35,9 @@ pub use store::{Changes, ProjectStore};
 
 /// Where project presets go: the agents host.
 pub trait Presets: Send + Sync {
-    /// The latest version of the app's preset `id`, if it has one.
-    fn version(&self, app: &AppId, id: &str) -> BoxFuture<'_, Option<u32>>;
+    /// The latest version of the app's preset `id` and its TOML text, if
+    /// the app has one.
+    fn latest(&self, app: &AppId, id: &str) -> BoxFuture<'_, Option<(u32, String)>>;
     /// Store `toml` as a new version of one of the app's presets.
     fn put(&self, app: &AppId, toml: String) -> BoxFuture<'_, Result<(), String>>;
 }
@@ -44,11 +48,11 @@ fn owner(app: &AppId) -> Caller {
 }
 
 impl Presets for Host {
-    fn version(&self, app: &AppId, id: &str) -> BoxFuture<'_, Option<u32>> {
+    fn latest(&self, app: &AppId, id: &str) -> BoxFuture<'_, Option<(u32, String)>> {
         let (caller, id) = (owner(app), PresetId::from(id));
         Box::pin(async move {
             let stored = self.get_preset(&caller, &id).await.ok()?;
-            (stored.owner.is_some()).then_some(stored.reference.version)
+            (stored.owner.is_some()).then_some((stored.reference.version, stored.text))
         })
     }
 
@@ -72,11 +76,21 @@ pub enum ProjectChange {
 
 type Listener = Box<dyn Fn(&ProjectChange) + Send + Sync>;
 
+/// A project whose preset did not reach the host at attach.
+#[derive(Debug)]
+pub struct Unregistered {
+    pub app: AppId,
+    pub id: String,
+    pub error: ProjectError,
+}
+
 /// The engine's projects.
 pub struct Projects {
     store: ProjectStore,
     clock: Arc<dyn Clock>,
     presets: OnceLock<Arc<dyn Presets>>,
+    /// The base preset's text; the built-in chat preset unless replaced.
+    base: Option<String>,
     /// One registration at a time, so versions reach the host in order.
     registering: tokio::sync::Mutex<()>,
     listeners: Mutex<Vec<Listener>>,
@@ -88,9 +102,17 @@ impl Projects {
             store,
             clock,
             presets: OnceLock::new(),
+            base: None,
             registering: tokio::sync::Mutex::new(()),
             listeners: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Compose project presets from `toml` instead of the built-in chat
+    /// preset.
+    pub fn with_base_preset(mut self, toml: impl Into<String>) -> Self {
+        self.base = Some(toml.into());
+        self
     }
 
     pub fn store(&self) -> &ProjectStore {
@@ -104,12 +126,27 @@ impl Projects {
     /// Hand presets to the host once it runs, and register every project's,
     /// archived or not: their conversations stay open. Call before the
     /// broker serves. A second call keeps the first host.
-    pub async fn attach(&self, presets: Arc<dyn Presets>) -> Result<(), ProjectError> {
+    ///
+    /// One project's failure does not hold back the others: each is tried,
+    /// and those that did not reach the host are returned. A project left
+    /// out is registered again by its next change. `Err` only when the
+    /// projects could not be read.
+    pub async fn attach(
+        &self,
+        presets: Arc<dyn Presets>,
+    ) -> Result<Vec<Unregistered>, ProjectError> {
         let _ = self.presets.set(presets);
+        let mut failed = Vec::new();
         for project in self.store.list(None, None)? {
-            self.register(&project.app, &project.id).await?;
+            if let Err(error) = self.register(&project.app, &project.id).await {
+                failed.push(Unregistered {
+                    app: project.app,
+                    id: project.id,
+                    error,
+                });
+            }
         }
-        Ok(())
+        Ok(failed)
     }
 
     /// Hear of every change after it is stored and its preset registered.
@@ -122,18 +159,32 @@ impl Projects {
     }
 
     /// Compose the project's preset from what is stored now and give it to
-    /// the host, unless the host already has this revision or a later one.
+    /// the host, unless the host's latest version is at this revision or
+    /// past it and has exactly this text. A changed base preset gives a
+    /// different text, so the project is registered again, one version
+    /// past the host's latest.
     async fn register(&self, app: &AppId, id: &str) -> Result<(), ProjectError> {
         let Some(presets) = self.presets.get() else {
             return Ok(());
         };
         let _one = self.registering.lock().await;
         let detail = self.store.detail(app, id)?;
-        let stored = presets.version(app, id).await.unwrap_or(0);
-        if stored >= detail.project.revision {
-            return Ok(());
-        }
-        let text = preset::compose(&detail).map_err(ProjectError::Store)?;
+        let base = match &self.base {
+            Some(text) => text.as_str(),
+            None => preset::builtin_base().map_err(ProjectError::Store)?,
+        };
+        let compose = |version| preset::compose_from(base, &detail, version);
+        let revision = detail.project.revision;
+        let version = match presets.latest(app, id).await {
+            Some((stored, text)) if stored >= revision => {
+                if compose(stored).map_err(ProjectError::Store)? == text {
+                    return Ok(());
+                }
+                stored + 1
+            }
+            _ => revision,
+        };
+        let text = compose(version).map_err(ProjectError::Store)?;
         presets.put(app, text).await.map_err(ProjectError::Store)
     }
 
