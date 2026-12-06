@@ -14,6 +14,14 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-12-06 · Broker, model stream and lifecycle fixes (review ranks 3 to 5)
+
+- **Broker.** A reply too large to frame is answered with an error for the same request (`too_large`); it used to end the writer and leave the client waiting on an open socket. An event too large to frame closes the connection, so its subscriber sees it. `system.subscribe` listens before its snapshot and forwards only after its reply is queued. Subscriptions that ended are forgotten at the next request. A panic with the grants lock held no longer fails every later token check.
+- **Model streams.** A stream that ends with no finish reason is a transient error (`model.ended`), never a complete reply, and a failure part way is transient too, so the host tries the step again. `models.stream` ends such a reply with `stop: error`. Token counts are still chunk counts: the inference provider reports no usage.
+- **Lifecycle.** SIGTERM and SIGINT are handled from the engine's first line, and the tier start runs beside the wait for a stop. Shutdown order: no new connections, the agents host's `shutdown()` (turns cancelled, events written; agents calls are refused from then on), the model workers, the services by tier, the socket file. The single-engine lock is held to the end.
+- **Open:** a stop during a slow start waits for that start to settle (up to its timeout) before the services stop, because the ported supervisor holds its lock through the readiness loop (needs approval to change).
+- **Tests:** one regression test per fix, and a scripted model server in `test-support`.
+
 ## 2026-12-04 · Robustness pass
 
 - **The token key is linked into place whole.** It was written in place, so a crash mid-write left a short `secrets/token.key` that stopped every later start. Each create writes its own part file, so two at once agree on the one key on disk. The Capsule marker is now synced before its rename.
@@ -149,22 +157,6 @@ Newest first. This file is the engine's status from now on. The history of each 
   - a path with spaces, `#` and `%` is checked where it is;
   - stamps read as UTC;
   - the fuzz run above.
-
-## 2026-11-16 · Engine core and reports: the engine's own log rotates; a run of identical panics is one report
-
-- **`logs/engine.log` is written by the engine now**, through `capsule_core::log`. It is rotated past 1 MiB, keeping one previous file (`engine.log.1`), like the services' logs. Lines also go to the terminal when the engine runs in one.
-  - Lines from before the Capsule is accepted still go to standard error, so a refused Capsule gets no log written into it.
-  - Until now the login agent sent standard error straight into `engine.log` and nothing rotated it.
-  - The window's plist should point `StandardErrorPath` at `logs/engine.stderr`, which then holds only what comes before the log opens and a panic's own output. I asked isonomic-desktop for this through the orchestrator.
-- **A run of identical panics is one report.** A panic with the same message and component as a pending panic report from the last 10 minutes updates that report rather than writing another:
-  - `repeats` counts the panics after the first;
-  - `when.last_unix_secs` says when the latest was;
-  - the report keeps its `id`.
-  An engine that panics at every start is relaunched by the login agent each time, so this replaces up to 20 identical reports with one. Other kinds are never merged.
-- **Checked:**
-  - the log rotates, keeping one previous file, and reopening appends;
-  - five panics two minutes apart make one report with `repeats` 4, while a different panic, or the same one after 10 minutes, is its own report;
-  - a refused Capsule gets neither a report nor an `engine.log`.
 
 ## Known limitations of version 1
 

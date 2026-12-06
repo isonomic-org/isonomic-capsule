@@ -84,4 +84,17 @@ impl Gateway {
         capsule_core::log::line(&format!("models: removed {id}"));
         Ok(())
     }
+
+    /// Stop every model worker, for the engine's shutdown: each gets its
+    /// stop signal and its grace, as when a model is removed.
+    pub async fn shutdown(&self) {
+        let workers: Vec<_> = {
+            let mut workers = self.workers.lock().unwrap_or_else(|p| p.into_inner());
+            workers.drain().collect()
+        };
+        for (id, worker) in workers {
+            worker.supervisor().stop().await;
+            capsule_core::log::line(&format!("models: stopped the worker of {id}"));
+        }
+    }
 }

@@ -38,10 +38,16 @@ pub struct EngineAgents {
     /// Mints the tokens `approvals.user_action` hands the window; `None`
     /// answers that call `unsupported`.
     scopes: Option<Arc<EngineScopes>>,
+    /// Set once the engine is stopping: no call is taken after it, so
+    /// nothing is accepted that the shutdown would not write down.
+    stopping: std::sync::atomic::AtomicBool,
 }
 
 /// The longest model name `sessions.create` takes, as the SDK checks it.
 pub use isonomic_proto::agents::MAX_MODEL_NAME;
+
+/// What every agents call is answered once the engine is stopping.
+const STOPPING: &str = "the engine is stopping; send this again once it is back";
 
 fn caller(manifest: Option<&Manifest>) -> Caller {
     match manifest {
@@ -63,7 +69,18 @@ impl EngineAgents {
             store,
             gateway,
             scopes: None,
+            stopping: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// The engine is stopping: take no more calls, cancel the turns in
+    /// flight and write every session's queued events to the log, so the
+    /// next start finds each turn ended in order, not cut off. Call it
+    /// before the services stop.
+    pub async fn shutdown(&self) {
+        self.stopping
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.host.shutdown().await;
     }
 
     /// Mint `approvals.user_action` tokens with `scopes`, the resolver the
@@ -356,7 +373,10 @@ impl broker::Agents for EngineAgents {
         Box::pin(async move {
             let method = call.method();
             let app = manifest.map_or("shell", |m| m.id.as_str());
-            let answer = self.reply(manifest, call).await;
+            let answer = match self.stopping.load(std::sync::atomic::Ordering::SeqCst) {
+                true => Err(WireError::new(ErrorCode::Internal, STOPPING)),
+                false => self.reply(manifest, call).await,
+            };
             if let Err(e) = &answer {
                 refused(app, method, e);
             }

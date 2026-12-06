@@ -1224,12 +1224,14 @@ dependencies = [
  "gateway",
  "identity",
  "isonomic-model-library",
+ "libc",
  "packaging",
  "registry",
  "reports",
  "serde_json",
  "supervisor",
  "tempfile",
+ "test-support",
  "tokio",
 ]
 
