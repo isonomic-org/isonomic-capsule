@@ -336,10 +336,8 @@ async fn bind_is_user_only_replaces_a_stale_socket_and_refuses_a_live_one() {
 
 /// Stand-in service plus a fake protocol server for its readiness probe.
 async fn stand_in(dir: &Path) -> supervisor::ServiceConfig {
-    use std::os::unix::fs::PermissionsExt;
     let bin = dir.join("fake-service");
-    std::fs::write(&bin, "#!/bin/sh\necho started\nexec sleep 3600\n").unwrap();
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    test_support::write_executable(&bin, "#!/bin/sh\necho started\nexec sleep 3600\n");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {

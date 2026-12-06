@@ -2,6 +2,28 @@
 
 Newest first.
 
+## 2026-11-16 · Engine core and broker: a damaged registry is set aside; the socket under hostile input
+
+- **A damaged `registry.db` no longer stops the engine.** Before anything opens it, the engine runs SQLite's `quick_check` (`registry::check`). The check opens the file read-only and immutable, so it writes nothing and leaves `-wal` and `-shm` as they were.
+- **When the file fails the check,** it is moved whole, never deleted, into the Capsule's `unreadable/` folder, as `registry-<UTC stamp>.db` with its `-wal` and `-shm` beside it. The engine then starts with an empty registry and logs plainly what that means:
+  - apps must be approved again;
+  - their data in the database and their files are kept;
+  - the chats from before stay in the set-aside copy and are not shown.
+  Re-approval gives an app the same token, since tokens are derived from `token.key`.
+- **The socket under hostile input** (`crates/agents/tests/wire_fuzz.rs`). The test engine is sent:
+  - random bytes before any greeting;
+  - lengths of 0, 1, just over the limit and `u32::MAX`;
+  - a frame cut short and held open, and a connection that never greets;
+  - JSON nested 100,000 deep;
+  - 400 client requests from the SDK's frozen fixtures, mutated on four connections at once (flipped bytes, cut short, spliced junk, huge values).
+  The engine never panicked, answered at least nine in ten of the mutated requests (every frame with an intact length is answered), and a well-behaved client kept getting answers throughout. It is seeded, so every run sends the same input.
+- **Checked:**
+  - a healthy or missing registry is left alone, and the check touches nothing;
+  - a damaged one is moved aside byte for byte with its `-wal`;
+  - a path with spaces, `#` and `%` is checked where it is;
+  - stamps read as UTC;
+  - the fuzz run above.
+
 ## 2026-11-15 · Engine: stays headless as apps get their UI through the SDK
 
 - Decision (Omar, through the orchestrator): apps reach Isonomic UI, and later the shared toolkits (an editor and a node-graph toolkit), through the SDK, compiled into the window once. The engine is unaffected: it serves the wire interfaces and knows nothing about windows (rule 9). Its `UI_REF` exists only so cargo can read the SDK workspace's manifests; nothing here builds the UI.

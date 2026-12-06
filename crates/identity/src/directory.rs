@@ -159,12 +159,15 @@ impl Logs {
                 let id = id_core::log::replay(log, &checks())
                     .map(|s| s.id)
                     .map_err(Refused::Invalid)?;
-                let n = inner.forks.len();
-                let name = format!(
-                    "{}-at-{at}-{n}.log",
-                    file_name(&id).trim_end_matches(".log")
-                );
-                let file = self.root.join("forks").join(name);
+                // Counted from the files already kept, not from this
+                // process's list: a fork kept before a restart is never
+                // overwritten by the next one.
+                let stem = file_name(&id).trim_end_matches(".log").to_string();
+                let forks = self.root.join("forks");
+                let file = (inner.forks.len()..)
+                    .map(|n| forks.join(format!("{stem}-at-{at}-{n}.log")))
+                    .find(|file| !file.exists())
+                    .expect("an unused name");
                 write_log(&file, log).map_err(|e| Refused::Save(e.to_string()))?;
                 let fork = Fork {
                     id,

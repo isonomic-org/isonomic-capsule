@@ -24,6 +24,15 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **Windows:** a stub that refuses every spawn; the AppContainer and Job Object design is in its TODOs.
 - **`run_command`**, an agent tool behind `ISONOMIC_AGENT_SANDBOX=on`. It declares `ExecutesCode`, so the person approves each run. Each session works in `<capsule>/agents/workspaces/<session>`, with the network off. Off, or without a backend, sessions are offered nothing that runs commands.
 
+## 2026-12-04 · Robustness pass
+
+- **The token key is linked into place whole.** It was written in place, so a crash mid-write left a short `secrets/token.key` that stopped every later start. Each create writes its own part file, so two at once agree on the one key on disk. The Capsule marker is now synced before its rename.
+- **A recovery restore can be retried** after one that failed having stored its seed: it takes the next key generation with no kept seed. A fork kept before a restart is no longer overwritten by the next one.
+- **Connections:** a tool server's or sign-in server's answer is refused as soon as it passes the cap, not after it is all read. Only the return carrying the sign-in's own `state` can end a sign-in, and a silent client no longer holds the page. A sign-in finishing after its connection was removed no longer keeps its credential. Tested.
+- **Flaky tests:** stand-in programs are written by a child process, so a fork elsewhere cannot make them "text file busy". The connected-apps test waits for the first turn's title before scripting the next turn.
+- **Review fixes:** the sign-in page reads each connection on its own, at most 16 at once, so silent clients hold neither the page nor the engine's descriptors; its tests run on the real clock with no wait to pass. A sign-in's credential is written on a blocking thread with no lock held, then deleted again if the connection was removed meanwhile. `Connections::sign_ins_done` waits for background sign-ins, and the connection tests wait on change events, not sleeps. `write_executable` lives in the new `test-support` crate.
+- **Open, ported supervisor (needs approval):** a failed spawn leaves a service at Starting; the log pump stops at the first line that is not UTF-8.
+
 ## 2026-11-27 · Connected apps in chat sessions
 
 - **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it. `UI_REF` stays 6e0c4a5.
@@ -128,44 +137,6 @@ Newest first. This file is the engine's status from now on. The history of each 
   - a damaged page inside one chat's history: that chat comes back with the events on both sides of the page and is reported as missing part of its history, and every other chat is whole;
   - a damaged index costs nothing;
   - in each case the set-aside copy is unchanged byte for byte, no working copy is left, and the new registry passes the check.
-
-## 2026-11-16 · Engine core and broker: a damaged registry is set aside; the socket under hostile input
-
-- **A damaged `registry.db` no longer stops the engine.** Before anything opens it, the engine runs SQLite's `quick_check` (`registry::check`). The check opens the file read-only and immutable, so it writes nothing and leaves `-wal` and `-shm` as they were.
-- **When the file fails the check,** it is moved whole, never deleted, into the Capsule's `unreadable/` folder, as `registry-<UTC stamp>.db` with its `-wal` and `-shm` beside it. The engine then starts with an empty registry and logs plainly what that means:
-  - apps must be approved again;
-  - their data in the database and their files are kept;
-  - the chats from before stay in the set-aside copy and are not shown.
-  Re-approval gives an app the same token, since tokens are derived from `token.key`.
-- **The socket under hostile input** (`crates/agents/tests/wire_fuzz.rs`). The test engine is sent:
-  - random bytes before any greeting;
-  - lengths of 0, 1, just over the limit and `u32::MAX`;
-  - a frame cut short and held open, and a connection that never greets;
-  - JSON nested 100,000 deep;
-  - 400 client requests from the SDK's frozen fixtures, mutated on four connections at once (flipped bytes, cut short, spliced junk, huge values).
-  The engine never panicked, answered at least nine in ten of the mutated requests (every frame with an intact length is answered), and a well-behaved client kept getting answers throughout. It is seeded, so every run sends the same input.
-- **Checked:**
-  - a healthy or missing registry is left alone, and the check touches nothing;
-  - a damaged one is moved aside byte for byte with its `-wal`;
-  - a path with spaces, `#` and `%` is checked where it is;
-  - stamps read as UTC;
-  - the fuzz run above.
-
-## 2026-11-16 · Engine core and reports: the engine's own log rotates; a run of identical panics is one report
-
-- **`logs/engine.log` is written by the engine now**, through `capsule_core::log`. It is rotated past 1 MiB, keeping one previous file (`engine.log.1`), like the services' logs. Lines also go to the terminal when the engine runs in one.
-  - Lines from before the Capsule is accepted still go to standard error, so a refused Capsule gets no log written into it.
-  - Until now the login agent sent standard error straight into `engine.log` and nothing rotated it.
-  - The window's plist should point `StandardErrorPath` at `logs/engine.stderr`, which then holds only what comes before the log opens and a panic's own output. I asked isonomic-desktop for this through the orchestrator.
-- **A run of identical panics is one report.** A panic with the same message and component as a pending panic report from the last 10 minutes updates that report rather than writing another:
-  - `repeats` counts the panics after the first;
-  - `when.last_unix_secs` says when the latest was;
-  - the report keeps its `id`.
-  An engine that panics at every start is relaunched by the login agent each time, so this replaces up to 20 identical reports with one. Other kinds are never merged.
-- **Checked:**
-  - the log rotates, keeping one previous file, and reopening appends;
-  - five panics two minutes apart make one report with `repeats` 4, while a different panic, or the same one after 10 minutes, is its own report;
-  - a refused Capsule gets neither a report nor an `engine.log`.
 
 ## Known limitations of version 1
 

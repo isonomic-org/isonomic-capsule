@@ -13,6 +13,7 @@ members = [
     "crates/reports",
     "crates/connections",
     "crates/sandbox",
+    "crates/test-support",
     "xtask",
     "bin/isonomic-capsule",
 ]
@@ -36,6 +37,7 @@ identity = { path = "crates/identity" }
 reports = { path = "crates/reports" }
 connections = { path = "crates/connections" }
 sandbox = { path = "crates/sandbox" }
+test-support = { path = "crates/test-support" }
 bytes = "1"
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }

@@ -17,6 +17,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+/// The most a sign-in server's answer (metadata, registration, token) may
+/// be: they are small JSON documents, never buffered past this.
+const MAX_TOKEN_ANSWER: usize = 1 << 20;
+
 /// The name the engine registers under.
 pub const CLIENT_NAME: &str = "Isonomic";
 
@@ -108,7 +112,10 @@ async fn get_json(client: &reqwest::Client, url: &str) -> Option<Value> {
     if !response.status().is_success() {
         return None;
     }
-    response.json::<Value>().await.ok()
+    let body = crate::http::read_capped(response, MAX_TOKEN_ANSWER)
+        .await
+        .ok()?;
+    serde_json::from_slice(&body).ok()
 }
 
 /// `origin` + `/.well-known/<name>` + the path of `url`, as the metadata
@@ -218,9 +225,10 @@ pub async fn register(
     if !response.status().is_success() {
         return Err(fail("its sign-in server refused to register this app"));
     }
-    let answer: Value = response
-        .json()
+    let body = crate::http::read_capped(response, MAX_TOKEN_ANSWER)
         .await
+        .map_err(|_| fail("its sign-in server's answer was not readable"))?;
+    let answer: Value = serde_json::from_slice(&body)
         .map_err(|_| fail("its sign-in server's answer was not readable"))?;
     let id = answer
         .get("client_id")
@@ -331,10 +339,11 @@ async fn tokens(
     if !response.status().is_success() {
         return Err("The sign-in server refused; sign in again.".into());
     }
-    let answer: Value = response
-        .json()
+    let unreadable = || "The sign-in server's answer was not readable.".to_string();
+    let body = crate::http::read_capped(response, MAX_TOKEN_ANSWER)
         .await
-        .map_err(|_| "The sign-in server's answer was not readable.".to_string())?;
+        .map_err(|_| unreadable())?;
+    let answer: Value = serde_json::from_slice(&body).map_err(|_| unreadable())?;
     let access = answer
         .get("access_token")
         .and_then(Value::as_str)
@@ -350,7 +359,7 @@ async fn tokens(
     grant.expires_at = answer
         .get("expires_in")
         .and_then(Value::as_u64)
-        .map(|s| now + s);
+        .map(|s| now.saturating_add(s));
     Ok(())
 }
 

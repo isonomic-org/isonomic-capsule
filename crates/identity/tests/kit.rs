@@ -27,6 +27,7 @@ const CAPSULE: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 struct Mac {
     dir: tempfile::TempDir,
     keys: Arc<dyn KeyStore>,
+    secrets: Arc<dyn Secrets>,
     apps: Arc<Apps>,
     service: IdentityService,
 }
@@ -56,6 +57,7 @@ fn mac() -> Mac {
     Mac {
         dir,
         keys,
+        secrets,
         apps,
         service,
     }
@@ -152,6 +154,26 @@ async fn a_kit_gives_the_same_id_on_a_new_mac_and_retires_the_old_keys() {
         matches!(refused, Err(RecoveryError::Kit(KitError::Spent))),
         "{refused:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_that_failed_after_keeping_its_seed_can_be_tried_again() {
+    let old = mac();
+    let id = old.service.get().await.unwrap().id;
+    let kit = old.service.kit_export(true).unwrap();
+
+    // An earlier attempt kept its new seed, then failed before it recorded
+    // the generation. The key store refuses to overwrite that name.
+    let new = mac();
+    let left = format!("capsule/{CAPSULE}/person/2/recovery-seed");
+    new.secrets.put(&left, &[7; 32]).unwrap();
+    let restored = new
+        .service
+        .kit_restore(&kit.document, &kit.words, false)
+        .unwrap();
+    assert_eq!(restored.id, id);
+    assert_eq!(new.secrets.get(&left).unwrap(), Some(vec![7; 32]));
+    assert_eq!(new.service.get().await.unwrap().id, id);
 }
 
 fn new_mac_restore(document: &str, words: &[String]) -> Result<String, RecoveryError> {
