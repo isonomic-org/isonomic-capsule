@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 capsule-core.workspace = true
 rusqlite.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
