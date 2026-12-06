@@ -4,7 +4,7 @@
 //! A damaged `registry.db` must not stop the engine. Before anything opens
 //! it, the engine runs SQLite's `quick_check`. A file that fails is moved,
 //! never deleted, into the Capsule's `unreadable/` folder with a timestamp
-//! (its `-wal` and `-shm` files beside it). What can still be read from it
+//! (its `-wal`, `-shm` and `-journal` files beside it). What can still be read from it
 //! is copied into a new registry ([`crate::salvage`]), and the engine starts
 //! on that.
 //!
@@ -12,6 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags};
 
 use crate::salvage::{salvage, Salvage};
@@ -87,15 +88,18 @@ pub fn damage(db: &Path) -> Option<String> {
     if !db.exists() {
         return None;
     }
-    // Read-only and immutable: the check writes nothing, and leaves the
-    // `-wal` and `-shm` files exactly as they were. The main file, as of its
-    // last checkpoint, is consistent on its own.
-    let uri = format!("file:{}?mode=ro&immutable=1", uri_path(db));
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
-    let conn = match Connection::open_with_flags(uri, flags) {
+    // Opened the way the engine opens it, so SQLite first finishes what a
+    // crash interrupted: a rollback journal left mid-commit is rolled back,
+    // and commits waiting in the write-ahead log are read. The main file
+    // alone is not the database in either mode. Nothing is made if the file
+    // is not there, and a write-ahead log is not folded into the main file
+    // when the check closes, so a damaged registry is set aside as it was.
+    let conn = match Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_WRITE) {
         Ok(conn) => conn,
         Err(e) => return Some(e.to_string()),
     };
+    let _ = conn.busy_timeout(crate::store::schema::BUSY_TIMEOUT);
+    let _ = conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true);
     let rows: Result<Vec<String>, _> = conn
         .prepare("PRAGMA quick_check")
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect());
@@ -106,22 +110,12 @@ pub fn damage(db: &Path) -> Option<String> {
     }
 }
 
-/// `path` for a SQLite URI: `%`, `?` and `#` escaped, the rest as it is.
-fn uri_path(path: &Path) -> String {
-    let mut out = String::new();
-    for c in path.to_string_lossy().chars() {
-        match c {
-            '%' => out.push_str("%25"),
-            '?' => out.push_str("%3f"),
-            '#' => out.push_str("%23"),
-            c => out.push(c),
-        }
-    }
-    out
-}
+/// The files SQLite keeps beside a database: the write-ahead log and its
+/// index, and the rollback journal of a database not yet in WAL mode.
+pub(crate) const BESIDE: [&str; 4] = ["", "-wal", "-shm", "-journal"];
 
-/// Check `db`; if it is damaged, move it (and its `-wal` and `-shm`) into
-/// `unreadable` as `registry-<stamp>.db`.
+/// Check `db`; if it is damaged, move it (and its `-wal`, `-shm` and
+/// `-journal`) into `unreadable` as `registry-<stamp>.db`.
 pub fn check_or_set_aside(
     db: &Path,
     unreadable: &Path,
@@ -132,7 +126,7 @@ pub fn check_or_set_aside(
     };
     std::fs::create_dir_all(unreadable)?;
     let to = unreadable.join(format!("registry-{stamp}.db"));
-    for suffix in ["", "-wal", "-shm"] {
+    for suffix in BESIDE {
         let from = PathBuf::from(format!("{}{suffix}", db.display()));
         if from.exists() {
             std::fs::rename(&from, format!("{}{suffix}", to.display()))?;
@@ -235,6 +229,123 @@ mod tests {
         assert_eq!(damage(&db), None);
         std::fs::write(&db, b"not a database at all".repeat(100)).unwrap();
         assert!(damage(&db).is_some());
+    }
+
+    /// Copy a registry and what SQLite keeps beside it, as a crash would
+    /// leave them.
+    fn crash_copy(db: &Path, to: &Path) {
+        for suffix in BESIDE {
+            let from = format!("{}{suffix}", db.display());
+            if Path::new(&from).exists() {
+                std::fs::copy(&from, format!("{}{suffix}", to.display())).unwrap();
+            }
+        }
+    }
+
+    fn count(db: &Path) -> i64 {
+        Connection::open(db)
+            .unwrap()
+            .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_crash_mid_commit_in_the_older_journal_mode_is_rolled_back_not_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("live.db");
+        let mut conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE sessions (id INTEGER PRIMARY KEY, meta TEXT NOT NULL);
+             CREATE INDEX by_meta ON sessions (meta);",
+        )
+        .unwrap();
+        let meta = "m".repeat(500);
+        for i in 0..400 {
+            conn.execute(
+                "INSERT INTO sessions VALUES (?1, ?2)",
+                (i, format!("{i}{meta}")),
+            )
+            .unwrap();
+        }
+        // A transaction too big for the page cache spills into the main
+        // file before it commits; the journal holds the pages to put back.
+        conn.pragma_update(None, "cache_size", 2).unwrap();
+        let tx = conn.transaction().unwrap();
+        tx.execute("UPDATE sessions SET meta = 'z' || meta", [])
+            .unwrap();
+        tx.execute("DELETE FROM sessions WHERE id % 3 = 0", [])
+            .unwrap();
+        let crashed = dir.path().join("registry.db");
+        crash_copy(&db, &crashed);
+        tx.rollback().unwrap();
+        drop(conn);
+        assert!(dir.path().join("registry.db-journal").exists());
+        // The main file alone, as the check once read it, is torn.
+        let alone = dir.path().join("alone.db");
+        std::fs::copy(&crashed, &alone).unwrap();
+        assert!(
+            damage(&alone).is_some(),
+            "the fixture is torn without its journal"
+        );
+
+        let unreadable = dir.path().join("unreadable");
+        assert_eq!(
+            check_or_set_aside(&crashed, &unreadable, "x").unwrap(),
+            None
+        );
+        assert!(!unreadable.exists());
+        assert_eq!(count(&crashed), 400, "back to the last commit");
+        assert!(!dir.path().join("registry.db-journal").exists());
+    }
+
+    #[test]
+    fn commits_still_in_the_write_ahead_log_are_checked_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("live.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        conn.execute_batch("CREATE TABLE sessions (id INTEGER PRIMARY KEY, meta TEXT NOT NULL);")
+            .unwrap();
+        for i in 0..50 {
+            conn.execute("INSERT INTO sessions VALUES (?1, 'm')", [i])
+                .unwrap();
+        }
+        let crashed = dir.path().join("registry.db");
+        crash_copy(&db, &crashed);
+        drop(conn);
+        let wal = dir.path().join("registry.db-wal");
+        let before = std::fs::read(&wal).unwrap();
+        assert!(!before.is_empty());
+
+        assert_eq!(
+            check_or_set_aside(&crashed, &dir.path().join("unreadable"), "x").unwrap(),
+            None
+        );
+        assert_eq!(
+            std::fs::read(&wal).unwrap(),
+            before,
+            "the log is left as it was"
+        );
+        assert_eq!(count(&crashed), 50);
+    }
+
+    #[test]
+    fn a_damaged_registry_takes_its_journal_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("registry.db");
+        std::fs::write(&db, b"not a registry any more".repeat(300)).unwrap();
+        // A journal SQLite has no use for (its header is cleared) stays
+        // beside the file, and goes where the file goes.
+        let journal = [0u8; 512];
+        std::fs::write(dir.path().join("registry.db-journal"), journal).unwrap();
+        let unreadable = dir.path().join("unreadable");
+        let set = check_or_set_aside(&db, &unreadable, "x").unwrap().unwrap();
+        assert!(!set.salvage.readable);
+        assert!(!dir.path().join("registry.db-journal").exists());
+        assert_eq!(
+            std::fs::read(unreadable.join("registry-x.db-journal")).unwrap(),
+            journal
+        );
     }
 
     #[test]
