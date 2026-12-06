@@ -6,6 +6,14 @@
 //! and the process group are set in the child before the launcher runs;
 //! both carry across exec, so they bind the command too.
 //!
+//! The launcher is given the program by the name the command gave, so the
+//! command sees that name as its own (`argv[0]`); the profile is built from
+//! the canonical paths, and the kernel checks what the name leads to.
+//!
+//! Seatbelt has no rule for `setsid` or `setpgid`, so a command can leave
+//! the group that `kill` ends: [`crate::Sandbox::holds_the_group`] is false here,
+//! and the engine offers no commands on a Mac until that is closed.
+//!
 //! The launcher is used rather than calling the sandbox library in the
 //! child: between fork and exec only plain system calls are safe, and the
 //! library allocates.
@@ -55,11 +63,11 @@ mod spawn {
             let read: Vec<Entry> = resolved.read.iter().map(|p| Entry::of(p)).collect();
             let write: Vec<Entry> = resolved.write.iter().map(|p| Entry::of(p)).collect();
             let generated = profile(&read, &write, policy.network);
-            let args = generated.launcher_args(&resolved.program, &command.args);
+            let args = generated.launcher_args(&command.program, &command.args);
             let limits = Rlimits::new(&policy.limits);
             let confine = move || limits.apply();
             Ok(crate::unix::spawn(
-                launcher, &args, &resolved, policy, confine,
+                launcher, None, &args, &resolved, policy, confine,
             )?)
         }
     }

@@ -84,9 +84,36 @@ pub fn act(action: &str) {
             0 => Ok(()),
             _ => Err(std::io::Error::last_os_error()),
         },
-        "thread" => std::thread::spawn(|| ())
-            .join()
-            .map_err(|_| std::io::Error::other("join")),
+        "thread" => std::thread::Builder::new()
+            .spawn(|| ())
+            .and_then(|t| t.join().map_err(|_| std::io::Error::other("join"))),
+        // Map `rest` bytes of private memory, writable but never touched.
+        "alloc" => {
+            let map = unsafe {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    rest.parse().unwrap(),
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                    -1,
+                    0,
+                )
+            };
+            match map == libc::MAP_FAILED {
+                true => Err(std::io::Error::last_os_error()),
+                false => Ok(()),
+            }
+        }
+        // The name the command was started by.
+        "arg0" => {
+            println!("ARG0 {}", std::env::args().next().unwrap());
+            Ok(())
+        }
+        "oom" => {
+            let score = std::fs::read_to_string("/proc/self/oom_score_adj").unwrap();
+            println!("OOM {}", score.trim());
+            Ok(())
+        }
         // Leave a child holding stdout open, then exit at once.
         "background" => std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "probe", "--nocapture", "--test-threads=1"])

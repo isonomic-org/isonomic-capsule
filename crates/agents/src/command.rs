@@ -3,8 +3,10 @@
 
 //! `run_command`: an agent runs one program in the local sandbox
 //! (`docs/sandbox.md`). Offered only when the engine is started with
-//! `ISONOMIC_AGENT_SANDBOX=on` and this OS has a sandbox. The tool declares
-//! that it executes code, so the harness asks the person before every call.
+//! `ISONOMIC_AGENT_SANDBOX=on` and this OS has a sandbox that keeps a
+//! command from signalling the engine and from leaving the group its kill
+//! ends ([`AgentCommands::contained`]). The tool declares that it executes
+//! code, so the harness asks the person before every call.
 //!
 //! Each session gets its own workspace under the Capsule directory, the
 //! only place its commands may write. The network is off; the environment
@@ -17,7 +19,7 @@ use std::time::Duration;
 use harness_core::future::BoxFuture;
 use harness_core::{Concurrency, Effect, SessionId, ToolKind, ToolSpec, Value};
 use harness_tools::{Tool, ToolCtx, ToolDone, ToolOutput};
-use sandbox::{ChildEnv, Command, Limits, Network, Policy, Sandbox};
+use sandbox::{ChildEnv, Command, Limits, Network, Policy, Sandbox, SandboxError};
 
 /// The tool's name, as the model calls it.
 pub const RUN_COMMAND: &str = "run_command";
@@ -25,6 +27,12 @@ pub const RUN_COMMAND: &str = "run_command";
 pub const COMMAND_DEADLINE: Duration = Duration::from_secs(120);
 /// Most bytes kept of each of stdout and stderr.
 pub const OUTPUT_CAP: usize = 64 * 1024;
+/// Most memory one process of a command may hold.
+pub const COMMAND_MEMORY: u64 = 4 << 30;
+/// Most processes and threads at once. In a user namespace they are the
+/// command's own; without one the kernel counts everything the person
+/// runs, so this sits above a busy desktop's count.
+pub const COMMAND_PROCESSES: u64 = 4096;
 
 /// The sandbox and where the sessions' workspaces live.
 #[derive(Clone)]
@@ -32,6 +40,8 @@ pub struct AgentCommands {
     sandbox: Arc<dyn Sandbox>,
     workspaces: PathBuf,
     deadline: Duration,
+    /// Read paths besides the system's.
+    reads: Vec<PathBuf>,
 }
 
 impl std::fmt::Debug for AgentCommands {
@@ -45,13 +55,40 @@ impl std::fmt::Debug for AgentCommands {
 
 impl AgentCommands {
     /// Commands under `sandbox`, with workspaces beneath `workspaces`
-    /// (`CapsulePaths::agent_workspaces_dir`).
+    /// (`CapsulePaths::agent_workspaces_dir`). What the engine offers
+    /// comes from [`AgentCommands::contained`], which checks the sandbox
+    /// first.
     pub fn new(sandbox: Arc<dyn Sandbox>, workspaces: PathBuf) -> Self {
         Self {
             sandbox,
             workspaces,
             deadline: COMMAND_DEADLINE,
+            reads: Vec::new(),
         }
+    }
+
+    /// [`AgentCommands::new`], or why this sandbox gets no commands: one
+    /// that lets a command signal the engine and the person's other
+    /// processes, or leave the group its kill ends, does not hold what an
+    /// agent runs.
+    pub fn contained(sandbox: Arc<dyn Sandbox>, workspaces: PathBuf) -> Result<Self, SandboxError> {
+        let lacks = |what: &str| {
+            let name = sandbox.name();
+            SandboxError::Unavailable(format!("the {name} sandbox cannot keep a command {what}"))
+        };
+        if !sandbox.confines_signals() {
+            return Err(lacks("from signalling the engine and other processes"));
+        }
+        if !sandbox.holds_the_group() {
+            return Err(lacks("in the process group its kill ends"));
+        }
+        Ok(Self::new(sandbox, workspaces))
+    }
+
+    /// The same, with one more path commands may read and run from.
+    pub fn with_read(mut self, path: PathBuf) -> Self {
+        self.reads.push(path);
+        self
     }
 
     /// The same, with another deadline.
@@ -79,8 +116,10 @@ impl AgentCommands {
     pub fn policy(&self, workspace: &Path) -> Policy {
         let mut write = sandbox::system_writes();
         write.push(workspace.to_path_buf());
+        let mut read = sandbox::system_reads();
+        read.extend(self.reads.iter().cloned());
         Policy {
-            read: sandbox::system_reads(),
+            read,
             write,
             network: Network::Off,
             env: ChildEnv::minimal()
@@ -88,9 +127,10 @@ impl AgentCommands {
                 .with("TMPDIR", workspace.join("tmp").to_string_lossy()),
             limits: Limits {
                 cpu_seconds: Some(self.deadline.as_secs().max(1)),
-                memory_bytes: None,
+                memory_bytes: Some(COMMAND_MEMORY),
                 file_bytes: Some(1 << 30),
                 open_files: Some(1024),
+                processes: Some(COMMAND_PROCESSES),
             },
         }
     }

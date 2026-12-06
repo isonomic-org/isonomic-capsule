@@ -85,7 +85,7 @@ async fn bad_input_and_a_refusing_sandbox_are_readable_failures() {
     let tool = RunCommand::new(AgentCommands::new(Arc::new(Refusing), dir.path().into()));
     let none = call(&tool, Value::object([("args", Value::Null)]), "s1").await;
     assert_eq!(code(&none), "tool.input");
-    let bad_args = Value::object([("program", Value::from("sh")), ("args", Value::from("x"))]);
+    let bad_args = Value::object([("program", Value::from("tool")), ("args", Value::from("x"))]);
     assert_eq!(code(&call(&tool, bad_args, "s1").await), "tool.input");
     let absolute = std::env::current_exe().unwrap();
     let input = Value::object([("program", Value::from(absolute.to_string_lossy().as_ref()))]);
@@ -93,8 +93,77 @@ async fn bad_input_and_a_refusing_sandbox_are_readable_failures() {
     assert_eq!(code(&refused), "sandbox.spawn");
 }
 
+/// A backend that would spawn, with what it says it confines.
+struct Claims {
+    signals: bool,
+    group: bool,
+}
+
+impl Sandbox for Claims {
+    fn name(&self) -> &'static str {
+        "claims"
+    }
+
+    fn spawn(&self, _: &Command, _: &Policy) -> Result<Sandboxed, SandboxError> {
+        Err(SandboxError::Unavailable("never spawned here".into()))
+    }
+
+    fn confines_signals(&self) -> bool {
+        self.signals
+    }
+
+    fn holds_the_group(&self) -> bool {
+        self.group
+    }
+}
+
+#[test]
+fn only_a_sandbox_that_holds_a_command_gets_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let offer = |signals, group| {
+        let backend = Arc::new(Claims { signals, group });
+        AgentCommands::contained(backend, dir.path().into()).map_err(|e| e.to_string())
+    };
+    assert!(offer(true, true).is_ok());
+    let loose = offer(false, true).unwrap_err();
+    assert!(loose.contains("signalling the engine"), "{loose}");
+    let leaves = offer(true, false).unwrap_err();
+    assert!(leaves.contains("process group"), "{leaves}");
+    // A backend that says nothing confines nothing.
+    let silent = AgentCommands::contained(Arc::new(Refusing), dir.path().into());
+    assert!(matches!(silent, Err(SandboxError::Unavailable(_))));
+}
+
+#[test]
+fn a_command_s_memory_and_process_count_are_limited() {
+    let dir = tempfile::tempdir().unwrap();
+    let commands = AgentCommands::new(Arc::new(Refusing), dir.path().into());
+    let limits = commands.policy(dir.path()).limits;
+    assert_eq!(limits.memory_bytes, Some(super::COMMAND_MEMORY));
+    assert_eq!(limits.processes, Some(super::COMMAND_PROCESSES));
+    assert_eq!(limits.cpu_seconds, Some(120));
+}
+
+/// What the stand-in command does, kept in its working directory.
+const STAND_IN: &str = "stand-in";
+
+/// Not a test: the command of the test below. This test binary, started
+/// again in a workspace that holds [`STAND_IN`], writes a file there, reads
+/// it back and prints it with its `HOME`. Anywhere else it does nothing.
+#[test]
+fn stand_in() {
+    if !std::path::Path::new(STAND_IN).is_file() {
+        return;
+    }
+    std::fs::write("made", b"hi\n").unwrap();
+    let made = std::fs::read_to_string("made").unwrap();
+    let home = std::env::var("HOME").unwrap();
+    println!("STAND-IN {} {home}", made.trim());
+}
+
 /// The tool through the real Linux sandbox: the command writes in its
-/// workspace and reads back what it wrote.
+/// workspace and reads back what it wrote. The command is this test
+/// binary, so no installed program is needed.
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_command_runs_in_the_session_workspace() {
@@ -103,25 +172,27 @@ async fn a_command_runs_in_the_session_workspace() {
         Err(e) => return eprintln!("skipped: {e}"),
     };
     let dir = tempfile::tempdir().unwrap();
-    let tool = RunCommand::new(AgentCommands::new(Arc::new(backend), dir.path().into()));
-    let script = "echo hi > made && cat made && echo $HOME";
+    let exe = std::env::current_exe().unwrap();
+    let commands = AgentCommands::new(Arc::new(backend), dir.path().into())
+        .with_read(exe.parent().unwrap().to_path_buf());
+    let workspace = commands.workspace(&SessionId::new("ses_run")).unwrap();
+    std::fs::write(workspace.join(STAND_IN), b"").unwrap();
+    let tool = RunCommand::new(commands);
+    let args = ["--exact", "command::tests::stand_in", "--nocapture"];
     let input = Value::object([
-        ("program", Value::from("sh")),
+        ("program", Value::from(exe.to_string_lossy().as_ref())),
         (
             "args",
-            Value::Array(vec![Value::from("-c"), Value::from(script)]),
+            Value::Array(args.iter().map(|a| Value::from(*a)).collect()),
         ),
     ]);
     let done = call(&tool, input, "ses_run").await;
     let Some(Block::Json { value }) = done.content.first() else {
         panic!("expected a report: {done:?}");
     };
-    let workspace = dir.path().join("ses_run");
-    let expected = format!("hi\n{}\n", workspace.display());
-    assert_eq!(
-        value.get("stdout").and_then(Value::as_str),
-        Some(expected.as_str())
-    );
+    let stdout = value.get("stdout").and_then(Value::as_str).unwrap();
+    let expected = format!("STAND-IN hi {}", workspace.display());
+    assert!(stdout.lines().any(|l| l.ends_with(&expected)), "{value:?}");
     assert_eq!(value.get("exit_code"), Some(&Value::from(0i64)));
     assert_eq!(std::fs::read(workspace.join("made")).unwrap(), b"hi\n");
 }

@@ -256,6 +256,88 @@ async fn the_file_size_limit_holds() {
 }
 
 #[tokio::test]
+async fn the_memory_limit_holds_for_what_a_process_can_write() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let limited = |action: &str| {
+            let mut policy = layout.policy(Network::Off, action);
+            policy.limits.memory_bytes = Some(64 << 20);
+            policy
+        };
+        let small = run(&sandbox, &layout, &limited("alloc:1048576")).await;
+        assert_eq!(result(&small), Ok(()), "{sandbox:?}");
+        let large = run(&sandbox, &layout, &limited("alloc:268435456")).await;
+        assert_eq!(result(&large), Err(libc::ENOMEM), "{sandbox:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_process_limit_stops_new_threads_and_processes() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let mut policy = layout.policy(Network::Off, "thread");
+        // The command itself is one, in a user namespace or out of it.
+        policy.limits.processes = Some(1);
+        let output = run(&sandbox, &layout, &policy).await;
+        match unsafe { libc::geteuid() } {
+            // The kernel exempts root from this limit.
+            0 => eprintln!("root: the process limit is not enforced"),
+            _ => assert_eq!(result(&output), Err(libc::EAGAIN), "{sandbox:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_limit_above_the_engine_s_own_is_lowered_to_it() {
+    let mut own = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut own) }, 0);
+    if own.rlim_max == libc::RLIM_INFINITY {
+        return eprintln!("skipped: no hard limit on open files here");
+    }
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let mut policy = layout.policy(Network::Off, "thread");
+        policy.limits.open_files = Some(u64::MAX - 1);
+        let output = run(&sandbox, &layout, &policy).await;
+        assert_eq!(result(&output), Ok(()), "{sandbox:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_command_is_first_in_line_when_memory_runs_out() {
+    let own = || std::fs::read_to_string("/proc/self/oom_score_adj").unwrap();
+    let before = own();
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let output = run(&sandbox, &layout, &layout.policy(Network::Off, "oom")).await;
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains("OOM 1000"), "{text} {sandbox:?}");
+    }
+    assert_eq!(own(), before, "the engine's own score is untouched");
+}
+
+#[tokio::test]
+async fn the_command_keeps_the_name_it_was_given() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let link = layout.work.join("applet");
+        std::os::unix::fs::symlink(std::env::current_exe().unwrap(), &link).unwrap();
+        let mut command = layout.command("probe");
+        command.program = link.clone();
+        let policy = layout.policy(Network::Off, "arg0");
+        let child = sandbox.spawn(&command, &policy).unwrap();
+        let output = child.output(4096, Duration::from_secs(120)).await.unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        let expected = format!("ARG0 {}", path(&link));
+        assert!(text.lines().any(|l| l.ends_with(&expected)), "{text}");
+        assert_eq!(result(&output), Ok(()), "{sandbox:?}");
+    }
+}
+
+#[tokio::test]
 async fn kill_ends_the_command() {
     for sandbox in backends() {
         let layout = Layout::new();

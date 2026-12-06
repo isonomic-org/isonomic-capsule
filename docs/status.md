@@ -21,8 +21,14 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **Mac:** a Seatbelt profile generated from the policy, with paths passed as parameters, run through the system's sandbox launcher. It compiles for `aarch64-apple-darwin` and the profile is unit-tested. It has not run on a Mac yet.
 - **Review fixes:** seccomp refuses `clone` with namespace flags and `clone3` (`ENOSYS`); `output` and `wait` end the group once the command exits, so nothing left behind holds the pipes open, and never signal that id again; `truncated` survives a timeout. Each is tested. Then: a timed-out `output` never signals a group it already reaped, `platform()` offers no Windows backend, and the deadline test needs no timer.
 - **More review fixes:** no `setsid` or `setpgid`; of `/proc`, only system-wide files and the command's own `/proc/<pid>`; `confines_signals()` false below ABI 6. Tested.
+- **Third round of review fixes:**
+  - The engine offers `run_command` only when the backend confines signals and holds the command in its process group (`AgentCommands::contained`). That is Linux with Landlock ABI 6 or later. An older kernel and the Mac backend are refused, and the log says why.
+  - A command keeps the name it was given as `argv[0]`; the canonical path is what runs.
+  - Each process of a command may hold 4 GiB (the data limit on Linux, so reserved address space does not count), and a command may have 4096 processes and threads. On Linux a command is what the kernel kills first when memory runs out. A limit above the engine's own hard limit is lowered to it.
+  - A host-level test: a session whose preset allows `run_command` is offered it, the call waits for the person, and nothing spawns until they allow it. It also showed that the built-in chat preset does not list the tool, so chat sessions are not offered it yet. That needs `run_command` in the harness's chat preset.
+  - The `run_command` test runs the test binary itself, not installed programs.
 - **Windows:** a stub that refuses every spawn; the AppContainer and Job Object design is in its TODOs.
-- **`run_command`**, an agent tool behind `ISONOMIC_AGENT_SANDBOX=on`. It declares `ExecutesCode`, so the person approves each run. Each session works in `<capsule>/agents/workspaces/<session>`, with the network off. Off, or without a backend, sessions are offered nothing that runs commands.
+- **`run_command`**, an agent tool behind `ISONOMIC_AGENT_SANDBOX=on`. It declares `ExecutesCode`, so the person approves each run. Each session works in `<capsule>/agents/workspaces/<session>`, with the network off. Off, or without a backend that holds a command, sessions are offered nothing that runs commands.
 
 ## 2026-12-04 · Robustness pass
 

@@ -52,12 +52,19 @@ pub enum Network {
 pub struct Limits {
     /// CPU time, in seconds.
     pub cpu_seconds: Option<u64>,
-    /// Address space, in bytes.
+    /// Memory each process may hold, in bytes. On Linux this counts what
+    /// it can write to privately (heap and anonymous maps), not address
+    /// space it only reserves; elsewhere it is the address space.
     pub memory_bytes: Option<u64>,
     /// Largest file the command may write, in bytes.
     pub file_bytes: Option<u64>,
     /// Open file descriptors.
     pub open_files: Option<u64>,
+    /// Processes and threads at once. The kernel counts them per user:
+    /// inside a Linux user namespace that is the command's own, so the
+    /// number is exact; elsewhere everything the person runs counts, so it
+    /// caps the total and must sit above what they already run.
+    pub processes: Option<u64>,
 }
 
 /// What a sandboxed command may do.

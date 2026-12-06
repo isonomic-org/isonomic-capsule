@@ -49,7 +49,7 @@ impl Plan {
     }
 }
 
-fn write(path: &CStr, data: &[u8]) -> io::Result<()> {
+pub(super) fn write(path: &CStr, data: &[u8]) -> io::Result<()> {
     let fd = unsafe { libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
     crate::unix::check(fd)?;
     let n = unsafe { libc::write(fd, data.as_ptr().cast(), data.len()) };

@@ -11,7 +11,8 @@
 //!   IPC namespaces where the kernel lets an unprivileged process have
 //!   them. Below Landlock ABI 6 signals are not confined, and
 //!   [`Sandbox::confines_signals`] says so.
-//! - Mac: a Seatbelt profile generated from the policy.
+//! - Mac: a Seatbelt profile generated from the policy. It cannot keep a
+//!   command in its process group, and [`Sandbox::holds_the_group`] says so.
 //! - Windows: not yet ([`windows`]); every spawn is refused.
 //!
 //! A backend that cannot enforce the file and network rules refuses to
@@ -64,10 +65,19 @@ pub trait Sandbox: Send + Sync {
     fn confines_signals(&self) -> bool {
         false
     }
+
+    /// Whether a command is kept in the process group that
+    /// [`Sandboxed::kill`] ends, so nothing it starts outlives the kill.
+    /// Like [`Sandbox::confines_signals`], for callers to check first. No,
+    /// unless the backend says otherwise.
+    fn holds_the_group(&self) -> bool {
+        false
+    }
 }
 
 /// This OS's backend, or why there is none. Whether it confines signals
-/// depends on the kernel: see [`Sandbox::confines_signals`].
+/// and holds the command's group depends on the OS and kernel: see
+/// [`Sandbox::confines_signals`] and [`Sandbox::holds_the_group`].
 pub fn platform() -> Result<Box<dyn Sandbox>, SandboxError> {
     #[cfg(target_os = "linux")]
     {

@@ -35,8 +35,8 @@ pub struct Parts {
     /// approval, never run without asking.
     pub connections: Option<Arc<dyn harness_toolkit::services::Connections>>,
     /// Sandboxed commands (`ISONOMIC_AGENT_SANDBOX=on`): offers
-    /// `run_command`, which the harness asks the person about every time.
-    /// `None` offers no way to run anything.
+    /// `run_command` to sessions whose preset allows it; the harness asks
+    /// the person about every call. `None` offers no way to run anything.
     pub commands: Option<crate::AgentCommands>,
 }
 

@@ -3,9 +3,14 @@
 
 //! The Linux backend. In the child, in order: a Landlock rule for the
 //! command's own `/proc/<pid>` (before the limits, which may cap open
-//! files), resource limits, namespaces
-//! (when usable), no new privileges and Landlock, then the seccomp filter,
-//! which also refuses the calls that would undo the steps before it.
+//! files), first in line when the kernel runs out of memory, resource
+//! limits, namespaces (when usable), no new privileges and Landlock, then
+//! the seccomp filter, which also refuses the calls that would undo the
+//! steps before it.
+//!
+//! The canonical program is what runs and what the policy is checked
+//! against; the command still sees the name it was given as its own
+//! (`argv[0]`), so a program that acts by the name it is called by does.
 
 pub mod landlock;
 pub mod namespaces;
@@ -70,6 +75,11 @@ impl Sandbox for LinuxSandbox {
         landlock::scopes_signals(self.abi)
     }
 
+    /// The seccomp filter refuses `setsid` and `setpgid`.
+    fn holds_the_group(&self) -> bool {
+        true
+    }
+
     fn spawn(&self, command: &Command, policy: &Policy) -> Result<Sandboxed, SandboxError> {
         let resolved = policy.resolve(command)?;
         let ruleset = landlock::Ruleset::build(&resolved, policy.network, self.abi)?;
@@ -81,6 +91,7 @@ impl Sandbox for LinuxSandbox {
         let ruleset_fd = ruleset.raw();
         let confine = move || {
             landlock::allow_own_proc(ruleset_fd)?;
+            die_first();
             limits.apply()?;
             if let Some(plan) = &plan {
                 plan.enter()?;
@@ -88,12 +99,27 @@ impl Sandbox for LinuxSandbox {
             landlock::restrict(ruleset_fd)?;
             seccomp::install(&filter)
         };
-        let child =
-            crate::unix::spawn(&resolved.program, &command.args, &resolved, policy, confine)?;
+        let child = crate::unix::spawn(
+            &resolved.program,
+            Some(command.program.as_os_str()),
+            &command.args,
+            &resolved,
+            policy,
+            confine,
+        )?;
         // The child has its own copy; the engine's closes here.
         drop(ruleset);
         Ok(child)
     }
+}
+
+/// In the child, before Landlock closes `/proc` to writes: make the
+/// command, and everything it starts, what the kernel kills first when
+/// memory runs out, ahead of the engine and the person's own programs.
+/// The command cannot undo it: it may not write there afterwards. Where
+/// `/proc` is missing or read-only there is nothing to set.
+fn die_first() {
+    let _ = namespaces::write(c"/proc/self/oom_score_adj", b"1000");
 }
 
 #[cfg(test)]
@@ -109,5 +135,6 @@ mod tests {
         assert!(!old.confines_signals());
         let new = LinuxSandbox { abi: 6, ..old };
         assert!(new.confines_signals());
+        assert!(old.holds_the_group() && new.holds_the_group());
     }
 }

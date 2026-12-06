@@ -15,10 +15,19 @@ type Resource = libc::__rlimit_resource_t;
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 type Resource = libc::c_int;
 
+/// What `Limits::memory_bytes` bounds. Linux counts private writable
+/// memory under the data limit, so a runtime that reserves far more
+/// address space than it uses still starts; elsewhere the data limit
+/// covers little, so the address space is bounded.
+#[cfg(target_os = "linux")]
+const MEMORY: Resource = libc::RLIMIT_DATA as Resource;
+#[cfg(not(target_os = "linux"))]
+const MEMORY: Resource = libc::RLIMIT_AS as Resource;
+
 /// The limits as `setrlimit` pairs, built before the fork.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Rlimits {
-    pairs: [(Resource, u64); 4],
+    pairs: [(Resource, u64); 5],
     len: usize,
 }
 
@@ -27,9 +36,10 @@ impl Rlimits {
         let mut out = Self::default();
         let wanted = [
             (libc::RLIMIT_CPU as Resource, limits.cpu_seconds),
-            (libc::RLIMIT_AS as Resource, limits.memory_bytes),
+            (MEMORY, limits.memory_bytes),
             (libc::RLIMIT_FSIZE as Resource, limits.file_bytes),
             (libc::RLIMIT_NOFILE as Resource, limits.open_files),
+            (libc::RLIMIT_NPROC as Resource, limits.processes),
         ];
         for (resource, value) in wanted {
             if let Some(value) = value {
@@ -41,13 +51,18 @@ impl Rlimits {
     }
 
     /// In the child: apply each limit, soft and hard alike, so the command
-    /// cannot raise it again.
+    /// cannot raise it again. A limit above the engine's own hard limit is
+    /// lowered to it: only a privileged process may raise that.
     pub(crate) fn apply(&self) -> io::Result<()> {
         for &(resource, value) in &self.pairs[..self.len] {
-            let limit = libc::rlimit {
-                rlim_cur: value as libc::rlim_t,
-                rlim_max: value as libc::rlim_t,
+            let mut limit = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
             };
+            check(unsafe { libc::getrlimit(resource, &mut limit) })?;
+            let value = (value as libc::rlim_t).min(limit.rlim_max);
+            limit.rlim_cur = value;
+            limit.rlim_max = value;
             check(unsafe { libc::setrlimit(resource, &limit) })?;
         }
         Ok(())
@@ -71,11 +86,12 @@ pub(crate) fn check(rc: libc::c_int) -> io::Result<()> {
     }
 }
 
-/// The spawn shared by the Unix backends: `program` with `args` in the
-/// resolved working directory, the policy's environment only, stdin closed,
+/// The spawn shared by the Unix backends: `program`, named `arg0` to
+/// itself when given, with `args` in the resolved working directory, the policy's environment only, stdin closed,
 /// stdout and stderr piped, and `confine` run in the child before exec.
 pub(crate) fn spawn<F>(
     program: &std::path::Path,
+    arg0: Option<&std::ffi::OsStr>,
     args: &[std::ffi::OsString],
     resolved: &Resolved,
     policy: &Policy,
@@ -85,6 +101,9 @@ where
     F: FnMut() -> io::Result<()> + Send + Sync + 'static,
 {
     let mut command = tokio::process::Command::new(program);
+    if let Some(arg0) = arg0 {
+        command.arg0(arg0);
+    }
     command
         .args(args)
         .current_dir(&resolved.cwd)
