@@ -4,10 +4,13 @@
 //! The model setup: `models.catalogue` lists every local model with a
 //! label for this machine, and `models.remove` uninstalls one.
 
+use std::sync::atomic::Ordering;
+
 use isonomic_inference_core::Capability;
 use isonomic_model_library::ModelEntry;
 use isonomic_proto::models::{CatalogueEntry, ModelState};
 use isonomic_proto::{ErrorCode, WireError};
+use isonomic_provider::LocalLlama;
 
 use crate::fit::{fit, MachineFit};
 use crate::Gateway;
@@ -84,4 +87,42 @@ impl Gateway {
         capsule_core::log::line(&format!("models: removed {id}"));
         Ok(())
     }
+
+    /// Stop every model worker, for the engine's shutdown: each gets its
+    /// stop signal and its grace, as when a model is removed. From here on
+    /// the gateway starts none: a `models` call on a connection that is
+    /// still open is answered `model_unavailable`.
+    pub async fn shutdown(&self) {
+        let workers: Vec<_> = {
+            let mut workers = self.workers.lock().unwrap_or_else(|p| p.into_inner());
+            self.stopping.store(true, Ordering::SeqCst);
+            workers.drain().collect()
+        };
+        for (id, worker) in workers {
+            worker.supervisor().stop().await;
+            capsule_core::log::line(&format!("models: stopped the worker of {id}"));
+        }
+    }
+
+    pub(crate) fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
+    }
+
+    /// After a call on `worker`: a call that had its worker before the
+    /// shutdown drained them may have started it again since, because a
+    /// worker starts on use. Such a call stops the worker itself and is
+    /// refused, so none outlives the shutdown.
+    pub(crate) async fn unless_stopping(&self, worker: &LocalLlama) -> Result<(), WireError> {
+        if !self.is_stopping() {
+            return Ok(());
+        }
+        worker.supervisor().stop().await;
+        Err(stopping())
+    }
+}
+
+/// What a `models` call that needs a worker is answered once the engine is
+/// stopping.
+pub(crate) fn stopping() -> WireError {
+    crate::unavailable("the engine is stopping; send this again once it is back")
 }

@@ -19,6 +19,8 @@
 
 pub mod bundle;
 pub mod install;
+#[cfg(test)]
+mod licence_tests;
 pub mod macho;
 pub mod manifest;
 #[cfg(test)]

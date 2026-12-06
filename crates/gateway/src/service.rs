@@ -50,6 +50,10 @@ fn stop(reason: &str) -> StopReason {
     }
 }
 
+fn cut_short() -> WireError {
+    crate::unavailable("the model's reply ended before it was finished")
+}
+
 fn last(stop: StopReason, error: Option<WireError>) -> ModelChunk {
     ModelChunk {
         stop: Some(stop),
@@ -76,7 +80,9 @@ fn forward(mut stream: ChatStream) -> StreamStarter {
                         next = stream.next() => next,
                     };
                     let chunk = match next {
-                        None => break last(StopReason::End, None),
+                        // The stream ended before the server gave a finish
+                        // reason: the reply is cut short, never complete.
+                        None => break last(StopReason::Error, Some(cut_short())),
                         Some(Err(error)) => break last(StopReason::Error, Some(failure(error))),
                         Some(Ok(chunk)) => chunk,
                     };

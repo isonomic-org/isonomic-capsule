@@ -14,9 +14,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
-## 2026-12-06 · Architecture review ranks 6, 7 and 10: memory reservations, app SQL, token lookups
-
-From the engine's architecture review (`docs/architecture.md`, on its own pull request).
+## 2026-12-06 · Memory reservations for starting models, pooled app SQL, token lookups from memory
 
 - **Gateway and engine core: a RAM reservation ledger.** The gate read free memory and kept no state, so two cold model starts at once both passed. `capsule_core::RamLedger` admits a load and reserves its running estimate (file + 20 % + 0.5 GiB, the figure `fit` shows) in one step. Each model worker's gate reserves at the moment the inference supervisor launches it, restarts included. The reservation ends when the worker next leaves Starting (ready, or failed), and never outlives the start's time limit by more than 30 s. A load must now fit the larger of model + headroom (as before) and its running estimate, so the gate is never looser than it was. The refusal says another model is still starting.
   - **Memory a starting load has already taken is not counted twice.** The free-memory reading falls as a model loads. The ledger keeps the reading it expects once every standing start has loaded, and holds back only what the reading still has to fall to get there, never more than is reserved. A second start that fits (embeddings beside chat) is admitted halfway through the first one's load. A fall is taken for the loads'; if something else took the memory, the gate's own reading and headroom still apply.
@@ -34,6 +32,21 @@ From the engine's architecture review (`docs/architecture.md`, on its own pull r
   - Identity: one app's remembered miss is checked again after another app's catch-up records the schema.
   - Not run here: the real-database tests (`--ignored`, need the server binaries).
 
+## 2026-12-06 · The vector database ships
+
+Omar's decision of 6 Dec. It replaces the deferral of 15 Nov, which held the vector database back until its first user in wave 3.
+
+- **Registered on the lazy tier.** The engine registers `vector` beside the database and the cache, as a tier-2 service (`supervisor::vector::register`): nothing runs until `Stack::ensure_started("vector")`, and until then it is left out of `system.status`. Its directory and key are made at engine start; its log is `logs/vector.log` and its pid file `vector.pid`. See [Services](status/engine-services.md).
+- **One left running is stopped at engine start,** not at its first use, which on this tier may never come. The engine does it once it holds its socket.
+- **A fault is not fatal.** If its directory or key cannot be made, the engine logs it and starts without the vector database; every use is refused until the next start.
+- **Bundled.** Its entry in `sidecars.json` (1.20.1, both Macs and Linux) is no longer deferred, so `fetch-sidecars` installs it and the app's bundle step ships it. Its release archive holds the program alone, so its licence text is a pinned download of its own (`licenseUrl`, `licenseSha256`); a changed licence pin installs it again. See [Packaging](status/packaging.md).
+- **Tested** hermetically. The service (`crates/supervisor/tests/vector_service.rs`, through the engine's own registration call): first use, readiness, a wrong key refused, back after a crash, started again after a stop and under the next engine, a clean stop. The engine binary (`bin/isonomic-capsule/tests/vector_engine.rs`): one left running is stopped at start, and a directory that cannot be made does not stop the engine.
+- **Not yet:** nothing in the engine calls it. No interface reaches it, and no part starts it, until its first user (Chat projects or the memory index) lands.
+- **For the orchestrator:**
+  - The spec and status in isonomic-desktop still say deferred, and the app grows by the program's size (75 MB arm64, 84 MB x86_64 unpacked).
+  - A run of the real program under the engine on the Intel Mac is still owed; see Services.
+  - **A ruling on rule 7 is needed.** The program's own name is in `sidecars.json` (the entry's name and its download addresses, now the licence's address too) and in two constants in `supervisor::vector` that locate it in the bundle. Both were on main before this work. The other bundled programs are named in the same places. This work names it nowhere else: tests and docs go through the constants. Either these places are allowed to name a bundled program, or the entry and its folder are renamed, which the window's bundle step must follow.
+
 ## 2026-12-06 · One storage layer for the registry; SQLite off the runtime
 
 Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-registry.md).
@@ -43,6 +56,13 @@ Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-reg
 - **The start-up check finishes what a crash interrupted** before it judges the file: a commit cut short is rolled back, and commits in the write-ahead log are read. It used to read the main file alone, which could set a recoverable registry aside.
 - **`connections.json` survives a power cut:** part file, sync, rename, folder sync (`capsule_core::durable`). It was renamed without a sync and could come back empty.
 - **Not a format change.** A Capsule from 0.9.0 is adopted as it is, and still opens in 0.9.0 afterwards.
+
+## 2026-12-06 · Broker, model stream and lifecycle fixes
+
+- **Broker.** A reply too large to frame is answered with an error for the same request (`too_large`); it used to end the writer and leave the client waiting on an open socket. An event too large to frame closes the connection, so its subscriber sees it. `system.subscribe` listens before its snapshot and forwards only after its reply is queued. Subscriptions that ended are forgotten at the next request.
+- **Model streams.** A stream that ends with no finish reason is a transient error (`model.ended`), never a complete reply, and a failure part way is transient too, so the host tries the step again. `models.stream` ends such a reply with `stop: error`. Token counts are still chunk counts: the inference provider reports no usage.
+- **Lifecycle.** SIGTERM and SIGINT are handled from the engine's first line. Shutdown order: no new connections, the agents host, the model workers, the services by tier, the socket file. Nothing starts again on a connection that is still open, and every step has a time limit, so the socket file is always removed. Detail in [Broker](status/engine-broker.md).
+- **Tests:** one regression test per fix, and a scripted model server in `test-support`.
 
 ## 2026-12-04 · Robustness pass
 

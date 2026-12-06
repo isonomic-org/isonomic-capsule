@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 2026-12-06 · Packaging: the vector database ships
+
+- The vector database (1.20.1) is no longer deferred in `sidecars.json` (Omar, 6 Dec; it had been held for wave 3). `fetch-sidecars` installs it for both Macs and Linux, and the app's bundle step, which ships every entry that is neither deferred nor draft, takes it as a single program: fused for both Macs into its own folder under `sidecars/`, where the engine finds it.
+- **The pins are unchanged** and were checked again against the release: arm64 `5deb80df…`, x86_64 `5f3ae5d6…`, Linux x86_64 `bf0b7d2c…`. Each archive holds the one program. Run through `install_one` with this manifest, all three install: the hashes and architectures match, and both Mac programs are within the 13.3 minimum (they say 11.0 on Apple Silicon and 10.12 on Intel) and link only the system's own libraries.
+- **Its licence text is a pinned download.** The archive carries no licence file, and a bundled program without its licence fails the fetch. A sidecar can now name `licenseUrl` with `licenseSha256`: the text is downloaded, checked against its hash, and kept for `NOTICES.txt`. A text that does not match, or cannot be downloaded, stops the install and leaves it without a stamp, so it is never taken as current. The stamp covers the licence pin as well, so a changed `licenseSha256` with the same program pin installs again and replaces the text. The pin here is the project's `LICENSE` at the release's tag (Apache-2.0); the project has no separate notice file.
+- **Size:** 75 MB (arm64) and 84 MB (x86_64) unpacked, about 30 and 34 MB compressed. The universal app grows by both. The app's size report, in the window's repo, needs a fresh run.
+- **Tested:** a licence outside the archive fetched, verified and in the notice; a mismatch and a failed download refused; an install whose licence went missing done again; a changed licence pin installed again with the new text; the manifest rules; and this repo's manifest bundling the vector database for the three targets (`bin/isonomic-capsule/tests/vector_bundled.rs`).
+
 ## 2026-11-16 · Packaging: every bundled program's licence is in the notice, or the fetch fails
 
 - On the Mac run of `fetch-sidecars`, the model server had no licence text in `NOTICES.txt`. Its install predated `licenseFiles`, and its stamp still matched, so it was never installed again.

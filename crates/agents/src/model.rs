@@ -119,6 +119,21 @@ fn error(message: impl Into<String>) -> ErrorInfo {
     ErrorInfo::new("model_unavailable", message)
 }
 
+/// The model server failed while it was writing a reply. What was written
+/// is not a reply, and the server may well answer the next request, so the
+/// host tries the step again.
+fn interrupted(message: impl Into<String>) -> ErrorInfo {
+    ErrorInfo::transient("model_unavailable", message)
+}
+
+/// The reply stopped coming before the model server said it had finished:
+/// what arrived is cut short. Never a complete reply; the host tries the
+/// step again. The code is the one the host gives a stream that ends
+/// without its last event.
+fn cut_short() -> ErrorInfo {
+    ErrorInfo::transient("model.ended", "The model stream ended early.")
+}
+
 impl ModelClient for GatewayModel {
     fn caps(&self, model: &str) -> ModelCaps {
         // What one conversation can hold: the model's own window, cut to
@@ -215,6 +230,9 @@ impl ModelClient for GatewayModel {
                 }
             };
             let mut stop = ModelStop::End;
+            // Whether the server gave the reply a finish reason: without
+            // one, the end of the stream is not the end of the reply.
+            let mut finished = false;
             let mut calls = crate::tool_calls::ToolCalls::default();
             // The server streams about one token per chunk and reports no
             // usage through the provider, so chunks stand in for tokens.
@@ -252,7 +270,7 @@ impl ModelClient for GatewayModel {
                 let chunk = match item {
                     Ok(chunk) => chunk,
                     Err(e) => {
-                        let _ = tx.send(Err(error(e.to_string()))).await;
+                        let _ = tx.send(Err(interrupted(e.to_string()))).await;
                         return;
                     }
                 };
@@ -278,6 +296,12 @@ impl ModelClient for GatewayModel {
                     Some("tool_calls") => stop = ModelStop::ToolUse,
                     _ => {}
                 }
+                finished |= chunk.finish_reason.is_some();
+            }
+            if !finished {
+                capsule_core::log::line("reply: the model stream ended with no finish reason");
+                let _ = tx.send(Err(cut_short())).await;
+                return;
             }
             if !calls.is_empty() {
                 stop = ModelStop::ToolUse;
