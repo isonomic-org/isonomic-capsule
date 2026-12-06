@@ -12,8 +12,10 @@
 //! - On the Low profile, payloads stay on disk rather than in memory.
 //! - Readiness: HTTP `GET /readyz`. Stop: the termination signal.
 //!
-//! Pinned and tested, but its sidecar stays deferred until its first user
-//! (Chat projects or the memory index, wave 3; Omar, 15 Nov).
+//! Bundled (pinned for both Macs and Linux) and registered by the engine on
+//! the lazy tier: `Stack::ensure_started` starts it on first use (Omar,
+//! 6 Dec; it had been held back for its first user until then). The
+//! service through a real start, restart and stop: `tests/vector_service.rs`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

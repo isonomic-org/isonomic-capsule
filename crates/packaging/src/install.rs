@@ -180,6 +180,33 @@ pub(crate) fn contents(dir: &Path) -> String {
     files.join("\n  ")
 }
 
+/// The licence text of a program whose archive carries none: its own pinned
+/// download, verified like the program. Without it the install gets no
+/// stamp, so it is never taken as current.
+fn fetch_license(
+    sidecar: &crate::manifest::Sidecar,
+    dest: &Path,
+    label: &str,
+    downloader: &dyn Downloader,
+) -> Result<(), InstallError> {
+    let (Some(url), Some(pinned)) = (&sidecar.license_url, &sidecar.license_sha256) else {
+        return Ok(());
+    };
+    if dest.join(LICENSE).is_file() {
+        return Ok(()); // the archive had it after all
+    }
+    let text = downloader.get(url).map_err(InstallError::Download)?;
+    let actual = sha256_hex(&text);
+    if actual != *pinned {
+        return Err(InstallError::ChecksumMismatch {
+            label: format!("{label} licence"),
+            expected: pinned.clone(),
+            actual,
+        });
+    }
+    Ok(std::fs::write(dest.join(LICENSE), text)?)
+}
+
 /// Install one sidecar for one target. `root` is the repo root.
 pub fn install_one(
     root: &Path,
@@ -219,7 +246,7 @@ pub fn install_one(
         // here and installed again below.
         // One installed before the manifest named its licence files has no
         // licence text for the notice: it is installed again too.
-        let licensed = sidecar.license_files.is_none() || dest.join(LICENSE).is_file();
+        let licensed = !sidecar.names_a_licence() || dest.join(LICENSE).is_file();
         if stamped && licensed && verify_minimum(manifest, &dest, triple, &label).is_ok() {
             verify_arch(&dest.join(&program), triple, &label)?;
             return Ok(Outcome::AlreadyCurrent);
@@ -251,6 +278,7 @@ pub fn install_one(
     let placed = crate::place::place(&sidecar, &target, triple, &label, &payload, &work, &dest);
     let _ = std::fs::remove_dir_all(&work);
     placed?;
+    fetch_license(&sidecar, &dest, &label, downloader)?;
     verify_minimum(manifest, &dest, triple, &label)?;
     std::fs::write(
         dest.join(STAMP),

@@ -2,6 +2,36 @@
 
 Newest first.
 
+## 2026-12-06 · The vector database ships, on the lazy tier
+
+Omar's decision of 6 Dec, replacing the deferral of 15 Nov recorded below ("ships with its first user in wave 3").
+
+**Built**
+
+- The engine registers `vector` as a tier-2 service (`bin/isonomic-capsule`), from the definition of 15 Nov unchanged (`supervisor::vector`): loopback on a port the engine picks, the key, the second listener and telemetry off, payloads on disk on Low, readiness `GET /readyz`, stop on the termination signal.
+- At engine start: `services/vector/` is made user-only and the key is read, or made once, into `services/vector/api.key` (0600). The program is not started.
+- On first use (`Stack::ensure_started("vector")`): the config is written, the program starts, and the caller waits for `/readyz`. It declares no memory footprint, so the RAM gate is not asked. A crash restarts it on the usual backoff, at the same address with the same key; Quit stops it before the cache and the database.
+- Until first use it is idle, not down: `system.status` leaves it out.
+- The program is found like the cache's: `sidecars/qdrant-<triple>/qdrant`, or fused at `sidecars/qdrant/qdrant` in the app. The engine logs where it resolved, and whether it is there, at start. A missing program fails the first use only; the engine and the other services carry on.
+- Problem reports name its pinned version.
+
+**Verified**
+
+- Hermetically (`crates/supervisor/tests/vector_service.rs`), registered as the engine does it, against a stand-in that takes the real program's arguments, reads the config the engine wrote and speaks its HTTP interface. The stand-in refuses a config that is not loopback-only with the second listener and telemetry off.
+  - Start: nothing runs after the engine's own start; the first use starts it; a second use starts nothing new.
+  - Readiness: `/readyz` answers 200 with no key, the port is the one recorded in the registry.
+  - Key: no key, an empty key and a key one character off are each refused with 401, for a read and for a write; the kept key reads and writes. The key is not in the service's log.
+  - Restart: force-killed, it is back at the same address with the same key and what was stored, and the restart is counted. Stopped and used again, and under a second engine on the same Capsule, likewise.
+  - Stop: on the termination signal it ends by itself, nothing is left listening, and its pid file is gone.
+- The real program, 15 Nov (entry below): the same config gave 401 without the key, 200 with it, `/readyz` 200 and a clean stop.
+
+**Open**
+
+- The real program has not been run under the engine since it was registered: the tests here use a stand-in, and this Linux machine's architecture has no pinned build. One run on the Intel Mac closes it.
+- A service starts in the engine's working directory. The real program looks for optional config files there and leaves a marker file there. The engine's own config file is read last and wins for every setting it names. Giving a service its own working directory is a change to the ported supervisor (rule 10), not made here.
+- Low's memory-mapped vector storage is still only the payload setting; the rest is set per collection, by the first user.
+- Nothing calls it yet (no interface, no first user).
+
 ## 2026-11-15 · `appdb`: an app's schemas are made when it is granted
 
 - `apps.grant` now sets the app's role, schemas and read access up right away, in the background after the reply, so the reply never waits on the database and a grant still succeeds while it starts. The setup before an app's first statement stays as the backstop.

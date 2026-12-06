@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The Isonomic engine. Starts tier 0 (registry, broker) and tier 1
-//! (PostgreSQL and the cache and queue service), logs where each bundled binary resolved and how long the
-//! cold start took, then serves the `system` interface until asked to stop,
-//! and stops everything in reverse order.
+//! (PostgreSQL and the cache and queue service), registers the lazy tier
+//! (the vector database, started on first use), logs where each bundled
+//! binary resolved and how long the cold start took, then serves the
+//! `system` interface until asked to stop, and stops everything in reverse
+//! order.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -16,6 +18,7 @@ use packaging::Bundle;
 use registry::ServiceRegistry;
 use supervisor::cache::{self, CacheLayout};
 use supervisor::postgres::{self, PostgresLayout};
+use supervisor::vector::{self, VectorLayout};
 use supervisor::{ChildEnv, Stack};
 use tokio::signal::unix::{signal, SignalKind};
 
@@ -114,10 +117,15 @@ async fn run() -> Result<(), AnyError> {
         data_dir: paths.service_dir(cache::NAME),
         socket_dir: paths.service_socket_dir(cache::NAME),
     };
+    let vector_layout = VectorLayout {
+        program: bundle.binary(vector::SIDECAR, vector::PROGRAM),
+        data_dir: paths.service_dir(vector::NAME),
+    };
     let programs = [
         ("postgres", &layout.postgres),
         ("initdb", &layout.initdb),
         (cache::NAME, &cache_layout.program),
+        (vector::NAME, &vector_layout.program),
     ];
     for (name, path) in programs {
         log(format!(
@@ -141,6 +149,13 @@ async fn run() -> Result<(), AnyError> {
     let mut cache_service = cache::service(&cache_layout, profile, ChildEnv::minimal());
     cache_service.logs_dir = Some(paths.logs_dir());
     cache_service.pid_file = Some(paths.run_dir().join("cache.pid"));
+    // The vector database: its directory and key are made now, the program
+    // runs only once something asks for it.
+    let vector_key = vector::prepare(&vector_layout).await?;
+    let mut vector_service =
+        vector::service(&vector_layout, profile, &vector_key, ChildEnv::minimal());
+    vector_service.logs_dir = Some(paths.logs_dir());
+    vector_service.pid_file = Some(paths.run_dir().join("vector.pid"));
 
     // The RAM gate sees the chosen profile, override included, and reads free
     // memory at each gated start.
@@ -148,6 +163,9 @@ async fn run() -> Result<(), AnyError> {
     let mut stack = Stack::new(Some(Arc::clone(&registry))).with_gate(gate.clone());
     stack.add(postgres::NAME, Tier::T1, service);
     stack.add(cache::NAME, Tier::T1, cache_service);
+    // Lazy: `Stack::ensure_started` starts it on first use. It declares no
+    // footprint, so the RAM gate is not asked.
+    stack.add(vector::NAME, Tier::T2, vector_service);
     let stack = Arc::new(stack);
     problems::watch_services(&reporter, &stack);
 
