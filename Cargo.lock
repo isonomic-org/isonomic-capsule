@@ -316,6 +316,7 @@ name = "connections"
 version = "0.9.0"
 dependencies = [
  "broker",
+ "capsule-core",
  "futures-util",
  "harness-core",
  "harness-toolkit",
@@ -746,6 +747,7 @@ dependencies = [
  "sha2 0.10.9",
  "supervisor",
  "tempfile",
+ "test-support",
  "thiserror",
  "tokio",
 ]
@@ -1321,12 +1323,14 @@ dependencies = [
  "gateway",
  "identity",
  "isonomic-model-library",
+ "libc",
  "packaging",
  "registry",
  "reports",
  "serde_json",
  "supervisor",
  "tempfile",
+ "test-support",
  "tokio",
 ]
 
@@ -1337,6 +1341,7 @@ dependencies = [
  "isonomic-proto",
  "thiserror",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1960,6 +1965,7 @@ dependencies = [
  "capsule-core",
  "rusqlite",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

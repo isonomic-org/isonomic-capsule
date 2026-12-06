@@ -10,6 +10,8 @@
 //! file someone may still be writing. Writing from a child keeps the
 //! descriptor out of this process altogether.
 
+pub mod model_server;
+
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};

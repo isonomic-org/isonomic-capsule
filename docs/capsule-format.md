@@ -33,7 +33,7 @@ On macOS it is `~/Library/Application Support/Isonomic/Capsule` (`ISONOMIC_CAPSU
 | Path | What | Versioned by |
 |---|---|---|
 | `capsule.json` | The marker. | itself |
-| `registry.db` | SQLite: `grants` and `tokens` (each granted app and its token's digest), `sessions` and `session_events` (agent sessions and their logs), `blobs` (apps' stored files), `services` (observed service state). | The Capsule format. Tables are made with `CREATE TABLE IF NOT EXISTS`, so a later build that changes a table's shape must bump the format and migrate. |
+| `registry.db` | SQLite: `grants` and `tokens` (each granted app and its token's digest), `sessions` and `session_events` (agent sessions and their logs), `blobs` (apps' stored files), `services` (observed service state). | The Capsule format, and within it the schema step in `PRAGMA user_version` (see "The registry's schema" below). |
 | `session_events.schema` | Each logged event carries the harness's event schema revision (1 today). | The harness. Every later harness must read every revision earlier builds wrote; the fixture test below holds the engine to it. |
 | `secrets/token.key` | 32 random bytes, made on first start, user-only. Apps' tokens are derived from it, and only their digests are stored. | Never changes. Replacing it would revoke every app's token. |
 | `models/` | One file per model, named by the model library manifest's `file_name`. A model is installed when its file is there at full size. `<name>.part` is a download not yet finished; the next attempt continues it. | The manifest. A later manifest that keeps a file name reuses the file; one that renames it downloads the model again. |
@@ -45,6 +45,7 @@ On macOS it is `~/Library/Application Support/Isonomic/Capsule` (`ISONOMIC_CAPSU
 | `identity/grants/<app>.grants` | The grants the person gave the app, one per line, each the signed grant's bytes in hexadecimal. Replaced whole on a changed approval. | The identity library's frozen grant format. |
 | `identity/revoked` | Every grant revoked, by its ID in hexadecimal, one per line. Only grows. | The same. |
 | `registry.db`, table `id_resources` | What the person owns, for the check: each app's space, schemas and events (blobs and sessions from step 4). New in 0.9 without a format change: older builds ignore it, and grants are filled in for apps approved before it. | The Capsule format. |
+| `registry.db`, tables `id_folders`, `id_kit_switches`, `id_kit_grants` | What the person lets each app's sessions reach: the folders linked to an app, each kit's switch, and the signed grants that stand for them. New in 0.9 without a format change: schema step 2 adds the tables, and older builds ignore them. | The Capsule format. |
 | `identity/keys` | `generation N`: which set of key-store items is the person's. Absent means 1, the labels as first made. A restore from a recovery kit makes the next generation, labelled `isonomic-id:capsule/<capsule_id>/person/<N>/…`. | The Capsule format; absent in older Capsules, which keep the first labels. |
 | `identity/kit` | When the recovery kit was last exported (`exported_at`) and when the person said they saved it (`saved_at`), in Unix seconds. A restore clears `saved_at`, since the kit it used is spent. | The Capsule format. |
 | `identity/replaced-<UTC stamp>/` | An unused ID set aside, whole, when a recovery kit was restored over it (`replace_unused`). Never deleted; its key-store items are left. | The same. |
@@ -52,18 +53,29 @@ On macOS it is `~/Library/Application Support/Isonomic/Capsule` (`ISONOMIC_CAPSU
 | Outside the folder: the login keychain | The ID's keys and the recovery seed, labelled `isonomic-id:capsule/<capsule_id>/person/…`: a P-256 signing key and a P-256 device rotation key (in the secure chip when the build may use it), and the recovery kit's 32-byte seed. | Never leave the keychain. The seed waits there until the recovery kit shows it to the person. |
 | `services/postgres/` | The bundled database's data (PostgreSQL 18). | The database's major version, in its own `PG_VERSION`. The engine refuses a data directory of another major version, since one cannot read another's files. Moving to a new major version needs an upgrade step written for it, and a format bump. |
 | `services/cache/` | The cache and queue service's data. | Its own. Disposable: losing it loses nothing a person made. |
+| `services/vector/` | The vector database's data (`storage/`, `snapshots/`), the config the engine writes before each start (`vector.yaml`) and its key (`api.key`, 64 hex characters, user-only, made once). New in 0.9 without a format change: the engine makes the folder and the key at start, and older builds ignore them. | Its own storage format, under the pinned 1.20 release. A lost key is made again; nothing outside the engine holds it. Moving to a release that cannot read the storage needs an upgrade step written for it. |
 | `reports/pending/` | Problem reports waiting to be shown, one JSON file each (`<unix millis>-<kind>.json`), written by the window and the engine. Each holds only scrubbed text; nothing is sent. The window prunes them (30 days, 20 at most). | The report format, 1 today, in each file's `format`. Older builds ignore the folder. |
-| `unreadable/` | A `registry.db` that failed SQLite's check at start, moved here whole with its `-wal` and `-shm` as `registry-<UTC stamp>.db`, never deleted and never written. What still reads from it (chats, then stored files, then approvals) is copied into the new registry first; the engine's start message says how many chats came back and how many could not be read. | Not versioned; kept for recovery by hand. |
+| `unreadable/` | A `registry.db` that failed SQLite's check at start, moved here whole with its `-wal`, `-shm` and `-journal` as `registry-<UTC stamp>.db`, never deleted and never written. What still reads from it (chats, then stored files, then approvals) is copied into the new registry first; the engine's start message says how many chats came back and how many could not be read. | Not versioned; kept for recovery by hand. |
 | `logs/` | `engine.log` and the services' logs. | Not versioned; read by people. |
 | `run/` | Sockets (or `/tmp/isonomic-<uid>-<hash>/` when the Capsule's path is too deep for one). | Not versioned; made at every start. |
 | `settings/` | The window's settings, such as `start-at-login-off`. | The window. |
+
+## The registry's schema
+
+`registry.db` is opened in one place, `registry::Store`, which owns every table's definition (`crates/registry/src/store/schema.rs`).
+
+- **Steps.** The schema is an ordered list of steps that is only ever added to. `PRAGMA user_version` is the number of steps applied. Step 1 is format 1's tables, made where missing, so a registry from a build before the steps (version 0) is adopted with its rows.
+- **A step and the format.** Each step names the Capsule format it belongs to. A step that adds a table, or a column with a default that older builds ignore, stays in the current format. A step that changes a shape comes with a format bump, as below.
+- **A later registry.** A `user_version` above this build's is refused and nothing is changed, the same rule as the marker's.
+- **Settings.** Write-ahead logging (`-wal` and `-shm` files beside the database while it is open), a full sync on every commit, foreign keys enforced. The mode is kept in the file; a build from before it opens the file as it is.
+- **Reading it from outside the engine** is not supported. A tool that must should open it read-write, which the write-ahead log needs, and should not copy the file while the engine runs.
 
 ## Changing the format
 
 A change to any table's shape, to where something lives, or to what a file holds:
 
 1. Bump `CAPSULE_FORMAT` in `crates/capsule-core/src/format.rs`.
-2. Add the migration from the previous format, run by `format::open` before anything opens the data, and make it safe to run again after a crash part-way through.
+2. Add the migration from the previous format, run by `format::open` before anything opens the data, and make it safe to run again after a crash part-way through. A change inside `registry.db` is a new schema step naming the new format; the store runs it in one transaction.
 3. Write a new fixture beside the old one (`crates/agents/tests/fixtures/capsule-format-<n>/`) with the build that writes the new format, and keep the old fixture's test passing: every earlier format must still open.
 
 A new table, or a new column that older builds ignore and that has a default, is not a change of format; the older fixture's test says whether that holds.

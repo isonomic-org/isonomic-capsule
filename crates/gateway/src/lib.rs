@@ -102,6 +102,9 @@ pub struct Gateway {
     idle_unload: Option<Option<std::time::Duration>>,
     /// The person's remote model providers; `None` serves none.
     providers: Option<Arc<providers::Providers>>,
+    /// Set by `shutdown`, with `workers` locked: no worker is made or
+    /// left running after it.
+    stopping: std::sync::atomic::AtomicBool,
 }
 
 /// The engine's memory gate, as the inference supervisor asks for it.
@@ -163,6 +166,7 @@ impl Gateway {
             stall: fetch::stall_limit(),
             idle_unload: None,
             providers: None,
+            stopping: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -301,6 +305,11 @@ impl Gateway {
     fn worker(&self, entry: &ModelEntry, mode: ServerMode) -> Result<Arc<LocalLlama>, WireError> {
         let id = entry.meta.id.as_str().to_string();
         let mut workers = self.workers.lock().unwrap_or_else(|p| p.into_inner());
+        // Read with the lock held, as `shutdown` sets it: a worker is in
+        // the map before the drain, or is never made.
+        if self.is_stopping() {
+            return Err(setup::stopping());
+        }
         if let Some(worker) = workers.get(&id) {
             return Ok(Arc::clone(worker));
         }
@@ -369,8 +378,9 @@ impl Gateway {
         let worker = self.worker(entry, ServerMode::Chat)?;
         let id = entry.meta.id.as_str().to_string();
         let chat = chat_request(id.clone(), request)?;
-        let stream = worker.chat(chat).await.map_err(failure)?;
-        Ok((id, stream))
+        let stream = worker.chat(chat).await;
+        self.unless_stopping(&worker).await?;
+        Ok((id, stream.map_err(failure)?))
     }
 
     /// Embed every input, in order.
@@ -391,8 +401,9 @@ impl Gateway {
             model: Some(id.clone()),
             input,
         };
-        let embeddings = worker.embeddings(request).await.map_err(failure)?;
-        Ok((id, embeddings.vectors))
+        let embeddings = worker.embeddings(request).await;
+        self.unless_stopping(&worker).await?;
+        Ok((id, embeddings.map_err(failure)?.vectors))
     }
 }
 

@@ -23,7 +23,8 @@ use std::sync::Mutex;
 
 use id_core::PrincipalId;
 use id_resource::{ResourceId, ResourceLookup, ResourceMeta};
-use rusqlite::{params, Connection, OptionalExtension};
+use registry::Store;
+use rusqlite::{params, OptionalExtension};
 
 /// The kinds of resource version 1 has.
 pub mod kind {
@@ -38,7 +39,7 @@ pub mod kind {
 }
 
 pub struct Resources {
-    conn: Mutex<Connection>,
+    store: Store,
     owner: PrincipalId,
     /// What has been looked up, so a warm check reads no database. Any
     /// write clears it: resources change rarely (an approval, a schema).
@@ -62,35 +63,24 @@ pub(crate) fn id_from(bytes: Vec<u8>) -> Option<ResourceId> {
 impl Resources {
     /// The resources in the Capsule's `registry.db`, owned by `owner`.
     pub fn open(db: &Path, owner: PrincipalId) -> rusqlite::Result<Self> {
-        let conn = Connection::open(db)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS id_resources (
-                id BLOB PRIMARY KEY,
-                kind TEXT NOT NULL,
-                app TEXT NOT NULL,
-                name TEXT NOT NULL,
-                parent BLOB,
-                collection BLOB NOT NULL
-            );
-            CREATE UNIQUE INDEX IF NOT EXISTS id_resources_by_name
-                ON id_resources (kind, app, name);",
-        )?;
         Ok(Self {
-            conn: Mutex::new(conn),
+            store: Store::open(db)?,
             owner,
             cache: Mutex::new(Cache::default()),
         })
     }
 
-    /// The connection, for a write: what was cached is forgotten.
-    fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
-        *self.cache.lock().unwrap_or_else(|p| p.into_inner()) = Cache::default();
-        self.read()
-    }
-
-    fn read(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|p| p.into_inner())
+    /// One statement on the registry's writer thread: what was cached is
+    /// forgotten.
+    fn execute(
+        &self,
+        sql: &'static str,
+        params: impl rusqlite::Params + Send + 'static,
+    ) -> rusqlite::Result<()> {
+        *self.cached() = Cache::default();
+        self.store
+            .write_blocking(move |conn| conn.prepare_cached(sql)?.execute(params))
+            .map(|_| ())
     }
 
     fn cached(&self) -> std::sync::MutexGuard<'_, Cache> {
@@ -109,14 +99,16 @@ impl Resources {
         if let Some(id) = self.cached().found.get(&key) {
             return Some(*id);
         }
+        let (kind_, app_, name_) = key.clone();
         let id = self
-            .read()
-            .query_row(
-                "SELECT id FROM id_resources WHERE kind = ?1 AND app = ?2 AND name = ?3",
-                params![kind, app, name],
-                |row| row.get::<_, Vec<u8>>(0),
-            )
-            .optional()
+            .store
+            .read_blocking(move |conn| {
+                conn.prepare_cached(
+                    "SELECT id FROM id_resources WHERE kind = ?1 AND app = ?2 AND name = ?3",
+                )?
+                .query_row(params![kind_, app_, name_], |row| row.get::<_, Vec<u8>>(0))
+                .optional()
+            })
             .ok()
             .flatten()
             .and_then(id_from)?;
@@ -130,10 +122,10 @@ impl Resources {
             return Ok(id);
         }
         let id = ResourceId::new(now_ms);
-        self.lock().execute(
+        self.execute(
             "INSERT INTO id_resources (id, kind, app, name, parent, collection)
              VALUES (?1, ?2, ?3, ?3, NULL, ?1)",
-            params![id.as_bytes().to_vec(), kind::SPACE, app],
+            (id.as_bytes().to_vec(), kind::SPACE, app.to_string()),
         )?;
         Ok(id)
     }
@@ -152,17 +144,23 @@ impl Resources {
         // Schemas are found by name alone; their records keep `app` empty.
         let key_app = if kind == kind::SCHEMA { "" } else { app };
         if let Some(id) = self.find(key_app, kind, name) {
-            self.lock().execute(
+            self.execute(
                 "UPDATE id_resources SET parent = ?1, collection = ?1 WHERE id = ?2",
-                params![space, id.as_bytes().to_vec()],
+                (space, id.as_bytes().to_vec()),
             )?;
             return Ok(id);
         }
         let id = ResourceId::new(now_ms);
-        self.lock().execute(
+        self.execute(
             "INSERT INTO id_resources (id, kind, app, name, parent, collection)
              VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-            params![id.as_bytes().to_vec(), kind, key_app, name, space],
+            (
+                id.as_bytes().to_vec(),
+                kind.to_string(),
+                key_app.to_string(),
+                name.to_string(),
+                space,
+            ),
         )?;
         Ok(id)
     }
@@ -174,10 +172,10 @@ impl Resources {
             return Ok(id);
         }
         let id = ResourceId::new(now_ms);
-        self.lock().execute(
+        self.execute(
             "INSERT INTO id_resources (id, kind, app, name, parent, collection)
              VALUES (?1, ?2, '', ?3, NULL, ?1)",
-            params![id.as_bytes().to_vec(), kind::SCHEMA, name],
+            (id.as_bytes().to_vec(), kind::SCHEMA, name.to_string()),
         )?;
         Ok(id)
     }
@@ -196,21 +194,25 @@ impl Resources {
             return Ok(id);
         }
         let id = ResourceId::new(now_ms);
-        self.lock().execute(
+        self.execute(
             "INSERT INTO id_resources (id, kind, app, name, parent, collection)
              VALUES (?1, ?2, ?3, ?4, NULL, ?1)",
-            params![id.as_bytes().to_vec(), kind, app, name],
+            (
+                id.as_bytes().to_vec(),
+                kind.to_string(),
+                app.to_string(),
+                name.to_string(),
+            ),
         )?;
         Ok(id)
     }
 
     /// Forget a resource (a deleted blob, a purged session).
     pub fn remove(&self, id: &ResourceId) -> rusqlite::Result<()> {
-        self.lock().execute(
+        self.execute(
             "DELETE FROM id_resources WHERE id = ?1",
-            params![id.as_bytes().to_vec()],
-        )?;
-        Ok(())
+            (id.as_bytes().to_vec(),),
+        )
     }
 }
 
@@ -219,20 +221,22 @@ impl ResourceLookup for Resources {
         if let Some(meta) = self.cached().metas.get(id) {
             return Some(meta.clone());
         }
+        let key = id.as_bytes().to_vec();
         let row = self
-            .read()
-            .query_row(
-                "SELECT kind, parent, collection FROM id_resources WHERE id = ?1",
-                params![id.as_bytes().to_vec()],
-                |row| {
+            .store
+            .read_blocking(move |conn| {
+                conn.prepare_cached(
+                    "SELECT kind, parent, collection FROM id_resources WHERE id = ?1",
+                )?
+                .query_row(params![key], |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, Option<Vec<u8>>>(1)?,
                         row.get::<_, Vec<u8>>(2)?,
                     ))
-                },
-            )
-            .optional()
+                })
+                .optional()
+            })
             .ok()??;
         let (kind, parent, collection) = row;
         let meta = ResourceMeta {

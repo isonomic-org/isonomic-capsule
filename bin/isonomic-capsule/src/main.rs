@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The Isonomic engine. Starts tier 0 (registry, broker) and tier 1
-//! (PostgreSQL and the cache and queue service), logs where each bundled binary resolved and how long the
-//! cold start took, then serves the `system` interface until asked to stop,
-//! and stops everything in reverse order.
+//! (PostgreSQL and the cache and queue service), registers the lazy tier
+//! (the vector database, started on first use), logs where each bundled
+//! binary resolved and how long the cold start took, then serves the
+//! `system` interface until asked to stop, and stops everything in reverse
+//! order.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -16,9 +18,10 @@ use packaging::Bundle;
 use registry::ServiceRegistry;
 use supervisor::cache::{self, CacheLayout};
 use supervisor::postgres::{self, PostgresLayout};
+use supervisor::vector::{self, VectorLayout};
 use supervisor::{ChildEnv, Stack};
-use tokio::signal::unix::{signal, SignalKind};
 
+mod lifecycle;
 mod problems;
 
 type AnyError = Box<dyn std::error::Error + Send + Sync>;
@@ -29,6 +32,9 @@ fn log(line: impl AsRef<str>) {
 }
 
 async fn run() -> Result<(), AnyError> {
+    // Before anything else: a stop signal during a slow start is a request
+    // for an orderly stop, not the end of the process.
+    let mut signals = lifecycle::StopSignals::install()?;
     let config = EngineConfig::from_environment()?;
     let paths = &config.paths;
     paths.create_dirs()?;
@@ -88,7 +94,16 @@ async fn run() -> Result<(), AnyError> {
 
     // Tier 0: the registry and the broker socket. Binding first refuses a
     // second engine early and lets the window watch the services start.
-    let registry = Arc::new(ServiceRegistry::open(&paths.registry_db())?);
+    // One store for `registry.db`: its schema, its settings and the threads
+    // SQLite runs on. Everything below that opens the file shares it.
+    let store = registry::Store::open(&paths.registry_db())?;
+    if store.journal_mode() != "wal" {
+        log(format!(
+            "the registry stays in journal mode {} for this run: another process held it",
+            store.journal_mode()
+        ));
+    }
+    let registry = Arc::new(ServiceRegistry::on(store.clone()));
     let listener = match broker::bind(&paths.engine_socket()) {
         Ok(listener) => listener,
         // Not a failure: the engine the user wanted is up. Exiting cleanly
@@ -114,10 +129,15 @@ async fn run() -> Result<(), AnyError> {
         data_dir: paths.service_dir(cache::NAME),
         socket_dir: paths.service_socket_dir(cache::NAME),
     };
+    let vector_layout = VectorLayout {
+        program: bundle.binary(vector::SIDECAR, vector::PROGRAM),
+        data_dir: paths.service_dir(vector::NAME),
+    };
     let programs = [
         ("postgres", &layout.postgres),
         ("initdb", &layout.initdb),
         (cache::NAME, &cache_layout.program),
+        (vector::NAME, &vector_layout.program),
     ];
     for (name, path) in programs {
         log(format!(
@@ -141,20 +161,34 @@ async fn run() -> Result<(), AnyError> {
     let mut cache_service = cache::service(&cache_layout, profile, ChildEnv::minimal());
     cache_service.logs_dir = Some(paths.logs_dir());
     cache_service.pid_file = Some(paths.run_dir().join("cache.pid"));
-
     // The RAM gate sees the chosen profile, override included, and reads free
     // memory at each gated start.
     let gate = Arc::new(ProfileRamGate::new(profile, Arc::clone(&hardware)));
     let mut stack = Stack::new(Some(Arc::clone(&registry))).with_gate(gate.clone());
     stack.add(postgres::NAME, Tier::T1, service);
     stack.add(cache::NAME, Tier::T1, cache_service);
+    // The vector database, on the lazy tier: `Stack::ensure_started` starts
+    // it on first use. It declares no footprint, so the RAM gate is not
+    // asked. One left running by an engine that died is stopped now, since
+    // this engine holds the socket. A fault here is not fatal.
+    let vector = vector::register(&mut stack, &vector_layout, profile, paths).await;
+    if let Some(pid) = vector.stopped {
+        log(format!(
+            "vector: stopped one left running by an earlier engine (pid {pid})"
+        ));
+    }
+    if let Err(error) = &vector.service {
+        log(format!(
+            "vector: its folder or key could not be made, so it is unavailable until the next start: {error}"
+        ));
+    }
     let stack = Arc::new(stack);
     problems::watch_services(&reporter, &stack);
 
     let total_memory_bytes = hardware.probe().total_memory_bytes;
     let system = StackSystem::new(Arc::clone(&stack), Some(registry), hardware, profile);
     let apps = Arc::new(broker::Apps::new(
-        registry::GrantStore::open(&paths.registry_db())?,
+        registry::GrantStore::on(store.clone()),
         broker::TokenKey::load_or_create(&paths.token_key())?,
     ));
     // The model gateway: local models in the Capsule, run by the bundled
@@ -243,14 +277,14 @@ async fn run() -> Result<(), AnyError> {
     // A scratch Capsule (the window's self-check) may keep its keys in
     // memory, so it writes nothing to the person's keychain.
     let asked = std::env::var(identity::store_choice::ENV_KEY_STORE).ok();
-    let (store, note) = identity::store_choice::choose(asked.as_deref(), marker.scratch);
+    let (key_store, note) = identity::store_choice::choose(asked.as_deref(), marker.scratch);
     if let Some(note) = note {
         log(note);
     }
     let person = identity::Person::new(
         paths.root(),
         &marker.capsule_id,
-        identity::store_choice::backend(store),
+        identity::store_choice::backend(key_store),
         Arc::new(capsule_core::SystemClock),
     );
     for note in person.logs().notes() {
@@ -277,7 +311,7 @@ async fn run() -> Result<(), AnyError> {
     let grants = Arc::new(agents::EngineGrants(identity.permissions()));
     let host = agents::start_with_grants(
         agents::Parts {
-            store: Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?),
+            store: Arc::new(agents::SqliteSessionStore::on(store.clone())),
             scopes: Arc::new(agents::EngineScopes::new(
                 Arc::clone(&apps),
                 Arc::new(capsule_core::SystemClock),
@@ -301,6 +335,7 @@ async fn run() -> Result<(), AnyError> {
     )
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;
+    let host = Arc::new(host);
     let services = broker::Services {
         apps,
         blobs: broker::Blobs::open(&paths.blobs_dir(), &paths.registry_db())
@@ -312,50 +347,80 @@ async fn run() -> Result<(), AnyError> {
             postgres::SUPERUSER,
             postgres::DATABASE,
         ))),
-        agents: Arc::new(host),
-        models: gateway,
+        agents: host.clone(),
+        models: gateway.clone(),
         identity: Arc::new(identity),
         connections: match &connections {
             Some(list) => Arc::new(connections::wire::Wire(Arc::clone(list))),
             None => Arc::new(broker::NoConnections),
         },
     };
-    let server = tokio::spawn(broker::serve(listener, system.clone(), Arc::new(services)));
+    let (closing, closed) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(broker::serve_until(
+        listener,
+        system.clone(),
+        Arc::new(services),
+        async {
+            let _ = closed.await;
+        },
+    ));
 
     // A failed start does not end the engine: it keeps serving status so the
-    // window can show what went wrong.
-    match stack.start_tier_0_1().await {
-        Ok(elapsed) => {
-            system.set_cold_start(elapsed);
-            log(format!("cold start: {} ms", elapsed.as_millis()));
-        }
-        Err(error) => log(format!("core services did not start: {error}")),
-    }
+    // window can show what went wrong. The start runs beside the wait for a
+    // stop, so a stop asked for meanwhile is heard at once.
+    let starting = {
+        let (stack, system) = (Arc::clone(&stack), system.clone());
+        tokio::spawn(async move {
+            match stack.start_tier_0_1().await {
+                Ok(elapsed) => {
+                    system.set_cold_start(elapsed);
+                    log(format!("cold start: {} ms", elapsed.as_millis()));
+                }
+                Err(error) => log(format!("core services did not start: {error}")),
+            }
+        })
+    };
 
-    let mut terminate = signal(SignalKind::terminate())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
     tokio::select! {
         _ = system.shutdown_requested() => log("shutdown requested over the socket"),
-        _ = terminate.recv() => log("received SIGTERM"),
-        _ = interrupt.recv() => log("received SIGINT"),
+        why = signals.received() => log(why),
     }
 
-    stack.shutdown().await;
-    server.abort();
-    let _ = std::fs::remove_file(paths.engine_socket());
+    let running = lifecycle::Running {
+        closing,
+        server,
+        agents: Box::pin(async move { host.shutdown().await }),
+        models: Box::pin(async move { gateway.shutdown().await }),
+        starting,
+        services: Box::pin(async move { stack.shutdown().await }),
+        socket: paths.engine_socket(),
+        limits: lifecycle::Limits::default(),
+    };
+    running.shut_down().await;
     log("stopped");
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    match run().await {
+fn main() -> ExitCode {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            log(format!("fatal: {error}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let code = match runtime.block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             log(format!("fatal: {error}"));
             ExitCode::FAILURE
         }
-    }
+    };
+    lifecycle::leave(runtime, lifecycle::LEFTOVER_WORK);
+    code
 }
 
 /// The gateway's provider keys, kept where the connections' secrets are.
