@@ -1,24 +1,41 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A small pool of connections for each role.
+//! A small pool of connections for each role, under one limit for all.
 //!
 //! Every statement runs on a connection logged in as its caller's role, so
-//! connections are kept by role. The map of roles is locked only to look
-//! one up, never while waiting for a connection or opening one: an app
+//! connections are kept by role. The pools are locked only to take or give
+//! back a connection, never while waiting for one or opening one: an app
 //! whose statement is slow holds its own role's connections and nobody
 //! else's. Within a role, up to [`PER_ROLE`] statements run at once, each
 //! on its own connection; the next one waits its turn.
+//!
+//! The database's connection limit is shared by every app, so the pools
+//! never have more than [`MAX_OPEN`] connections open between them, well
+//! under the limit the server is started with. A role that needs one more
+//! at the limit closes the connection that has been idle longest, whoever
+//! it belongs to, and waits only when every connection is out. An idle
+//! connection is also closed once it has gone unused for [`IDLE_FOR`]:
+//! the next call by any app closes it, so an app that has gone quiet does
+//! not keep its connections for as long as the engine runs.
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 
 /// Connections a role may have open at once. Small on purpose: the
 /// database's connection limit is shared by every app.
 pub(crate) const PER_ROLE: usize = 2;
+
+/// Connections open at once, over every role. The server is started with
+/// room for more than twice this (the supervisor's `MAX_CONNECTIONS`).
+pub const MAX_OPEN: usize = 40;
+
+/// How long a connection may sit unused before it is closed.
+pub(crate) const IDLE_FOR: Duration = Duration::from_secs(300);
 
 /// What the pool needs to know of a connection.
 pub(crate) trait Pooled {
@@ -26,49 +43,167 @@ pub(crate) trait Pooled {
     fn closed(&self) -> bool;
 }
 
-struct Pool<C> {
-    /// One permit for each connection that may be out.
+/// Time since the pools were made. Injected, so tests move it themselves.
+pub(crate) type Elapsed = Box<dyn Fn() -> Duration + Send + Sync>;
+
+/// The limits the pools keep.
+pub(crate) struct Limits {
+    pub per_role: usize,
+    pub max_open: usize,
+    pub idle_for: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            per_role: PER_ROLE,
+            max_open: MAX_OPEN,
+            idle_for: IDLE_FOR,
+        }
+    }
+}
+
+struct Role<C> {
+    /// One permit for each of the role's connections that may be out.
     turns: Arc<Semaphore>,
-    /// Open connections nobody is using, the last used on top.
-    idle: Mutex<Vec<C>>,
+    /// Open connections nobody is using, with when each was given back:
+    /// the last used on top, the longest idle first.
+    idle: Vec<(C, Duration)>,
+}
+
+struct State<C> {
+    roles: HashMap<String, Role<C>>,
+    /// Connections open or being opened, idle ones included.
+    open: usize,
+}
+
+struct Shared<C> {
+    limits: Limits,
+    elapsed: Elapsed,
+    state: Mutex<State<C>>,
+    /// Told whenever a connection comes back or is closed.
+    freed: Notify,
 }
 
 /// Every role's pool.
-pub(crate) struct Pools<C> {
-    per_role: usize,
-    by_role: Mutex<HashMap<String, Arc<Pool<C>>>>,
-}
+pub(crate) struct Pools<C>(Arc<Shared<C>>);
 
 /// A connection out of its pool; it goes back when this is dropped.
 pub(crate) struct Lease<C: Pooled> {
     conn: Option<C>,
-    pool: Arc<Pool<C>>,
+    role: String,
+    shared: Arc<Shared<C>>,
     _turn: OwnedSemaphorePermit,
 }
 
-impl<C: Pooled> Pools<C> {
-    pub(crate) fn new(per_role: usize) -> Self {
-        Self {
-            per_role: per_role.max(1),
-            by_role: Mutex::new(HashMap::new()),
+/// What a role that has its turn does next.
+enum Next<C> {
+    /// Use this one, idle until now.
+    Kept(C),
+    /// Open one: its place under the limit is taken.
+    Open,
+    /// Every connection is out: wait for one to come back.
+    Wait,
+}
+
+/// A place under the limit, held while its connection is being opened and
+/// given up if that fails or is abandoned.
+struct Place<'a, C>(Option<&'a Shared<C>>);
+
+impl<C> Drop for Place<'_, C> {
+    fn drop(&mut self) {
+        if let Some(shared) = self.0.take() {
+            shared.lock().open -= 1;
+            shared.freed.notify_waiters();
         }
     }
+}
 
-    fn pool(&self, role: &str) -> Arc<Pool<C>> {
-        let mut by_role = self.by_role.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(pool) = by_role.get(role) {
-            return Arc::clone(pool);
+impl<C> Shared<C> {
+    fn lock(&self) -> MutexGuard<'_, State<C>> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+impl<C: Pooled> Shared<C> {
+    fn turns(&self, role: &str) -> Arc<Semaphore> {
+        let mut state = self.lock();
+        if let Some(found) = state.roles.get(role) {
+            return Arc::clone(&found.turns);
         }
-        let pool = Arc::new(Pool {
-            turns: Arc::new(Semaphore::new(self.per_role)),
-            idle: Mutex::new(Vec::new()),
-        });
-        by_role.insert(role.to_string(), Arc::clone(&pool));
-        pool
+        let turns = Arc::new(Semaphore::new(self.limits.per_role));
+        let made = Role {
+            turns: Arc::clone(&turns),
+            idle: Vec::new(),
+        };
+        state.roles.insert(role.to_string(), made);
+        turns
+    }
+
+    fn next(&self, role: &str) -> Next<C> {
+        let now = (self.elapsed)();
+        let mut state = self.lock();
+        // Close what the server dropped and what has sat unused too long.
+        let mut gone = 0;
+        for pool in state.roles.values_mut() {
+            let before = pool.idle.len();
+            pool.idle.retain(|(conn, since)| {
+                !conn.closed() && now.saturating_sub(*since) < self.limits.idle_for
+            });
+            gone += before - pool.idle.len();
+        }
+        state.open -= gone;
+        if let Some((conn, _)) = state.roles.get_mut(role).and_then(|r| r.idle.pop()) {
+            return Next::Kept(conn);
+        }
+        if state.open < self.limits.max_open {
+            state.open += 1;
+            return Next::Open;
+        }
+        // At the limit: the connection idle longest gives up its place.
+        let longest = state
+            .roles
+            .values_mut()
+            .filter(|r| !r.idle.is_empty())
+            .min_by_key(|r| r.idle[0].1);
+        match longest {
+            Some(pool) => {
+                pool.idle.remove(0);
+                Next::Open
+            }
+            None => Next::Wait,
+        }
+    }
+}
+
+impl<C: Pooled> Pools<C> {
+    /// Pools under the usual limits, on the system's clock.
+    pub(crate) fn new() -> Self {
+        let made = Instant::now();
+        Self::with(Limits::default(), Box::new(move || made.elapsed()))
+    }
+
+    pub(crate) fn with(limits: Limits, elapsed: Elapsed) -> Self {
+        let per_role = limits.per_role.max(1);
+        Self(Arc::new(Shared {
+            limits: Limits {
+                per_role,
+                // Room for every role to make progress.
+                max_open: limits.max_open.max(1),
+                idle_for: limits.idle_for,
+            },
+            elapsed,
+            state: Mutex::new(State {
+                roles: HashMap::new(),
+                open: 0,
+            }),
+            freed: Notify::new(),
+        }))
     }
 
     /// A connection for `role`: an idle one that is still open, else one
-    /// made by `open`, once the role has a turn free.
+    /// made by `open`, once the role has a turn free and there is a place
+    /// under the limit.
     pub(crate) async fn lease<E, F>(
         &self,
         role: &str,
@@ -77,24 +212,35 @@ impl<C: Pooled> Pools<C> {
     where
         F: Future<Output = Result<C, E>>,
     {
-        let pool = self.pool(role);
-        let turn = Arc::clone(&pool.turns).acquire_owned().await;
+        let shared = &self.0;
+        let turn = shared.turns(role).acquire_owned().await;
         // The semaphore is never closed.
         let turn = turn.unwrap_or_else(|_| unreachable!("the pool's semaphore is never closed"));
         let kept = loop {
-            let top = pool.idle.lock().unwrap_or_else(|p| p.into_inner()).pop();
-            match top {
-                Some(conn) if conn.closed() => continue,
-                other => break other,
+            // Listening before looking, so a connection given back in
+            // between is not missed.
+            let freed = shared.freed.notified();
+            tokio::pin!(freed);
+            freed.as_mut().enable();
+            match shared.next(role) {
+                Next::Kept(conn) => break Some(conn),
+                Next::Open => break None,
+                Next::Wait => freed.await,
             }
         };
         let conn = match kept {
             Some(conn) => conn,
-            None => open().await?,
+            None => {
+                let mut place = Place(Some(shared.as_ref()));
+                let conn = open().await?;
+                place.0 = None;
+                conn
+            }
         };
         Ok(Lease {
             conn: Some(conn),
-            pool,
+            role: role.to_string(),
+            shared: Arc::clone(shared),
             _turn: turn,
         })
     }
@@ -117,110 +263,20 @@ impl<C: Pooled> std::ops::DerefMut for Lease<C> {
 impl<C: Pooled> Drop for Lease<C> {
     fn drop(&mut self) {
         // Back before the turn is given up, so the next in line finds it.
-        if let Some(conn) = self.conn.take().filter(|c| !c.closed()) {
-            let mut idle = self.pool.idle.lock().unwrap_or_else(|p| p.into_inner());
-            idle.push(conn);
+        let now = (self.shared.elapsed)();
+        let mut state = self.shared.lock();
+        match self.conn.take().filter(|c| !c.closed()) {
+            Some(conn) => match state.roles.get_mut(&self.role) {
+                Some(pool) => pool.idle.push((conn, now)),
+                None => state.open -= 1,
+            },
+            None => state.open -= 1,
         }
+        drop(state);
+        self.shared.freed.notify_waiters();
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::task::Poll;
-
-    use super::*;
-
-    struct Fake {
-        number: usize,
-        closed: Arc<AtomicBool>,
-    }
-
-    impl Pooled for Fake {
-        fn closed(&self) -> bool {
-            self.closed.load(Ordering::SeqCst)
-        }
-    }
-
-    #[derive(Default)]
-    struct Opener(AtomicUsize);
-
-    impl Opener {
-        async fn open(&self) -> Result<Fake, &'static str> {
-            Ok(Fake {
-                number: self.0.fetch_add(1, Ordering::SeqCst),
-                closed: Arc::default(),
-            })
-        }
-
-        fn opened(&self) -> usize {
-            self.0.load(Ordering::SeqCst)
-        }
-    }
-
-    /// Whether `future` is still waiting after one poll.
-    async fn waits<T>(future: &mut std::pin::Pin<Box<impl Future<Output = T>>>) -> bool {
-        std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx).is_pending())).await
-    }
-
-    #[tokio::test]
-    async fn a_busy_role_holds_up_only_itself() {
-        let pools = Pools::new(2);
-        let opener = Opener::default();
-        // One app has both its connections out, on slow statements.
-        let first = pools.lease("slow", || opener.open()).await.unwrap();
-        let second = pools.lease("slow", || opener.open()).await.unwrap();
-        let mut third = Box::pin(pools.lease("slow", || opener.open()));
-        assert!(waits(&mut third).await, "a third statement waits its turn");
-
-        // Another app is served at once, while the third still waits.
-        let other = pools.lease("quick", || opener.open()).await.unwrap();
-        assert_eq!(other.number, 2);
-        assert!(waits(&mut third).await);
-
-        // A connection given back goes to the one waiting; none is opened.
-        drop(first);
-        let third = third.await.unwrap();
-        assert_eq!(third.number, 0);
-        assert_eq!(opener.opened(), 3);
-        drop((second, third, other));
-    }
-
-    #[tokio::test]
-    async fn the_connection_last_used_is_used_again() {
-        let pools = Pools::new(2);
-        let opener = Opener::default();
-        let a = pools.lease("r", || opener.open()).await.unwrap();
-        let b = pools.lease("r", || opener.open()).await.unwrap();
-        drop(a);
-        drop(b);
-        assert_eq!(pools.lease("r", || opener.open()).await.unwrap().number, 1);
-        assert_eq!(opener.opened(), 2);
-    }
-
-    #[tokio::test]
-    async fn a_closed_connection_is_dropped_and_replaced() {
-        let pools = Pools::new(2);
-        let opener = Opener::default();
-        // Closed while idle.
-        let lease = pools.lease("r", || opener.open()).await.unwrap();
-        let closed = Arc::clone(&lease.closed);
-        drop(lease);
-        closed.store(true, Ordering::SeqCst);
-        let lease = pools.lease("r", || opener.open()).await.unwrap();
-        assert_eq!(lease.number, 1);
-        // Closed while out: it does not go back.
-        lease.closed.store(true, Ordering::SeqCst);
-        drop(lease);
-        assert_eq!(pools.lease("r", || opener.open()).await.unwrap().number, 2);
-    }
-
-    #[tokio::test]
-    async fn a_failed_open_gives_its_turn_back() {
-        let pools: Pools<Fake> = Pools::new(1);
-        let failed = pools.lease("r", || async { Err("down") }).await;
-        assert_eq!(failed.err(), Some("down"));
-        let opener = Opener::default();
-        assert!(pools.lease("r", || opener.open()).await.is_ok());
-    }
-}
+#[path = "pool_tests.rs"]
+mod tests;

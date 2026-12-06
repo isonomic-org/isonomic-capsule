@@ -191,6 +191,168 @@ async fn a_kept_statement_gone_stale_is_prepared_again_and_run() {
     assert_eq!(rig.server.ran(fresh), 1);
 }
 
+fn statements<const N: usize>(sql: [&str; N]) -> [isonomic_proto::sql::Statement; N] {
+    sql.map(|sql| isonomic_proto::sql::Statement {
+        sql: sql.into(),
+        params: vec![],
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_batch_with_a_stale_statement_is_run_again_whole_and_once() {
+    let rig = rig();
+    let notes = app("notes");
+    let n = Runner::App(&notes);
+    let mut written = rig.db.written();
+    let (insert, select) = ("insert into items values (1)", "select stale from items");
+    let batch = statements([insert, select]);
+    assert_eq!(rig.db.batch(n, "main", &batch).await.unwrap(), [1, 1]);
+    assert!(written.try_recv().is_ok());
+
+    // Its second statement, kept from the first run, is refused as stale
+    // after the write before it ran: the try is rolled back, both are
+    // prepared again and the batch runs from its start.
+    rig.server.seen.stale.store(true, Ordering::SeqCst);
+    assert_eq!(rig.db.batch(n, "main", &batch).await.unwrap(), [1, 1]);
+    assert_eq!(rig.server.ran(insert), 3, "once, then twice for the rerun");
+    assert_eq!(rig.server.ran(select), 3, "once, refused, run again");
+    assert_eq!(
+        (rig.server.parsed(insert), rig.server.parsed(select)),
+        (2, 2)
+    );
+    // One batch, one tick: the try that was rolled back wrote nothing.
+    assert!(written.try_recv().is_ok());
+    assert!(matches!(written.try_recv(), Err(TryRecvError::Empty)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_error_in_a_statement_prepared_just_now_reruns_nothing() {
+    let rig = rig();
+    let notes = app("notes");
+    let n = Runner::App(&notes);
+    let kept = "insert into items values (1)";
+    rig.db.execute(n, "main", kept, &[]).await.unwrap();
+
+    // A syntax error after a kept statement in the same batch: the kept
+    // one is not stale, and the batch is not run a second time.
+    let batch = statements([kept, "select syntax error"]);
+    let refused = rig.db.batch(n, "main", &batch).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::SqlError);
+    assert!(refused.message.contains("syntax error"), "{refused:?}");
+    assert_eq!(rig.server.ran(kept), 2, "once before, once in the batch");
+    assert_eq!(rig.server.parsed(kept), 1, "still kept");
+
+    // The same for a table that is not there, on its own and in a batch.
+    rig.server.seen.gone.store(true, Ordering::SeqCst);
+    let missing = "select gone from nowhere";
+    let refused = rig.db.query(n, "main", missing, &[]).await.unwrap_err();
+    assert!(refused.message.contains("does not exist"), "{refused:?}");
+    let batch = statements([kept, missing]);
+    rig.db.batch(n, "main", &batch).await.unwrap_err();
+    assert_eq!(rig.server.ran(kept), 3);
+    assert_eq!(rig.server.parsed(kept), 1);
+    assert_eq!(rig.server.ran(missing), 0, "never prepared, never run");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_statement_whose_table_went_is_tried_afresh_once() {
+    let rig = rig();
+    let notes = app("notes");
+    let n = Runner::App(&notes);
+    let sql = "select gone from items";
+    rig.db.query(n, "main", sql, &[]).await.unwrap();
+
+    // The table is dropped. The kept statement is refused; prepared
+    // afresh it is refused again, and that is the answer.
+    rig.server.seen.gone.store(true, Ordering::SeqCst);
+    for refusals in 1..=2 {
+        let refused = rig.db.query(n, "main", sql, &[]).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::SqlError);
+        assert!(refused.message.contains("does not exist"), "{refused:?}");
+        // Only the first refusal met a kept statement, and ran it.
+        assert_eq!(rig.server.ran(sql), 2, "after {refusals} refusals");
+    }
+    rig.db.query(n, "main", "select 1", &[]).await.unwrap();
+    assert_eq!(rig.server.opened(&role_name(&notes.id)), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_that_discards_its_prepared_statements_keeps_working() {
+    let rig = rig();
+    let notes = app("notes");
+    let n = Runner::App(&notes);
+    let mut written = rig.db.written();
+    let sql = "select body from items";
+    rig.db.query(n, "main", sql, &[]).await.unwrap();
+
+    // The statement that discards them is itself answered, and is told
+    // from a write, though it ran with the question whether it wrote.
+    rig.db
+        .execute(n, "main", "deallocate all", &[])
+        .await
+        .unwrap();
+    assert!(matches!(written.try_recv(), Err(TryRecvError::Empty)));
+
+    // What the connection kept is gone on the server: prepared again.
+    assert_eq!(
+        rig.db.query(n, "main", sql, &[]).await.unwrap().rows.len(),
+        1
+    );
+    assert_eq!(rig.server.parsed(sql), 2);
+    assert_eq!(rig.server.ran(sql), 2, "the stale one never reached a run");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_keeps_sixty_four_statements_and_then_starts_over() {
+    let rig = rig();
+    let notes = app("notes");
+    let n = Runner::App(&notes);
+    let sql = |i: usize| format!("select {i} from items");
+    for i in 0..64 {
+        rig.db.query(n, "main", &sql(i), &[]).await.unwrap();
+    }
+    // All sixty-four are kept: none is prepared a second time.
+    for i in [0, 31, 63] {
+        rig.db.query(n, "main", &sql(i), &[]).await.unwrap();
+        assert_eq!(rig.server.parsed(&sql(i)), 1);
+    }
+    // The sixty-fifth makes the connection forget the rest and is kept.
+    rig.db.query(n, "main", &sql(64), &[]).await.unwrap();
+    for i in [64, 0] {
+        rig.db.query(n, "main", &sql(i), &[]).await.unwrap();
+    }
+    assert_eq!(rig.server.parsed(&sql(64)), 1);
+    assert_eq!(rig.server.parsed(&sql(0)), 2, "forgotten, prepared again");
+    assert_eq!(rig.server.parsed(&sql(31)), 1, "not asked for since");
+    assert_eq!(rig.server.opened(&role_name(&notes.id)), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn many_apps_never_hold_more_connections_than_the_limit() {
+    let rig = rig();
+    // More apps than there are places, each with a connection it keeps.
+    let apps: Vec<Manifest> = (0..appdb::MAX_OPEN + 8)
+        .map(|i| app(&format!("app{i}")))
+        .collect();
+    for app in &apps {
+        let done = rig.db.query(Runner::App(app), "main", "select 1", &[]);
+        in_time("an app's statement", done).await.unwrap();
+    }
+    let most = rig.server.seen.most_open.load(Ordering::SeqCst);
+    // One more while the apps' database is first looked for.
+    assert!(most <= appdb::MAX_OPEN + 1, "{most} open at once");
+    assert!(most >= appdb::MAX_OPEN, "the limit was reached: {most}");
+
+    // The first app's connection was closed to make room; it gets another.
+    let first = &apps[0];
+    let again = rig.db.query(Runner::App(first), "main", "select 1", &[]);
+    in_time("the first app again", again).await.unwrap();
+    assert_eq!(rig.server.opened(&role_name(&first.id)), 2);
+
+    // The server is started with room to spare beyond the engine's own.
+    assert!(appdb::MAX_OPEN * 2 <= supervisor::postgres::MAX_CONNECTIONS as usize);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusal_for_want_of_a_privilege_is_never_run_again() {
     let rig = rig();

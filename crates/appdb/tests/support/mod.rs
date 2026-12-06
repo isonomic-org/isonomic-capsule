@@ -9,6 +9,10 @@
 //! - `slow`: the answer waits until the test releases it;
 //! - `stale`: refused once as a kept statement whose result type changed,
 //!   after the test arms it;
+//! - `gone`: once the test arms it, refused as naming a table that does
+//!   not exist, when run and when prepared;
+//! - `syntax`: never prepared, a syntax error;
+//! - `deallocate`: drops every statement prepared on the connection;
 //! - `denied`: always refused for want of a privilege;
 //! - `die`: the server drops the connection;
 //! - `insert`, `update`, `delete`, `create`: a write, with no rows;
@@ -40,6 +44,10 @@ pub struct Seen {
     /// Statements now waiting to be released.
     pub waiting: AtomicUsize,
     pub stale: AtomicBool,
+    pub gone: AtomicBool,
+    /// Connections open now, and the most there have been at once.
+    pub open: AtomicUsize,
+    pub most_open: AtomicUsize,
 }
 
 pub struct FakeDatabase {
@@ -150,10 +158,7 @@ fn is_write(sql: &str) -> bool {
 
 /// The columns a statement answers with: none for a write.
 fn columns(sql: &str) -> Option<i32> {
-    if sql.contains(WROTE) {
-        return Some(BOOL);
-    }
-    (!is_write(sql)).then_some(TEXT)
+    (!is_write(sql) && !sql.contains("deallocate")).then_some(TEXT)
 }
 
 fn row_description(kind: i32) -> Vec<u8> {
@@ -177,7 +182,10 @@ fn data_row(value: &[u8]) -> Vec<u8> {
 
 impl Conn {
     async fn serve(mut self) {
+        let open = self.seen.open.fetch_add(1, Ordering::SeqCst) + 1;
+        self.seen.most_open.fetch_max(open, Ordering::SeqCst);
         let _ = self.run().await;
+        self.seen.open.fetch_sub(1, Ordering::SeqCst);
     }
 
     async fn send(&mut self, bytes: Vec<u8>) -> std::io::Result<()> {
@@ -263,16 +271,27 @@ impl Conn {
         }
     }
 
-    /// The start and end of a transaction, and anything else as a plain
-    /// command.
+    /// The start and end of a transaction, the question whether it has
+    /// written, and anything else as a plain command.
     async fn simple(&mut self, sql: &str) -> std::io::Result<()> {
         let verb = sql.trim().to_ascii_uppercase();
         if verb == "BEGIN" || verb.starts_with("START TRANSACTION") {
             (self.tx, self.wrote) = (Tx::Open, false);
         } else if verb == "COMMIT" || verb == "ROLLBACK" {
             self.tx = Tx::Idle;
+        } else if self.tx == Tx::Failed {
+            let says = "current transaction is aborted";
+            self.send(error("25P02", says)).await?;
+            return self.send(self.ready()).await;
         }
-        self.send(message(b'C', b"OK\0")).await?;
+        if sql.contains(WROTE) {
+            self.send(row_description(BOOL)).await?;
+            let answer = if self.wrote { b"t" } else { b"f" };
+            self.send(data_row(answer)).await?;
+            self.send(message(b'C', b"SELECT 1\0")).await?;
+        } else {
+            self.send(message(b'C', b"OK\0")).await?;
+        }
         self.send(self.ready()).await
     }
 
@@ -284,6 +303,14 @@ impl Conn {
         let (sql, _) = text(rest);
         if sql.matches(';').count() > 0 {
             return self.fail("42601", "cannot insert multiple commands").await;
+        }
+        if sql.contains("syntax") {
+            return self
+                .fail("42601", "syntax error at or near \"syntax\"")
+                .await;
+        }
+        if sql.contains("gone") && self.seen.gone.load(Ordering::SeqCst) {
+            return self.fail("42P01", "relation does not exist").await;
         }
         let parsed = (self.role.clone(), sql.clone());
         self.seen.parsed.lock().unwrap().push(parsed);
@@ -328,12 +355,14 @@ impl Conn {
         }
         if sql.contains("denied") {
             self.fail("42501", "permission denied").await?;
+        } else if sql.contains("gone") && self.seen.gone.load(Ordering::SeqCst) {
+            self.fail("42P01", "relation does not exist").await?;
+        } else if sql.contains("deallocate") {
+            self.statements.clear();
+            self.send(message(b'C', b"DEALLOCATE ALL\0")).await?;
         } else if sql.contains("stale") && self.seen.stale.swap(false, Ordering::SeqCst) {
             let says = "cached plan must not change result type";
             self.fail("0A000", says).await?;
-        } else if sql.contains(WROTE) {
-            self.send(data_row(&[u8::from(self.wrote)])).await?;
-            self.send(message(b'C', b"SELECT 1\0")).await?;
         } else if is_write(&sql) {
             self.wrote = true;
             self.send(message(b'C', b"INSERT 0 1\0")).await?;

@@ -108,6 +108,8 @@ fn the_service_listens_on_a_socket_only_and_stops_fast() {
     assert!(args.contains("-c listen_addresses= "), "{args}");
     assert!(args.contains("-k {socket_dir}") && args.contains("-D {data_dir}"));
     assert!(args.contains("unix_socket_permissions=0700"));
+    // The connection limit is stated, not left to the server's default.
+    assert!(args.ends_with("-c max_connections=100"), "{args}");
 }
 
 #[test]

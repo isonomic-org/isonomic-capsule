@@ -10,9 +10,15 @@
 //! A kept statement is found by the schema it was prepared in and its
 //! text: the same text names different tables in different schemas. It can
 //! still go stale, when a table it reads is altered or the app discards
-//! the connection's prepared statements. The database then refuses it with
-//! one of a few codes ([`stale`]); the caller forgets what the connection
-//! kept and runs the call again from the start, once.
+//! the connection's prepared statements. The database then refuses it, as
+//! it is run, with one of a few codes ([`stale`]); the caller forgets what
+//! the connection kept and runs the call again from the start, once.
+//!
+//! Only a refusal of a kept statement itself, as it runs, is looked at
+//! that way ([`Refused::Kept`]). A statement prepared in this very try has
+//! nothing stale about it: a syntax error or a missing table is the
+//! caller's answer, however many kept statements ran before it in the
+//! same call.
 
 use std::collections::HashMap;
 
@@ -27,10 +33,6 @@ use crate::sql_error;
 /// app that writes values into its statements' text would otherwise grow
 /// the connection without bound.
 pub(crate) const KEPT: usize = 64;
-
-/// Whether the transaction has written: the database assigns a
-/// transaction id only on a write.
-const WROTE: &str = "SELECT txid_current_if_assigned() IS NOT NULL";
 
 pub(crate) struct Conn {
     pub client: Client,
@@ -57,15 +59,30 @@ pub(crate) struct Kept {
     /// By schema, then statement text.
     statements: HashMap<String, HashMap<String, Statement>>,
     count: usize,
-    wrote: Option<Statement>,
-    /// A kept statement was handed out in the try now running.
-    used: bool,
+}
+
+/// A statement to run, and whether it was kept from an earlier call.
+pub(crate) struct Prepared {
+    pub statement: Statement,
+    kept: bool,
+}
+
+impl Prepared {
+    /// The database's refusal to run this statement: one that preparing
+    /// it afresh might not meet, if it was kept from before.
+    pub(crate) fn refused(&self, error: tokio_postgres::Error) -> Refused {
+        if self.kept && stale(&error) {
+            Refused::Kept(error)
+        } else {
+            Refused::Database(error)
+        }
+    }
 }
 
 /// A refusal that a statement prepared afresh might not meet: its result
 /// type changed under it, it is no longer on the connection, or what it
-/// names changed (a syntax or access error it did not have when it was
-/// prepared).
+/// names changed since it was prepared (class 42: a column's type no
+/// longer fits the parameters worked out then, a table was replaced).
 fn stale(error: &tokio_postgres::Error) -> bool {
     let Some(code) = error.code() else {
         return false;
@@ -85,23 +102,6 @@ impl Kept {
         *self = Self::default();
     }
 
-    /// A new try at a call begins.
-    pub(crate) fn begin(&mut self) {
-        self.used = false;
-    }
-
-    /// The question whether the transaction wrote was refused, though the
-    /// statement before it ran: the kept question itself is in doubt.
-    pub(crate) fn doubt(&mut self) {
-        self.used = self.wrote.is_some();
-    }
-
-    /// Whether `error` may come from a kept statement gone stale, so the
-    /// call is worth running again without it.
-    pub(crate) fn may_be_stale(&self, error: &tokio_postgres::Error) -> bool {
-        self.used && stale(error)
-    }
-
     /// `sql` in `schema`, prepared now or kept from before, checked to
     /// take as many parameters as were given.
     pub(crate) async fn statement(
@@ -110,13 +110,10 @@ impl Kept {
         schema: &str,
         sql: &str,
         params: &[SqlValue],
-    ) -> Result<Statement, Refused> {
-        let kept = self.statements.get(schema).and_then(|s| s.get(sql));
-        let statement = match kept {
-            Some(statement) => {
-                self.used = true;
-                statement.clone()
-            }
+    ) -> Result<Prepared, Refused> {
+        let found = self.statements.get(schema).and_then(|s| s.get(sql));
+        let (statement, kept) = match found {
+            Some(statement) => (statement.clone(), true),
             None => {
                 let statement = tx.prepare(sql).await.map_err(Refused::Database)?;
                 if self.count >= KEPT {
@@ -128,7 +125,7 @@ impl Kept {
                     .or_default()
                     .insert(sql.to_string(), statement.clone());
                 self.count += 1;
-                statement
+                (statement, false)
             }
         };
         if statement.params().len() != params.len() {
@@ -138,20 +135,7 @@ impl Kept {
                 params.len()
             ))));
         }
-        Ok(statement)
-    }
-
-    /// The statement that asks whether the transaction has written.
-    pub(crate) async fn wrote(
-        &mut self,
-        tx: &Transaction<'_>,
-    ) -> Result<Statement, tokio_postgres::Error> {
-        if let Some(statement) = &self.wrote {
-            return Ok(statement.clone());
-        }
-        let statement = tx.prepare(WROTE).await?;
-        self.wrote = Some(statement.clone());
-        Ok(statement)
+        Ok(Prepared { statement, kept })
     }
 }
 
@@ -159,6 +143,9 @@ impl Kept {
 pub(crate) enum Refused {
     /// The database said no.
     Database(tokio_postgres::Error),
+    /// The database refused a statement kept from an earlier call, in a
+    /// way one prepared afresh might not be refused.
+    Kept(tokio_postgres::Error),
     /// The call itself was wrong; the database was not asked.
     Call(WireError),
 }

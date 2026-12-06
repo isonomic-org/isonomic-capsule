@@ -28,6 +28,7 @@ use isonomic_proto::sql::Statement;
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 
 pub use pg::PgDatabase;
+pub use pool::MAX_OPEN;
 pub use roles::role_name;
 pub use standin::StandIn;
 

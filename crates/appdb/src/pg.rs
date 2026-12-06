@@ -19,9 +19,9 @@ use isonomic_proto::sql::{Column, Statement};
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 use tokio::sync::{broadcast, Mutex, OnceCell};
 use tokio_postgres::types::ToSql;
-use tokio_postgres::{Client, Config, NoTls, Transaction};
+use tokio_postgres::{Client, Config, NoTls, SimpleQueryMessage, Transaction};
 
-use crate::pool::{Lease, Pools, PER_ROLE};
+use crate::pool::{Lease, Pools};
 use crate::roles::{self, role_name, Setup};
 use crate::statements::{Conn, Refused};
 use crate::values::{Cell, Param};
@@ -96,7 +96,7 @@ impl PgDatabase {
             admin: admin.to_string(),
             bootstrap: bootstrap.to_string(),
             created: OnceCell::new(),
-            pools: Pools::new(PER_ROLE),
+            pools: Pools::new(),
             provisioning: Mutex::new(()),
             ready: SyncMutex::new(HashSet::new()),
             written: broadcast::channel(64).0,
@@ -175,9 +175,9 @@ impl PgDatabase {
     }
 
     /// Run one call in its own transaction, as the runner's role, and tick
-    /// `written` if it wrote. A refusal that may come from a statement kept
-    /// on the connection and since gone stale is tried once more with
-    /// nothing kept: the first try was rolled back whole.
+    /// `written` if it wrote. When a statement kept on the connection is
+    /// refused as one gone stale, the call is tried once more with nothing
+    /// kept: the first try was rolled back whole.
     async fn run(
         &self,
         runner: Runner<'_>,
@@ -187,11 +187,9 @@ impl PgDatabase {
         let role = self.role_for(runner).await?;
         let mut conn = self.lease(&role).await?;
         let mut done = attempt(&mut conn, schema, &call).await;
-        if let Err(Refused::Database(error)) = &done {
-            if conn.kept.may_be_stale(error) {
-                conn.kept.forget();
-                done = attempt(&mut conn, schema, &call).await;
-            }
+        if let Err(Refused::Kept(_)) = &done {
+            conn.kept.forget();
+            done = attempt(&mut conn, schema, &call).await;
         }
         match done {
             Ok((answer, wrote)) => {
@@ -200,7 +198,7 @@ impl PgDatabase {
                 }
                 Ok(answer)
             }
-            Err(Refused::Database(error)) => Err(failure(error)),
+            Err(Refused::Database(error) | Refused::Kept(error)) => Err(failure(error)),
             Err(Refused::Call(error)) => Err(error),
         }
     }
@@ -210,13 +208,19 @@ impl PgDatabase {
     }
 }
 
-/// Whether the transaction has written anything. The database knows: a
-/// transaction id is assigned only on a write.
-async fn wrote(
-    tx: &Transaction<'_>,
-    ask: &tokio_postgres::Statement,
-) -> Result<bool, tokio_postgres::Error> {
-    Ok(tx.query_one(ask, &[]).await?.get(0))
+/// Asks whether the transaction has written: the database assigns a
+/// transaction id only on a write.
+const WROTE: &str = "SELECT txid_current_if_assigned() IS NOT NULL";
+
+/// Whether the transaction has written anything. Asked as a plain query:
+/// nothing is prepared for it, so nothing an app's statement does to the
+/// connection's prepared statements can make the question fail.
+async fn wrote(tx: &Transaction<'_>) -> Result<bool, tokio_postgres::Error> {
+    let answer = tx.simple_query(WROTE).await?;
+    Ok(answer.iter().any(|message| match message {
+        SimpleQueryMessage::Row(row) => row.get(0) == Some("t"),
+        _ => false,
+    }))
 }
 
 fn refs(params: &[SqlValue]) -> Vec<Param<'_>> {
@@ -267,41 +271,34 @@ async fn attempt(
     call: &Call<'_>,
 ) -> Result<(Answer, bool), Refused> {
     let Conn { client, kept } = conn;
-    kept.begin();
     let tx = client.transaction().await?;
     let path = format!("SET LOCAL search_path TO {}", quote(schema));
     tx.batch_execute(&path).await?;
-    let ask = kept.wrote(&tx).await?;
     let (answer, wrote) = match *call {
         Call::Query(sql, params) => {
-            let statement = kept.statement(&tx, schema, sql, params).await?;
+            let prepared = kept.statement(&tx, schema, sql, params).await?;
             let values = refs(params);
             let values = dyn_refs(&values);
-            let (rows, wrote) = tokio::join!(tx.query(&statement, &values), wrote(&tx, &ask));
-            (Answer::Rows(rows_of(&statement, &rows?)?), wrote)
+            let (rows, wrote) = tokio::join!(tx.query(&prepared.statement, &values), wrote(&tx));
+            let rows = rows.map_err(|e| prepared.refused(e))?;
+            (Answer::Rows(rows_of(&prepared.statement, &rows)?), wrote?)
         }
         Call::Execute(sql, params) => {
-            let statement = kept.statement(&tx, schema, sql, params).await?;
+            let prepared = kept.statement(&tx, schema, sql, params).await?;
             let values = refs(params);
             let values = dyn_refs(&values);
-            let (n, wrote) = tokio::join!(tx.execute(&statement, &values), wrote(&tx, &ask));
-            (Answer::Count(n?), wrote)
+            let (n, wrote) = tokio::join!(tx.execute(&prepared.statement, &values), wrote(&tx));
+            (Answer::Count(n.map_err(|e| prepared.refused(e))?), wrote?)
         }
         Call::Batch(statements) => {
             let mut counts = Vec::with_capacity(statements.len());
             for one in statements {
-                let statement = kept.statement(&tx, schema, &one.sql, &one.params).await?;
+                let prepared = kept.statement(&tx, schema, &one.sql, &one.params).await?;
                 let values = refs(&one.params);
-                counts.push(tx.execute(&statement, &dyn_refs(&values)).await?);
+                let n = tx.execute(&prepared.statement, &dyn_refs(&values)).await;
+                counts.push(n.map_err(|e| prepared.refused(e))?);
             }
-            (Answer::Counts(counts), wrote(&tx, &ask).await)
-        }
-    };
-    let wrote = match wrote {
-        Ok(wrote) => wrote,
-        Err(error) => {
-            kept.doubt();
-            return Err(error.into());
+            (Answer::Counts(counts), wrote(&tx).await?)
         }
     };
     tx.commit().await?;
