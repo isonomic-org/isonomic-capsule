@@ -18,11 +18,21 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 From the engine's architecture review (`docs/architecture.md`, on its own pull request).
 
-- **Gateway and engine core: a RAM reservation ledger.** The gate read free memory and kept no state, so two cold model starts at once both passed. `capsule_core::RamLedger` admits a load and reserves its running estimate (file + 20 % + 0.5 GiB, the figure `fit` shows) in one step; the next load is put to the gate with every standing reservation taken off what is free. Each model worker's gate reserves at the moment the inference supervisor launches it, restarts included. The reservation ends when the worker next leaves Starting (ready, or failed), and never outlives the start's time limit by more than 30 s. A load must now fit the larger of model + headroom (as before) and its running estimate, so the gate is never looser than it was. The refusal says another model is still starting. The binary shares one ledger between the gateway and the service stack's gate.
-- **App databases: one app's slow statement no longer blocks every app's SQL.** The map of connections was locked while waiting for a role's connection. Connections are now pooled by role, two each, and the map is locked only for the lookup. Statements prepared on a connection are kept (64 per connection, by schema and text) and run again without a parse; one refused as stale is prepared again and the call rerun once. Whether a statement wrote is still asked every time, since any method may run a write, but the question travels with the statement and costs no round trip. App setup stays one at a time.
+- **Gateway and engine core: a RAM reservation ledger.** The gate read free memory and kept no state, so two cold model starts at once both passed. `capsule_core::RamLedger` admits a load and reserves its running estimate (file + 20 % + 0.5 GiB, the figure `fit` shows) in one step. Each model worker's gate reserves at the moment the inference supervisor launches it, restarts included. The reservation ends when the worker next leaves Starting (ready, or failed), and never outlives the start's time limit by more than 30 s. A load must now fit the larger of model + headroom (as before) and its running estimate, so the gate is never looser than it was. The refusal says another model is still starting.
+  - **Memory a starting load has already taken is not counted twice.** The free-memory reading falls as a model loads. The ledger keeps the reading it expects once every standing start has loaded, and holds back only what the reading still has to fall to get there, never more than is reserved. A second start that fits (embeddings beside chat) is admitted halfway through the first one's load. A fall is taken for the loads'; if something else took the memory, the gate's own reading and headroom still apply.
+  - **The binary makes the gate, the ledger, the service stack and the gateway in one place** (`memory.rs`), so the stack's gated starts and the gateway's models ask the same ledger.
+- **App databases: one app's slow statement no longer blocks every app's SQL.** The map of connections was locked while waiting for a role's connection. Connections are now pooled by role, two each, and the pools are locked only to take or give back a connection. App setup stays one at a time.
+  - **At most 40 connections are open over all apps** (`appdb::MAX_OPEN`). At the limit, the connection idle longest is closed for the role that needs one; a call waits only when all 40 are out. A connection unused for five minutes is closed by the next call of any app. The server is now started with `max_connections=100` stated (it was the server's default), so the engine's limit is held to a known figure.
+  - **Statements prepared on a connection are kept** (64 per connection, by schema and text; past that the connection starts over) and run again without a parse. A call is run again, once and from its start, only when a statement kept from an earlier call is itself refused as stale while it runs. An error in a statement prepared in the same call (a syntax error, a missing table) is the caller's answer and reruns nothing.
+  - **Whether a statement wrote** is still asked every time, since any method may run a write. The question travels with the statement as a plain query and costs no round trip. Nothing is prepared for it, so an app that discards its connection's prepared statements cannot make it fail.
 - **Broker: a token resolves from memory.** `Apps::manifest` keeps each token's manifest (`Arc<Manifest>`) after the first lookup and drops everything kept on each approval, under the lock the approval is recorded under. Unknown tokens are not kept.
-- **Identity: a call no grant covers is remembered.** Once an app's grants have been issued and a call is still not covered, the same call is refused from memory until an approval, the catch-up of earlier approvals or a change of the person's ID; it no longer re-issues grants and rewrites resources on a blocking thread each time.
-- **Tests:** all hermetic. The pooled database client runs against a fake server that speaks the real wire protocol (`crates/appdb/tests/support`). Not run here: the real-database tests (`--ignored`, need the server binaries).
+- **Identity: a call no grant covers is remembered.** Once an app's grants have been issued and a call is still not covered, the same call is refused from memory; it no longer re-issues grants and rewrites resources on a blocking thread each time. Every miss is forgotten on an approval, on the catch-up of earlier approvals, on a change of the person's ID, and when the catch-up inside one app's check records a resource that was not there, since another app may have asked for that very name.
+- **Tests:** all hermetic.
+  - The ledger with a reading the test moves during a start, and two starts overlapping mid-load.
+  - The binary's wiring: a reservation made through the gateway's ledger refuses a gated service on the stack.
+  - The pooled database client against a fake server that speaks the real wire protocol (`crates/appdb/tests/support`): the connection limit over 48 apps, the 64-statement limit, a batch rerun whole after a stale statement, a syntax error and a missing table that rerun nothing, an app that discards its prepared statements.
+  - Identity: one app's remembered miss is checked again after another app's catch-up records the schema.
+  - Not run here: the real-database tests (`--ignored`, need the server binaries).
 
 ## 2026-12-06 · One storage layer for the registry; SQLite off the runtime
 
@@ -76,55 +86,6 @@ Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-reg
 - **Through the whole engine** (`agents/tests/recovery_kit.rs`): export on one Capsule, a fresh Capsule with its own key store, wrong words, a mistyped word and a planted file refused, restore to the same ID with a new kit, and a new app approval working with grants from the restored ID.
 - **A title no longer misses a prompt sent right after its reply** (`agents::model`). The title began listening for the person's next turn only once it started, so a prompt sent between the reply's end and the title's start went unseen, and the title held it for the whole quiet period. The title now also yields at once when a turn began after the reply it names. Found by `title_yields` failing on CI; a delayed title start reproduces it.
 - **`SDK_REF`** points at the head of the SDK's recovery kit pull request (`1b7f2a5`) until it merges; it moves to the merge commit then. `UI_REF` follows that SDK commit's.
-
-## 2026-11-17 · Identity: the recovery kit, engine side (no wire calls yet)
-
-- **The kit document** (`identity::kit`, format `isonomic-recovery-kit`, version 1) is JSON holding:
-  - the ID and when the kit was made;
-  - `recovery`, a 16-character fingerprint of the recovery key;
-  - the person's key log, each signed entry in hex;
-  - `check`, the SHA-256 of the rest.
-  A document that is not a kit, is newer, fails its check, or whose log does not verify is refused, in plain words.
-- **The words are not in the file** (the orchestrator's decision). Export gives them beside the document, for the person to write down on paper; version 1 has no printing. Restore needs both, so a found file alone gives nobody the ID.
-- **The words never reach** the engine's log, a problem report or an error message:
-  - a refusal names a word by its position, never by what was typed;
-  - the export and restore results' debug print hides the words.
-- **The words** (`identity::words`) use the standard 24-word encoding of 32 bytes, with an 8-bit checksum. The standard 2048-word English list is bundled (`recovery_words.txt`) and pinned by its published SHA-256, and the standard's own vectors pass. A wrong count, an unknown word, or a mistyped or swapped word is refused before any key work; case and spaces are ignored.
-- **Export** (`IdentityService::kit_export`) needs `person_asked`. It reads the seed from the key store, records `exported_at` in `identity/kit`, and logs `identity: recovery kit exported`, never the seed.
-- **Restore** (`IdentityService::kit_restore`):
-  - **checks:** the document verifies, the words' checksum holds, and the words derive the recovery key that the log's last entry commits to;
-  - **new keys:** new device keys and a new recovery seed go in this Mac's key store, under the next generation (`identity/keys`);
-  - **the entry:** one entry signed by the kit's recovery key retires every old signing key and commits the new keys. The ID does not change.
-  - **the kit is spent:** a rotation key is used once, so the old kit cannot restore again from the new record. The restore returns a new kit, and `saved_at` is cleared until the person saves it.
-  - **what the person is told:** the restore's `note` says the ID is back, that the kit used (with its date) is spent, to save the new kit and then destroy the old one, and that changes the old Mac made after the kit's date are set aside. The engine logs the same, without the words.
-  - **one limit:** "spent" can be told only from the newer record. A spent kit used on yet another empty Mac still restores, making another fork, since that Mac knows nothing newer. That is why the person is told to destroy the old kit.
-- **Where a restore is allowed:**
-  - on a Capsule with no ID, always;
-  - on a Capsule with an unused ID (no approved app, session or stored file), only with `replace_unused`. The old ID is moved to `identity/replaced-<stamp>/`, never deleted;
-  - otherwise it is refused, and nothing changes.
-- **An older kit,** exported before a later device rotation, still restores: device rotations cannot change the recovery commitment. Its entry then parts ways with the lost Mac's longer log. The library never resolves a fork: on the new Mac the restored log stays in force, and the longer one, if it turns up, is kept in `identity/forks/` and never adopted.
-- **The resource records** are now cached by owner, so a new ID reopens them.
-- **Checked** (`crates/identity/tests/kit.rs`, in-memory key stores, one per Mac):
-  - export, then a fresh Mac, then restore: the same ID; the old signing keys are no longer current, and a new one is;
-  - a new app's approval passes the check, and the kit's saved flag works;
-  - the spent kit is refused;
-  - refused plainly: wrong or swapped words, another kit's words, a damaged document, not a kit, a Capsule with apps, an unused ID without `replace_unused`, and export with no ID;
-  - with `replace_unused`, an unused ID is set aside;
-  - an older kit restores after a device rotation, and the lost Mac's log becomes a fork at entry 1;
-  - **planted words:** after export, restore and refusals, no two words of either kit in a row appear in the document, the log ring, a refusal or a debug print, and a mistyped word is never echoed.
-- **Not yet:** the wire calls (`identity.kit_export`, `kit_restore`, `kit_saved`, `kit_status`) wait for the SDK request. The broker will map these refusals to the new `recovery_refused` code.
-
-## 2026-11-16 · Identity: approving the same app again signs nothing
-
-- **The fault the Mac found** (build 0.9.0-143, the self-check's link run). On a scratch Capsule's second start, the window approved Chat again, as every launch does, and the engine answered `identity_unavailable`: "Your computer's key store didn't let Isonomic make your ID (no such key)". So the window had no token for Chat, and Chat never mounted.
-- **Why:** the engine's grant step opened the person's signing key before it checked whether the app already held the same grants. A scratch Capsule's in-memory keys are gone after its first run, so that open failed although nothing needed signing.
-- **The fix:** the grant step reads the person's ID from the Capsule, and opens the signing key only when grants must be signed: a new app, or changed capabilities. Approving the same app again, on any Capsule, no longer touches the key store at all. On a real Mac with an unsigned build, this also spares a keychain access at every launch.
-- **When signing is needed and the key is not there,** the engine now says so plainly instead of the misleading "didn't let Isonomic make your ID": "Your computer's key store doesn't have the key that signs for your Isonomic ID (…), so Isonomic can't approve a new app with it. Nothing was changed." The wire code is unchanged.
-- **Checked** (the engine on an empty in-memory store, as a restart leaves it):
-  - the same ID is read from the Capsule;
-  - the same approval succeeds;
-  - Chat's data calls pass the check;
-  - a new app's approval is refused with the plain message.
 
 ## Known limitations of version 1
 
