@@ -51,8 +51,16 @@ fn two_cold_starts_at_once_do_not_both_pass() {
         .unwrap_err();
     assert_eq!(denial.required_bytes, 6 * GIB);
     assert_eq!(denial.available_bytes, 3 * GIB, "free less the reservation");
-    assert!(denial.reason.contains("still starting"), "{}", denial.reason);
-    assert_eq!(ledger.reserved_bytes(), 5 * GIB, "a refusal reserves nothing");
+    assert!(
+        denial.reason.contains("still starting"),
+        "{}",
+        denial.reason
+    );
+    assert_eq!(
+        ledger.reserved_bytes(),
+        5 * GIB,
+        "a refusal reserves nothing"
+    );
 }
 
 #[test]
@@ -122,8 +130,12 @@ fn a_reservation_never_outlives_its_start_limit() {
 #[test]
 fn release_drops_one_reservation_and_keeps_the_rest() {
     let (ledger, _) = ledger(32 * GIB);
-    ledger.reserve("a", 4 * GIB, 5 * GIB, START, forever()).unwrap();
-    ledger.reserve("b", 2 * GIB, 3 * GIB, START, forever()).unwrap();
+    ledger
+        .reserve("a", 4 * GIB, 5 * GIB, START, forever())
+        .unwrap();
+    ledger
+        .reserve("b", 2 * GIB, 3 * GIB, START, forever())
+        .unwrap();
     ledger.release("a");
     assert_eq!(ledger.reserved_bytes(), 3 * GIB);
 }
@@ -189,5 +201,7 @@ fn a_gate_that_knows_no_reservations_still_answers_for_the_model() {
     }
     let ledger = RamLedger::new(Arc::new(Small));
     assert!(ledger.reserve("a", GIB, 2 * GIB, START, forever()).is_ok());
-    assert!(ledger.reserve("b", 2 * GIB, 3 * GIB, START, forever()).is_err());
+    assert!(ledger
+        .reserve("b", 2 * GIB, 3 * GIB, START, forever())
+        .is_err());
 }

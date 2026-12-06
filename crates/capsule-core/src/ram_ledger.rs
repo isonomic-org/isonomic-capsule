@@ -139,9 +139,7 @@ impl RamGate for RamLedger {
     fn admit_load(&self, load: Load) -> Result<(), RamDenial> {
         let held = self.standing();
         self.gate.admit_load(Load {
-            reserved_bytes: load
-                .reserved_bytes
-                .saturating_add(Self::total(&held, None)),
+            reserved_bytes: load.reserved_bytes.saturating_add(Self::total(&held, None)),
             ..load
         })
     }

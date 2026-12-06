@@ -8,9 +8,18 @@
 //! same token after a restart, so the window's open tabs keep working, and
 //! nobody without the secret can forge one. The registry stores only a
 //! digest of each token. Tokens never appear in logs or error messages.
+//!
+//! Every call an app makes names its token, so what a token resolves to is
+//! kept in memory after its first lookup. Whatever is kept is dropped on
+//! every approval, under the same lock the approval is recorded under:
+//! no call sees an earlier manifest once `grant` has answered. Approvals
+//! are the only writes to the grants there are; a revocation, when the
+//! store gets one, must come through here the same way.
 
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use isonomic_proto::{ErrorCode, Manifest, Token, WireError};
 use registry::{Grant, GrantStore};
@@ -131,15 +140,34 @@ fn internal(what: &str, error: impl std::fmt::Display) -> WireError {
     WireError::new(ErrorCode::Internal, format!("{what}: {error}"))
 }
 
+/// What tokens were last found to resolve to, by token digest.
+#[derive(Default)]
+struct Resolved {
+    manifests: HashMap<String, Arc<Manifest>>,
+    /// Counts the approvals: a lookup that began before one does not keep
+    /// what it read.
+    approvals: u64,
+}
+
 /// The approved apps, persisted in the registry.
 pub struct Apps {
     store: GrantStore,
     key: TokenKey,
+    resolved: Mutex<Resolved>,
 }
 
 impl Apps {
     pub fn new(store: GrantStore, key: TokenKey) -> Self {
-        Self { store, key }
+        Self {
+            store,
+            key,
+            resolved: Mutex::new(Resolved::default()),
+        }
+    }
+
+    /// A panic elsewhere must not turn every later call into one.
+    fn resolved(&self) -> MutexGuard<'_, Resolved> {
+        self.resolved.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// The token this approval yields: the same for the same app id and
@@ -171,9 +199,15 @@ impl Apps {
             app: manifest.id.clone(),
             manifest: serde_json::to_string(manifest).map_err(|e| internal("manifest", e))?,
         };
-        self.store
-            .record(&grant, &digest(&token))
-            .map_err(|e| internal("could not record the grant", e))?;
+        // Lookups wait out the write: none answers from what was kept
+        // before it once the approval is on disk. Dropped even if the
+        // write failed, whatever it left behind.
+        let mut resolved = self.resolved();
+        let recorded = self.store.record(&grant, &digest(&token));
+        resolved.manifests.clear();
+        resolved.approvals += 1;
+        drop(resolved);
+        recorded.map_err(|e| internal("could not record the grant", e))?;
         Ok(token)
     }
 
@@ -189,10 +223,20 @@ impl Apps {
     }
 
     /// The approved manifest a token was issued for, as it stands now.
-    pub fn manifest(&self, token: &Token) -> Result<Manifest, WireError> {
+    /// A token never issued is looked up each time: only approvals are
+    /// kept, so guessing tokens fills nothing.
+    pub fn manifest(&self, token: &Token) -> Result<Arc<Manifest>, WireError> {
+        let digest = digest(token);
+        let approvals = {
+            let resolved = self.resolved();
+            if let Some(manifest) = resolved.manifests.get(&digest) {
+                return Ok(Arc::clone(manifest));
+            }
+            resolved.approvals
+        };
         let found = self
             .store
-            .find(&digest(token))
+            .find(&digest)
             .map_err(|e| internal("could not read the grants", e))?;
         let Some(grant) = found else {
             return Err(WireError::new(
@@ -200,7 +244,15 @@ impl Apps {
                 "this token was never issued, or was revoked",
             ));
         };
-        serde_json::from_str(&grant.manifest).map_err(|e| internal("stored manifest", e))
+        let manifest: Manifest =
+            serde_json::from_str(&grant.manifest).map_err(|e| internal("stored manifest", e))?;
+        let manifest = Arc::new(manifest);
+        let mut resolved = self.resolved();
+        // An approval since the read may have changed it: not kept.
+        if resolved.approvals == approvals {
+            resolved.manifests.insert(digest, Arc::clone(&manifest));
+        }
+        Ok(manifest)
     }
 }
 

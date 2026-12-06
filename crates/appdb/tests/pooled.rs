@@ -58,9 +58,7 @@ impl Rig {
     /// Run `sql` as `app` in the background.
     fn spawn(&self, app: &Manifest, sql: &'static str) -> tokio::task::JoinHandle<bool> {
         let (db, app) = (Arc::clone(&self.db), app.clone());
-        tokio::spawn(async move {
-            db.query(Runner::App(&app), "main", sql, &[]).await.is_ok()
-        })
+        tokio::spawn(async move { db.query(Runner::App(&app), "main", sql, &[]).await.is_ok() })
     }
 
     async fn waiting(&self, count: usize) {

@@ -38,7 +38,7 @@ fn hmac_matches_the_published_test_vector() {
 fn a_grant_yields_a_token_that_finds_the_manifest() {
     let apps = apps(1);
     let token = apps.grant(&manifest()).unwrap();
-    assert_eq!(apps.manifest(&token).unwrap(), manifest());
+    assert_eq!(*apps.manifest(&token).unwrap(), manifest());
     assert!(!token.as_str().contains("hello"), "tokens are opaque");
     let forged = Token::new("tok-0000");
     assert_eq!(
@@ -70,8 +70,8 @@ fn granting_again_keeps_earlier_tokens_on_the_new_manifest() {
     wider.capabilities.models = Some(ModelAccess::default());
     let new = apps.grant(&wider).unwrap();
     assert_ne!(old, new);
-    assert_eq!(apps.manifest(&old).unwrap(), wider);
-    assert_eq!(apps.manifest(&new).unwrap(), wider);
+    assert_eq!(*apps.manifest(&old).unwrap(), wider);
+    assert_eq!(*apps.manifest(&new).unwrap(), wider);
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn tokens_survive_a_restart() {
     };
     let token = open().grant(&manifest()).unwrap();
     let restarted = open();
-    assert_eq!(restarted.manifest(&token).unwrap(), manifest());
+    assert_eq!(*restarted.manifest(&token).unwrap(), manifest());
 }
 
 #[test]
@@ -146,4 +146,86 @@ fn the_shells_own_app_id_is_never_granted() {
     let error = apps.grant(&shell).unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidManifest);
     assert!(error.message.contains("reserved"), "{}", error.message);
+}
+
+#[test]
+fn a_token_resolves_from_memory_after_its_first_lookup() {
+    let apps = apps(1);
+    let token = apps.grant(&manifest()).unwrap();
+    let first = apps.manifest(&token).unwrap();
+    let again = apps.manifest(&token).unwrap();
+    assert!(Arc::ptr_eq(&first, &again), "read and parsed once");
+}
+
+#[test]
+fn an_approval_drops_what_was_kept_for_every_token() {
+    let apps = apps(1);
+    let old = apps.grant(&manifest()).unwrap();
+    // Kept from before the app was approved again.
+    let before = apps.manifest(&old).unwrap();
+    assert_eq!(before.capabilities.models, None);
+
+    let mut narrower = manifest();
+    narrower.capabilities.models = Some(ModelAccess::default());
+    let new = apps.grant(&narrower).unwrap();
+    // The earlier token answers with the manifest as it stands now, at once.
+    assert_eq!(*apps.manifest(&old).unwrap(), narrower);
+    assert_eq!(*apps.manifest(&new).unwrap(), narrower);
+}
+
+#[test]
+fn an_unknown_token_is_not_kept_and_works_once_it_is_issued() {
+    let apps = apps(1);
+    // The token this approval will yield, from another engine's same key.
+    let token = self::apps(1).grant(&manifest()).unwrap();
+    for _ in 0..2 {
+        let unknown = apps.manifest(&token).unwrap_err();
+        assert_eq!(unknown.code, ErrorCode::UnknownToken);
+    }
+    assert!(apps.resolved().manifests.is_empty());
+    assert_eq!(apps.grant(&manifest()).unwrap(), token);
+    assert_eq!(*apps.manifest(&token).unwrap(), manifest());
+}
+
+#[test]
+fn a_refused_approval_changes_nothing_a_token_resolves_to() {
+    let apps = apps(1);
+    let token = apps.grant(&manifest()).unwrap();
+    let mut bad = manifest();
+    bad.id = RESERVED_SHELL_ID.into();
+    assert!(apps.grant(&bad).is_err());
+    assert_eq!(*apps.manifest(&token).unwrap(), manifest());
+}
+
+#[test]
+fn no_lookup_answers_with_an_earlier_manifest_once_an_approval_is_done() {
+    // Lookups race approvals from other threads. A lookup that read the
+    // grants before an approval must not keep what it read after it.
+    let dir = tempfile::tempdir().unwrap();
+    let store = GrantStore::open(&dir.path().join("registry.db")).unwrap();
+    let apps = Arc::new(Apps::new(store, TokenKey::fixed([7; 32])));
+    let token = apps.grant(&manifest()).unwrap();
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let readers: Vec<_> = (0..4)
+        .map(|_| {
+            let (apps, token, done) = (Arc::clone(&apps), token.clone(), Arc::clone(&done));
+            std::thread::spawn(move || {
+                while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                    apps.manifest(&token).unwrap();
+                }
+            })
+        })
+        .collect();
+    for round in 0..200 {
+        let mut next = manifest();
+        next.version = format!("0.{round}.0");
+        apps.grant(&next).unwrap();
+        // Twice: the second would answer from what a racing reader kept.
+        assert_eq!(apps.manifest(&token).unwrap().version, next.version);
+        assert_eq!(apps.manifest(&token).unwrap().version, next.version);
+    }
+    done.store(true, std::sync::atomic::Ordering::SeqCst);
+    for reader in readers {
+        reader.join().unwrap();
+    }
 }

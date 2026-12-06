@@ -210,6 +210,48 @@ async fn the_same_approval_after_a_restart_needs_no_key() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_call_no_grant_covers_is_refused_without_issuing_grants_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = notes();
+    let apps = approved(dir.path(), &[&notes]);
+    let svc = service(dir.path(), memory_backend(), &apps);
+    svc.get().await.unwrap();
+    let elsewhere = Call::SqlQuery {
+        sql: "select 1".into(),
+        params: vec![],
+        schema: Some("elsewhere".into()),
+    };
+    let refused = |e: isonomic_proto::WireError| {
+        assert_eq!(e.code, ErrorCode::CapabilityDenied);
+        assert!(e.message.contains("has no grant"), "{}", e.message);
+    };
+
+    // A schema nobody has recorded: the app's grants are issued again, to
+    // be sure, and the call is still not covered.
+    refused(svc.check(&notes, &elsewhere).await.unwrap_err());
+
+    // Asked again, it is refused from memory. Issuing again would write
+    // the app's grants back; they stay gone.
+    let grants = dir.path().join("identity/grants");
+    std::fs::remove_dir_all(&grants).unwrap();
+    for _ in 0..3 {
+        refused(svc.check(&notes, &elsewhere).await.unwrap_err());
+    }
+    assert_eq!(AppIds::new(dir.path()).grants(&notes.id).len(), 0);
+    // Only that call is remembered: another is looked at as ever.
+    svc.check(&notes, &blob_get()).await.unwrap();
+
+    // An approval changes what there is: the same call is checked afresh,
+    // and the app now owns the schema.
+    let mut wider = notes.clone();
+    wider.schemas.push(Schema {
+        name: "elsewhere".into(),
+    });
+    svc.granted(&wider).await.unwrap();
+    svc.check(&wider, &elsewhere).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 #[ignore = "measures; run in release with --nocapture"]
 async fn what_a_check_costs() {
     let dir = tempfile::tempdir().unwrap();

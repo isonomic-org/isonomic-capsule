@@ -143,7 +143,11 @@ async fn two_cold_starts_at_once_do_not_both_pass() {
     let memory = refused.memory.expect("the gate's numbers");
     assert_eq!(memory.required_bytes, running(SMALL));
     assert_eq!(memory.available_bytes, 800 * MIB - running(BIG));
-    assert!(memory.reason.contains("still starting"), "{}", memory.reason);
+    assert!(
+        memory.reason.contains("still starting"),
+        "{}",
+        memory.reason
+    );
     assert_eq!(rig.state("chat-small"), ModelState::Stopped);
     // Another request for the model that is starting is not held against
     // its own reservation.

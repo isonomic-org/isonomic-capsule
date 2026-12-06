@@ -243,7 +243,10 @@ impl Conn {
                     self.bound = self.statements.get(&text(rest).0).cloned();
                     match self.bound {
                         Some(_) => self.send(message(b'2', &[])).await?,
-                        None => self.fail("26000", "prepared statement does not exist").await?,
+                        None => {
+                            self.fail("26000", "prepared statement does not exist")
+                                .await?
+                        }
                     }
                 }
                 b'E' => {
@@ -290,7 +293,9 @@ impl Conn {
 
     async fn describe(&mut self, body: &[u8]) -> std::io::Result<()> {
         let Some(sql) = self.statements.get(&text(&body[1..]).0).cloned() else {
-            return self.fail("26000", "prepared statement does not exist").await;
+            return self
+                .fail("26000", "prepared statement does not exist")
+                .await;
         };
         let params = (1..=9).filter(|n| sql.contains(&format!("${n}"))).count() as i16;
         let mut described = params.to_be_bytes().to_vec();

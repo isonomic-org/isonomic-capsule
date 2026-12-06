@@ -23,8 +23,8 @@ pub use format::{FormatError, Marker, CAPSULE_FORMAT, DATABASE_MAJOR};
 pub use hardware::{FixedHardware, Hardware, HardwareSource, Profile, SystemHardware};
 pub use memory::Pressure;
 pub use paths::CapsulePaths;
-pub use ram_ledger::{RamLedger, Starting};
 pub use ram_gate::{
     Load, ProfileRamGate, RamDenial, RamGate, DEFAULT_HEADROOM_BYTES, MIN_HEADROOM_BYTES,
 };
+pub use ram_ledger::{RamLedger, Starting};
 pub use state::{ServiceState, Tier};
