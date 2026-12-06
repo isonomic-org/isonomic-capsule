@@ -35,7 +35,10 @@ pub(crate) async fn run_monitor(
     loop {
         if let Some((mut running, pid)) = child.take() {
             let status = running.wait().await;
-            shared.stand_down(pid);
+            // Reaped: its pid and group number may be reused from here on.
+            // Forgotten before the backoff, so a stop, a drop or the hang
+            // probe that comes during it signals nothing.
+            clear_child(&shared, &control, pid).await;
             if shared.superseded(generation) {
                 return; // deliberate stop — not a crash
             }
@@ -70,10 +73,6 @@ pub(crate) async fn run_monitor(
             shared
                 .logs
                 .append("circuit breaker tripped: >5 restarts in 10 min — entering degraded");
-            let pid = control.lock().await.pid;
-            if let Some(pid) = pid {
-                clear_child(&shared, &control, pid).await;
-            }
             set_state_unless_stopped(&shared, &control, generation, ServiceState::Degraded).await;
             return;
         }
@@ -81,10 +80,11 @@ pub(crate) async fn run_monitor(
         if !set_state_unless_stopped(&shared, &control, generation, ServiceState::Starting).await {
             return;
         }
-        tokio::time::sleep((shared.config.backoff)(attempt)).await;
+        let stopped = !backed_off(&shared, generation, (shared.config.backoff)(attempt)).await;
         attempt = attempt.saturating_add(1);
+        // Counted even when a stop ended the backoff, as it always was.
         shared.note_restart();
-        if shared.superseded(generation) {
+        if stopped {
             return;
         }
 
@@ -97,7 +97,7 @@ pub(crate) async fn run_monitor(
         };
         let (mut new_child, pid) = match spawn_tracked(&shared, &control, &addr, generation).await {
             Ok(Some(spawned)) => spawned,
-            Ok(None) => return, // stopped during the backoff
+            Ok(None) => return, // stopped since the backoff ended
             Err(error) => {
                 shared.logs.append(&format!("respawn failed: {error}"));
                 set_state_unless_stopped(&shared, &control, generation, ServiceState::Degraded)
@@ -122,6 +122,23 @@ pub(crate) async fn run_monitor(
             Outcome::Exited | Outcome::Stopped => {}
         }
         child = Some((new_child, pid));
+    }
+}
+
+/// Wait out a backoff. False when a stop or a drop came first: it ends the
+/// wait at once, so no monitor sleeps on (up to a minute) after its service
+/// was stopped.
+async fn backed_off(shared: &Shared, generation: u64, wait: std::time::Duration) -> bool {
+    let stopped = shared.stopped.notified();
+    tokio::pin!(stopped);
+    // Listening before the check: a stop between the two is not missed.
+    stopped.as_mut().enable();
+    if shared.superseded(generation) {
+        return false;
+    }
+    tokio::select! {
+        _ = tokio::time::sleep(wait) => !shared.superseded(generation),
+        _ = stopped => false,
     }
 }
 

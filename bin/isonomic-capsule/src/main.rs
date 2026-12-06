@@ -295,22 +295,32 @@ async fn run() -> Result<(), AnyError> {
     };
     let server = tokio::spawn(broker::serve(listener, system.clone(), Arc::new(services)));
 
-    // A failed start does not end the engine: it keeps serving status so the
-    // window can show what went wrong.
-    match stack.start_tier_0_1().await {
-        Ok(elapsed) => {
-            system.set_cold_start(elapsed);
-            log(format!("cold start: {} ms", elapsed.as_millis()));
-        }
-        Err(error) => log(format!("core services did not start: {error}")),
-    }
-
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
+    let asked_to_stop = async {
+        tokio::select! {
+            _ = system.shutdown_requested() => log("shutdown requested over the socket"),
+            _ = terminate.recv() => log("received SIGTERM"),
+            _ = interrupt.recv() => log("received SIGINT"),
+        }
+    };
+    tokio::pin!(asked_to_stop);
+
+    // A failed start does not end the engine: it keeps serving status so the
+    // window can show what went wrong. The start waits through the retries
+    // of a core service, which can take minutes, so Quit is heard meanwhile.
     tokio::select! {
-        _ = system.shutdown_requested() => log("shutdown requested over the socket"),
-        _ = terminate.recv() => log("received SIGTERM"),
-        _ = interrupt.recv() => log("received SIGINT"),
+        started = stack.start_tier_0_1() => {
+            match started {
+                Ok(elapsed) => {
+                    system.set_cold_start(elapsed);
+                    log(format!("cold start: {} ms", elapsed.as_millis()));
+                }
+                Err(error) => log(format!("core services did not start: {error}")),
+            }
+            asked_to_stop.await;
+        }
+        _ = &mut asked_to_stop => {}
     }
 
     stack.shutdown().await;

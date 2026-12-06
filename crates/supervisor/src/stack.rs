@@ -164,18 +164,20 @@ impl Stack {
 
     /// Start tier 0, wait for it healthy, then start tier 1 in parallel and
     /// wait for all of it. Returns the cold-start elapsed time. Tier 2 is lazy
-    /// and not started here.
+    /// and not started here. A first start that fails and is being retried
+    /// is waited for: the answer is the retries' outcome, so a service that
+    /// came up on its second try counts as started, in the time it took.
     pub async fn start_tier_0_1(&self) -> Result<Duration, ServiceError> {
         let started = Instant::now();
         // Tier 0: sequential. The in-process parts need no supervision, so this
         // is usually empty.
         for svc in self.tier_members(Tier::T0) {
-            svc.start().await?;
+            start_core(&svc).await?;
         }
         // Tier 1: parallel.
         let mut handles = Vec::new();
         for svc in self.tier_members(Tier::T1) {
-            handles.push(tokio::spawn(async move { svc.start().await.map(|_| ()) }));
+            handles.push(tokio::spawn(async move { start_core(&svc).await }));
         }
         for handle in handles {
             match handle.await {
@@ -283,6 +285,21 @@ impl Stack {
                 svc.stop().await;
             }
         }
+    }
+}
+
+/// Start a core service. When its first start fails and the supervisor
+/// retries it (`ServiceConfig::retry_first_start`), wait for the retries:
+/// a second `start` joins them and answers Healthy or Degraded.
+async fn start_core(svc: &ServiceSupervisor) -> Result<(), ServiceError> {
+    match svc.start().await {
+        Ok(_) => Ok(()),
+        Err(ServiceError::StartFailed(_) | ServiceError::StartTimeout(..))
+            if svc.state() != ServiceState::Stopped =>
+        {
+            svc.start().await.map(|_| ())
+        }
+        Err(error) => Err(error),
     }
 }
 

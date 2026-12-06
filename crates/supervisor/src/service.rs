@@ -8,8 +8,9 @@
 //!
 //! Spec: architecture section 4.2. Spawning lives in `spawn.rs`, one launch
 //! (spawn, readiness, clean-up) in `launch.rs`, the crash and hang monitors
-//! in `monitor.rs`, tests in `service_tests.rs` and `recovery_tests.rs`: one
-//! responsibility per file, every file small.
+//! in `monitor.rs`, tests in `service_tests.rs`, `recovery_tests.rs`,
+//! `retry_tests.rs` and `overlap_tests.rs`: one responsibility per file,
+//! every file small.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -17,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::{watch, Mutex};
+use tokio::sync::{watch, Mutex, Notify};
 use tokio::time::Instant;
 
 use capsule_core::ServiceState;
@@ -112,7 +113,8 @@ pub struct ServiceConfig {
     pub own_pid_file: Option<PathBuf>,
     /// Keep trying after a first start that fails (the child exits or never
     /// answers): the failure is counted and backed off as a crash is, until
-    /// the breaker trips. `start` still returns the first failure at once.
+    /// the breaker trips. `start` still returns the first failure at once;
+    /// a second `start` then waits for the retries and takes their outcome.
     /// Off by default; the stack turns it on for the core tiers. A lazy
     /// service is never retried unasked: its caller, and the RAM gate, decide.
     pub retry_first_start: bool,
@@ -190,6 +192,8 @@ pub(crate) struct Shared {
     pub(crate) restart_total: AtomicU32,
     pub(crate) stopping: AtomicBool,
     pub(crate) generation: AtomicU64,
+    /// Woken by every stop and drop, after the generation moved on.
+    pub(crate) stopped: Notify,
     pub(crate) pgid: AtomicU32,
     /// The generation a crash monitor was last started for (`NO_MONITOR`
     /// before the first). While it is the current one and the state is
@@ -286,6 +290,7 @@ impl ServiceSupervisor {
                 restart_total: AtomicU32::new(0),
                 stopping: AtomicBool::new(false),
                 generation: AtomicU64::new(0),
+                stopped: Notify::new(),
                 pgid: AtomicU32::new(0),
                 monitor_gen: AtomicU64::new(NO_MONITOR),
                 guardian: std::sync::Mutex::new(None),
@@ -428,6 +433,7 @@ impl Drop for ServiceSupervisor {
     fn drop(&mut self) {
         self.shared.stopping.store(true, Ordering::SeqCst);
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
+        self.shared.stopped.notify_waiters();
         let pgid = self.shared.pgid.swap(0, Ordering::SeqCst);
         kill_group_now(pgid);
     }
@@ -440,6 +446,7 @@ async fn stop_with(shared: &Arc<Shared>, control: &Arc<Mutex<ControlState>>) {
         let mut ctl = control.lock().await;
         shared.stopping.store(true, Ordering::SeqCst);
         shared.generation.fetch_add(1, Ordering::SeqCst);
+        shared.stopped.notify_waiters();
         ctl.pid.take()
     };
     if let Some(pid) = pid {
@@ -461,3 +468,11 @@ mod tests;
 #[cfg(all(test, unix))]
 #[path = "recovery_tests.rs"]
 mod recovery_tests;
+
+#[cfg(all(test, unix))]
+#[path = "retry_tests.rs"]
+mod retry_tests;
+
+#[cfg(all(test, unix))]
+#[path = "overlap_tests.rs"]
+mod overlap_tests;

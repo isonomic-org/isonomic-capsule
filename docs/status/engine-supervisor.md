@@ -4,7 +4,7 @@ Newest first. Every deviation and deferral is recorded here.
 
 ## 2026-12-06 · Supervisor: seven fixes to the ported lifecycle
 
-Finding F7 of the architecture review, approved by Omar as one change under rule 10. The ported tests are kept unchanged; the new ones are in `crates/supervisor/src/recovery_tests.rs`.
+Finding F7 of the architecture review, approved by Omar as one change under rule 10. The ported tests are kept unchanged; the new ones are beside them in `crates/supervisor/src/`.
 
 - **A failed spawn returns to Stopped.** It left the service at Starting for good.
 - **The log pump is lossy, not fatal.** Output is read by bytes and bytes that are not UTF-8 are replaced. The pump used to stop at the first such line and close the pipe, so the child's next write could end it with SIGPIPE. After a read error it still says so, then keeps draining.
@@ -20,6 +20,14 @@ Finding F7 of the architecture review, approved by Omar as one change under rule
 - *Which first starts are retried?* Only an exit or a timeout, and only on the core tiers. A spawn that fails (a missing binary, a config file that cannot be written) is not retried, as a respawn that fails is not. A lazy service is never retried unasked: its next caller asks again, and the RAM gate is consulted first.
 - *A start while the monitor is restarting the service* now waits for that restart and takes its outcome. It used to launch a second child beside the monitor's. With retries this would have become common, so it is closed here.
 - *A stop that overlaps a newer start* no longer overwrites that start's state or pid note.
+
+**Added by the review of this change**
+
+- **A crashed child's pid and group number are forgotten as soon as it is reaped,** before the backoff. They stayed set through it, so a stop, a drop or the hang probe could signal a number the system had given to something else.
+- **A stop ends the monitor's backoff at once.** The monitor used to sleep the backoff out (up to 60 s) before it noticed. The restart the stop cut short is still counted, as before.
+- **The stack waits for a core service through its retries.** `Stack::start_tier_0_1` took the first failure as its answer, so the engine logged "core services did not start" and recorded no cold start even when the retry came up. It now answers with the retries' outcome: started, in the time it took, or Degraded. `ServiceSupervisor::start` itself still returns the first failure at once.
+- **Quit is heard during the core start.** The engine binary installed its signal handlers after the core start returned. With that start now waiting through retries, it listens for Quit beside it.
+- **Tests no longer depend on timers.** The fake protocol server is switched by the test (answer, refuse, hold a probe), a start times out when its held probe is refused, and a helper process's death is the end of a fifo it holds. New tests: a start that joins a restart (seen joining, with the launch count checked before the service is ready), a stop during the backoff, a stop during the monitor's re-probe, a stop still waiting for its child when a newer start is up, and the stack's wait on a retry that succeeds and on retries that all fail. The tests are in `recovery_tests.rs`, `retry_tests.rs` and `overlap_tests.rs`.
 
 **Not changed:** the breaker's numbers, the backoff schedule, the stop signal and grace, and a child that exits leaving others in its group (they are left, as before; the group's number may no longer be its own).
 
