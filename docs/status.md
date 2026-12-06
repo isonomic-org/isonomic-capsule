@@ -11,24 +11,44 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Packaging](status/packaging.md): bundled services and the app bundle.
 - [Connections](status/connections.md): the person's tool servers, their sign-ins and tools.
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
+- [Sandbox](status/sandbox.md): local agent sandboxes and `run_command`.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
-## 2026-12-04 · Local agent sandboxes (off by default)
+## 2026-12-06 · Local agent sandboxes (off by default)
 
-- **A new crate, `sandbox`:** one `Sandbox` trait and one `Policy` (read paths, write paths, network on or off, a `ChildEnv`, resource limits; `kill` ends the command's process group). A backend that cannot enforce the policy refuses to spawn. Design: [sandbox.md](sandbox.md).
-- **Linux:** Landlock (files, TCP, and from ABI 6 the signal and abstract-socket scopes), seccomp (no sockets with the network off, no namespace, group, mount, trace, module, BPF or io_uring calls), and user, network and IPC namespaces when the kernel allows them unprivileged. Tested against the real kernel, with and without namespaces.
-- **Mac:** a Seatbelt profile generated from the policy, with paths passed as parameters, run through the system's sandbox launcher. It compiles for `aarch64-apple-darwin` and the profile is unit-tested. It has not run on a Mac yet.
-- **Review fixes:** seccomp refuses `clone` with namespace flags and `clone3` (`ENOSYS`); `output` and `wait` end the group once the command exits, so nothing left behind holds the pipes open, and never signal that id again; `truncated` survives a timeout. Each is tested. Then: a timed-out `output` never signals a group it already reaped, `platform()` offers no Windows backend, and the deadline test needs no timer.
-- **More review fixes:** no `setsid` or `setpgid`; of `/proc`, only system-wide files and the command's own `/proc/<pid>`; `confines_signals()` false below ABI 6. Tested.
-- **Third round of review fixes:**
-  - The engine offers `run_command` only when the backend confines signals and holds the command in its process group (`AgentCommands::contained`). That is Linux with Landlock ABI 6 or later. An older kernel and the Mac backend are refused, and the log says why.
-  - A command keeps the name it was given as `argv[0]`; the canonical path is what runs.
-  - Each process of a command may hold 4 GiB (the data limit on Linux, so reserved address space does not count), and a command may have 4096 processes and threads. On Linux a command is what the kernel kills first when memory runs out. A limit above the engine's own hard limit is lowered to it.
-  - A host-level test: a session whose preset allows `run_command` is offered it, the call waits for the person, and nothing spawns until they allow it. It also showed that the built-in chat preset does not list the tool, so chat sessions are not offered it yet. That needs `run_command` in the harness's chat preset.
-  - The `run_command` test runs the test binary itself, not installed programs.
-- **Windows:** a stub that refuses every spawn; the AppContainer and Job Object design is in its TODOs.
-- **`run_command`**, an agent tool behind `ISONOMIC_AGENT_SANDBOX=on`. It declares `ExecutesCode`, so the person approves each run. Each session works in `<capsule>/agents/workspaces/<session>`, with the network off. Off, or without a backend that holds a command, sessions are offered nothing that runs commands.
+A new crate, `sandbox`, and an agent tool, `run_command`, behind `ISONOMIC_AGENT_SANDBOX=on`. Design: [sandbox.md](sandbox.md). Detail and history: [Sandbox](status/sandbox.md).
+
+- **One policy, a backend per OS.** A backend that cannot enforce the policy refuses to spawn.
+- **Linux:** Landlock, seccomp, and user, PID, network and IPC namespaces where the kernel allows them. Tested on the real kernel.
+- **Offered only where a command is held:** it cannot signal the engine or leave the group its kill ends. That is Linux with namespaces or Landlock ABI 6. The Mac backend is written but refused (never run on a Mac, and it cannot hold the group); Windows has none.
+- **The person approves every run.** Each session works in `<capsule>/agents/workspaces/<session>`, network off.
+- **Not yet:** the built-in chat preset does not list `run_command`, so chat sessions are not offered it. That needs the tool in the harness's chat preset.
+
+## 2026-12-06 · The vector database ships
+
+Omar's decision of 6 Dec. It replaces the deferral of 15 Nov, which held the vector database back until its first user in wave 3.
+
+- **Registered on the lazy tier.** The engine registers `vector` beside the database and the cache, as a tier-2 service (`supervisor::vector::register`): nothing runs until `Stack::ensure_started("vector")`, and until then it is left out of `system.status`. Its directory and key are made at engine start; its log is `logs/vector.log` and its pid file `vector.pid`. See [Services](status/engine-services.md).
+- **One left running is stopped at engine start,** not at its first use, which on this tier may never come. The engine does it once it holds its socket.
+- **A fault is not fatal.** If its directory or key cannot be made, the engine logs it and starts without the vector database; every use is refused until the next start.
+- **Bundled.** Its entry in `sidecars.json` (1.20.1, both Macs and Linux) is no longer deferred, so `fetch-sidecars` installs it and the app's bundle step ships it. Its release archive holds the program alone, so its licence text is a pinned download of its own (`licenseUrl`, `licenseSha256`); a changed licence pin installs it again. See [Packaging](status/packaging.md).
+- **Tested** hermetically. The service (`crates/supervisor/tests/vector_service.rs`, through the engine's own registration call): first use, readiness, a wrong key refused, back after a crash, started again after a stop and under the next engine, a clean stop. The engine binary (`bin/isonomic-capsule/tests/vector_engine.rs`): one left running is stopped at start, and a directory that cannot be made does not stop the engine.
+- **Not yet:** nothing in the engine calls it. No interface reaches it, and no part starts it, until its first user (Chat projects or the memory index) lands.
+- **For the orchestrator:**
+  - The spec and status in isonomic-desktop still say deferred, and the app grows by the program's size (75 MB arm64, 84 MB x86_64 unpacked).
+  - A run of the real program under the engine on the Intel Mac is still owed; see Services.
+  - **A ruling on rule 7 is needed.** The program's own name is in `sidecars.json` (the entry's name and its download addresses, now the licence's address too) and in two constants in `supervisor::vector` that locate it in the bundle. Both were on main before this work. The other bundled programs are named in the same places. This work names it nowhere else: tests and docs go through the constants. Either these places are allowed to name a bundled program, or the entry and its folder are renamed, which the window's bundle step must follow.
+
+## 2026-12-06 · One storage layer for the registry; SQLite off the runtime
+
+Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-registry.md).
+
+- **`registry::Store` is the one way into `registry.db`.** It owns every table's definition, the schema version (`PRAGMA user_version`) and the settings: write-ahead logging, `synchronous=FULL`, foreign keys on, a five second busy timeout on every connection. The service table had no busy timeout before.
+- **SQLite runs on the store's own threads:** one writer, two readers. Sessions, approvals, service state, stored files' rows and the ID's resources all go through it. Session calls await the answer; calls that cannot await hand their worker's other tasks on before they wait.
+- **The start-up check finishes what a crash interrupted** before it judges the file: a commit cut short is rolled back, and commits in the write-ahead log are read. It used to read the main file alone, which could set a recoverable registry aside.
+- **`connections.json` survives a power cut:** part file, sync, rename, folder sync (`capsule_core::durable`). It was renamed without a sync and could come back empty.
+- **Not a format change.** A Capsule from 0.9.0 is adopted as it is, and still opens in 0.9.0 afterwards.
 
 ## 2026-12-04 · Robustness pass
 
@@ -121,28 +141,6 @@ Newest first. This file is the engine's status from now on. The history of each 
   - the same approval succeeds;
   - Chat's data calls pass the check;
   - a new app's approval is refused with the plain message.
-
-## 2026-11-16 · Registry: a damaged registry gives back what it still can
-
-- **Before the engine starts on a new registry,** what can still be read from the set-aside copy is copied into it (`registry::salvage`). Order:
-  - the chats (`sessions` and their `session_events`);
-  - the list of stored files (`blobs`);
-  - the approvals (`grants` and `tokens`) and the ID's records;
-  - indexes, which are made anew last, so a damaged index costs nothing.
-  `services` is not copied: it is rebuilt at start.
-- **The set-aside copy is never opened.** The work runs on a throwaway duplicate with its `-wal`, so the latest writes are read too, and the duplicate is removed afterwards.
-- **Row by row, by key,** because a damaged page then costs only its own rows:
-  - tables with rowids are read one rowid at a time;
-  - a chat's events are read one sequence number at a time;
-  - a row that fails to read is counted as lost, and a row that is not there was deleted;
-  - probes are bounded, so a table whose root is damaged cannot hold up the start.
-- **The start message says what came back,** for example "297 chats recovered, 3 could not be read. Approved apps keep their approvals." If nothing in the file could be read, it says so, and that apps must be approved again. In every case it says that data and files are kept, and that what was not recovered stays in the set-aside copy.
-- **Checked, on a registry built with the engine's own table definitions:**
-  - a damaged header gives back nothing, and says so;
-  - one damaged page of the chats table costs only that page's chats, while every approval, every stored file and every recovered chat's history comes back;
-  - a damaged page inside one chat's history: that chat comes back with the events on both sides of the page and is reported as missing part of its history, and every other chat is whole;
-  - a damaged index costs nothing;
-  - in each case the set-aside copy is unchanged byte for byte, no working copy is left, and the new registry passes the check.
 
 ## Known limitations of version 1
 

@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The Isonomic engine. Starts tier 0 (registry, broker) and tier 1
-//! (PostgreSQL and the cache and queue service), logs where each bundled binary resolved and how long the
-//! cold start took, then serves the `system` interface until asked to stop,
-//! and stops everything in reverse order.
+//! (PostgreSQL and the cache and queue service), registers the lazy tier
+//! (the vector database, started on first use), logs where each bundled
+//! binary resolved and how long the cold start took, then serves the
+//! `system` interface until asked to stop, and stops everything in reverse
+//! order.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -16,6 +18,7 @@ use packaging::Bundle;
 use registry::ServiceRegistry;
 use supervisor::cache::{self, CacheLayout};
 use supervisor::postgres::{self, PostgresLayout};
+use supervisor::vector::{self, VectorLayout};
 use supervisor::{ChildEnv, Stack};
 use tokio::signal::unix::{signal, SignalKind};
 
@@ -88,7 +91,16 @@ async fn run() -> Result<(), AnyError> {
 
     // Tier 0: the registry and the broker socket. Binding first refuses a
     // second engine early and lets the window watch the services start.
-    let registry = Arc::new(ServiceRegistry::open(&paths.registry_db())?);
+    // One store for `registry.db`: its schema, its settings and the threads
+    // SQLite runs on. Everything below that opens the file shares it.
+    let store = registry::Store::open(&paths.registry_db())?;
+    if store.journal_mode() != "wal" {
+        log(format!(
+            "the registry stays in journal mode {} for this run: another process held it",
+            store.journal_mode()
+        ));
+    }
+    let registry = Arc::new(ServiceRegistry::on(store.clone()));
     let listener = match broker::bind(&paths.engine_socket()) {
         Ok(listener) => listener,
         // Not a failure: the engine the user wanted is up. Exiting cleanly
@@ -114,10 +126,15 @@ async fn run() -> Result<(), AnyError> {
         data_dir: paths.service_dir(cache::NAME),
         socket_dir: paths.service_socket_dir(cache::NAME),
     };
+    let vector_layout = VectorLayout {
+        program: bundle.binary(vector::SIDECAR, vector::PROGRAM),
+        data_dir: paths.service_dir(vector::NAME),
+    };
     let programs = [
         ("postgres", &layout.postgres),
         ("initdb", &layout.initdb),
         (cache::NAME, &cache_layout.program),
+        (vector::NAME, &vector_layout.program),
     ];
     for (name, path) in programs {
         log(format!(
@@ -141,20 +158,34 @@ async fn run() -> Result<(), AnyError> {
     let mut cache_service = cache::service(&cache_layout, profile, ChildEnv::minimal());
     cache_service.logs_dir = Some(paths.logs_dir());
     cache_service.pid_file = Some(paths.run_dir().join("cache.pid"));
-
     // The RAM gate sees the chosen profile, override included, and reads free
     // memory at each gated start.
     let gate = Arc::new(ProfileRamGate::new(profile, Arc::clone(&hardware)));
     let mut stack = Stack::new(Some(Arc::clone(&registry))).with_gate(gate.clone());
     stack.add(postgres::NAME, Tier::T1, service);
     stack.add(cache::NAME, Tier::T1, cache_service);
+    // The vector database, on the lazy tier: `Stack::ensure_started` starts
+    // it on first use. It declares no footprint, so the RAM gate is not
+    // asked. One left running by an engine that died is stopped now, since
+    // this engine holds the socket. A fault here is not fatal.
+    let vector = vector::register(&mut stack, &vector_layout, profile, paths).await;
+    if let Some(pid) = vector.stopped {
+        log(format!(
+            "vector: stopped one left running by an earlier engine (pid {pid})"
+        ));
+    }
+    if let Err(error) = &vector.service {
+        log(format!(
+            "vector: its folder or key could not be made, so it is unavailable until the next start: {error}"
+        ));
+    }
     let stack = Arc::new(stack);
     problems::watch_services(&reporter, &stack);
 
     let total_memory_bytes = hardware.probe().total_memory_bytes;
     let system = StackSystem::new(Arc::clone(&stack), Some(registry), hardware, profile);
     let apps = Arc::new(broker::Apps::new(
-        registry::GrantStore::open(&paths.registry_db())?,
+        registry::GrantStore::on(store.clone()),
         broker::TokenKey::load_or_create(&paths.token_key())?,
     ));
     // The model gateway: local models in the Capsule, run by the bundled
@@ -214,7 +245,7 @@ async fn run() -> Result<(), AnyError> {
         };
     let commands = agent_commands(config.agent_sandbox, paths);
     let host = agents::start(agents::Parts {
-        store: Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?),
+        store: Arc::new(agents::SqliteSessionStore::on(store.clone())),
         scopes: Arc::new(agents::EngineScopes::new(
             Arc::clone(&apps),
             Arc::new(capsule_core::SystemClock),

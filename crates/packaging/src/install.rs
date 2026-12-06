@@ -25,8 +25,9 @@ pub trait Downloader {
 }
 
 /// Written inside an installed directory: the hash of what was downloaded,
-/// and for a build the digest of its recipe, so a build is repeated only
-/// when its source or its options change.
+/// for a build the digest of its recipe, and the pin of a licence text that
+/// is downloaded on its own, so an install is repeated only when its
+/// source, its options or its licence pin change.
 pub const STAMP: &str = ".sha256";
 
 /// Written inside an installed directory: the program's licence text, for
@@ -34,19 +35,22 @@ pub const STAMP: &str = ".sha256";
 pub const LICENSE: &str = ".license";
 
 /// What an install's stamp says: the download's hash, then the recipe's
-/// digest when it is built.
+/// digest when it is built, then the licence text's pin when that is a
+/// download of its own. A change to any of them makes the install stale.
 fn stamp(
     sidecar: &crate::manifest::Sidecar,
     target: &crate::manifest::Target,
     sha: &str,
 ) -> String {
-    match sidecar.build_for(target) {
-        Some(build) => {
-            let recipe = serde_json::to_string(&build).unwrap_or_default();
-            format!("{sha} recipe:{}", sha256_hex(recipe.as_bytes()))
-        }
-        None => sha.to_string(),
+    let mut stamp = sha.to_string();
+    if let Some(build) = sidecar.build_for(target) {
+        let recipe = serde_json::to_string(&build).unwrap_or_default();
+        stamp.push_str(&format!(" recipe:{}", sha256_hex(recipe.as_bytes())));
     }
+    if let (Some(_), Some(licence)) = (&sidecar.license_url, &sidecar.license_sha256) {
+        stamp.push_str(&format!(" licence:{licence}"));
+    }
+    stamp
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -180,6 +184,33 @@ pub(crate) fn contents(dir: &Path) -> String {
     files.join("\n  ")
 }
 
+/// The licence text of a program whose archive carries none: its own pinned
+/// download, verified like the program. Without it the install gets no
+/// stamp, so it is never taken as current.
+fn fetch_license(
+    sidecar: &crate::manifest::Sidecar,
+    dest: &Path,
+    label: &str,
+    downloader: &dyn Downloader,
+) -> Result<(), InstallError> {
+    let (Some(url), Some(pinned)) = (&sidecar.license_url, &sidecar.license_sha256) else {
+        return Ok(());
+    };
+    if dest.join(LICENSE).is_file() {
+        return Ok(()); // the archive had it after all
+    }
+    let text = downloader.get(url).map_err(InstallError::Download)?;
+    let actual = sha256_hex(&text);
+    if actual != *pinned {
+        return Err(InstallError::ChecksumMismatch {
+            label: format!("{label} licence"),
+            expected: pinned.clone(),
+            actual,
+        });
+    }
+    Ok(std::fs::write(dest.join(LICENSE), text)?)
+}
+
 /// Install one sidecar for one target. `root` is the repo root.
 pub fn install_one(
     root: &Path,
@@ -219,7 +250,7 @@ pub fn install_one(
         // here and installed again below.
         // One installed before the manifest named its licence files has no
         // licence text for the notice: it is installed again too.
-        let licensed = sidecar.license_files.is_none() || dest.join(LICENSE).is_file();
+        let licensed = !sidecar.names_a_licence() || dest.join(LICENSE).is_file();
         if stamped && licensed && verify_minimum(manifest, &dest, triple, &label).is_ok() {
             verify_arch(&dest.join(&program), triple, &label)?;
             return Ok(Outcome::AlreadyCurrent);
@@ -251,6 +282,7 @@ pub fn install_one(
     let placed = crate::place::place(&sidecar, &target, triple, &label, &payload, &work, &dest);
     let _ = std::fs::remove_dir_all(&work);
     placed?;
+    fetch_license(&sidecar, &dest, &label, downloader)?;
     verify_minimum(manifest, &dest, triple, &label)?;
     std::fs::write(
         dest.join(STAMP),
