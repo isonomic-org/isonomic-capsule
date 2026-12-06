@@ -9,15 +9,15 @@
 //! old rows instead of failing on them.
 
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
 
-use harness_core::future::{ready, BoxFuture};
+use harness_core::future::BoxFuture;
 use harness_core::{AppId, Seq, SessionEvent, SessionId, SCHEMA_VERSION};
 use harness_log::{SessionMeta, SessionStore, StoreError};
+use registry::Store;
 use rusqlite::{params, Connection, OptionalExtension};
 
 pub struct SqliteSessionStore {
-    conn: Mutex<Connection>,
+    store: Store,
 }
 
 fn backend(error: impl std::fmt::Display) -> StoreError {
@@ -32,163 +32,205 @@ fn text<T: serde::Serialize>(id: &T) -> Result<String, StoreError> {
     }
 }
 
+/// One event of a batch, made ready on the caller's thread so the writer
+/// thread only checks and inserts.
+struct Line {
+    seq: Seq,
+    /// Whether the event names the session it is appended to.
+    belongs: bool,
+    payload: Result<String, StoreError>,
+}
+
 impl SqliteSessionStore {
     /// The store in the database at `path`.
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        Self::init(Connection::open(path)?)
+        Ok(Self::on(Store::open(path)?))
     }
 
     /// An in-memory store (tests).
     pub fn in_memory() -> rusqlite::Result<Self> {
-        Self::init(Connection::open_in_memory()?)
+        Ok(Self::on(Store::in_memory()?))
     }
 
-    fn init(conn: Connection) -> rusqlite::Result<Self> {
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS session_events (
-                session TEXT NOT NULL,
-                seq INTEGER NOT NULL,
-                schema INTEGER NOT NULL,
-                payload TEXT NOT NULL,
-                PRIMARY KEY (session, seq)
-            ) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS sessions (
-                id TEXT PRIMARY KEY,
-                app TEXT NOT NULL,
-                meta TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS sessions_by_app ON sessions (app);",
-        )?;
-        Ok(Self {
-            conn: Mutex::new(conn),
-        })
+    /// The sessions in `store`.
+    pub fn on(store: Store) -> Self {
+        Self { store }
     }
 
-    fn lock(&self) -> MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|p| p.into_inner())
+    /// Run `work` on the registry's writer thread.
+    async fn on_writer<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
+    ) -> Result<T, StoreError> {
+        let done = self.store.write(move |conn| Ok(work(conn))).await;
+        done.map_err(backend)?
     }
 
-    fn append_now(&self, session: &SessionId, events: &[SessionEvent]) -> Result<(), StoreError> {
+    /// Run `work` on one of the registry's reader threads.
+    async fn on_reader<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Connection) -> Result<T, StoreError> + Send + 'static,
+    ) -> Result<T, StoreError> {
+        let done = self.store.read(move |conn| Ok(work(conn))).await;
+        done.map_err(backend)?
+    }
+
+    async fn append_now(
+        &self,
+        session: &SessionId,
+        events: &[SessionEvent],
+    ) -> Result<(), StoreError> {
         let id = text(session)?;
-        let mut conn = self.lock();
-        let tx = conn.transaction().map_err(backend)?;
-        let last: Option<Seq> = tx
-            .query_row(
-                "SELECT MAX(seq) FROM session_events WHERE session = ?1",
-                params![id],
-                |row| row.get(0),
-            )
-            .map_err(backend)?;
-        let first = last.map_or(1, |seq| seq + 1);
-        for (next, event) in (first..).zip(events) {
-            if event.seq != next || &event.session != session {
-                return Err(StoreError::Conflict {
-                    expected: next,
-                    found: event.seq,
-                });
+        let lines: Vec<Line> = events
+            .iter()
+            .map(|event| Line {
+                seq: event.seq,
+                belongs: &event.session == session,
+                payload: serde_json::to_string(event).map_err(backend),
+            })
+            .collect();
+        self.on_writer(move |conn| {
+            let tx = conn.transaction().map_err(backend)?;
+            let last: Option<Seq> = tx
+                .prepare_cached("SELECT MAX(seq) FROM session_events WHERE session = ?1")
+                .map_err(backend)?
+                .query_row(params![id], |row| row.get(0))
+                .map_err(backend)?;
+            let first = last.map_or(1, |seq| seq + 1);
+            for (next, line) in (first..).zip(lines) {
+                if line.seq != next || !line.belongs {
+                    return Err(StoreError::Conflict {
+                        expected: next,
+                        found: line.seq,
+                    });
+                }
+                tx.prepare_cached(
+                    "INSERT INTO session_events (session, seq, schema, payload)
+                     VALUES (?1, ?2, ?3, ?4)",
+                )
+                .map_err(backend)?
+                .execute(params![id, line.seq, SCHEMA_VERSION, line.payload?])
+                .map_err(backend)?;
             }
-            let payload = serde_json::to_string(event).map_err(backend)?;
-            tx.execute(
-                "INSERT INTO session_events (session, seq, schema, payload)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![id, event.seq, SCHEMA_VERSION, payload],
-            )
-            .map_err(backend)?;
-        }
-        tx.commit().map_err(backend)
+            tx.commit().map_err(backend)
+        })
+        .await
     }
 
-    fn read_now(
+    async fn read_now(
         &self,
         session: &SessionId,
         after: Seq,
         limit: usize,
     ) -> Result<Vec<SessionEvent>, StoreError> {
         let id = text(session)?;
-        let conn = self.lock();
-        let exists = conn
-            .query_row(
-                "SELECT 1 FROM session_events WHERE session = ?1 LIMIT 1",
-                params![id],
-                |_| Ok(()),
-            )
-            .optional()
-            .map_err(backend)?;
-        if exists.is_none() {
-            return Err(StoreError::NotFound);
-        }
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let mut statement = conn
-            .prepare(
-                "SELECT payload FROM session_events WHERE session = ?1 AND seq > ?2
-                 ORDER BY seq LIMIT ?3",
-            )
-            .map_err(backend)?;
-        let rows = statement
-            .query_map(params![id, after, limit], |row| row.get::<_, String>(0))
-            .map_err(backend)?;
-        rows.map(|payload| {
-            let payload = payload.map_err(backend)?;
-            serde_json::from_str(&payload).map_err(backend)
-        })
-        .collect()
-    }
-
-    fn put_meta_now(&self, meta: &SessionMeta) -> Result<(), StoreError> {
-        let row = serde_json::to_string(meta).map_err(backend)?;
-        self.lock()
-            .execute(
-                "INSERT INTO sessions (id, app, meta) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(id) DO UPDATE SET app = excluded.app, meta = excluded.meta",
-                params![text(&meta.id)?, text(&meta.app)?, row],
-            )
-            .map_err(backend)?;
-        Ok(())
-    }
-
-    fn list_meta_now(&self, owner: Option<&AppId>) -> Result<Vec<SessionMeta>, StoreError> {
-        let owner = owner.map(text).transpose()?;
-        let conn = self.lock();
-        let mut statement = conn
-            .prepare("SELECT meta FROM sessions WHERE ?1 IS NULL OR app = ?1 ORDER BY id")
-            .map_err(backend)?;
-        let rows = statement
-            .query_map(params![owner], |row| row.get::<_, String>(0))
-            .map_err(backend)?;
-        rows.map(|meta| serde_json::from_str(&meta.map_err(backend)?).map_err(backend))
+        let payloads = self
+            .on_reader(move |conn| {
+                let mut statement = conn
+                    .prepare_cached(
+                        "SELECT payload FROM session_events WHERE session = ?1 AND seq > ?2
+                         ORDER BY seq LIMIT ?3",
+                    )
+                    .map_err(backend)?;
+                let rows = statement
+                    .query_map(params![id, after, limit], |row| row.get::<_, String>(0))
+                    .map_err(backend)?;
+                let page: Vec<String> = rows.collect::<Result<_, _>>().map_err(backend)?;
+                if !page.is_empty() {
+                    return Ok(page);
+                }
+                // Only an empty page needs to know whether the session is
+                // there at all.
+                conn.prepare_cached("SELECT 1 FROM session_events WHERE session = ?1 LIMIT 1")
+                    .map_err(backend)?
+                    .query_row(params![id], |_| Ok(()))
+                    .optional()
+                    .map_err(backend)?
+                    .map(|()| page)
+                    .ok_or(StoreError::NotFound)
+            })
+            .await?;
+        payloads
+            .iter()
+            .map(|payload| serde_json::from_str(payload).map_err(backend))
             .collect()
     }
 
-    fn purge_now(&self, sessions: &[SessionId]) -> Result<u64, StoreError> {
-        let mut conn = self.lock();
-        let tx = conn.transaction().map_err(backend)?;
-        let mut gone = 0;
-        for session in sessions {
-            let id = text(session)?;
-            gone += tx
-                .execute("DELETE FROM session_events WHERE session = ?1", params![id])
-                .map_err(backend)? as u64;
-            tx.execute("DELETE FROM sessions WHERE id = ?1", params![id])
-                .map_err(backend)?;
-        }
-        tx.commit().map_err(backend)?;
-        Ok(gone)
+    async fn put_meta_now(&self, meta: &SessionMeta) -> Result<(), StoreError> {
+        let row = serde_json::to_string(meta).map_err(backend)?;
+        let (id, app) = (text(&meta.id)?, text(&meta.app)?);
+        self.on_writer(move |conn| {
+            conn.prepare_cached(
+                "INSERT INTO sessions (id, app, meta) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(id) DO UPDATE SET app = excluded.app, meta = excluded.meta",
+            )
+            .map_err(backend)?
+            .execute(params![id, app, row])
+            .map_err(backend)?;
+            Ok(())
+        })
+        .await
+    }
+
+    async fn list_meta_now(&self, owner: Option<&AppId>) -> Result<Vec<SessionMeta>, StoreError> {
+        let owner = owner.map(text).transpose()?;
+        let metas = self
+            .on_reader(move |conn| {
+                // Two statements, so one app's sessions are found by the
+                // index on `app`.
+                let row = |row: &rusqlite::Row<'_>| row.get::<_, String>(0);
+                let rows: Result<Vec<String>, _> = match &owner {
+                    Some(app) => conn
+                        .prepare_cached("SELECT meta FROM sessions WHERE app = ?1 ORDER BY id")
+                        .map_err(backend)?
+                        .query_map(params![app], row)
+                        .map_err(backend)?
+                        .collect(),
+                    None => conn
+                        .prepare_cached("SELECT meta FROM sessions ORDER BY id")
+                        .map_err(backend)?
+                        .query_map([], row)
+                        .map_err(backend)?
+                        .collect(),
+                };
+                rows.map_err(backend)
+            })
+            .await?;
+        metas
+            .iter()
+            .map(|meta| serde_json::from_str(meta).map_err(backend))
+            .collect()
+    }
+
+    async fn purge_now(&self, sessions: &[SessionId]) -> Result<u64, StoreError> {
+        let ids: Vec<String> = sessions.iter().map(text).collect::<Result<_, _>>()?;
+        self.on_writer(move |conn| {
+            let tx = conn.transaction().map_err(backend)?;
+            let mut gone = 0;
+            for id in ids {
+                gone += tx
+                    .execute("DELETE FROM session_events WHERE session = ?1", params![id])
+                    .map_err(backend)? as u64;
+                tx.execute("DELETE FROM sessions WHERE id = ?1", params![id])
+                    .map_err(backend)?;
+            }
+            tx.commit().map_err(backend)?;
+            Ok(gone)
+        })
+        .await
     }
 }
 
-// SQLite calls are short and local; they run on the caller's task, as the
-// registry's do.
+// SQLite runs on the registry store's own threads; these futures only wait
+// for its answer.
 impl SessionStore for SqliteSessionStore {
     fn append<'a>(
         &'a self,
         session: &'a SessionId,
         events: &'a [SessionEvent],
     ) -> BoxFuture<'a, Result<(), StoreError>> {
-        ready(self.append_now(session, events))
+        Box::pin(self.append_now(session, events))
     }
 
     fn read<'a>(
@@ -197,22 +239,22 @@ impl SessionStore for SqliteSessionStore {
         after: Seq,
         limit: usize,
     ) -> BoxFuture<'a, Result<Vec<SessionEvent>, StoreError>> {
-        ready(self.read_now(session, after, limit))
+        Box::pin(self.read_now(session, after, limit))
     }
 
     fn put_meta<'a>(&'a self, meta: &'a SessionMeta) -> BoxFuture<'a, Result<(), StoreError>> {
-        ready(self.put_meta_now(meta))
+        Box::pin(self.put_meta_now(meta))
     }
 
     fn list_meta<'a>(
         &'a self,
         owner: Option<&'a AppId>,
     ) -> BoxFuture<'a, Result<Vec<SessionMeta>, StoreError>> {
-        ready(self.list_meta_now(owner))
+        Box::pin(self.list_meta_now(owner))
     }
 
     fn purge<'a>(&'a self, sessions: &'a [SessionId]) -> BoxFuture<'a, Result<u64, StoreError>> {
-        ready(self.purge_now(sessions))
+        Box::pin(self.purge_now(sessions))
     }
 }
 

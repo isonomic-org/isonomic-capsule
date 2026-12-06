@@ -2,6 +2,11 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-06 · The connections file survives a power cut
+
+- **`connections.json`** is written to a part file of its own name, synced, renamed into place, and the folder is synced (`capsule_core::durable::write`). Before, it was renamed without a sync, so a power cut could leave an empty file and the engine without connections.
+- **Tests:** `store::tests` (replaced whole, nothing left beside it, a failed save keeps the old list) and `capsule_core::durable::tests`.
+
 ## 2026-11-27 · Connection tools only when something is connected
 
 - **`Service::offered`** is true only while a connection is ready, so a new chat session with nothing connected is not offered `connections`, `connection_read` or `connection_act`, and the preset's tools section is left out of its prompt. Before this, the small local model answered plain requests with "I don't have access to a ... connected to your device". A session keeps the tools it started with.

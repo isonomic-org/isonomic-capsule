@@ -7,8 +7,8 @@
 //! the approvals.
 //!
 //! The set-aside copy is never opened. The work is done on a throwaway
-//! duplicate of it (with its `-wal`, so the latest writes are read too),
-//! which is removed at the end.
+//! duplicate of it (with its `-wal` or `-journal`, so the latest writes
+//! are read and a commit cut short is undone), which is removed at the end.
 //!
 //! A damaged page in SQLite costs only the rows on it, if each row is
 //! looked up by its key rather than read in one scan, so:
@@ -22,8 +22,8 @@
 //! - **Indexes** are made anew after the rows are in, so a damaged index
 //!   costs nothing.
 //!
-//! `services` is not copied: it is the engine's own observations, and is
-//! rebuilt at start.
+//! The rows of `services` are not copied: they are the engine's own
+//! observations, and are written again at start.
 
 use std::path::Path;
 
@@ -38,7 +38,7 @@ pub const GIVE_UP: i64 = 10_000;
 
 /// Tables copied, most important first. Others are copied after them.
 const FIRST: &[&str] = &["sessions", "blobs", "grants", "tokens", "id_resources"];
-/// Tables never copied.
+/// Tables made but never filled.
 const SKIP: &[&str] = &["services"];
 
 /// What a salvage got back.
@@ -67,7 +67,7 @@ pub struct Salvage {
 pub fn salvage(damaged: &Path, into: &Path, work: &Path) -> std::io::Result<Salvage> {
     std::fs::create_dir_all(work)?;
     let copy = work.join("registry.db");
-    for suffix in ["", "-wal", "-shm"] {
+    for suffix in crate::check::BESIDE {
         let from = format!("{}{suffix}", damaged.display());
         if Path::new(&from).exists() {
             std::fs::copy(&from, format!("{}{suffix}", copy.display()))?;
@@ -93,12 +93,11 @@ fn salvage_from(copy: &Path, into: &Path) -> rusqlite::Result<Salvage> {
         schema.iter().filter(|(kind, ..)| kind == "table").collect();
     tables.sort_by_key(|(_, name, _)| FIRST.iter().position(|f| f == name).unwrap_or(FIRST.len()));
     for (_, name, sql) in &tables {
-        if SKIP.contains(&name.as_str()) {
-            continue;
-        }
+        // Every table is made as the old registry had it, so the new one
+        // is whole at the old one's schema step, copied below.
         tx.execute_batch(sql)?;
-        if name == "session_events" {
-            continue; // after the chats, by their ids
+        if SKIP.contains(&name.as_str()) || name == "session_events" {
+            continue; // not copied, or copied after the chats, by their ids
         }
         let (copied, lost) = copy_by_rowid(&source, &tx, name, &mut found.uncounted)?;
         match name.as_str() {
@@ -115,6 +114,11 @@ fn salvage_from(copy: &Path, into: &Path) -> rusqlite::Result<Salvage> {
         if kind == "index" {
             let _ = tx.execute_batch(sql);
         }
+    }
+    // The new registry is at the schema step the old one was, so the store
+    // runs only the steps it had not seen.
+    if let Ok(version) = source.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0)) {
+        tx.pragma_update(None, "user_version", version)?;
     }
     tx.commit()?;
     Ok(found)

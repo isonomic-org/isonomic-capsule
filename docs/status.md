@@ -24,6 +24,16 @@ From the engine's architecture review (`docs/architecture.md`, on its own pull r
 - **Identity: a call no grant covers is remembered.** Once an app's grants have been issued and a call is still not covered, the same call is refused from memory until an approval, the catch-up of earlier approvals or a change of the person's ID; it no longer re-issues grants and rewrites resources on a blocking thread each time.
 - **Tests:** all hermetic. The pooled database client runs against a fake server that speaks the real wire protocol (`crates/appdb/tests/support`). Not run here: the real-database tests (`--ignored`, need the server binaries).
 
+## 2026-12-06 · One storage layer for the registry; SQLite off the runtime
+
+Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-registry.md).
+
+- **`registry::Store` is the one way into `registry.db`.** It owns every table's definition, the schema version (`PRAGMA user_version`) and the settings: write-ahead logging, `synchronous=FULL`, foreign keys on, a five second busy timeout on every connection. The service table had no busy timeout before.
+- **SQLite runs on the store's own threads:** one writer, two readers. Sessions, approvals, service state, stored files' rows and the ID's resources all go through it. Session calls await the answer; calls that cannot await hand their worker's other tasks on before they wait.
+- **The start-up check finishes what a crash interrupted** before it judges the file: a commit cut short is rolled back, and commits in the write-ahead log are read. It used to read the main file alone, which could set a recoverable registry aside.
+- **`connections.json` survives a power cut:** part file, sync, rename, folder sync (`capsule_core::durable`). It was renamed without a sync and could come back empty.
+- **Not a format change.** A Capsule from 0.9.0 is adopted as it is, and still opens in 0.9.0 afterwards.
+
 ## 2026-12-04 · Robustness pass
 
 - **The token key is linked into place whole.** It was written in place, so a crash mid-write left a short `secrets/token.key` that stopped every later start. Each create writes its own part file, so two at once agree on the one key on disk. The Capsule marker is now synced before its rename.

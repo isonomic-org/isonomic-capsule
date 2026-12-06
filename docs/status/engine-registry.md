@@ -2,6 +2,37 @@
 
 Newest first.
 
+## 2026-12-06 · One storage layer: `registry::Store`
+
+**Built**
+
+- **One open.** `Store::open(path)` makes the file if needed, sets the connection up, and runs the schema steps. Opening the same file again in one process returns the same store, so the five crates that keep tables here share one writer. `ServiceRegistry::on`, `GrantStore::on` and `SqliteSessionStore::on` take a store; their `open(path)` still works.
+- **Settings, on every open:**
+  - `journal_mode=WAL`: a read never waits for the writer. If another process holds the file in the older mode past the busy timeout, this run stays in that mode and the engine logs it.
+  - `synchronous=FULL`: a commit is on disk before its call returns. The review suggested `NORMAL`, which can lose the last commits in a power cut; that needs a decision and a timing on the Intel Mac first.
+  - `foreign_keys=ON`: a token must belong to a recorded approval.
+  - `busy_timeout` of 5 s on the writer and on each reader.
+- **Schema steps** (`store/schema.rs`): an ordered, append-only list; `user_version` counts the steps applied, in one transaction that takes the write lock first. Step 1 is every table of format 1, made only where missing, so a registry from before the store is adopted with its rows. Each step names its Capsule format. A registry at a later step than this build knows is refused and left as it is.
+- **Threads.** One `registry-writer` with the only connection that writes; two `registry-reader` threads with read-only connections. A store in memory (tests) has the writer only.
+  - `write` and `read` await the answer. On a single-thread runtime (tests, some with a paused clock) they answer in place, so no clock moves while they wait.
+  - `write_blocking` and `read_blocking` are for callers that cannot await: the supervisor's state writes, token lookups, the ID's resources, stored files' rows. On the engine's runtime they first hand the worker's other tasks to another thread.
+  - A call that panics is an error to its caller; the thread and its connection carry on. This also removes the approvals lock that one panic could poison for every later token check.
+  - A write is finished even if its caller stops waiting.
+- **Fewer commits.** Each service record is one statement (it was two commits). A session read asks whether the session exists only when its page is empty. Listing sessions uses the index on `app` when an app is named. Statements are prepared once per connection.
+- **The check and the salvage follow the journal.** The check opens the file read-write, as the engine does, so SQLite recovers first; it does not fold the write-ahead log away when it closes. A set-aside registry takes its `-journal` with it, and the salvage's working copy has it too. The new registry is made with every table the old one had and at the old one's schema step.
+
+**Verified**
+
+- `registry::store::tests`: the settings on both kinds of connection, the schema version, adoption of an older registry, refusal of a later one, one store per file, read after write, a panicking call, a nested call, eight threads writing at once, which thread SQLite runs on under a runtime.
+- `registry::check::tests`: a crash copy taken mid-transaction in the older journal mode fails the old check when read alone, and now passes with its rows back to the last commit; a crash copy in WAL mode passes with its log untouched.
+- The format 1 fixture (`agents/tests/older_capsule.rs`) and the salvage tests pass unchanged.
+
+**Open**
+
+- `synchronous=NORMAL`, after a timing on the Intel Mac.
+- Outside readers of `registry.db`: none are supported. A reader must go through the engine, or open the file read-write as SQLite's write-ahead log needs.
+- Stored files still take one lock per call across all apps (review rank 12).
+
 ## 2026-11-16 · Registry: a damaged registry gives back what it still can
 
 - **Before the engine starts on a new registry,** what can still be read from the set-aside copy is copied into it (`registry::salvage`). Order:
