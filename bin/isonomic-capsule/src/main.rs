@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use broker::StackSystem;
 use capsule_core::config::ENV_PROFILE;
-use capsule_core::{EngineConfig, HardwareSource, Profile, ProfileRamGate, SystemHardware, Tier};
+use capsule_core::{
+    EngineConfig, HardwareSource, Profile, ProfileRamGate, RamLedger, SystemHardware, Tier,
+};
 use packaging::Bundle;
 use registry::ServiceRegistry;
 use supervisor::cache::{self, CacheLayout};
@@ -145,7 +147,10 @@ async fn run() -> Result<(), AnyError> {
     // The RAM gate sees the chosen profile, override included, and reads free
     // memory at each gated start.
     let gate = Arc::new(ProfileRamGate::new(profile, Arc::clone(&hardware)));
-    let mut stack = Stack::new(Some(Arc::clone(&registry))).with_gate(gate.clone());
+    // One ledger for the process: memory promised to a model that is still
+    // starting counts against every other gated start, services included.
+    let ledger = Arc::new(RamLedger::new(gate.clone()));
+    let mut stack = Stack::new(Some(Arc::clone(&registry))).with_gate(ledger.clone());
     stack.add(postgres::NAME, Tier::T1, service);
     stack.add(cache::NAME, Tier::T1, cache_service);
     let stack = Arc::new(stack);
@@ -178,6 +183,7 @@ async fn run() -> Result<(), AnyError> {
             gate.clone(),
             slow,
         )
+        .with_ledger(ledger)
         .with_machine(gateway::Machine {
             profile: profile.to_string(),
             total_memory_bytes,
