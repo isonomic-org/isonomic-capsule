@@ -158,23 +158,27 @@ async fn run() -> Result<(), AnyError> {
     let mut cache_service = cache::service(&cache_layout, profile, ChildEnv::minimal());
     cache_service.logs_dir = Some(paths.logs_dir());
     cache_service.pid_file = Some(paths.run_dir().join("cache.pid"));
-    // The vector database: its directory and key are made now, the program
-    // runs only once something asks for it.
-    let vector_key = vector::prepare(&vector_layout).await?;
-    let mut vector_service =
-        vector::service(&vector_layout, profile, &vector_key, ChildEnv::minimal());
-    vector_service.logs_dir = Some(paths.logs_dir());
-    vector_service.pid_file = Some(paths.run_dir().join("vector.pid"));
-
     // The RAM gate sees the chosen profile, override included, and reads free
     // memory at each gated start.
     let gate = Arc::new(ProfileRamGate::new(profile, Arc::clone(&hardware)));
     let mut stack = Stack::new(Some(Arc::clone(&registry))).with_gate(gate.clone());
     stack.add(postgres::NAME, Tier::T1, service);
     stack.add(cache::NAME, Tier::T1, cache_service);
-    // Lazy: `Stack::ensure_started` starts it on first use. It declares no
-    // footprint, so the RAM gate is not asked.
-    stack.add(vector::NAME, Tier::T2, vector_service);
+    // The vector database, on the lazy tier: `Stack::ensure_started` starts
+    // it on first use. It declares no footprint, so the RAM gate is not
+    // asked. One left running by an engine that died is stopped now, since
+    // this engine holds the socket. A fault here is not fatal.
+    let vector = vector::register(&mut stack, &vector_layout, profile, paths).await;
+    if let Some(pid) = vector.stopped {
+        log(format!(
+            "vector: stopped one left running by an earlier engine (pid {pid})"
+        ));
+    }
+    if let Err(error) = &vector.service {
+        log(format!(
+            "vector: its folder or key could not be made, so it is unavailable until the next start: {error}"
+        ));
+    }
     let stack = Arc::new(stack);
     problems::watch_services(&reporter, &stack);
 

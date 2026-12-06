@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! A program whose archive carries no licence text: the text is its own
-//! pinned download. Also the repository's own manifest, which bundles the
-//! vector database this way. Archives are built in memory; no network.
+//! pinned download. Archives are built in memory; no network. The
+//! repository's own manifest is checked where the engine names its
+//! programs (`bin/isonomic-capsule/tests/vector_bundled.rs`).
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use serde_json::json;
 
@@ -147,25 +147,34 @@ fn a_licence_download_must_be_https_and_pinned() {
     assert!(alone.unwrap_err().contains("go together"));
 }
 
-/// The repository's manifest: the vector database is bundled (pinned for
-/// both Macs and Linux, not deferred) and its licence text is pinned too.
 #[test]
-fn the_vector_database_is_bundled_for_both_macs_and_linux() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sidecars.json");
-    let manifest = Manifest::read(&path).unwrap();
-    manifest.validate(true).unwrap();
-    let vector = manifest
-        .sidecars
-        .iter()
-        .find(|s| s.name == "qdrant")
-        .expect("the vector database's entry");
-    assert_eq!(vector.version, "1.20.1");
-    assert!(!vector.is_deferred() && !vector.is_draft());
-    assert!(vector.names_a_licence());
-    for triple in [ARM, X86, LINUX] {
-        let target = vector.target(triple).expect(triple);
-        assert_eq!(target.sha256.len(), 64, "{triple} is pinned");
-        assert!(target.url.contains("/v1.20.1/"), "{}", target.url);
-        assert_eq!(vector.program(&target), "qdrant");
-    }
+fn a_changed_licence_pin_installs_again_with_the_new_text() {
+    let root = tempfile::tempdir().unwrap();
+    let program = sha256_hex(&archive());
+    let mut old = manifest(&program, &sha256_hex(LICENCE));
+    install_one(root.path(), &mut old, 0, LINUX, false, &site(LICENCE)).unwrap();
+    let dest = destination(root.path(), &old, "vector", LINUX);
+
+    // The same program pin, a new licence pin: not current any more.
+    const NEWER: &[u8] = b"Licensed to you, on newer terms.";
+    let mut new = manifest(&program, &sha256_hex(NEWER));
+    let stale = install_one(root.path(), &mut new, 0, LINUX, false, &site(LICENCE)).unwrap_err();
+    assert!(
+        matches!(&stale, InstallError::ChecksumMismatch { label, .. } if label.contains("licence")),
+        "the old text is not accepted for the new pin: {stale}"
+    );
+    assert!(!dest.join(STAMP).exists(), "no stamp, so never current");
+    let outcome = install_one(root.path(), &mut new, 0, LINUX, false, &site(NEWER));
+    assert_eq!(outcome.unwrap(), Outcome::Installed);
+    assert_eq!(std::fs::read(dest.join(LICENSE)).unwrap(), NEWER);
+    let (notice, _) = crate::notices::notice(root.path(), &new);
+    assert!(notice.contains("on newer terms"), "{notice}");
+
+    // Current under the new pin, and stale again under the old one.
+    let nothing = Site(BTreeMap::new());
+    let again = install_one(root.path(), &mut new, 0, LINUX, false, &nothing);
+    assert_eq!(again.unwrap(), Outcome::AlreadyCurrent);
+    let back = install_one(root.path(), &mut old, 0, LINUX, false, &site(LICENCE));
+    assert_eq!(back.unwrap(), Outcome::Installed);
+    assert_eq!(std::fs::read(dest.join(LICENSE)).unwrap(), LICENCE);
 }

@@ -13,18 +13,21 @@
 //! - Readiness: HTTP `GET /readyz`. Stop: the termination signal.
 //!
 //! Bundled (pinned for both Macs and Linux) and registered by the engine on
-//! the lazy tier: `Stack::ensure_started` starts it on first use (Omar,
-//! 6 Dec; it had been held back for its first user until then). The
-//! service through a real start, restart and stop: `tests/vector_service.rs`.
+//! the lazy tier with `register`: `Stack::ensure_started` starts it on first
+//! use (Omar, 6 Dec; it had been held back for its first user until then).
+//! The service through a real start, restart and stop:
+//! `tests/vector_service.rs`.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
-use capsule_core::Profile;
+use capsule_core::{CapsulePaths, Profile, Tier};
 
 use crate::env::ChildEnv;
 use crate::probe::Readiness;
-use crate::service::{ServiceConfig, StopSignal};
+use crate::service::{ServiceConfig, ServiceSupervisor, StopSignal};
+use crate::stack::Stack;
 
 pub const NAME: &str = "vector";
 pub const SIDECAR: &str = "qdrant";
@@ -71,8 +74,13 @@ pub fn config_template(profile: Profile, key: &str) -> String {
 
 /// The supervised-service definition.
 pub fn service(layout: &VectorLayout, profile: Profile, key: &str, env: ChildEnv) -> ServiceConfig {
-    let mut config = ServiceConfig::new(NAME, layout.program.clone())
-        .with_config_file(layout.config_path(), config_template(profile, key));
+    definition(layout, env).with_config_file(layout.config_path(), config_template(profile, key))
+}
+
+/// The definition without its config file, which needs the key: enough to
+/// find and stop the program, not to start it.
+fn definition(layout: &VectorLayout, env: ChildEnv) -> ServiceConfig {
+    let mut config = ServiceConfig::new(NAME, layout.program.clone());
     config.args = vec![
         "--config-path".to_string(),
         layout.config_path().display().to_string(),
@@ -85,6 +93,58 @@ pub fn service(layout: &VectorLayout, profile: Profile, key: &str, env: ChildEnv
     config.start_timeout = START_TIMEOUT;
     config.stop_signal = StopSignal::Term;
     config
+}
+
+/// What `register` did.
+pub struct Registered {
+    /// A program an earlier engine left running, stopped now: its pid.
+    pub stopped: Option<u32>,
+    /// The service on the lazy tier, or why its directory or key could not
+    /// be made. Then nothing is registered and every use is refused
+    /// (`LazyError::Unknown`) until the next engine start.
+    pub service: std::io::Result<Arc<ServiceSupervisor>>,
+}
+
+/// Register the vector database on the lazy tier, as the engine does at its
+/// start. Call it only once the engine holds its socket, so that a second
+/// engine never stops the first one's program.
+///
+/// - A program an earlier engine left running is stopped now. On this tier
+///   the next start may be long after, or never.
+/// - The directory and the key are made. A failure is returned, not fatal:
+///   the engine and its other services carry on.
+/// - The service logs to `logs/vector.log` and notes its pid in
+///   `vector.pid`. Nothing is started.
+pub async fn register(
+    stack: &mut Stack,
+    layout: &VectorLayout,
+    profile: Profile,
+    paths: &CapsulePaths,
+) -> Registered {
+    register_with(stack, layout, profile, paths, |_| {}).await
+}
+
+/// `register`, with a last word on the definition. For tests, which change
+/// its pacing and nothing else.
+pub async fn register_with(
+    stack: &mut Stack,
+    layout: &VectorLayout,
+    profile: Profile,
+    paths: &CapsulePaths,
+    adjust: impl FnOnce(&mut ServiceConfig),
+) -> Registered {
+    let placed = |mut config: ServiceConfig| {
+        config.logs_dir = Some(paths.logs_dir());
+        config.pid_file = Some(paths.run_dir().join(format!("{NAME}.pid")));
+        config
+    };
+    let stopped = crate::orphan::reap(&placed(definition(layout, ChildEnv::minimal()))).await;
+    let service = prepare(layout).await.map(|key| {
+        let mut config = placed(service(layout, profile, &key, ChildEnv::minimal()));
+        adjust(&mut config);
+        stack.add(NAME, Tier::T2, config)
+    });
+    Registered { stopped, service }
 }
 
 /// The data directory and the key: generated on first use, kept for later

@@ -25,8 +25,9 @@ pub trait Downloader {
 }
 
 /// Written inside an installed directory: the hash of what was downloaded,
-/// and for a build the digest of its recipe, so a build is repeated only
-/// when its source or its options change.
+/// for a build the digest of its recipe, and the pin of a licence text that
+/// is downloaded on its own, so an install is repeated only when its
+/// source, its options or its licence pin change.
 pub const STAMP: &str = ".sha256";
 
 /// Written inside an installed directory: the program's licence text, for
@@ -34,19 +35,22 @@ pub const STAMP: &str = ".sha256";
 pub const LICENSE: &str = ".license";
 
 /// What an install's stamp says: the download's hash, then the recipe's
-/// digest when it is built.
+/// digest when it is built, then the licence text's pin when that is a
+/// download of its own. A change to any of them makes the install stale.
 fn stamp(
     sidecar: &crate::manifest::Sidecar,
     target: &crate::manifest::Target,
     sha: &str,
 ) -> String {
-    match sidecar.build_for(target) {
-        Some(build) => {
-            let recipe = serde_json::to_string(&build).unwrap_or_default();
-            format!("{sha} recipe:{}", sha256_hex(recipe.as_bytes()))
-        }
-        None => sha.to_string(),
+    let mut stamp = sha.to_string();
+    if let Some(build) = sidecar.build_for(target) {
+        let recipe = serde_json::to_string(&build).unwrap_or_default();
+        stamp.push_str(&format!(" recipe:{}", sha256_hex(recipe.as_bytes())));
     }
+    if let (Some(_), Some(licence)) = (&sidecar.license_url, &sidecar.license_sha256) {
+        stamp.push_str(&format!(" licence:{licence}"));
+    }
+    stamp
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

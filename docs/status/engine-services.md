@@ -8,21 +8,30 @@ Omar's decision of 6 Dec, replacing the deferral of 15 Nov recorded below ("ship
 
 **Built**
 
-- The engine registers `vector` as a tier-2 service (`bin/isonomic-capsule`), from the definition of 15 Nov unchanged (`supervisor::vector`): loopback on a port the engine picks, the key, the second listener and telemetry off, payloads on disk on Low, readiness `GET /readyz`, stop on the termination signal.
-- At engine start: `services/vector/` is made user-only and the key is read, or made once, into `services/vector/api.key` (0600). The program is not started.
+- The engine registers `vector` as a tier-2 service with one call (`supervisor::vector::register`, from `bin/isonomic-capsule`), from the definition of 15 Nov unchanged (`supervisor::vector`): loopback on a port the engine picks, the key, the second listener and telemetry off, payloads on disk on Low, readiness `GET /readyz`, stop on the termination signal.
+- At engine start, once the engine holds its socket:
+  - a vector database left running by an engine that died (its pid is in `vector.pid`, and it is the bundled program) is sent the termination signal and given the usual grace. This is not left to its first use, which on the lazy tier may never come. The engine logs the pid;
+  - `services/vector/` is made user-only and the key is read, or made once, into `services/vector/api.key` (0600);
+  - `logs/vector.log` is opened. The program is not started.
+- If the directory or the key cannot be made, the engine logs why and starts without the vector database: nothing is registered, so each use is refused (`no service named vector`) until the next engine start. The engine and the other services carry on.
 - On first use (`Stack::ensure_started("vector")`): the config is written, the program starts, and the caller waits for `/readyz`. It declares no memory footprint, so the RAM gate is not asked. A crash restarts it on the usual backoff, at the same address with the same key; Quit stops it before the cache and the database.
 - Until first use it is idle, not down: `system.status` leaves it out.
-- The program is found like the cache's: `sidecars/qdrant-<triple>/qdrant`, or fused at `sidecars/qdrant/qdrant` in the app. The engine logs where it resolved, and whether it is there, at start. A missing program fails the first use only; the engine and the other services carry on.
+- The program is found like the cache's: in its folder for this architecture under `sidecars/`, or fused for both Macs in the app (`Bundle::binary` with `vector::SIDECAR` and `vector::PROGRAM`). The engine logs where it resolved, and whether it is there, at start. A missing program fails each use until it is there; the engine and the other services carry on.
 - Problem reports name its pinned version.
 
 **Verified**
 
-- Hermetically (`crates/supervisor/tests/vector_service.rs`), registered as the engine does it, against a stand-in that takes the real program's arguments, reads the config the engine wrote and speaks its HTTP interface. The stand-in refuses a config that is not loopback-only with the second listener and telemetry off.
+- Hermetically (`crates/supervisor/tests/vector_service.rs`), registered by the engine's own call, with only the pacing changed, against a stand-in that takes the real program's arguments, reads the config the engine wrote and speaks its HTTP interface. The stand-in refuses a config that is not loopback-only with the second listener and telemetry off.
   - Start: nothing runs after the engine's own start; the first use starts it; a second use starts nothing new.
   - Readiness: `/readyz` answers 200 with no key, the port is the one recorded in the registry.
   - Key: no key, an empty key and a key one character off are each refused with 401, for a read and for a write; the kept key reads and writes. The key is not in the service's log.
   - Restart: force-killed, it is back at the same address with the same key and what was stored, and the restart is counted. Stopped and used again, and under a second engine on the same Capsule, likewise.
   - Stop: on the termination signal it ends by itself, nothing is left listening, and its pid file is gone.
+  - Fault: with a file where its directory belongs, nothing is registered, the stack starts and a use is refused.
+- The engine binary itself (`bin/isonomic-capsule/tests/vector_engine.rs`), on a bundle of stand-ins:
+  - a program of the bundled one's name, running with its pid in `vector.pid`, is stopped by the engine's start with nothing asking for the vector database; the engine logs it, removes the pid file and serves on. The key is made, the log is opened and empty, and no config is written;
+  - with a file where `services/vector` belongs, the engine logs the fault and serves on.
+- The repository's manifest bundles the program the engine looks for, for the three targets (`bin/isonomic-capsule/tests/vector_bundled.rs`).
 - The real program, 15 Nov (entry below): the same config gave 401 without the key, 200 with it, `/readyz` 200 and a clean stop.
 
 **Open**

@@ -7,7 +7,7 @@ The app redistributes four programs: the database and the cache as builds we mak
 | The database (`postgres`, built from source) | PostgreSQL License | The copyright notice and the licence's paragraphs appear in all copies. |
 | The cache (`valkey`, built from source) | BSD 3-Clause | A binary copy reproduces the copyright notice, the list of conditions and the disclaimer in its documentation or other materials. The contributors' names may not be used to endorse or promote the app without written permission. |
 | The model server (`llama-server`, the project's release) | MIT | The copyright notice and the permission notice are included in all copies or substantial portions. |
-| The vector database (`qdrant`, the project's release) | Apache-2.0 | Every copy comes with a copy of the licence. Copyright and attribution notices are kept, and a `NOTICE` file, where the work has one, travels with it; this release has none. We change nothing, so there are no changes to mark. |
+| The vector database (the project's release) | Apache-2.0 | Every copy comes with a copy of the licence. Copyright and attribution notices are kept, and a `NOTICE` file, where the work has one, travels with it; this release has none. We change nothing, so there are no changes to mark. |
 
 How it is kept:
 

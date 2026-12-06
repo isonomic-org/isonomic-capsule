@@ -1,8 +1,9 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The vector database as the engine registers it: on the lazy tier, from
-//! `vector::prepare` and `vector::service`, with its log and pid file.
+//! The vector database as the engine registers it (`vector::register`): on
+//! the lazy tier, with its log and pid file. The engine binary's own start
+//! is in `bin/isonomic-capsule/tests/vector_engine.rs`.
 //!
 //! Hermetic. The bundled program is a stand-in: a script that takes the
 //! real program's arguments (`--config-path <file>`) and runs this test
@@ -25,7 +26,7 @@ use std::time::Duration;
 use capsule_core::{CapsulePaths, Profile, ServiceState, Tier};
 use registry::ServiceRegistry;
 use supervisor::vector::{self, VectorLayout};
-use supervisor::{ChildEnv, Endpoint, LazyError, Readiness, ServiceSupervisor, Stack};
+use supervisor::{Endpoint, LazyError, Readiness, ServiceSupervisor, Stack};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// The config file's path, for the stand-in only.
@@ -64,8 +65,9 @@ impl Engine {
     }
 }
 
-/// Register the vector database the way the engine binary does. Only the
-/// pacing differs: no wait before a restart, and quick probes.
+/// Register the vector database with the engine binary's own call
+/// (`vector::register`). Only the pacing differs: no wait before a restart,
+/// and quick probes.
 async fn engine(root: &Path) -> Engine {
     let paths = CapsulePaths::new(root.join("capsule"));
     paths.create_dirs().unwrap();
@@ -73,16 +75,20 @@ async fn engine(root: &Path) -> Engine {
         program: stand_in(root),
         data_dir: paths.service_dir(vector::NAME),
     };
-    let key = vector::prepare(&layout).await.unwrap();
-    let mut service = vector::service(&layout, Profile::Low, &key, ChildEnv::minimal());
-    service.logs_dir = Some(paths.logs_dir());
-    service.pid_file = Some(paths.run_dir().join("vector.pid"));
-    service.backoff = |_| Duration::ZERO;
-    service.probe_interval = Duration::from_millis(25);
-    service.steady_probe_interval = Duration::from_secs(3600);
     let registry = Arc::new(ServiceRegistry::in_memory().unwrap());
     let mut stack = Stack::new(Some(Arc::clone(&registry)));
-    stack.add(vector::NAME, Tier::T2, service);
+    let pace = |service: &mut supervisor::ServiceConfig| {
+        service.backoff = |_| Duration::ZERO;
+        service.probe_interval = Duration::from_millis(25);
+        service.steady_probe_interval = Duration::from_secs(3600);
+    };
+    let made = vector::register_with(&mut stack, &layout, Profile::Low, &paths, pace).await;
+    assert_eq!(made.stopped, None, "nothing was left running");
+    made.service.expect("registered");
+    let key = std::fs::read_to_string(layout.key_path())
+        .unwrap()
+        .trim()
+        .to_string();
     Engine {
         stack,
         registry,
@@ -330,6 +336,29 @@ async fn without_its_program_the_first_use_fails_and_the_engine_carries_on() {
         "{outcome:?}"
     );
     assert_eq!(engine.vector().pid().await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_or_key_that_cannot_be_made_registers_nothing_and_is_not_fatal() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = CapsulePaths::new(dir.path().join("capsule"));
+    paths.create_dirs().unwrap();
+    let layout = VectorLayout {
+        program: stand_in(dir.path()),
+        data_dir: paths.service_dir(vector::NAME),
+    };
+    // A file where its folder belongs.
+    std::fs::create_dir_all(layout.data_dir.parent().unwrap()).unwrap();
+    std::fs::write(&layout.data_dir, "in the way").unwrap();
+    let mut stack = Stack::new(None);
+    let made = vector::register(&mut stack, &layout, Profile::Low, &paths).await;
+    assert!(made.service.is_err());
+    assert!(stack.get(vector::NAME).is_none());
+    // The engine's start goes on; a use is refused, plainly.
+    stack.start_tier_0_1().await.unwrap();
+    let outcome = stack.ensure_started(vector::NAME).await;
+    assert_eq!(outcome, Err(LazyError::Unknown(vector::NAME.to_string())));
+    stack.shutdown().await;
 }
 
 /// The stand-in program. Does nothing unless run by the script above.
