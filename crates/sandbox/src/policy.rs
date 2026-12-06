@@ -60,10 +60,11 @@ pub struct Limits {
     pub file_bytes: Option<u64>,
     /// Open file descriptors.
     pub open_files: Option<u64>,
-    /// Processes and threads at once. The kernel counts them per user:
-    /// inside a Linux user namespace that is the command's own, so the
-    /// number is exact; elsewhere everything the person runs counts, so it
-    /// caps the total and must sit above what they already run.
+    /// Processes and threads at once. The kernel counts them per user.
+    /// With Linux namespaces the command has a user namespace of its own
+    /// and the limit is set inside it, so it counts the command's own and
+    /// the number is exact. Elsewhere everything the person runs counts,
+    /// so it caps the total and must sit above what they already run.
     pub processes: Option<u64>,
 }
 

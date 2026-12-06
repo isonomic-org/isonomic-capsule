@@ -7,14 +7,21 @@
 //! - A call from another ABI (32-bit, or x32 on x86-64) kills the process,
 //!   so no second table of call numbers slips past.
 //! - Calls a command never needs, that would undo the sandbox or reach
-//!   around it, fail with `EPERM`: tracing other processes, namespaces,
-//!   mounts, modules, keyrings, BPF, performance counters and io_uring
-//!   (whose requests seccomp never sees). `setsid` and `setpgid` fail too:
-//!   a command that left its process group would outlive the kill that
-//!   ends the group. `clone` with any namespace flag
-//!   fails too, as `unshare` would. `clone3` passes its flags in memory
-//!   the filter cannot read, so it fails with `ENOSYS` and the C library
-//!   falls back to `clone`.
+//!   around it, fail with `EPERM` ([`DENIED`]): tracing other processes,
+//!   namespaces, mounts, modules, keyrings, BPF, performance counters and
+//!   io_uring (whose requests seccomp never sees). `setsid` and `setpgid`
+//!   fail too: a command that left its process group would outlive the
+//!   kill that ends the group. So do System V shared memory, semaphores
+//!   and message queues, and POSIX message queues: the kernel keeps them
+//!   per user, not per path, so without an IPC namespace a command could
+//!   read and overwrite the person's.
+//! - Calls that can act on another process of the same user by its id
+//!   work on the caller alone ([`OWN_ONLY`]): resource limits, priority
+//!   and scheduling. Lowering another process's CPU limit kills it as a
+//!   signal would.
+//! - `clone` with any namespace flag fails too, as `unshare` would.
+//!   `clone3` passes its flags in memory the filter cannot read, so it
+//!   fails with `ENOSYS` and the C library falls back to `clone`.
 //! - With the network off, `socket` fails with `EACCES` for every family,
 //!   Unix sockets too: Landlock does not decide who may connect to a Unix
 //!   socket by its path, and the engine's own sockets have paths.
@@ -38,6 +45,12 @@ const OFFSET_NR: u32 = 0;
 const OFFSET_ARCH: u32 = 4;
 /// The low 32 bits of the first argument (little-endian on both arches).
 const OFFSET_ARG0: u32 = 16;
+
+/// The low 32 bits of argument `index`. Process ids and the small integers
+/// checked here are 32 bits wide: the kernel reads no more of them.
+const fn arg(index: u32) -> u32 {
+    OFFSET_ARG0 + 8 * index
+}
 
 /// Every namespace flag `clone` takes. `CLONE_NEWTIME` shares its bit with
 /// the exit signal there, so only `unshare` and `clone3` can pass it, and
@@ -100,6 +113,44 @@ const DENIED: &[libc::c_long] = &[
     // Leaving the process group would escape the kill that ends it.
     libc::SYS_setsid,
     libc::SYS_setpgid,
+    // Kept by the kernel per user, with no path for Landlock to refuse.
+    libc::SYS_shmget,
+    libc::SYS_shmat,
+    libc::SYS_shmctl,
+    libc::SYS_shmdt,
+    libc::SYS_semget,
+    libc::SYS_semop,
+    libc::SYS_semtimedop,
+    libc::SYS_semctl,
+    libc::SYS_msgget,
+    libc::SYS_msgsnd,
+    libc::SYS_msgrcv,
+    libc::SYS_msgctl,
+    libc::SYS_mq_open,
+    libc::SYS_mq_unlink,
+    libc::SYS_mq_timedsend,
+    libc::SYS_mq_timedreceive,
+    libc::SYS_mq_notify,
+    libc::SYS_mq_getsetattr,
+];
+
+/// `PRIO_PROCESS` and `IOPRIO_WHO_PROCESS`: one process, not a group or
+/// every process of a user.
+const PRIO_PROCESS: u32 = 0;
+const IOPRIO_WHO_PROCESS: u32 = 1;
+
+/// Calls that take a process id and are allowed on the caller alone: each
+/// `(argument, value)` must hold, or the call fails with `EPERM`. An id of
+/// 0 names the caller. The kernel lets a process do these to any other of
+/// the same user, the engine among them.
+const OWN_ONLY: &[(libc::c_long, &[(u32, u32)])] = &[
+    (libc::SYS_prlimit64, &[(0, 0)]),
+    (libc::SYS_setpriority, &[(0, PRIO_PROCESS), (1, 0)]),
+    (libc::SYS_ioprio_set, &[(0, IOPRIO_WHO_PROCESS), (1, 0)]),
+    (libc::SYS_sched_setscheduler, &[(0, 0)]),
+    (libc::SYS_sched_setparam, &[(0, 0)]),
+    (libc::SYS_sched_setattr, &[(0, 0)]),
+    (libc::SYS_sched_setaffinity, &[(0, 0)]),
 ];
 
 fn stmt(code: u16, k: u32) -> libc::sock_filter {
@@ -140,6 +191,20 @@ pub fn program(network: Network) -> Vec<libc::sock_filter> {
     }
     p.push(jump(JEQ_K, libc::SYS_clone3 as u32, 0, 1));
     p.push(stmt(RET_K, RET_ERRNO | libc::ENOSYS as u32));
+    // Each block is skipped whole unless the call is its own, and ends by
+    // returning, so A still holds the call number after it.
+    for &(nr, checks) in OWN_ONLY {
+        let n = checks.len() as u8;
+        p.push(jump(JEQ_K, nr as u32, 0, 2 * n + 2));
+        for (i, &(index, value)) in checks.iter().enumerate() {
+            p.push(stmt(LD_W_ABS, arg(index)));
+            // Equal: on to the next check, or to the allow after the last.
+            // Not equal: to the refusal that follows the allow.
+            p.push(jump(JEQ_K, value, 0, 2 * (n - i as u8) - 1));
+        }
+        p.push(stmt(RET_K, RET_ALLOW));
+        p.push(stmt(RET_K, RET_ERRNO | libc::EPERM as u32));
+    }
     // Last of the checks on the call number: past here A holds an argument.
     p.push(jump(JEQ_K, libc::SYS_clone as u32, 0, 3));
     p.push(stmt(LD_W_ABS, OFFSET_ARG0));
@@ -168,36 +233,5 @@ pub fn install(program: &[libc::sock_filter]) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_program_checks_the_arch_first_and_ends_by_allowing() {
-        let off = program(Network::Off);
-        let on = program(Network::On);
-        assert_eq!(off[0].k, OFFSET_ARCH);
-        assert_eq!(off[1].k, ARCH);
-        assert_eq!(off.last().unwrap().k, RET_ALLOW);
-        assert_eq!(off.len(), on.len() + 2);
-        assert!(off.len() < 256, "every jump offset fits in a byte");
-        assert!(off.windows(2).any(
-            |w| w[0].k == libc::SYS_clone3 as u32 && w[1].k == RET_ERRNO | libc::ENOSYS as u32
-        ));
-        let clone = off
-            .iter()
-            .position(|i| i.code == JEQ_K && i.k == libc::SYS_clone as u32)
-            .unwrap();
-        assert_eq!(off[clone + 1].k, OFFSET_ARG0);
-        assert_eq!(off[clone + 2].k, CLONE_NAMESPACES);
-        for nr in [libc::SYS_setsid, libc::SYS_setpgid] {
-            let at = off
-                .iter()
-                .position(|i| i.code == JEQ_K && i.k == nr as u32)
-                .unwrap();
-            assert_eq!(off[at + 1].k, RET_ERRNO | libc::EPERM as u32);
-        }
-        assert!(!on
-            .iter()
-            .any(|i| i.k == libc::SYS_socket as u32 && i.code == JEQ_K));
-    }
-}
+#[path = "seccomp_tests.rs"]
+mod tests;

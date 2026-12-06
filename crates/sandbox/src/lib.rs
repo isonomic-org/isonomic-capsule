@@ -7,9 +7,10 @@
 //! limits. Each OS has a backend behind the [`Sandbox`] trait:
 //!
 //! - Linux: Landlock for files (and TCP, and from ABI 6 signals), seccomp
-//!   for sockets and the calls a command never needs, user, network and
-//!   IPC namespaces where the kernel lets an unprivileged process have
-//!   them. Below Landlock ABI 6 signals are not confined, and
+//!   for sockets, shared memory and queues, and the calls a command never
+//!   needs, and user, PID, network and IPC namespaces where the kernel
+//!   lets an unprivileged process have them. Signals are confined by the
+//!   PID namespace or by Landlock ABI 6; with neither they are not, and
 //!   [`Sandbox::confines_signals`] says so.
 //! - Mac: a Seatbelt profile generated from the policy. It cannot keep a
 //!   command in its process group, and [`Sandbox::holds_the_group`] says so.

@@ -29,9 +29,9 @@ pub const COMMAND_DEADLINE: Duration = Duration::from_secs(120);
 pub const OUTPUT_CAP: usize = 64 * 1024;
 /// Most memory one process of a command may hold.
 pub const COMMAND_MEMORY: u64 = 4 << 30;
-/// Most processes and threads at once. In a user namespace they are the
-/// command's own; without one the kernel counts everything the person
-/// runs, so this sits above a busy desktop's count.
+/// Most processes and threads at once. With namespaces they are the
+/// command's own; without, the kernel counts everything the person runs,
+/// so this sits above a busy desktop's count.
 pub const COMMAND_PROCESSES: u64 = 4096;
 
 /// The sandbox and where the sessions' workspaces live.
@@ -40,9 +40,15 @@ pub struct AgentCommands {
     sandbox: Arc<dyn Sandbox>,
     workspaces: PathBuf,
     deadline: Duration,
+    /// Completes when `deadline` has passed since it was made.
+    timer: Timer,
     /// Read paths besides the system's.
     reads: Vec<PathBuf>,
 }
+
+/// Makes the future that ends a command's run: the engine's waits on the
+/// runtime's clock, a test's on whatever it likes.
+pub type Timer = Arc<dyn Fn(Duration) -> BoxFuture<'static, ()> + Send + Sync>;
 
 impl std::fmt::Debug for AgentCommands {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -63,6 +69,7 @@ impl AgentCommands {
             sandbox,
             workspaces,
             deadline: COMMAND_DEADLINE,
+            timer: Arc::new(|deadline| Box::pin(tokio::time::sleep(deadline))),
             reads: Vec::new(),
         }
     }
@@ -94,6 +101,11 @@ impl AgentCommands {
     /// The same, with another deadline.
     pub fn with_deadline(self, deadline: Duration) -> Self {
         Self { deadline, ..self }
+    }
+
+    /// The same, with another way to wait out the deadline.
+    pub fn with_timer(self, timer: Timer) -> Self {
+        Self { timer, ..self }
     }
 
     /// The session's workspace, made if missing. A session id is the
@@ -153,7 +165,10 @@ impl AgentCommands {
             Ok(child) => child,
             Err(e) => return ToolDone::error("sandbox.spawn", &e.to_string()),
         };
-        match child.output(OUTPUT_CAP, self.deadline).await {
+        match child
+            .output_until(OUTPUT_CAP, (self.timer)(self.deadline))
+            .await
+        {
             Ok(out) => ToolDone::json(report(&out)),
             Err(e) => ToolDone::error("sandbox.output", &e.to_string()),
         }

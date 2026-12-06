@@ -36,27 +36,40 @@ A `Policy` holds:
 
 The engine probes the kernel once, at start (`LinuxSandbox::probe`). Without Landlock there is no sandbox. In the child, between fork and exec, the steps run in this order. The child makes system calls only; everything they need is built before the fork.
 
-1. **First in line when memory runs out, then resource limits.**
-   - The child sets its `oom_score_adj` to 1000, which everything it starts inherits. If the machine runs out of memory, the kernel kills the command before the engine or the person's programs. Landlock then closes `/proc` to writes, so the command cannot set it back.
+1. **First in line when memory runs out.** The child sets its `oom_score_adj` to 1000, which everything it starts inherits. If the machine runs out of memory, the kernel kills the command before the engine or the person's programs. Landlock then closes `/proc` to writes, so the command cannot set it back.
+2. **Namespaces, where usable.** User, PID, IPC, and with the network off, network.
+   - The user namespace maps the person's own user and group to themselves, so files written in the workspace belong to them.
+   - The PID namespace takes effect for the next process, so the child starts one more, which becomes the command: the first process of its namespace. It can name, and so signal, only what it started, and when it ends the kernel kills whatever it left behind. The child itself stays outside. It closes every descriptor it holds, waits, and ends as the command ended, by the same exit code or the same signal, so the engine still sees one child.
+   - The new network namespace has only a loopback device, and it is down.
+   - The probe tries all of this in a forked child, because many distributions forbid unprivileged user namespaces. When they are forbidden, the sandbox runs without them.
+3. **Resource limits**, after the namespaces.
    - `setrlimit`, soft and hard together, so the command cannot raise them again.
    - Memory is the data limit: what a process can write to privately (heap, anonymous maps). Address space that is only reserved does not count, so runtimes that reserve far more than they use still start.
-   - Processes are counted by the kernel per user. Inside the user namespace of step 2 the count is the command's own, so the limit is exact. Without namespaces every process and thread of the person counts, so the limit caps the total.
-2. **Namespaces, where usable.** User, IPC, and with the network off, network. The user namespace maps the person's own user and group to themselves, so files written in the workspace belong to them. The new network namespace has only a loopback device, and it is down. The probe tries this in a forked child, because many distributions forbid unprivileged user namespaces. When they are forbidden, the sandbox runs without them: they are a second wall, not the first.
-3. **No new privileges, then Landlock.** The ruleset is built in the engine:
+   - Processes are counted by the kernel per user, and apart for each user namespace. The limit is set inside the command's namespace, so it counts the command's own processes and threads and the number is exact. (Set before the namespace, the kernel would check it against everything the person runs.) The process that waits outside is counted too, so the backend adds one. Without namespaces every process and thread of the person counts, so the limit caps the total.
+4. **No new privileges, then Landlock.** The ruleset is built in the engine:
    - every file right up to ABI 5;
    - TCP bind and connect when the network is off (ABI 4);
    - the abstract Unix socket and signal scopes (ABI 6), so the command can neither signal the engine nor reach its abstract sockets.
-   - Below ABI 6 there are no scopes. The backend still spawns, but `Sandbox::confines_signals()` returns false, so a caller that needs the guarantee can refuse.
-   - `/proc` is not a read path: with no PID namespace it lists every process of the same user. `system_reads()` has only system-wide files (`cpuinfo`, `meminfo`, `stat`, `loadavg`, `uptime`, `version`, `filesystems`, `sys`). The child adds one rule of its own, before the limits: read access to its own `/proc/<pid>`, which `/proc/self` names after the fork and still names after exec. It keeps that `O_PATH` descriptor open through exec so the rule's inode stays the one the kernel looks up. Processes the command starts cannot read their own `/proc/<pid>`.
-4. **seccomp**, last, so it also blocks undoing the steps before it:
+   - `/proc` is not a read path: the mounted `/proc` lists every process of the same user. `system_reads()` has only system-wide files (`cpuinfo`, `meminfo`, `stat`, `loadavg`, `uptime`, `version`, `filesystems`, `sys`). The command's process adds one rule of its own, before the limits: read access to its own `/proc/<pid>`, which `/proc/self` names and still names after exec. It keeps that `O_PATH` descriptor open through exec so the rule's inode stays the one the kernel looks up. Processes the command starts cannot read their own `/proc/<pid>`.
+5. **seccomp**, last, so it also blocks undoing the steps before it:
    - A call from another ABI (32-bit, x32) kills the process.
    - These fail with `EPERM`: `setsid` and `setpgid` (so the command cannot leave the group that `kill` ends), `ptrace`, namespaces, mounts, modules, keyrings, BPF, performance counters, `userfaultfd`, and io_uring (seccomp never sees io_uring's requests).
+   - System V shared memory, semaphores and message queues, and POSIX message queues, fail with `EPERM` too. The kernel keeps them per user, with no path for Landlock to refuse, so without an IPC namespace a command could read and overwrite the person's.
+   - Calls that reach another process of the same user by its id work on the caller alone: `prlimit64`, `setpriority`, `ioprio_set`, `sched_setscheduler`, `sched_setparam`, `sched_setattr` and `sched_setaffinity` fail with `EPERM` unless the id is 0 (and, for the two priorities, unless they name one process). A lowered CPU limit would kill the engine as a signal would.
    - `clone` with any namespace flag fails with `EPERM`, as `unshare` does. `clone3` takes its flags in memory the filter cannot read, so it fails with `ENOSYS`; the C library then falls back to `clone` for threads and processes.
    - With the network off, `socket` fails with `EACCES` for every family. That includes Unix sockets, because Landlock does not decide who may connect to a Unix socket by its path, and the engine's sockets have paths. `socketpair` still works.
 
+**Signals.** `confines_signals()` is true with namespaces (the PID namespace) or from Landlock ABI 6 (the signal scope). With neither, the backend still spawns, but a command could signal any process of the same user, so a caller that needs the guarantee refuses.
+
+**First process of a PID namespace.** The kernel treats it as it treats `init`: a signal it has no handler for is dropped when it comes from itself or its children. A fault, the engine's kill and the CPU limit still end it. So a command that goes over the file size limit gets `EFBIG` from the write instead of dying, and children it never waits for stay as entries until it ends.
+
 A mount namespace is not used: Landlock already decides every path, and a private mount table would need setup that runs as root inside the namespace.
 
-Tests (`crates/sandbox/tests/linux.rs`) run the test binary itself as the command, which acts and prints its result. They need no installed tool and no outside network: the network checks connect to a listener the test opens on loopback. No check waits on a timer: the deadline test's deadline is a FIFO the command writes once its output has been read. Each check runs with and without namespaces.
+**Tests.**
+
+- `crates/sandbox/tests/linux.rs` runs the test binary itself as the command, which acts and prints its result. Each check runs without namespaces, and with them where the kernel allows. They need no installed tool, no network and no timer: sockets are only opened, or connected to a Unix socket in the workspace; commands run to their end, and the one deadline is a FIFO the command writes once its output has been read.
+- They need a kernel with Landlock, and fail without one. They never pass by doing nothing.
+- What needs no kernel is unit-tested beside the code and runs everywhere: the seccomp program is run instruction by instruction as the kernel runs it, for every refused call and each argument rule.
 
 ## Mac: Seatbelt
 
@@ -85,7 +98,7 @@ The launcher is deprecated but present on every Mac. If a future release removes
 ## In the engine
 
 - **Off by default.** `ISONOMIC_AGENT_SANDBOX=on` (`EngineConfig::agent_sandbox`) turns it on. Only the exact value `on` counts. When it is on, the engine takes this OS's backend (`sandbox::platform()`) and passes `agents::AgentCommands` to the agents host.
-- **Only a sandbox that holds a command.** `AgentCommands::contained` refuses a backend unless `confines_signals()` and `holds_the_group()` are both true. Today that is Linux with Landlock ABI 6 or later (kernel 6.12). On an older kernel a command could signal the engine and every process of the person; on a Mac it could leave its group. With the flag off, no backend, or a backend that is refused, no session is offered any way to run anything, and the engine log says why.
+- **Only a sandbox that holds a command.** `AgentCommands::contained` refuses a backend unless `confines_signals()` and `holds_the_group()` are both true. Today that is Linux with namespaces, or with Landlock ABI 6 or later (kernel 6.12). With neither, a command could signal the engine and every process of the person; on a Mac it could leave its group. With the flag off, no backend, or a backend that is refused, no session is offered any way to run anything, and the engine log says why.
 - **Only a preset that lists it.** The host offers `run_command` to sessions whose preset allows the tool by name. The built-in chat preset does not, so chat sessions are not offered it until the harness's preset lists it; a preset an app stores with `run_command` in `[tools] allow` gets it.
 - **The person approves every run.** `run_command` declares `ExecutesCode`, so the harness asks the person before every call. Nothing is spawned while the approval waits (`crates/agents/tests/run_command.rs`).
 - **One workspace per session**, at `<capsule>/agents/workspaces/<session>`. It is the command's only write path, besides the null device. A session id that could name another path is refused.
@@ -93,13 +106,15 @@ The launcher is deprecated but present on every Mac. If a future release removes
   - reads: the system's program, library and settings directories (`sandbox::system_reads`);
   - network: off;
   - environment: `ChildEnv::minimal()`, with `HOME` and `TMPDIR` in the workspace;
-  - limits: 120 seconds of wall and CPU time, 4 GiB of memory per process, 4096 processes and threads, 1 GiB files, 1024 open files.
+  - limits: 120 seconds of wall time (a timer the engine injects, `AgentCommands::with_timer`) and of CPU time, 4 GiB of memory per process, 4096 processes and threads, 1 GiB files, 1024 open files.
 - **The result** is JSON: `stdout`, `stderr` (64 KiB each at most), `exit_code` or `signal`, `truncated`, `timed_out`.
 
 ## Known limits
 
 - With the network on, a command can connect to the engine's Unix sockets. Every call on them needs a token, which the command is not given.
-- Below Landlock ABI 6 there is no signal scope, and no PID namespace is used, so a command can signal any process of the same user, the engine included. `confines_signals()` is false there, and the engine offers no commands.
+- Without namespaces and below Landlock ABI 6, a command can signal any process of the same user, the engine included. `confines_signals()` is false there, and the engine offers no commands.
+- With the network on and below Landlock ABI 6, a command can connect to the person's abstract Unix sockets: the network namespace is new only with the network off. The engine runs commands with the network off.
+- A command can set limits, priority, scheduling and CPU affinity only on the calling thread, by id 0. A program that pins its other threads by their ids gets `EPERM`.
 - On a Mac a command can leave its process group. `holds_the_group()` is false there, and the engine offers no commands.
 - The memory limit is per process and the process limit is a count, so together they do not cap a command's total memory. No control group is used: an unprivileged engine cannot count on one. On Linux the command is what the kernel kills first when memory runs out.
 - Without a user namespace the process limit counts everything the person runs. A person who already runs more than 4096 processes and threads gets commands that cannot start another.

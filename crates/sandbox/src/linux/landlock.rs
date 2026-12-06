@@ -7,8 +7,9 @@
 //! Handled: every file right the kernel knows (up to ABI 5), TCP bind and
 //! connect when the network is off (ABI 4), and the abstract Unix socket
 //! and signal scopes (ABI 6), so the command cannot reach the engine's
-//! processes by either. Below ABI 6 there are no scopes: the command can
-//! signal any process of the same user, and [`scopes_signals`] says so.
+//! processes by either. Below ABI 6 there are no scopes, and
+//! [`scopes_signals`] says so: only a PID namespace then keeps the command
+//! from signalling any process of the same user.
 //!
 //! `/proc` is not a read path; the child adds a rule for its own
 //! `/proc/<pid>` ([`allow_own_proc`]) before it enforces the ruleset.

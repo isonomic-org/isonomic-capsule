@@ -7,7 +7,6 @@
 //! allowed without any installed tool.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use capsule_core::ChildEnv;
 use sandbox::{Command, Network, Output, Policy, Sandbox};
@@ -49,7 +48,128 @@ pub fn act(action: &str) {
                 }
             }
         }
-        "connect" => std::net::TcpStream::connect(rest).map(drop),
+        // A Unix socket at `rest`, and a connection to it from here: a
+        // socket that carries data, with no network involved.
+        "unix" => std::os::unix::net::UnixListener::bind(rest)
+            .and_then(|_listener| std::os::unix::net::UnixStream::connect(rest))
+            .map(drop),
+        // Attach the System V shared memory segment `rest`.
+        "shmat" => {
+            let at = unsafe { libc::shmat(rest.parse().unwrap(), std::ptr::null(), 0) };
+            match at as isize {
+                -1 => Err(std::io::Error::last_os_error()),
+                _ => Ok(()),
+            }
+        }
+        // Make a System V object or a message queue of its own. Refused
+        // before anything is made.
+        "ipc" => {
+            let made = unsafe {
+                match rest {
+                    "shm" => libc::shmget(libc::IPC_PRIVATE, 4096, libc::IPC_CREAT | 0o600) as i64,
+                    "sem" => libc::semget(libc::IPC_PRIVATE, 1, libc::IPC_CREAT | 0o600) as i64,
+                    "msg" => libc::msgget(libc::IPC_PRIVATE, libc::IPC_CREAT | 0o600) as i64,
+                    _ => libc::syscall(
+                        libc::SYS_mq_open,
+                        c"/isonomic-probe".as_ptr(),
+                        libc::O_RDONLY,
+                        0usize,
+                        0usize,
+                    ) as i64,
+                }
+            };
+            match made < 0 {
+                true => Err(std::io::Error::last_os_error()),
+                false => Ok(()),
+            }
+        }
+        // Calls that reach another process of the same user by its id,
+        // each in a form that changes nothing even where it is let through:
+        // a read of its limits, its priority set to what it already is, and
+        // scheduling settings the kernel rejects as invalid.
+        "reach" => {
+            let (call, pid) = rest.split_once(':').unwrap();
+            let pid: libc::c_int = pid.parse().unwrap();
+            let rc = unsafe {
+                match call {
+                    "prlimit" => {
+                        let mut old: libc::rlimit = std::mem::zeroed();
+                        let none = std::ptr::null::<libc::rlimit>();
+                        libc::syscall(
+                            libc::SYS_prlimit64,
+                            pid,
+                            libc::RLIMIT_NOFILE,
+                            none,
+                            &mut old,
+                        )
+                    }
+                    "priority" => {
+                        let now = libc::getpriority(libc::PRIO_PROCESS, pid as libc::id_t);
+                        libc::syscall(libc::SYS_setpriority, libc::PRIO_PROCESS, pid, now)
+                    }
+                    "ioprio" => libc::syscall(libc::SYS_ioprio_set, 1, pid, -1),
+                    "scheduler" => libc::syscall(libc::SYS_sched_setscheduler, pid, -1, 0usize),
+                    "affinity" => libc::syscall(libc::SYS_sched_setaffinity, pid, 0usize, 0usize),
+                    other => panic!("unknown call {other}"),
+                }
+            };
+            match rc {
+                0 => Ok(()),
+                _ => Err(std::io::Error::last_os_error()),
+            }
+        }
+        // Its own limits still read and set: the C library asks by id 0.
+        "own_limit" => {
+            let mut limit: libc::rlimit = unsafe { std::mem::zeroed() };
+            match unsafe {
+                libc::getrlimit(libc::RLIMIT_CORE, &mut limit) == 0
+                    && libc::setrlimit(libc::RLIMIT_CORE, &limit) == 0
+            } {
+                true => Ok(()),
+                false => Err(std::io::Error::last_os_error()),
+            }
+        }
+        // The command's id, as it sees it.
+        "pid" => {
+            println!("PID {}", std::process::id());
+            Ok(())
+        }
+        // Start threads that stay until none more will start, then say how
+        // many this process holds, the first one included.
+        "fill" => {
+            let mut error = None;
+            for _ in 0..rest.parse().unwrap() {
+                let held = std::thread::Builder::new().spawn(|| loop {
+                    std::thread::park();
+                });
+                if let Err(e) = held {
+                    error = Some(e);
+                    break;
+                }
+            }
+            let tasks = std::fs::read_dir("/proc/self/task").unwrap().count();
+            println!("TASKS {tasks}");
+            match error {
+                Some(e) => println!("RESULT err {}", e.raw_os_error().unwrap_or(-1)),
+                None => println!("RESULT ok"),
+            }
+            // The threads never end: leave without waiting for them.
+            std::process::exit(0);
+        }
+        "exit" => std::process::exit(rest.parse().unwrap()),
+        // Die of a fault, with no core file.
+        "fault" => unsafe {
+            let none = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
+            libc::setrlimit(libc::RLIMIT_CORE, &none);
+            libc::prctl(libc::PR_SET_DUMPABLE, 0);
+            libc::signal(libc::SIGSEGV, libc::SIG_DFL);
+            let nowhere = std::hint::black_box(8usize) as *mut u8;
+            nowhere.write_volatile(1);
+            Ok(())
+        },
         "unshare" => match unsafe { libc::unshare(libc::CLONE_NEWUSER) } {
             0 => Ok(()),
             _ => Err(std::io::Error::last_os_error()),
@@ -204,19 +324,15 @@ impl Layout {
 
 /// Run the probe `action` under `policy` and return its output.
 pub async fn run(sandbox: &dyn Sandbox, layout: &Layout, policy: &Policy) -> Output {
-    run_for(sandbox, layout, policy, 64 * 1024, Duration::from_secs(120)).await
+    run_command(sandbox, &layout.command("probe"), policy).await
 }
 
-/// The same, with another output cap and deadline.
-pub async fn run_for(
-    sandbox: &dyn Sandbox,
-    layout: &Layout,
-    policy: &Policy,
-    cap: usize,
-    deadline: Duration,
-) -> Output {
-    let child = sandbox.spawn(&layout.command("probe"), policy).unwrap();
-    child.output(cap, deadline).await.unwrap()
+/// Run `command` to its end. No deadline and so no timer: every probe ends
+/// by itself.
+pub async fn run_command(sandbox: &dyn Sandbox, command: &Command, policy: &Policy) -> Output {
+    let child = sandbox.spawn(command, policy).unwrap();
+    let never = std::future::pending();
+    child.output_until(64 * 1024, never).await.unwrap()
 }
 
 /// A FIFO at `at`, and a future that completes once something writes

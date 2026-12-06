@@ -1,12 +1,19 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The Linux backend. In the child, in order: a Landlock rule for the
-//! command's own `/proc/<pid>` (before the limits, which may cap open
-//! files), first in line when the kernel runs out of memory, resource
-//! limits, namespaces (when usable), no new privileges and Landlock, then
-//! the seccomp filter, which also refuses the calls that would undo the
-//! steps before it.
+//! The Linux backend. In the child, in order:
+//!
+//! 1. first in line when the kernel runs out of memory;
+//! 2. namespaces, when usable: the child enters them and starts the
+//!    process that becomes the command, the first of its PID namespace,
+//!    then only waits for it (`namespaces::first_process`);
+//! 3. a Landlock rule for the command's own `/proc/<pid>` (before the
+//!    limits, which may cap open files);
+//! 4. resource limits, inside the user namespace, so the process limit
+//!    counts the command's own processes;
+//! 5. no new privileges and Landlock;
+//! 6. the seccomp filter, which also refuses the calls that would undo the
+//!    steps before it.
 //!
 //! The canonical program is what runs and what the policy is checked
 //! against; the command still sees the name it was given as its own
@@ -48,7 +55,8 @@ impl LinuxSandbox {
         self.abi
     }
 
-    /// Whether commands get their own user, network and IPC namespaces.
+    /// Whether commands get their own user, PID, network and IPC
+    /// namespaces.
     pub fn namespaces(&self) -> bool {
         self.namespaces
     }
@@ -68,11 +76,11 @@ impl Sandbox for LinuxSandbox {
         "linux-landlock-seccomp"
     }
 
-    /// Only from Landlock ABI 6, which has the signal scope. Below it no
-    /// PID namespace stands in, so this says no and the command can signal
-    /// any process of the same user.
+    /// Yes in a PID namespace, where the command can name only what it
+    /// started, and from Landlock ABI 6, which has the signal scope. With
+    /// neither, the command can signal any process of the same user.
     fn confines_signals(&self) -> bool {
-        landlock::scopes_signals(self.abi)
+        self.namespaces || landlock::scopes_signals(self.abi)
     }
 
     /// The seccomp filter refuses `setsid` and `setpgid`.
@@ -84,18 +92,22 @@ impl Sandbox for LinuxSandbox {
         let resolved = policy.resolve(command)?;
         let ruleset = landlock::Ruleset::build(&resolved, policy.network, self.abi)?;
         let filter = seccomp::program(policy.network);
-        let limits = Rlimits::new(&policy.limits);
         let plan = self
             .namespaces
             .then(|| namespaces::Plan::new(policy.network));
+        // In a PID namespace the process that waits outside it is counted
+        // with the command.
+        let limits = Rlimits::new(&policy.limits, u64::from(plan.is_some()));
         let ruleset_fd = ruleset.raw();
         let confine = move || {
-            landlock::allow_own_proc(ruleset_fd)?;
             die_first();
-            limits.apply()?;
             if let Some(plan) = &plan {
                 plan.enter()?;
+                // From here on this is the command's process.
+                namespaces::first_process()?;
             }
+            landlock::allow_own_proc(ruleset_fd)?;
+            limits.apply()?;
             landlock::restrict(ruleset_fd)?;
             seccomp::install(&filter)
         };
@@ -127,14 +139,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn signals_are_confined_only_with_the_signal_scope() {
-        let old = LinuxSandbox {
+    fn signals_are_confined_by_a_pid_namespace_or_the_signal_scope() {
+        let bare = LinuxSandbox {
             abi: 5,
-            namespaces: true,
+            namespaces: false,
         };
-        assert!(!old.confines_signals());
-        let new = LinuxSandbox { abi: 6, ..old };
-        assert!(new.confines_signals());
-        assert!(old.holds_the_group() && new.holds_the_group());
+        assert!(!bare.confines_signals());
+        let scoped = LinuxSandbox { abi: 6, ..bare };
+        assert!(scoped.confines_signals());
+        let apart = LinuxSandbox {
+            namespaces: true,
+            ..bare
+        };
+        assert!(apart.confines_signals());
+        assert!(!apart.without_namespaces().confines_signals());
+        assert!(bare.holds_the_group() && scoped.holds_the_group());
     }
 }

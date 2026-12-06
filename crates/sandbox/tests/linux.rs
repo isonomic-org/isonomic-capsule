@@ -2,19 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The Linux backend against the real kernel, with this binary as the
-//! command (see `support`). Each check runs with namespaces, when the
-//! kernel allows them, and without, as on a kernel that forbids them.
+//! command (see `support`). Each check runs without namespaces, as on a
+//! kernel that forbids them, and with them when the kernel allows them.
+//! A kernel without Landlock cannot run any of this, and that fails the
+//! tests: they never pass by doing nothing. What the backend decides
+//! without a kernel (the seccomp program, the Landlock rights, who is
+//! offered commands) is unit-tested beside the code, on every machine.
 
 #![cfg(target_os = "linux")]
 
 mod support;
 
 use std::os::unix::process::ExitStatusExt;
-use std::time::Duration;
 
 use sandbox::linux::LinuxSandbox;
 use sandbox::{Limits, Network, Sandbox};
-use support::{path, result, run, run_for, signal_fifo, Layout, PROBE};
+use support::{path, result, run, run_command, signal_fifo, Layout, PROBE};
 
 /// Not a test: the command's side of every test below.
 #[test]
@@ -24,24 +27,18 @@ fn probe() {
     }
 }
 
-/// The backend in each form this kernel supports. Empty, with a note, when
-/// Landlock is off: the backend refuses to run anything then.
+/// The backend in each form this kernel supports: always without
+/// namespaces, and with them where the kernel allows.
 fn backends() -> Vec<LinuxSandbox> {
-    match LinuxSandbox::probe() {
-        Ok(full) => {
-            let mut all = vec![full.without_namespaces()];
-            if full.namespaces() {
-                all.push(full);
-            } else {
-                eprintln!("namespaces unavailable here: testing without them only");
-            }
-            all
-        }
-        Err(e) => {
-            eprintln!("skipped: {e}");
-            Vec::new()
-        }
+    let full = LinuxSandbox::probe()
+        .expect("these tests need a kernel with Landlock; without it the engine runs no command");
+    let mut all = vec![full.without_namespaces()];
+    if full.namespaces() {
+        all.push(full);
+    } else {
+        eprintln!("namespaces unavailable here: testing without them only");
     }
+    all
 }
 
 async fn probe_result(
@@ -85,10 +82,7 @@ async fn reads_outside_the_policy_are_refused() {
 }
 
 #[tokio::test]
-async fn with_the_network_off_no_network_socket_opens() {
-    // A listener on loopback, in this process: the only network here.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
+async fn with_the_network_off_no_socket_opens() {
     for sandbox in backends() {
         let layout = Layout::new();
         for family in ["inet", "inet6", "unix"] {
@@ -96,10 +90,9 @@ async fn with_the_network_off_no_network_socket_opens() {
             let denied = probe_result(&sandbox, &layout, Network::Off, &action).await;
             assert_eq!(denied, Err(libc::EACCES), "{family} {sandbox:?}");
         }
-        let action = format!("connect:{address}");
-        assert!(probe_result(&sandbox, &layout, Network::Off, &action)
-            .await
-            .is_err());
+        let action = format!("unix:{}", path(&layout.work.join("socket")));
+        let denied = probe_result(&sandbox, &layout, Network::Off, &action).await;
+        assert_eq!(denied, Err(libc::EACCES), "{sandbox:?}");
         // Socket pairs, to its own children, still work.
         let pair = probe_result(&sandbox, &layout, Network::Off, "socketpair").await;
         assert_eq!(pair, Ok(()));
@@ -107,16 +100,68 @@ async fn with_the_network_off_no_network_socket_opens() {
 }
 
 #[tokio::test]
-async fn with_the_network_on_loopback_is_reachable() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
+async fn with_the_network_on_sockets_open_and_connect() {
     for sandbox in backends() {
         let layout = Layout::new();
-        let action = format!("connect:{address}");
-        assert_eq!(
-            probe_result(&sandbox, &layout, Network::On, &action).await,
-            Ok(())
-        );
+        for family in ["inet", "inet6", "unix"] {
+            let action = format!("socket:{family}");
+            let opened = probe_result(&sandbox, &layout, Network::On, &action).await;
+            assert_eq!(opened, Ok(()), "{family} {sandbox:?}");
+        }
+        let action = format!("unix:{}", path(&layout.work.join("socket")));
+        let connected = probe_result(&sandbox, &layout, Network::On, &action).await;
+        assert_eq!(connected, Ok(()), "{sandbox:?}");
+    }
+}
+
+/// A System V shared memory segment of the person's, mode 600, made
+/// outside any sandbox and removed when dropped.
+struct Segment(libc::c_int);
+
+impl Segment {
+    fn new() -> Self {
+        let id = unsafe { libc::shmget(libc::IPC_PRIVATE, 4096, libc::IPC_CREAT | 0o600) };
+        assert!(id >= 0, "{}", std::io::Error::last_os_error());
+        Self(id)
+    }
+}
+
+impl Drop for Segment {
+    fn drop(&mut self) {
+        unsafe { libc::shmctl(self.0, libc::IPC_RMID, std::ptr::null_mut()) };
+    }
+}
+
+#[tokio::test]
+async fn the_person_s_shared_memory_and_queues_are_out_of_reach() {
+    let segment = Segment::new();
+    for sandbox in backends() {
+        let layout = Layout::new();
+        for network in [Network::Off, Network::On] {
+            let action = format!("shmat:{}", segment.0);
+            let attached = probe_result(&sandbox, &layout, network, &action).await;
+            assert_eq!(attached, Err(libc::EPERM), "{sandbox:?}");
+            for kind in ["shm", "sem", "msg", "mq"] {
+                let action = format!("ipc:{kind}");
+                let made = probe_result(&sandbox, &layout, network, &action).await;
+                assert_eq!(made, Err(libc::EPERM), "{kind} {sandbox:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn limits_priority_and_scheduling_of_another_process_are_out_of_reach() {
+    let engine = std::process::id();
+    for sandbox in backends() {
+        let layout = Layout::new();
+        for call in ["prlimit", "priority", "ioprio", "scheduler", "affinity"] {
+            let action = format!("reach:{call}:{engine}");
+            let reached = probe_result(&sandbox, &layout, Network::Off, &action).await;
+            assert_eq!(reached, Err(libc::EPERM), "{call} {sandbox:?}");
+        }
+        let own = probe_result(&sandbox, &layout, Network::Off, "own_limit").await;
+        assert_eq!(own, Ok(()), "{sandbox:?}");
     }
 }
 
@@ -179,19 +224,44 @@ async fn only_the_command_s_own_proc_directory_is_readable() {
 }
 
 #[tokio::test]
-async fn signals_to_the_engine_are_refused_when_the_backend_says_so() {
+async fn signals_reach_the_engine_only_when_the_backend_says_they_can() {
     let engine = std::process::id();
     for sandbox in backends() {
         let layout = Layout::new();
         let action = format!("kill:{engine}");
         let signalled = probe_result(&sandbox, &layout, Network::On, &action).await;
-        match sandbox.confines_signals() {
-            true => assert_eq!(signalled, Err(libc::EPERM), "{sandbox:?}"),
-            false => {
-                eprintln!("Landlock ABI {}: signals not confined", sandbox.abi());
-                assert_eq!(signalled, Ok(()), "{sandbox:?}");
-            }
-        }
+        let expected = match (sandbox.namespaces(), sandbox.abi() >= 6) {
+            // In its own PID namespace the engine's id names nothing.
+            (true, _) => Err(libc::ESRCH),
+            // Landlock's signal scope refuses it.
+            (false, true) => Err(libc::EPERM),
+            (false, false) => Ok(()),
+        };
+        assert_eq!(signalled, expected, "{sandbox:?}");
+        assert_eq!(sandbox.confines_signals(), expected.is_err(), "{sandbox:?}");
+    }
+}
+
+#[tokio::test]
+async fn with_namespaces_the_command_is_the_first_process_it_can_see() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let output = run(&sandbox, &layout, &layout.policy(Network::Off, "pid")).await;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let first = text.lines().any(|l| l.ends_with("PID 1"));
+        assert_eq!(first, sandbox.namespaces(), "{text} {sandbox:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_command_s_exit_code_and_fatal_signal_come_through() {
+    for sandbox in backends() {
+        let layout = Layout::new();
+        let output = run(&sandbox, &layout, &layout.policy(Network::Off, "exit:7")).await;
+        assert_eq!(output.status.unwrap().code(), Some(7), "{sandbox:?}");
+        let output = run(&sandbox, &layout, &layout.policy(Network::Off, "fault")).await;
+        let status = output.status.unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGSEGV), "{output:?}");
     }
 }
 
@@ -213,9 +283,7 @@ async fn output_ends_when_the_command_does_even_if_it_left_a_child() {
     for sandbox in backends() {
         let layout = Layout::new();
         let policy = layout.policy(Network::Off, "background");
-        // The deadline only stops a broken build from hanging; a passing
-        // run never reaches it.
-        let output = run_for(&sandbox, &layout, &policy, 4096, Duration::from_secs(120)).await;
+        let output = run(&sandbox, &layout, &policy).await;
         assert!(!output.timed_out, "{output:?}");
         assert!(output.status.unwrap().success(), "{output:?}");
         assert_eq!(result(&output), Ok(()));
@@ -249,8 +317,15 @@ async fn the_file_size_limit_holds() {
             ..Limits::default()
         };
         let output = run(&sandbox, &layout, &policy).await;
-        let status = output.status.unwrap();
-        assert_eq!(status.signal(), Some(libc::SIGXFSZ), "{output:?}");
+        match sandbox.namespaces() {
+            // The first process of a PID namespace is not killed by the
+            // signal the limit sends; its write fails.
+            true => assert_eq!(result(&output), Err(libc::EFBIG), "{sandbox:?}"),
+            false => {
+                let status = output.status.unwrap();
+                assert_eq!(status.signal(), Some(libc::SIGXFSZ), "{output:?}");
+            }
+        }
         assert!(std::fs::metadata(layout.work.join("big")).unwrap().len() <= 4096);
     }
 }
@@ -271,20 +346,58 @@ async fn the_memory_limit_holds_for_what_a_process_can_write() {
     }
 }
 
-#[tokio::test]
-async fn the_process_limit_stops_new_threads_and_processes() {
-    for sandbox in backends() {
-        let layout = Layout::new();
-        let mut policy = layout.policy(Network::Off, "thread");
-        // The command itself is one, in a user namespace or out of it.
-        policy.limits.processes = Some(1);
-        let output = run(&sandbox, &layout, &policy).await;
-        match unsafe { libc::geteuid() } {
-            // The kernel exempts root from this limit.
-            0 => eprintln!("root: the process limit is not enforced"),
-            _ => assert_eq!(result(&output), Err(libc::EAGAIN), "{sandbox:?}"),
-        }
+/// Threads of this process that stay until dropped, so the person runs at
+/// least that many whatever else this machine does.
+struct Held(Vec<std::sync::mpsc::Sender<()>>);
+
+impl Held {
+    fn threads(count: usize) -> Self {
+        let hold = |_| {
+            let (release, wait) = std::sync::mpsc::channel::<()>();
+            std::thread::spawn(move || wait.recv());
+            release
+        };
+        Self((0..count).map(hold).collect())
     }
+}
+
+#[tokio::test]
+async fn with_namespaces_the_process_limit_counts_the_command_s_own_alone() {
+    const LIMIT: usize = 8;
+    if unsafe { libc::geteuid() } == 0 {
+        return eprintln!("root: the kernel does not enforce the process limit");
+    }
+    // The person already runs more than the limit, outside the command.
+    let held = Held::threads(3 * LIMIT);
+    for sandbox in backends().into_iter().filter(LinuxSandbox::namespaces) {
+        let layout = Layout::new();
+        let mut policy = layout.policy(Network::Off, "fill:64");
+        policy.limits.processes = Some(LIMIT as u64);
+        let output = run(&sandbox, &layout, &policy).await;
+        // It filled its own count to the limit exactly, then was refused.
+        let text = String::from_utf8_lossy(&output.stdout);
+        let tasks = format!("TASKS {LIMIT}");
+        assert!(text.lines().any(|l| l.ends_with(&tasks)), "{text}");
+        assert_eq!(result(&output), Err(libc::EAGAIN), "{sandbox:?}");
+    }
+    assert_eq!(held.0.len(), 3 * LIMIT);
+}
+
+#[tokio::test]
+async fn without_namespaces_the_process_limit_caps_what_the_person_runs() {
+    if unsafe { libc::geteuid() } == 0 {
+        return eprintln!("root: the kernel does not enforce the process limit");
+    }
+    let held = Held::threads(8);
+    let sandbox = backends().remove(0);
+    assert!(!sandbox.namespaces());
+    let layout = Layout::new();
+    let mut policy = layout.policy(Network::Off, "thread");
+    // Fewer than the person already runs: not one more may start.
+    policy.limits.processes = Some(4);
+    let output = run(&sandbox, &layout, &policy).await;
+    assert_eq!(result(&output), Err(libc::EAGAIN), "{sandbox:?}");
+    assert_eq!(held.0.len(), 8);
 }
 
 #[tokio::test]
@@ -328,8 +441,7 @@ async fn the_command_keeps_the_name_it_was_given() {
         let mut command = layout.command("probe");
         command.program = link.clone();
         let policy = layout.policy(Network::Off, "arg0");
-        let child = sandbox.spawn(&command, &policy).unwrap();
-        let output = child.output(4096, Duration::from_secs(120)).await.unwrap();
+        let output = run_command(&sandbox, &command, &policy).await;
         let text = String::from_utf8_lossy(&output.stdout);
         let expected = format!("ARG0 {}", path(&link));
         assert!(text.lines().any(|l| l.ends_with(&expected)), "{text}");

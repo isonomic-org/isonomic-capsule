@@ -64,7 +64,7 @@ mod spawn {
             let write: Vec<Entry> = resolved.write.iter().map(|p| Entry::of(p)).collect();
             let generated = profile(&read, &write, policy.network);
             let args = generated.launcher_args(&command.program, &command.args);
-            let limits = Rlimits::new(&policy.limits);
+            let limits = Rlimits::new(&policy.limits, 0);
             let confine = move || limits.apply();
             Ok(crate::unix::spawn(
                 launcher, None, &args, &resolved, policy, confine,

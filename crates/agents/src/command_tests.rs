@@ -134,6 +134,46 @@ fn only_a_sandbox_that_holds_a_command_gets_commands() {
     assert!(matches!(silent, Err(SandboxError::Unavailable(_))));
 }
 
+/// The deadline is the injected timer's: a command that would never end
+/// is stopped the moment the timer completes, with no real wait.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_injected_timer_ends_a_command() {
+    let backend = sandbox::linux::LinuxSandbox::probe()
+        .expect("this test needs a kernel with Landlock; without it the engine runs no command");
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::clone(&asked);
+    let commands = AgentCommands::new(Arc::new(backend), dir.path().into())
+        .with_read(exe.parent().unwrap().to_path_buf())
+        .with_timer(Arc::new(move |deadline| {
+            seen.lock().unwrap().push(deadline);
+            Box::pin(std::future::ready(()))
+        }));
+    let workspace = commands.workspace(&SessionId::new("ses_late")).unwrap();
+    std::fs::write(workspace.join(STAND_IN), b"hold").unwrap();
+    let tool = RunCommand::new(commands);
+    let args = ["--exact", "command::tests::stand_in", "--nocapture"];
+    let input = Value::object([
+        ("program", Value::from(exe.to_string_lossy().as_ref())),
+        (
+            "args",
+            Value::Array(args.iter().map(|a| Value::from(*a)).collect()),
+        ),
+    ]);
+    let done = call(&tool, input, "ses_late").await;
+    let Some(Block::Json { value }) = done.content.first() else {
+        panic!("expected a report: {done:?}");
+    };
+    assert_eq!(
+        value.get("timed_out"),
+        Some(&Value::from(true)),
+        "{value:?}"
+    );
+    assert_eq!(*asked.lock().unwrap(), [super::COMMAND_DEADLINE]);
+}
+
 #[test]
 fn a_command_s_memory_and_process_count_are_limited() {
     let dir = tempfile::tempdir().unwrap();
@@ -147,13 +187,19 @@ fn a_command_s_memory_and_process_count_are_limited() {
 /// What the stand-in command does, kept in its working directory.
 const STAND_IN: &str = "stand-in";
 
-/// Not a test: the command of the test below. This test binary, started
-/// again in a workspace that holds [`STAND_IN`], writes a file there, reads
-/// it back and prints it with its `HOME`. Anywhere else it does nothing.
+/// Not a test: the command of the tests around it. This test binary,
+/// started again in a workspace that holds [`STAND_IN`], writes a file
+/// there, reads it back and prints it with its `HOME`; told to hold, it
+/// waits to be killed instead. Anywhere else it does nothing.
 #[test]
 fn stand_in() {
-    if !std::path::Path::new(STAND_IN).is_file() {
+    let Ok(told) = std::fs::read(STAND_IN) else {
         return;
+    };
+    if told == b"hold" {
+        loop {
+            std::thread::park();
+        }
     }
     std::fs::write("made", b"hi\n").unwrap();
     let made = std::fs::read_to_string("made").unwrap();
@@ -163,18 +209,19 @@ fn stand_in() {
 
 /// The tool through the real Linux sandbox: the command writes in its
 /// workspace and reads back what it wrote. The command is this test
-/// binary, so no installed program is needed.
+/// binary, so no installed program is needed, and its deadline never
+/// comes, so no timer runs. A kernel without Landlock fails the test: it
+/// never passes by doing nothing.
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_command_runs_in_the_session_workspace() {
-    let backend = match sandbox::linux::LinuxSandbox::probe() {
-        Ok(backend) => backend,
-        Err(e) => return eprintln!("skipped: {e}"),
-    };
+    let backend = sandbox::linux::LinuxSandbox::probe()
+        .expect("this test needs a kernel with Landlock; without it the engine runs no command");
     let dir = tempfile::tempdir().unwrap();
     let exe = std::env::current_exe().unwrap();
     let commands = AgentCommands::new(Arc::new(backend), dir.path().into())
-        .with_read(exe.parent().unwrap().to_path_buf());
+        .with_read(exe.parent().unwrap().to_path_buf())
+        .with_timer(Arc::new(|_| Box::pin(std::future::pending())));
     let workspace = commands.workspace(&SessionId::new("ses_run")).unwrap();
     std::fs::write(workspace.join(STAND_IN), b"").unwrap();
     let tool = RunCommand::new(commands);

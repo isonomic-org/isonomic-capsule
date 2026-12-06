@@ -32,14 +32,18 @@ pub(crate) struct Rlimits {
 }
 
 impl Rlimits {
-    pub(crate) fn new(limits: &Limits) -> Self {
+    /// `standing_by` is how many of the backend's own processes are counted
+    /// with the command's; the process limit is raised by as many, so the
+    /// command gets the number the policy names.
+    pub(crate) fn new(limits: &Limits, standing_by: u64) -> Self {
+        let processes = limits.processes.map(|n| n.saturating_add(standing_by));
         let mut out = Self::default();
         let wanted = [
             (libc::RLIMIT_CPU as Resource, limits.cpu_seconds),
             (MEMORY, limits.memory_bytes),
             (libc::RLIMIT_FSIZE as Resource, limits.file_bytes),
             (libc::RLIMIT_NOFILE as Resource, limits.open_files),
-            (libc::RLIMIT_NPROC as Resource, limits.processes),
+            (libc::RLIMIT_NPROC as Resource, processes),
         ];
         for (resource, value) in wanted {
             if let Some(value) = value {
@@ -87,8 +91,9 @@ pub(crate) fn check(rc: libc::c_int) -> io::Result<()> {
 }
 
 /// The spawn shared by the Unix backends: `program`, named `arg0` to
-/// itself when given, with `args` in the resolved working directory, the policy's environment only, stdin closed,
-/// stdout and stderr piped, and `confine` run in the child before exec.
+/// itself when given, with `args` in the resolved working directory, the
+/// policy's environment only, stdin closed, stdout and stderr piped, and
+/// `confine` run in the child before exec.
 pub(crate) fn spawn<F>(
     program: &std::path::Path,
     arg0: Option<&std::ffi::OsStr>,
