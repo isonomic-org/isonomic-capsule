@@ -1,5 +1,7 @@
 # Capsule engine: architecture review
 
+Status: approved by Omar on 2026-12-06; implementation tracked in PRs #105-#108.
+
 Area: the headless engine (`isonomic-capsule`) and the person's data it keeps, the Capsule. Reviewed at capsule `2b992bc`, with `SDK_REF` acacbbb, `INFERENCE_REF` 6f71866, `ID_REF` d39a507 and the harness at d7d8ab6 (the workspace pin). Read-only; nothing is built. "Probable": read in code, not reproduced.
 
 ## 1. Current state
