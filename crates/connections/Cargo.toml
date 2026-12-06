@@ -23,4 +23,5 @@ tokio.workspace = true
 security-framework.workspace = true
 
 [dev-dependencies]
+test-support.workspace = true
 tempfile.workspace = true

@@ -14,10 +14,24 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-12-06 · Remote model providers: caught up with main
+
+- **Main's robustness pass is merged into the providers branch.** The supervisor tests use `test-support` for their stand-in programs, as main does; the branch's own copy of that fix is gone.
+- **The permissions checks pass.** The three conformance checks that held this up (`permissions.shell_only`, `permissions.scoped`, `permissions.request_needs_person`) are served by the permissions calls below.
+- **Still open:** `SDK_REF` stays at 06f8b88, the head of the SDK's provider pull request, which has not merged (it changes the SDK's wire interface and waits for its go-ahead). It moves to the merge commit once that lands. The harness stays at d9511fb, as that SDK pins it; main holds the pin below it until after launch, so merging this moves the engine's harness.
+
+## 2026-12-04 · Robustness pass
+
+- **The token key is linked into place whole.** It was written in place, so a crash mid-write left a short `secrets/token.key` that stopped every later start. Each create writes its own part file, so two at once agree on the one key on disk. The Capsule marker is now synced before its rename.
+- **A recovery restore can be retried** after one that failed having stored its seed: it takes the next key generation with no kept seed. A fork kept before a restart is no longer overwritten by the next one.
+- **Connections:** a tool server's or sign-in server's answer is refused as soon as it passes the cap, not after it is all read. Only the return carrying the sign-in's own `state` can end a sign-in, and a silent client no longer holds the page. A sign-in finishing after its connection was removed no longer keeps its credential. Tested.
+- **Flaky tests:** stand-in programs are written by a child process, so a fork elsewhere cannot make them "text file busy". The connected-apps test waits for the first turn's title before scripting the next turn.
+- **Review fixes:** the sign-in page reads each connection on its own, at most 16 at once, so silent clients hold neither the page nor the engine's descriptors; its tests run on the real clock with no wait to pass. A sign-in's credential is written on a blocking thread with no lock held, then deleted again if the connection was removed meanwhile. `Connections::sign_ins_done` waits for background sign-ins, and the connection tests wait on change events, not sleeps. `write_executable` lives in the new `test-support` crate.
+- **Open, ported supervisor (needs approval):** a failed spawn leaves a service at Starting; the log pump stops at the first line that is not UTF-8.
+
 ## 2026-12-04 · Tests on the new chat preset
 
 - **The chat preset at the harness pin (version 8) offers display widgets** whenever the model calls tools, so a local chat session's request now carries tools even with `engine_tools` off. The inference testkit's fake model server answers any request with tools by calling tools, so the plain-reply tests (`gateway_turn`, `session_model`, `crash_recovery`, `older_capsule`, `title_yields`) ran each turn to its steps budget. Their model is now wrapped as one that calls no tools (`PlainReplies` in the agents test support); the engine itself is unchanged.
-- **The supervisor tests write their stand-in programs from a child process.** Written from the test process, a file open for writing while another test forks made an exec of it fail now and then with "text file busy".
 
 ## 2026-11-29 · Linked folders, grants and the permissions calls (#88)
 
@@ -104,18 +118,6 @@ Newest first. This file is the engine's status from now on. The history of each 
   - an older kit restores after a device rotation, and the lost Mac's log becomes a fork at entry 1;
   - **planted words:** after export, restore and refusals, no two words of either kit in a row appear in the document, the log ring, a refusal or a debug print, and a mistyped word is never echoed.
 - **Not yet:** the wire calls (`identity.kit_export`, `kit_restore`, `kit_saved`, `kit_status`) wait for the SDK request. The broker will map these refusals to the new `recovery_refused` code.
-
-## 2026-11-16 · Identity: approving the same app again signs nothing
-
-- **The fault the Mac found** (build 0.9.0-143, the self-check's link run). On a scratch Capsule's second start, the window approved Chat again, as every launch does, and the engine answered `identity_unavailable`: "Your computer's key store didn't let Isonomic make your ID (no such key)". So the window had no token for Chat, and Chat never mounted.
-- **Why:** the engine's grant step opened the person's signing key before it checked whether the app already held the same grants. A scratch Capsule's in-memory keys are gone after its first run, so that open failed although nothing needed signing.
-- **The fix:** the grant step reads the person's ID from the Capsule, and opens the signing key only when grants must be signed: a new app, or changed capabilities. Approving the same app again, on any Capsule, no longer touches the key store at all. On a real Mac with an unsigned build, this also spares a keychain access at every launch.
-- **When signing is needed and the key is not there,** the engine now says so plainly instead of the misleading "didn't let Isonomic make your ID": "Your computer's key store doesn't have the key that signs for your Isonomic ID (…), so Isonomic can't approve a new app with it. Nothing was changed." The wire code is unchanged.
-- **Checked** (the engine on an empty in-memory store, as a restart leaves it):
-  - the same ID is read from the Capsule;
-  - the same approval succeeds;
-  - Chat's data calls pass the check;
-  - a new app's approval is refused with the plain message.
 
 ## 2026-11-16 · Engine core and broker: a damaged registry is set aside; the socket under hostile input
 

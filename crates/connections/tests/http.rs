@@ -14,12 +14,18 @@ use std::time::Duration;
 use connections::{Connections, MemoryVault, NewConnection, Options, Server, State, Vault};
 
 async fn until(connections: &Connections, id: &str, state: State) {
+    // Woken by the list's own changes, not by a timer: subscribed before
+    // the first look, so no change is missed. The timeout only bounds a
+    // failing test.
+    let mut changes = connections.subscribe();
     let wait = async {
         loop {
             if connections.get(id).map(|c| c.state) == Some(state) {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            if let Err(tokio::sync::broadcast::error::RecvError::Closed) = changes.recv().await {
+                panic!("the list stopped sending changes");
+            }
         }
     };
     tokio::time::timeout(Duration::from_secs(10), wait)
@@ -164,4 +170,33 @@ async fn a_server_that_takes_no_registration_cannot_be_signed_in_to() {
     // Plain HTTP is refused anywhere but this computer.
     let far = remote("http://tools.example.com/api".into(), None);
     assert!(list.add(far).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_that_finishes_after_a_remove_keeps_no_credential() {
+    let server = fake::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Arc::new(MemoryVault::default());
+    let list = Connections::open(dir.path(), vault.clone(), Options::default()).unwrap();
+    let added = list.add(remote(server.url(), None)).unwrap();
+    until(&list, &added.id, State::NeedsSignIn).await;
+
+    let page = list.sign_in(&added.id).await.unwrap();
+    let page = reqwest::Url::parse(&page).unwrap();
+    let query: std::collections::HashMap<_, _> = page.query_pairs().into_owned().collect();
+    server.state().challenge = Some(query["code_challenge"].clone());
+    server.state().accepted.push("tok-1".into());
+    list.remove(&added.id).await.unwrap();
+
+    // The browser comes back after the connection is gone.
+    let back = format!(
+        "{}?code=code-1&state={}",
+        query["redirect_uri"], query["state"]
+    );
+    reqwest::get(&back).await.unwrap().text().await.unwrap();
+    // The sign-in is counted until its outcome is settled.
+    list.sign_ins_done().await;
+    let kept = vault.get(&format!("{}:sign-in", added.id)).unwrap();
+    assert!(kept.is_none(), "a removed connection kept its sign-in");
+    assert!(list.get(&added.id).is_none());
 }

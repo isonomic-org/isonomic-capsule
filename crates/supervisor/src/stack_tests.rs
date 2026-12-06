@@ -17,14 +17,12 @@ use crate::probe::Readiness;
 /// `ready-<name>` file once its signal handler is installed: the fake
 /// protocol server answers before the script has run a single line.
 fn recorder(dir: &Path, name: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let body = format!(
         "#!/bin/sh\ntrap 'echo {name} >> {0}/order; exit 0' TERM\ntouch {0}/ready-{name}\nwhile :; do sleep 0.05; done\n",
         dir.display()
     );
     let path = dir.join(name);
-    std::fs::write(&path, body).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    test_support::write_executable(&path, body.as_bytes());
     path
 }
 
@@ -101,15 +99,13 @@ async fn starts_core_tiers_and_stops_in_reverse_dependency_order() {
 /// Stand-in that stays up until stopped, or exits at once when `fail` is
 /// set.
 fn stand_in(dir: &Path, name: &str, fail: bool) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let body = if fail {
         "#!/bin/sh\nexit 3\n"
     } else {
         "#!/bin/sh\ntrap 'exit 0' TERM\nwhile :; do sleep 0.05; done\n"
     };
     let path = dir.join(format!("{name}.sh"));
-    std::fs::write(&path, body).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    test_support::write_executable(&path, body.as_bytes());
     path
 }
 

@@ -166,6 +166,33 @@ impl Http {
     }
 }
 
+/// Why a body was not read.
+pub(crate) enum Capped {
+    TooLarge,
+    Broken,
+}
+
+/// A response's whole body, refused as soon as it passes `max` bytes: a
+/// server's answer is never buffered past the cap.
+pub(crate) async fn read_capped(
+    response: reqwest::Response,
+    max: usize,
+) -> Result<Vec<u8>, Capped> {
+    if response.content_length().is_some_and(|n| n > max as u64) {
+        return Err(Capped::TooLarge);
+    }
+    let mut body = Vec::new();
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|_| Capped::Broken)?;
+        if body.len() + chunk.len() > max {
+            return Err(Capped::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 /// Find the response to `id` in an event stream's `data` lines.
 async fn from_events(response: reqwest::Response, id: &str) -> Result<Value, Failure> {
     let mut body = response.bytes_stream();
@@ -224,13 +251,15 @@ impl Transport for Http {
             if events {
                 return from_events(response, &id).await;
             }
-            let body = response
-                .bytes()
-                .await
-                .map_err(|_| Failure::failed("The tool server's answer broke off."))?;
-            if body.len() > MAX_BODY {
-                return Err(Failure::failed("The tool server's answer is too large."));
-            }
+            let body = match read_capped(response, MAX_BODY).await {
+                Ok(body) => body,
+                Err(Capped::TooLarge) => {
+                    return Err(Failure::failed("The tool server's answer is too large."))
+                }
+                Err(Capped::Broken) => {
+                    return Err(Failure::failed("The tool server's answer broke off."))
+                }
+            };
             from_json(&body, &id)
         })
     }
@@ -280,6 +309,58 @@ mod tests {
         );
         headers.insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
         assert_eq!(resource_metadata(&headers), None);
+    }
+
+    /// A loopback server that answers once with `head`, then streams
+    /// `body_bytes` of filler, and how much of it was sent.
+    async fn serve_once(head: String, body_bytes: usize) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request).await;
+            if stream.write_all(head.as_bytes()).await.is_err() {
+                return;
+            }
+            let chunk = vec![b' '; 64 << 10];
+            let mut sent = 0;
+            while sent < body_bytes {
+                if stream.write_all(&chunk).await.is_err() {
+                    return; // the reader gave up: what the test wants
+                }
+                sent += chunk.len();
+            }
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn an_answer_past_the_cap_is_refused_before_it_is_buffered() {
+        // Said up front.
+        let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", 64 << 20);
+        let url = serve_once(head, 0).await;
+        let response = reqwest::get(&url).await.unwrap();
+        assert!(matches!(
+            read_capped(response, 1 << 20).await,
+            Err(Capped::TooLarge)
+        ));
+
+        // Not said: chunked, and far past the cap.
+        let head = "HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n".to_string();
+        let url = serve_once(head, 4 << 20).await;
+        let response = reqwest::get(&url).await.unwrap();
+        assert!(matches!(
+            read_capped(response, 1 << 20).await,
+            Err(Capped::TooLarge)
+        ));
+
+        // Under the cap, read whole.
+        let head = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}".to_string();
+        let url = serve_once(head, 0).await;
+        let response = reqwest::get(&url).await.unwrap();
+        assert_eq!(read_capped(response, 1 << 20).await.ok().unwrap(), b"{}");
     }
 
     #[test]

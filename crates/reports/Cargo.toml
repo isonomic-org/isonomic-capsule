@@ -15,6 +15,7 @@ supervisor.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+test-support.workspace = true
 isonomic-reports.workspace = true
 isonomic-inference-core.workspace = true
 isonomic-inference-testkit.workspace = true

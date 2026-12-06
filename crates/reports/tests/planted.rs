@@ -26,10 +26,8 @@ const VALUE: &str = "Lisbon with my sister";
 const TOKEN: &str = "iso_tok_7f3a9c21b04e5d6f8a1b2c3d4e5f6a7b";
 
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join(name);
-    std::fs::write(&path, body).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    test_support::write_executable(&path, body);
     path
 }
 

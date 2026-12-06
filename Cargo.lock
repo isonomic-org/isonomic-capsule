@@ -37,6 +37,7 @@ dependencies = [
  "serde_json",
  "supervisor",
  "tempfile",
+ "test-support",
  "tokio",
 ]
 
@@ -180,6 +181,7 @@ dependencies = [
  "sha2 0.10.9",
  "supervisor",
  "tempfile",
+ "test-support",
  "thiserror",
  "tokio",
 ]
@@ -325,6 +327,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "test-support",
  "tokio",
 ]
 
@@ -1971,6 +1974,7 @@ dependencies = [
  "serde_json",
  "supervisor",
  "tempfile",
+ "test-support",
  "tokio",
 ]
 
@@ -2426,6 +2430,7 @@ dependencies = [
  "libc",
  "registry",
  "tempfile",
+ "test-support",
  "thiserror",
  "tokio",
 ]
@@ -2509,6 +2514,10 @@ dependencies = [
  "rustix",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "test-support"
+version = "0.9.0"
 
 [[package]]
 name = "thiserror"

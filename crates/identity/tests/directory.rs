@@ -152,6 +152,33 @@ fn a_fork_is_refused_kept_for_the_person_and_the_known_log_stays() {
     assert_eq!(known.head, by_device.state().head, "the known branch stays");
 }
 
+#[test]
+fn a_fork_kept_before_a_restart_is_not_overwritten_by_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let keys = Keys::new();
+    let (log, r1, k1) = person(&keys);
+    let by_device = continued(&log, &keys, &r1, &k1, "a");
+    let first = continued(&log, &keys, &k1, &keys.make("k2"), "b");
+    let second = continued(&log, &keys, &k1, &keys.make("k3"), "c");
+    let logs = Logs::open(dir.path());
+    logs.accept(&entries(&by_device)).unwrap();
+    let Err(Refused::Fork(kept)) = logs.accept(&entries(&first)) else {
+        panic!("a fork was not refused");
+    };
+    let before = std::fs::read(&kept.file).unwrap();
+
+    let again = Logs::open(dir.path());
+    let Err(Refused::Fork(next)) = again.accept(&entries(&second)) else {
+        panic!("a fork was not refused");
+    };
+    assert_ne!(next.file, kept.file);
+    assert_eq!(
+        std::fs::read(&kept.file).unwrap(),
+        before,
+        "the first stays"
+    );
+}
+
 fn identity_file_entries(path: &Path) -> usize {
     std::fs::read_to_string(path).unwrap().lines().count()
 }

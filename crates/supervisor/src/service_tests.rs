@@ -13,27 +13,9 @@ use super::*;
 use crate::env::SYSTEM_PATH;
 use crate::spawn::resolve_args;
 
-/// A program for a test, written by a child process. Written from here,
-/// the file would be open for writing while other tests fork; a child
-/// forked then holds it open until it execs, and an exec of the program
-/// in that window fails with "text file busy".
 fn write_script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join(name);
-    let mut cat = std::process::Command::new("/bin/sh")
-        .args(["-c", "cat > \"$1\"", "sh"])
-        .arg(&path)
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    cat.stdin
-        .take()
-        .unwrap()
-        .write_all(body.as_bytes())
-        .unwrap();
-    assert!(cat.wait().unwrap().success());
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    test_support::write_executable(&path, body.as_bytes());
     path
 }
 
@@ -386,15 +368,9 @@ fn stand_in_service() {
     }
 }
 
-/// Copied by a child process, for the reason `write_script` gives.
 fn stand_in(dir: &std::path::Path, name: &str) -> PathBuf {
     let path = dir.join(name);
-    let copied = std::process::Command::new("/bin/cp")
-        .arg(std::env::current_exe().unwrap())
-        .arg(&path)
-        .status()
-        .unwrap();
-    assert!(copied.success());
+    test_support::copy_executable(&std::env::current_exe().unwrap(), &path);
     path
 }
 
