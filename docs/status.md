@@ -14,16 +14,17 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
-## 2026-12-06 · Supervisor: the ported fixes
+## 2026-12-06 · Supervisor: the ported lifecycle, fixed
 
-Review finding F7 (rank 8), approved by Omar as one change under rule 10. Details, and what the review of the change added, in [Engine core and supervisor](status/engine-supervisor.md).
+A change to ported code (rule 10). Omar approved it, and explicitly the behaviour that goes beyond a straight port: the retries of a core service's first start, a second `start` that joins a restart under way, and the new `ServiceError::Stopped`. Details in [Engine core and supervisor](status/engine-supervisor.md).
 
-- A failed spawn returns to Stopped. The log pump reads past bytes that are not UTF-8. The backoff starts over after a run that stayed healthy for 10 minutes.
+- A failed spawn returns to Stopped. The log pump reads past bytes that are not UTF-8, and past a read error. The backoff starts over after a run that stayed healthy for 10 minutes.
 - A start that fails cleans up after itself. A start timeout and a hang kill the whole process group. A crashed child's pid is forgotten at once.
-- **A stop never waits behind a start,** ends the monitor's backoff at once, and leaves a newer start alone.
+- **A stop never waits behind a start:** it ends the readiness wait, a probe in flight included, and the monitor's backoff, and leaves a newer start alone.
 - **A core service (tiers 0 and 1) whose first start fails is retried** under the breaker, and the engine's cold start waits for the retries. Lazy services are not retried.
+- **A start that is given up cuts nothing off half way.** Quit gives up a core start that has not settled in 30 s: the launches under way stay whole and are stopped in order, and tier 1 is not started after it.
 - This closes the two supervisor items left open on 2026-12-04.
-- Older identity entries (17 and 16 Nov) moved, unchanged, to [Identity](status/identity.md).
+- Older identity entries (17 and 16 Nov) moved to [Identity](status/identity.md).
 
 ## 2026-12-06 · The vector database ships
 

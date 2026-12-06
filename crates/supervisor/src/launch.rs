@@ -7,7 +7,12 @@
 //!
 //! The control lock is only ever held for a moment here. A deliberate stop
 //! (Quit) therefore never waits behind a slow start: it takes the pid, stops
-//! the group, and the readiness wait sees the stop and gives way.
+//! the group, and the readiness wait gives way the moment the stop comes,
+//! whatever its probe is waiting for.
+//!
+//! A first start runs in a task of its own (`ServiceSupervisor::start`), so
+//! a caller that stops waiting leaves nothing half done: the launch goes on
+//! to its end, and a stop ends it like any other.
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -54,7 +59,9 @@ pub(crate) async fn spawn_tracked(
 }
 
 /// Probe until the service answers, exits, times out or is stopped. Holds no
-/// lock. An exit ends the wait between probes at once.
+/// lock. The child's exit and a stop each end the wait at once, a probe in
+/// flight included: neither waits for an answer that may never come. The
+/// start timeout is looked at between probes, as it always was.
 pub(crate) async fn await_ready(
     shared: &Shared,
     child: &mut Child,
@@ -62,28 +69,37 @@ pub(crate) async fn await_ready(
     generation: u64,
 ) -> Outcome {
     let config = &shared.config;
-    let deadline = Instant::now() + config.start_timeout;
-    let mut attempt = 0;
-    loop {
-        let ready = config.readiness.check(addr, config.probe_timeout).await;
-        if shared.superseded(generation) {
-            return Outcome::Stopped;
-        }
-        if ready {
-            return Outcome::Ready;
-        }
-        if matches!(child.try_wait(), Ok(Some(_))) {
-            return Outcome::Exited;
-        }
-        if Instant::now() >= deadline {
-            return Outcome::TimedOut;
-        }
-        tokio::select! {
-            _ = tokio::time::sleep(starting_probe_delay(attempt, config.probe_interval)) => {}
-            _ = child.wait() => {}
-        }
-        attempt += 1;
+    let stopped = shared.stopped.notified();
+    tokio::pin!(stopped);
+    // Listening before the check: a stop between the two is not missed.
+    stopped.as_mut().enable();
+    if shared.superseded(generation) {
+        return Outcome::Stopped;
     }
+    let deadline = Instant::now() + config.start_timeout;
+    let probing = async {
+        let mut attempt = 0;
+        loop {
+            if config.readiness.check(addr, config.probe_timeout).await {
+                return Outcome::Ready;
+            }
+            if Instant::now() >= deadline {
+                return Outcome::TimedOut;
+            }
+            tokio::time::sleep(starting_probe_delay(attempt, config.probe_interval)).await;
+            attempt += 1;
+        }
+    };
+    let outcome = tokio::select! {
+        biased;
+        _ = &mut stopped => Outcome::Stopped,
+        _ = child.wait() => Outcome::Exited,
+        outcome = probing => outcome,
+    };
+    if shared.superseded(generation) {
+        return Outcome::Stopped;
+    }
+    outcome
 }
 
 /// Publish `state` unless the service was stopped since `generation` was

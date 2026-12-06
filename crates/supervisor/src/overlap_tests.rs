@@ -4,18 +4,19 @@
 //! Tests for a stop that overlaps the monitor's work or a newer start: a
 //! stop during the backoff, a stop during the re-probe, and a stop still
 //! waiting for its child when the next start is already up. Included from
-//! `service.rs`; the stand-ins are those of the other test files.
+//! `service.rs`; the stand-ins are those of the other test files. The hang
+//! probe runs when the test asks, never on its interval.
 
-use super::recovery_tests::{config, guarded, Gate};
+use super::recovery_tests::{config, gone, guarded, probe_twice, Gate};
 use super::retry_tests::{launches, until};
-use super::tests::{wait_for_state, wait_until_gone, write_script};
+use super::tests::{wait_for_state, write_script};
 use super::*;
 
 const SOON: Duration = Duration::from_secs(10);
 
-/// Only the supervisor holds its shared state: both background tasks ended.
-async fn monitor_gone(sup: &ServiceSupervisor) {
-    until("the monitor went on after the stop", async || {
+/// Only the supervisor holds its shared state: every task of its ended.
+pub(super) async fn monitor_gone(sup: &ServiceSupervisor) {
+    until("a task of the service went on after the stop", async || {
         Arc::strong_count(&sup.shared) == 1
     })
     .await;
@@ -32,6 +33,7 @@ fn kill(pid: u32) {
 async fn replaced_after_a_hang(sup: &ServiceSupervisor, gate: &Gate) -> u32 {
     let first = sup.pid().await.unwrap();
     gate.close();
+    probe_twice(sup);
     until("the hung service was not replaced", async || {
         sup.pid().await.is_some_and(|pid| pid != first)
     })
@@ -47,7 +49,6 @@ async fn a_crashed_child_is_forgotten_and_a_stop_ends_the_backoff() {
     let gate = Gate::opened().await;
     let mut config = config(bin, &gate);
     config.backoff = |_| Duration::from_secs(3600); // only a stop ends it
-    config.steady_probe_interval = Duration::from_millis(20);
     let sup = ServiceSupervisor::new(config, None);
     sup.start().await.unwrap();
     let crashed = sup.pid().await.unwrap();
@@ -83,7 +84,6 @@ async fn a_stop_during_the_monitors_re_probe_ends_the_restart() {
     let gate = Gate::opened().await;
     let mut config = config(bin, &gate);
     config.start_timeout = Duration::from_secs(3600);
-    config.steady_probe_interval = Duration::from_millis(20);
     let sup = ServiceSupervisor::new(config, None);
     sup.start().await.unwrap();
     let replacement = replaced_after_a_hang(&sup, &gate).await;
@@ -92,7 +92,7 @@ async fn a_stop_during_the_monitors_re_probe_ends_the_restart() {
         .await
         .expect("the stop waited for the re-probe");
     assert_eq!(sup.state(), ServiceState::Stopped);
-    assert!(wait_until_gone(replacement, SOON).await);
+    gone(replacement).await;
     monitor_gone(&sup).await;
     assert_eq!(sup.state(), ServiceState::Stopped);
     assert_eq!(sup.pid().await, None);
@@ -112,7 +112,6 @@ async fn a_stop_that_overlaps_a_newer_start_leaves_that_start_alone() {
     let mut config = config(bin, &gate);
     config.start_timeout = Duration::from_secs(3600);
     config.stop_grace = Duration::from_secs(3600);
-    config.steady_probe_interval = Duration::from_millis(20);
     let pid_note = dir.path().join("run").join("cache.pid");
     config.pid_file = Some(pid_note.clone());
     let sup = Arc::new(ServiceSupervisor::new(config, None));
@@ -150,5 +149,5 @@ async fn a_stop_that_overlaps_a_newer_start_leaves_that_start_alone() {
     assert_eq!(unsafe { libc::kill(new as libc::pid_t, 0) }, 0);
 
     kill(new); // it ignores the stop signal
-    assert!(wait_until_gone(new, SOON).await);
+    gone(new).await;
 }

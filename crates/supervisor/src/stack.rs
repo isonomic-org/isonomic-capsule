@@ -9,8 +9,10 @@
 //! data directories are plain inputs from the engine.
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use capsule_core::{RamDenial, RamGate, ServiceState, Tier};
@@ -174,18 +176,10 @@ impl Stack {
         for svc in self.tier_members(Tier::T0) {
             start_core(&svc).await?;
         }
-        // Tier 1: parallel.
-        let mut handles = Vec::new();
-        for svc in self.tier_members(Tier::T1) {
-            handles.push(tokio::spawn(async move { start_core(&svc).await }));
-        }
-        for handle in handles {
-            match handle.await {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => return Err(error),
-                Err(join) => return Err(ServiceError::Io(std::io::Error::other(join.to_string()))),
-            }
-        }
+        // Tier 1: parallel, and all of it part of this one wait. When the
+        // caller gives the start up, none of it goes on to start anything.
+        let tier_1 = self.tier_members(Tier::T1);
+        in_order(tier_1.iter().map(|svc| start_core(svc)).collect()).await?;
         Ok(started.elapsed())
     }
 
@@ -276,7 +270,8 @@ impl Stack {
     /// order within a tier. Each service gets its configured stop signal
     /// (SIGINT for Postgres, the `pg_ctl stop -m fast` equivalent) and its
     /// stop grace before the process group is killed. This is what Quit
-    /// runs.
+    /// runs. A `start_tier_0_1` still running is settled or given up by the
+    /// caller first: one that went on would start what was stopped here.
     pub async fn shutdown(&self) {
         for tier in [Tier::T3, Tier::T2, Tier::T1, Tier::T0] {
             let mut members = self.tier_members(tier);
@@ -301,6 +296,35 @@ async fn start_core(svc: &ServiceSupervisor) -> Result<(), ServiceError> {
         }
         Err(error) => Err(error),
     }
+}
+
+/// Run the starts side by side and answer as waiting for each in turn
+/// would: the first failure in order, as soon as every start before it has
+/// succeeded.
+async fn in_order<F>(starts: Vec<F>) -> Result<(), ServiceError>
+where
+    F: Future<Output = Result<(), ServiceError>>,
+{
+    let mut starts: Vec<_> = starts.into_iter().map(|s| Box::pin(s)).collect();
+    let mut answers: Vec<Option<Result<(), ServiceError>>> = starts.iter().map(|_| None).collect();
+    std::future::poll_fn(move |cx| {
+        for (start, answer) in starts.iter_mut().zip(answers.iter_mut()) {
+            if answer.is_none() {
+                if let Poll::Ready(result) = start.as_mut().poll(cx) {
+                    *answer = Some(result);
+                }
+            }
+        }
+        for answer in answers.iter_mut() {
+            match answer {
+                None => return Poll::Pending,
+                Some(Ok(())) => {}
+                Some(Err(_)) => return Poll::Ready(answer.take().unwrap_or(Ok(()))),
+            }
+        }
+        Poll::Ready(Ok(()))
+    })
+    .await
 }
 
 /// A tier-2 service that is not running is idle, not down. The broker leaves

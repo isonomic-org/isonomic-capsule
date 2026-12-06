@@ -144,7 +144,8 @@ async fn backed_off(shared: &Shared, generation: u64, wait: std::time::Duration)
 
 /// Steady-state readiness probing (spec: every 30 s). Two consecutive failures
 /// with the process still alive = hung service: kill its group so the
-/// monitor's crash path restarts it.
+/// monitor's crash path restarts it. A stop or a drop ends the wait for the
+/// next probe at once, so nothing of a stopped service lingers.
 pub(crate) async fn run_steady_probe(
     shared: Arc<Shared>,
     control: Arc<Mutex<ControlState>>,
@@ -153,7 +154,22 @@ pub(crate) async fn run_steady_probe(
 ) {
     let mut consecutive_failures: u32 = 0;
     loop {
-        tokio::time::sleep(shared.config.steady_probe_interval).await;
+        let stopped = shared.stopped.notified();
+        tokio::pin!(stopped);
+        // Listening before the check: a stop between the two is not missed.
+        stopped.as_mut().enable();
+        if shared.superseded(generation) {
+            return;
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(shared.config.steady_probe_interval) => {}
+            asked = shared.probe_now.acquire() => {
+                if let Ok(permit) = asked {
+                    permit.forget();
+                }
+            }
+            _ = stopped => return,
+        }
         if shared.superseded(generation) {
             return;
         }

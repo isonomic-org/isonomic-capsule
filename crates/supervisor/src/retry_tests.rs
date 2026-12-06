@@ -5,7 +5,9 @@
 //! the failure at once, a start meanwhile joins the retry and launches
 //! nothing, the breaker ends it, and the stack waits for its core services
 //! through their retries. Included from `service.rs`; the stand-ins are
-//! those of `service_tests.rs` and `recovery_tests.rs`.
+//! those of `service_tests.rs` and `recovery_tests.rs`. A service that is
+//! not ready yet has its probe held, and answered when the test opens the
+//! gate: nothing waits for a probe to be tried again.
 
 use std::path::Path;
 
@@ -30,20 +32,21 @@ pub(super) fn launches(sup: &ServiceSupervisor) -> usize {
     logs.iter().filter(|l| l.starts_with("spawned ")).count()
 }
 
-/// Poll for something that is on its way. The deadline only ends a test
-/// that has already failed.
+/// Wait for something that is on its way, giving way to the tasks that
+/// bring it about. No timer: the limit only ends a test that has already
+/// failed.
 pub(super) async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let limit = std::time::Instant::now() + Duration::from_secs(60);
     while !done().await {
-        assert!(Instant::now() < deadline, "{what}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
+        assert!(std::time::Instant::now() < limit, "{what}");
+        tokio::task::yield_now().await;
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_first_start_is_retried_when_asked_for() {
     let dir = tempfile::tempdir().unwrap();
-    let gate = Gate::closed().await;
+    let gate = Gate::held().await;
     let mut config = config(fails_once(dir.path()), &gate);
     config.retry_first_start = true;
     let sup = ServiceSupervisor::new(config, None);
@@ -68,11 +71,11 @@ async fn a_failed_first_start_is_retried_when_asked_for() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_during_a_restart_joins_it_and_launches_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let gate = Gate::closed().await;
+    let gate = Gate::held().await;
     let mut config = config(fails_once(dir.path()), &gate);
     config.retry_first_start = true;
-    // The retry stays unanswered for as long as the test keeps the gate
-    // closed: it must not time out and be replaced meanwhile.
+    // The retry stays unanswered for as long as the test holds the gate:
+    // it must not time out and be replaced meanwhile.
     config.start_timeout = Duration::from_secs(3600);
     let sup = Arc::new(ServiceSupervisor::new(config, None));
     sup.start().await.unwrap_err();
@@ -152,7 +155,7 @@ fn the_stack_retries_core_services_only() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_stack_waits_for_a_core_service_that_starts_on_a_retry() {
     let dir = tempfile::tempdir().unwrap();
-    let gate = Gate::closed().await;
+    let gate = Gate::held().await;
     let mut config = config(fails_once(dir.path()), &gate);
     config.start_timeout = Duration::from_secs(3600);
     let mut stack = Stack::new(None);

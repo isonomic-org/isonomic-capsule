@@ -9,8 +9,8 @@
 //! Spec: architecture section 4.2. Spawning lives in `spawn.rs`, one launch
 //! (spawn, readiness, clean-up) in `launch.rs`, the crash and hang monitors
 //! in `monitor.rs`, tests in `service_tests.rs`, `recovery_tests.rs`,
-//! `retry_tests.rs` and `overlap_tests.rs`: one responsibility per file,
-//! every file small.
+//! `retry_tests.rs`, `overlap_tests.rs`, `cancel_tests.rs` and
+//! `pump_tests.rs`: one responsibility per file, every file small.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::{watch, Mutex, Notify};
+use tokio::sync::{watch, Mutex, Notify, Semaphore};
 use tokio::time::Instant;
 
 use capsule_core::ServiceState;
@@ -195,6 +195,9 @@ pub(crate) struct Shared {
     /// Woken by every stop and drop, after the generation moved on.
     pub(crate) stopped: Notify,
     pub(crate) pgid: AtomicU32,
+    /// Each permit runs the hang probe once, now, without waiting for its
+    /// interval.
+    pub(crate) probe_now: Semaphore,
     /// The generation a crash monitor was last started for (`NO_MONITOR`
     /// before the first). While it is the current one and the state is
     /// Starting, the monitor is restarting the service.
@@ -263,7 +266,7 @@ pub struct ServiceSupervisor {
     control: Arc<Mutex<ControlState>>,
     /// One `start` at a time. Held through the readiness wait, which the
     /// control lock no longer is, so `stop` never queues behind a start.
-    starting: Mutex<()>,
+    starting: Arc<Mutex<()>>,
 }
 
 impl ServiceSupervisor {
@@ -292,6 +295,7 @@ impl ServiceSupervisor {
                 generation: AtomicU64::new(0),
                 stopped: Notify::new(),
                 pgid: AtomicU32::new(0),
+                probe_now: Semaphore::new(0),
                 monitor_gen: AtomicU64::new(NO_MONITOR),
                 guardian: std::sync::Mutex::new(None),
             }),
@@ -299,7 +303,7 @@ impl ServiceSupervisor {
                 pid: None,
                 addr: None,
             })),
-            starting: Mutex::new(()),
+            starting: Arc::new(Mutex::new(())),
         }
     }
 
@@ -347,7 +351,7 @@ impl ServiceSupervisor {
             _ => {}
         }
 
-        let turn = self.starting.lock().await;
+        let turn = Arc::clone(&self.starting).lock_owned().await;
         let mut ctl = self.control.lock().await;
         let generation = self.shared.generation.load(Ordering::SeqCst);
         let state = *self.shared.state_tx.borrow();
@@ -400,7 +404,22 @@ impl ServiceSupervisor {
         // wait can take minutes, and a stop must not wait behind them.
         drop(ctl);
 
-        first_start(&self.shared, &self.control, &addr, generation).await?;
+        // In a task of its own, with the turn: a caller that stops waiting
+        // (the engine giving up a start that never settles) cancels nothing
+        // half way. The launch runs to its end, the next start waits for
+        // it, and a stop ends it like any other.
+        let (shared, control) = (Arc::clone(&self.shared), Arc::clone(&self.control));
+        let launch = tokio::spawn({
+            let addr = addr.clone();
+            async move {
+                let _turn = turn;
+                first_start(&shared, &control, &addr, generation).await
+            }
+        });
+        match launch.await {
+            Ok(launched) => launched?,
+            Err(lost) => return Err(ServiceError::Io(std::io::Error::other(lost))),
+        }
         Ok(addr)
     }
 
@@ -476,3 +495,11 @@ mod retry_tests;
 #[cfg(all(test, unix))]
 #[path = "overlap_tests.rs"]
 mod overlap_tests;
+
+#[cfg(all(test, unix))]
+#[path = "cancel_tests.rs"]
+mod cancel_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pump_tests.rs"]
+mod pump_tests;

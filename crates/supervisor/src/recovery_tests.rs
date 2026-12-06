@@ -3,10 +3,16 @@
 
 //! Tests for what happens when a start or a run goes wrong: a failed spawn,
 //! a start that exits or times out, a hang, a stop during a start, output
-//! that is not UTF-8, and the backoff after a healthy run. Included from
-//! `service.rs` beside `service_tests.rs`, whose stand-ins they share.
-//! Retried first starts are in `retry_tests.rs`, stops that overlap a
-//! restart or a newer start in `overlap_tests.rs`.
+//! and the backoff after a healthy run. Included from `service.rs` beside
+//! `service_tests.rs`, whose stand-ins they share. Retried first starts are
+//! in `retry_tests.rs`, stops that overlap a restart or a newer start in
+//! `overlap_tests.rs`, starts whose caller gave up in `cancel_tests.rs`,
+//! and the log pump in `pump_tests.rs`.
+//!
+//! No timer decides anything here. A probe is answered, refused or held by
+//! the test's switch and is given an hour to time out; the hang probe runs
+//! when the test asks; a wait is for the thing itself to happen. The limits
+//! on those waits only end a test that has already failed.
 
 use std::path::Path;
 use std::sync::Mutex as StdMutex;
@@ -14,9 +20,9 @@ use std::sync::Mutex as StdMutex;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{oneshot, watch};
 
-use super::tests::{test_config, wait_until_gone, write_script};
+use super::retry_tests::until;
+use super::tests::{test_config, write_script};
 use super::*;
-use crate::spawn::spawn_log_pump;
 
 /// What the stand-in protocol server does with a probe.
 #[derive(Clone, Copy, PartialEq)]
@@ -71,7 +77,7 @@ impl Gate {
     }
 
     /// Probes wait, however long, until the gate is opened or closed.
-    async fn held() -> Self {
+    pub(super) async fn held() -> Self {
         Self::answering(Answer::Hold).await
     }
 
@@ -87,8 +93,23 @@ impl Gate {
 
 pub(super) fn config(binary: PathBuf, gate: &Gate) -> ServiceConfig {
     let (mut config, _) = test_config(binary, gate.port, false);
-    config.probe_timeout = Duration::from_millis(100);
+    // The gate answers, refuses or holds every probe: none times out.
+    config.probe_timeout = Duration::from_secs(3600);
     config
+}
+
+/// The service stopped answering: run the hang probe twice, now. Two
+/// failures in a row are a hang.
+pub(super) fn probe_twice(sup: &ServiceSupervisor) {
+    sup.shared.probe_now.add_permits(2);
+}
+
+/// The process is gone: exited and reaped.
+pub(super) async fn gone(pid: u32) {
+    until("the process still runs", async || {
+        (unsafe { libc::kill(pid as libc::pid_t, 0) }) != 0
+    })
+    .await;
 }
 
 pub(super) fn guarded(sup: &ServiceSupervisor) -> bool {
@@ -194,7 +215,6 @@ async fn a_start_timeout_kills_the_whole_group_and_stands_the_guardian_down() {
     // No clock decides this: the first probe waits for the gate, and when
     // it fails the start has timed out.
     config.start_timeout = Duration::ZERO;
-    config.probe_timeout = Duration::from_secs(3600);
     let sup = Arc::new(ServiceSupervisor::new(config, None));
 
     let starting = tokio::spawn({
@@ -210,7 +230,7 @@ async fn a_start_timeout_kills_the_whole_group_and_stands_the_guardian_down() {
     assert!(matches!(error, ServiceError::StartTimeout(..)), "{error}");
     assert_eq!(sup.state(), ServiceState::Stopped);
     assert_eq!(sup.pid().await, None);
-    assert!(wait_until_gone(leader, Duration::from_secs(5)).await);
+    gone(leader).await;
     helper.gone().await;
     assert!(!guarded(&sup));
 }
@@ -221,7 +241,6 @@ async fn a_hang_kills_the_whole_group() {
     let (bin, mut helper) = service_with_a_helper(dir.path());
     let gate = Gate::opened().await;
     let mut config = config(bin, &gate);
-    config.steady_probe_interval = Duration::from_millis(20);
     config.backoff = |_| Duration::from_secs(3600); // one child at a time
     let sup = ServiceSupervisor::new(config, None);
     sup.start().await.unwrap();
@@ -229,11 +248,9 @@ async fn a_hang_kills_the_whole_group() {
     helper.up().await;
 
     gate.close(); // alive, but it no longer answers
+    probe_twice(&sup);
     helper.gone().await;
-    assert!(
-        wait_until_gone(leader, Duration::from_secs(10)).await,
-        "the hung service was not killed"
-    );
+    gone(leader).await;
     sup.stop().await;
 }
 
@@ -241,7 +258,8 @@ async fn a_hang_kills_the_whole_group() {
 async fn a_stop_does_not_wait_for_a_start_that_is_still_probing() {
     let dir = tempfile::tempdir().unwrap();
     let bin = write_script(dir.path(), "slow", "#!/bin/sh\nexec sleep 3600\n");
-    let gate = Gate::closed().await;
+    // The start's probe is held for good: only the stop can end its wait.
+    let gate = Gate::held().await;
     let mut config = config(bin, &gate);
     config.start_timeout = Duration::from_secs(3600);
     let sup = Arc::new(ServiceSupervisor::new(config, None));
@@ -251,13 +269,13 @@ async fn a_stop_does_not_wait_for_a_start_that_is_still_probing() {
         async move { sup.start().await }
     });
     // Reading the pid needs the control lock too: it must be free mid-start.
-    let pid = loop {
+    until("the start never launched", async || {
         let pid = tokio::time::timeout(Duration::from_secs(10), sup.pid()).await;
-        if let Some(pid) = pid.expect("the control lock is held through the start") {
-            break pid;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    };
+        pid.expect("the control lock is held through the start")
+            .is_some()
+    })
+    .await;
+    let pid = sup.pid().await.unwrap();
     assert_eq!(sup.state(), ServiceState::Starting);
 
     tokio::time::timeout(Duration::from_secs(10), sup.stop())
@@ -270,7 +288,25 @@ async fn a_stop_does_not_wait_for_a_start_that_is_still_probing() {
         .unwrap_err();
     assert!(matches!(error, ServiceError::Stopped(_)), "{error}");
     assert_eq!(sup.state(), ServiceState::Stopped);
-    assert!(wait_until_gone(pid, Duration::from_secs(5)).await);
+    gone(pid).await;
+    assert!(!guarded(&sup));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_whose_child_exits_does_not_wait_for_its_probe() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = write_script(dir.path(), "exits", "#!/bin/sh\nexit 1\n");
+    // Held for good: only the exit can end the wait.
+    let gate = Gate::held().await;
+    let mut config = config(bin, &gate);
+    config.start_timeout = Duration::from_secs(3600);
+    let sup = ServiceSupervisor::new(config, None);
+
+    let error = tokio::time::timeout(Duration::from_secs(60), sup.start()).await;
+    let error = error.expect("the start waited for its probe").unwrap_err();
+    assert!(matches!(error, ServiceError::StartFailed(_)), "{error}");
+    assert_eq!(sup.state(), ServiceState::Stopped);
+    assert_eq!(sup.pid().await, None);
     assert!(!guarded(&sup));
 }
 
@@ -281,17 +317,12 @@ async fn crash(sup: &ServiceSupervisor) {
     unsafe {
         libc::kill(pid as libc::pid_t, libc::SIGKILL);
     }
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        let replaced = sup.restart_total() > restarts
+    until("no restart observed", async || {
+        sup.restart_total() > restarts
             && sup.state() == ServiceState::Healthy
-            && sup.pid().await.is_some_and(|new| new != pid);
-        if replaced {
-            return;
-        }
-        assert!(Instant::now() < deadline, "no restart observed");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+            && sup.pid().await.is_some_and(|new| new != pid)
+    })
+    .await;
 }
 
 static KEPT: StdMutex<Vec<u32>> = StdMutex::new(Vec::new());
@@ -340,62 +371,4 @@ async fn the_backoff_starts_over_after_a_healthy_run() {
     // Every run counts as long enough here.
     let steps = backoff_steps(&RESET, backoff, Some(Duration::ZERO)).await;
     assert_eq!(steps, [0, 0]);
-}
-
-async fn pumped(output: &[u8]) -> Vec<String> {
-    let logs = Arc::new(LogSink::memory_only());
-    let reader = std::io::Cursor::new([output, b"the end\n"].concat());
-    spawn_log_pump(Arc::clone(&logs), reader, "stdout");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !logs.last_lines().iter().any(|l| l.ends_with("the end")) {
-        assert!(Instant::now() < deadline, "the pump stopped early");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    logs.last_lines()
-}
-
-#[tokio::test]
-async fn output_that_is_not_utf8_does_not_stop_the_log_pump() {
-    let lines = pumped(b"first\n\xff\xfe broken \xc3\nwindows\r\nlast").await;
-    assert_eq!(
-        lines,
-        [
-            "[stdout] first",
-            "[stdout] \u{fffd}\u{fffd} broken \u{fffd}",
-            "[stdout] windows",
-            "[stdout] lastthe end",
-        ]
-    );
-}
-
-/// The whole path: a service that writes bytes that are not text keeps its
-/// output pipe, so what it writes afterwards still arrives.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_service_writing_binary_output_keeps_being_logged() {
-    let dir = tempfile::tempdir().unwrap();
-    let body = format!(
-        "#!/bin/sh\nprintf '\\377\\376\\n'\nwhile [ ! -e {0}/go ]; do sleep 0.02; done\n\
-         echo still-here\nexec sleep 3600\n",
-        dir.path().display()
-    );
-    let bin = write_script(dir.path(), "binary-output", &body);
-    let gate = Gate::opened().await;
-    let sup = ServiceSupervisor::new(config(bin, &gate), None);
-    sup.start().await.unwrap();
-
-    let seen =
-        |sup: &ServiceSupervisor, what: &str| sup.last_logs().iter().any(|l| l.contains(what));
-    let deadline = Instant::now() + Duration::from_secs(90);
-    while !seen(&sup, "\u{fffd}\u{fffd}") {
-        assert!(Instant::now() < deadline, "{:?}", sup.last_logs());
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    std::fs::write(dir.path().join("go"), b"").unwrap();
-    while !seen(&sup, "still-here") {
-        assert!(Instant::now() < deadline, "{:?}", sup.last_logs());
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert_eq!(sup.state(), ServiceState::Healthy);
-    assert_eq!(sup.restart_total(), 0);
-    sup.stop().await;
 }
