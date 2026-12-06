@@ -116,8 +116,23 @@ fn refused(message: impl Into<String>) -> WireError {
 /// Lowercase letters, digits and dashes, from the catalogue key or the
 /// name; never empty, never with a slash.
 fn slug(text: &str) -> String {
+    slug_of(text, ID_LENGTH)
+}
+
+/// The id of the `n`th provider under one name: the slug, cut so that the
+/// number fits and the whole is still a slug.
+fn numbered(base: &str, n: usize) -> String {
+    let number = format!("-{n}");
+    let stem = slug_of(base, ID_LENGTH.saturating_sub(number.len()));
+    format!("{stem}{number}")
+}
+
+/// The most characters an id has.
+const ID_LENGTH: usize = 48;
+
+fn slug_of(text: &str, length: usize) -> String {
     let mut slug = String::new();
-    for c in text.trim().chars().take(48) {
+    for c in text.trim().chars().take(length) {
         match c {
             c if c.is_ascii_alphanumeric() => slug.push(c.to_ascii_lowercase()),
             _ if !slug.ends_with('-') && !slug.is_empty() => slug.push('-'),
@@ -296,7 +311,7 @@ impl Providers {
         let mut n = 1;
         while held.iter().any(|h| h.record.id == id) {
             n += 1;
-            id = format!("{base}-{n}");
+            id = numbered(&base, n);
         }
         self.keys
             .set(&key_name(&id), key.as_bytes())
@@ -411,5 +426,22 @@ mod tests {
         assert_eq!(slug("Example Models"), "example-models");
         assert_eq!(slug("a/b//c"), "a-b-c");
         assert_eq!(slug(" -- "), "provider");
+    }
+
+    #[test]
+    fn a_numbered_id_is_still_a_slug_however_long_the_name() {
+        for length in [1, 46, 47, 48, 60] {
+            let base = slug(&"a".repeat(length));
+            for n in [2, 10, 100] {
+                let id = numbered(&base, n);
+                assert_eq!(slug(&id), id, "{length} {n}");
+                assert!(id.ends_with(&format!("-{n}")), "{id}");
+            }
+        }
+        assert_eq!(numbered("example", 2), "example-2");
+        assert_eq!(
+            numbered(&slug(&format!("{}-b", "a".repeat(45))), 2).len(),
+            47
+        );
     }
 }
