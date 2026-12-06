@@ -86,6 +86,17 @@ async fn within(limit: Duration, what: &str, step: impl Future) -> bool {
     done
 }
 
+/// How long work a step left behind on a blocking thread, such as a write
+/// to the registry, may still take once everything has stopped.
+pub const LEFTOVER_WORK: Duration = Duration::from_secs(5);
+
+/// End the runtime and return, after at most `limit`. Without it the
+/// runtime's end waits for every blocking call, so one that never returns
+/// would keep a stopped engine's process alive.
+pub fn leave(runtime: tokio::runtime::Runtime, limit: Duration) {
+    runtime.shutdown_timeout(limit);
+}
+
 /// The running engine's parts, as shutdown needs them. `L` is the
 /// single-engine lock the accept loop hands back.
 pub struct Running<L> {

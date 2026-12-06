@@ -13,11 +13,13 @@ Newest first.
   - A step still going at its limit is logged (`shutdown: … did not finish in N s; going on without it`) and the next one runs, so the socket file is always removed.
   - A start that has not settled at its limit is given up, and what it started is stopped. The ported supervisor is unchanged.
   - A child left behind by a step that ran out of time is ended by its guardian when the engine exits.
+  - The process then exits within 5 s even if a step left a blocking call behind, such as a registry write that never returns.
 - **Checked:**
   - a worker running, or still starting, at the gateway's shutdown is stopped, and no later stream starts one;
   - a stopped accept loop refuses new connections, keeps the lock and serves the open connections;
   - a call in flight holds the agents gate open, and one that arrives during the close is refused; prompts sent around a shutdown are refused or their turns are ended and written;
   - each stuck step, on a paused clock: the later steps run and the socket file goes;
+  - a blocking call that never returns does not keep the process;
   - a stop signal during a slow start, on the real binary: the log's order, both services' processes gone, the socket file removed, the lock free.
 
 ## 2026-11-16 · Engine core and broker: a damaged registry is set aside; the socket under hostile input

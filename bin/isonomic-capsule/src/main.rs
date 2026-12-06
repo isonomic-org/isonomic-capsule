@@ -365,13 +365,24 @@ async fn run() -> Result<(), AnyError> {
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    match run().await {
+fn main() -> ExitCode {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            log(format!("fatal: {error}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let code = match runtime.block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             log(format!("fatal: {error}"));
             ExitCode::FAILURE
         }
-    }
+    };
+    lifecycle::leave(runtime, lifecycle::LEFTOVER_WORK);
+    code
 }

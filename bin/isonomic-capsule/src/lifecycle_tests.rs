@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use tokio::sync::oneshot;
 
-use super::{Limits, Running, Step};
+use super::{leave, Limits, Running, Step};
 
 /// A step that notes it ran.
 fn noting(steps: &Arc<Mutex<Vec<&'static str>>>, name: &'static str) -> Step {
@@ -152,4 +152,25 @@ async fn a_stuck_service_stop_still_removes_the_socket_file() {
 
     assert!(!engine.socket.exists(), "the socket file was left behind");
     assert_eq!(began.elapsed(), limits.services);
+}
+
+/// A blocking call that never returned does not keep the process: the
+/// runtime is left with the call still parked. No time is given, so the
+/// test waits for none.
+#[test]
+fn a_blocking_call_that_never_returns_does_not_keep_the_engine_from_exiting() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .build()
+        .unwrap();
+    let (began, has_begun) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    runtime.spawn_blocking(move || {
+        began.send(()).unwrap();
+        let _ = released.recv();
+    });
+    has_begun.recv().unwrap();
+
+    leave(runtime, Duration::ZERO);
+    drop(release);
 }
