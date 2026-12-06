@@ -37,9 +37,9 @@ reports = { path = "crates/reports" }
 connections = { path = "crates/connections" }
 test-support = { path = "crates/test-support" }
 bytes = "1"
-# Linked folders are held open as capability handles (design, R3).
+# Linked folders are held open as capability handles.
 cap-std = "4.0.3"
-# Property tests (design, D4). Development only.
+# Property tests. Development only.
 proptest = { version = "1", default-features = false, features = ["std"] }
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }

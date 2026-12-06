@@ -32,8 +32,8 @@ fn reachable(p: &Permissions, id: &str) -> bool {
     held.folders.iter().find(|f| f.id == id).unwrap().reachable
 }
 
-/// The reviewer's probe: link a folder, move it away, and put a link of
-/// the same name in its place.
+/// Link a folder, move it away, and put a link of the same name in its
+/// place.
 #[test]
 fn a_linked_folder_swapped_for_a_link_is_never_opened_again() {
     let world = World::new();

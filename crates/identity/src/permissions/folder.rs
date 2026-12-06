@@ -3,8 +3,8 @@
 
 //! The one way a folder is opened: resolved, judged against the places
 //! that can never be linked, opened without following a final link, and
-//! kept only if the handle is the very folder that was judged (R3 holds
-//! the handle).
+//! kept only if the handle is the very folder that was judged (a
+//! capability handle).
 //!
 //! It is used when a folder is linked and every time a linked folder is
 //! opened again: after a restart, for the file service, and to say whether

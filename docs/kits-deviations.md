@@ -1,9 +1,8 @@
 # Tool kits: deviations
 
-Every place the engine's kit code differs from the design, "Tool kits:
-architecture v0.3", or from a reference: what, and why. A deviation without
-an entry is a defect. References are named by ID only; the register lives
-in the design. Newest entries go at the end of their section.
+Every place the engine's kit code differs from the tool kits design: what,
+and why. A deviation without an entry is a defect. Newest entries go at the
+end of their section.
 
 ## Planned deviations
 
@@ -13,13 +12,13 @@ result caps, the three-flag rule) are listed in the harness's
 
 ## Linked folders, grants and the permissions calls (#88)
 
-References opened: the identity specification and library at `ID_REF`
-(in house: grants, the check function, the chain cache); R3 at its pin,
-version 4.0.3, as a dependency, for opening a folder as a handle and
-reading the handle's own metadata. No code was ported or vendored. The
-SDK's test engine (`crates/testkit/src/permissions.rs`) is the reference
-behaviour for the four calls, and the engine follows its deviations 4 to
-8 and 14 to 17 as the SDK records them.
+Built on the identity library at `ID_REF` (grants, the check function,
+the chain cache) and on the capability-handle crate, version 4.0.3, as a
+dependency, for opening a folder as a handle and reading the handle's own
+metadata. No code was ported or vendored. The SDK's test engine
+(`crates/testkit/src/permissions.rs`) is the reference behaviour for the
+four calls, and the engine follows its deviations 4 to 8 and 14 to 17 as
+the SDK records them.
 
 1. **Folder and kit grants are kept apart from the app's data grants.**
    The design calls a linked folder "the identity library's grant, already
@@ -78,9 +77,10 @@ behaviour for the four calls, and the engine follows its deviations 4 to
     (`permissions/folder.rs`) links a folder and opens a linked one
     again: it resolves the path, requires a linked folder to resolve to
     the very path it was linked under, judges it against the
-    never-linkable list, opens it without following a final link (R3
-    holds the handle), and keeps the handle only if it is the folder the
-    path itself names and the path still resolves to itself. A folder
+    never-linkable list, opens it without following a final link (the
+    capability-handle crate holds the handle), and keeps the handle only
+    if it is the folder the path itself names and the path still resolves
+    to itself. A folder
     moved away or swapped for a link is not reachable and yields no
     handle, also when the link points somewhere harmless. Resolving
     paths inside a folder step by step is the file service's (#89).
@@ -88,7 +88,7 @@ behaviour for the four calls, and the engine follows its deviations 4 to
     by the person. On a computer with no key store the engine can make no
     ID, so linking a folder or turning web access on answers
     `identity_unavailable`. Ending a grant needs no key.
-12. **Invariant 4 uses the property-testing crate the design names (D4);**
+12. **Invariant 4 uses the property-testing crate the design names;**
     the harness walks its closed sets instead (its deviation 6). Here the
     sequences of approvals, forks and purges are generated.
 13. **The usage texts are a module, not a property list.** The engine has
