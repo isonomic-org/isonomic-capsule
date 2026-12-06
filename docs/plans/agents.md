@@ -19,7 +19,7 @@ A crate that hosts harness sessions inside the engine and serves the SDK's `agen
 | `Locale` | Date, time zone and language from the engine's environment; location only on opt-in. | — |
 | `Executor` | The host's in-process default for now. | — |
 
-Engine lifecycle: `Host::new(Deps, HostConfig)` at start, `recover()` before the broker serves, `shutdown()` before the services stop. `HostConfig.profile` is the engine's chosen hardware profile.
+Engine lifecycle: `Host::new(Deps, HostConfig)` at start, `recover()` before the broker serves, `shutdown()` before the services stop (`EngineAgents::shutdown`, called from the engine's shutdown). `HostConfig.profile` is the engine's chosen hardware profile.
 
 ## Dependencies and CI
 

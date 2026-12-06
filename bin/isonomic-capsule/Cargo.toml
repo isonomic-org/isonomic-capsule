@@ -23,5 +23,7 @@ supervisor.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+libc.workspace = true
 test-support.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

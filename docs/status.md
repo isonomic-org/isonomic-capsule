@@ -39,6 +39,13 @@ Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-reg
 - **`connections.json` survives a power cut:** part file, sync, rename, folder sync (`capsule_core::durable`). It was renamed without a sync and could come back empty.
 - **Not a format change.** A Capsule from 0.9.0 is adopted as it is, and still opens in 0.9.0 afterwards.
 
+## 2026-12-06 · Broker, model stream and lifecycle fixes
+
+- **Broker.** A reply too large to frame is answered with an error for the same request (`too_large`); it used to end the writer and leave the client waiting on an open socket. An event too large to frame closes the connection, so its subscriber sees it. `system.subscribe` listens before its snapshot and forwards only after its reply is queued. Subscriptions that ended are forgotten at the next request.
+- **Model streams.** A stream that ends with no finish reason is a transient error (`model.ended`), never a complete reply, and a failure part way is transient too, so the host tries the step again. `models.stream` ends such a reply with `stop: error`. Token counts are still chunk counts: the inference provider reports no usage.
+- **Lifecycle.** SIGTERM and SIGINT are handled from the engine's first line. Shutdown order: no new connections, the agents host, the model workers, the services by tier, the socket file. Nothing starts again on a connection that is still open, and every step has a time limit, so the socket file is always removed. Detail in [Broker](status/engine-broker.md).
+- **Tests:** one regression test per fix, and a scripted model server in `test-support`.
+
 ## 2026-12-04 · Robustness pass
 
 - **The token key is linked into place whole.** It was written in place, so a crash mid-write left a short `secrets/token.key` that stopped every later start. Each create writes its own part file, so two at once agree on the one key on disk. The Capsule marker is now synced before its rename.

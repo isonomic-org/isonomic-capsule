@@ -685,6 +685,7 @@ dependencies = [
  "sha2 0.10.9",
  "supervisor",
  "tempfile",
+ "test-support",
  "thiserror",
  "tokio",
 ]
@@ -1224,6 +1225,7 @@ dependencies = [
  "gateway",
  "identity",
  "isonomic-model-library",
+ "libc",
  "packaging",
  "registry",
  "reports",

@@ -20,8 +20,8 @@ use supervisor::cache::{self, CacheLayout};
 use supervisor::postgres::{self, PostgresLayout};
 use supervisor::vector::{self, VectorLayout};
 use supervisor::{ChildEnv, Stack};
-use tokio::signal::unix::{signal, SignalKind};
 
+mod lifecycle;
 mod problems;
 
 type AnyError = Box<dyn std::error::Error + Send + Sync>;
@@ -32,6 +32,9 @@ fn log(line: impl AsRef<str>) {
 }
 
 async fn run() -> Result<(), AnyError> {
+    // Before anything else: a stop signal during a slow start is a request
+    // for an orderly stop, not the end of the process.
+    let mut signals = lifecycle::StopSignals::install()?;
     let config = EngineConfig::from_environment()?;
     let paths = &config.paths;
     paths.create_dirs()?;
@@ -265,6 +268,7 @@ async fn run() -> Result<(), AnyError> {
     })
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;
+    let host = Arc::new(host);
     // The person's Isonomic ID, made from the computer's key store the first
     // time the window asks for it, and the directory of accepted logs.
     // A scratch Capsule (the window's self-check) may keep its keys in
@@ -307,48 +311,78 @@ async fn run() -> Result<(), AnyError> {
             postgres::SUPERUSER,
             postgres::DATABASE,
         ))),
-        agents: Arc::new(host),
-        models: gateway,
+        agents: host.clone(),
+        models: gateway.clone(),
         identity: Arc::new(identity),
         connections: match &connections {
             Some(list) => Arc::new(connections::wire::Wire(Arc::clone(list))),
             None => Arc::new(broker::NoConnections),
         },
     };
-    let server = tokio::spawn(broker::serve(listener, system.clone(), Arc::new(services)));
+    let (closing, closed) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(broker::serve_until(
+        listener,
+        system.clone(),
+        Arc::new(services),
+        async {
+            let _ = closed.await;
+        },
+    ));
 
     // A failed start does not end the engine: it keeps serving status so the
-    // window can show what went wrong.
-    match stack.start_tier_0_1().await {
-        Ok(elapsed) => {
-            system.set_cold_start(elapsed);
-            log(format!("cold start: {} ms", elapsed.as_millis()));
-        }
-        Err(error) => log(format!("core services did not start: {error}")),
-    }
+    // window can show what went wrong. The start runs beside the wait for a
+    // stop, so a stop asked for meanwhile is heard at once.
+    let starting = {
+        let (stack, system) = (Arc::clone(&stack), system.clone());
+        tokio::spawn(async move {
+            match stack.start_tier_0_1().await {
+                Ok(elapsed) => {
+                    system.set_cold_start(elapsed);
+                    log(format!("cold start: {} ms", elapsed.as_millis()));
+                }
+                Err(error) => log(format!("core services did not start: {error}")),
+            }
+        })
+    };
 
-    let mut terminate = signal(SignalKind::terminate())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
     tokio::select! {
         _ = system.shutdown_requested() => log("shutdown requested over the socket"),
-        _ = terminate.recv() => log("received SIGTERM"),
-        _ = interrupt.recv() => log("received SIGINT"),
+        why = signals.received() => log(why),
     }
 
-    stack.shutdown().await;
-    server.abort();
-    let _ = std::fs::remove_file(paths.engine_socket());
+    let running = lifecycle::Running {
+        closing,
+        server,
+        agents: Box::pin(async move { host.shutdown().await }),
+        models: Box::pin(async move { gateway.shutdown().await }),
+        starting,
+        services: Box::pin(async move { stack.shutdown().await }),
+        socket: paths.engine_socket(),
+        limits: lifecycle::Limits::default(),
+    };
+    running.shut_down().await;
     log("stopped");
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    match run().await {
+fn main() -> ExitCode {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            log(format!("fatal: {error}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let code = match runtime.block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             log(format!("fatal: {error}"));
             ExitCode::FAILURE
         }
-    }
+    };
+    lifecycle::leave(runtime, lifecycle::LEFTOVER_WORK);
+    code
 }
