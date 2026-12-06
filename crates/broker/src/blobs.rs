@@ -20,14 +20,19 @@ use std::sync::{Mutex, MutexGuard};
 use isonomic_proto::auth::too_large;
 use isonomic_proto::blobs::CHUNK_BYTES;
 use isonomic_proto::{BlobInfo, Bytes, Call, ErrorCode, Reply, WireError};
-use rusqlite::{params, Connection, OptionalExtension};
+use registry::Store;
+use rusqlite::{params, OptionalExtension};
 
 /// The engine's own limit on one blob, on top of each manifest's: 64 MiB.
 pub const DEFAULT_LIMIT: u64 = 64 * 1024 * 1024;
 
 pub struct Blobs {
     dir: PathBuf,
-    conn: Mutex<Connection>,
+    store: Store,
+    /// Held for a whole call, so each blob's file and row change together
+    /// and in order. The rows themselves are read and written on the
+    /// registry store's threads.
+    order: Mutex<()>,
     limit: u64,
 }
 
@@ -53,22 +58,10 @@ impl Blobs {
             let user_only = std::fs::Permissions::from_mode(0o700);
             std::fs::set_permissions(dir, user_only).map_err(internal)?;
         }
-        let conn = Connection::open(db).map_err(internal)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(internal)?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS blobs (
-                handle TEXT PRIMARY KEY,
-                owner TEXT,
-                content_type TEXT NOT NULL,
-                size INTEGER NOT NULL,
-                written INTEGER NOT NULL
-            );",
-        )
-        .map_err(internal)?;
         Ok(Self {
             dir: dir.to_path_buf(),
-            conn: Mutex::new(conn),
+            store: Store::open(db).map_err(internal)?,
+            order: Mutex::new(()),
             limit: DEFAULT_LIMIT,
         })
     }
@@ -79,8 +72,20 @@ impl Blobs {
         self
     }
 
-    fn lock(&self) -> MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|p| p.into_inner())
+    fn lock(&self) -> MutexGuard<'_, ()> {
+        self.order.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Run one statement on the registry's writer thread.
+    fn execute(
+        &self,
+        sql: &'static str,
+        params: impl rusqlite::Params + Send + 'static,
+    ) -> Result<(), WireError> {
+        let done = self
+            .store
+            .write_blocking(move |conn| conn.prepare_cached(sql)?.execute(params));
+        done.map(|_| ()).map_err(internal)
     }
 
     fn path(&self, handle: &str) -> PathBuf {
@@ -91,9 +96,9 @@ impl Blobs {
     /// has already run `proto::auth::authorize`. Blocking: file and
     /// database work, so call it off the async runtime.
     pub fn answer(&self, app: Option<&str>, call: Call) -> Result<Reply, WireError> {
-        // One lock for the database and the files keeps each blob's writes
-        // in order.
-        let conn = self.lock();
+        // One lock for the rows and the files keeps each blob's writes in
+        // order.
+        let _order = self.lock();
         match call {
             Call::BlobsPut { content_type, data } => {
                 let size = data.0.len() as u64;
@@ -101,31 +106,27 @@ impl Blobs {
                 if size > max {
                     return Err(too_large(size, max));
                 }
-                let info = self.create(&conn, app, content_type, size)?;
-                self.write(&conn, app, &info.handle, 0, data)
-                    .map(Reply::Blob)
+                let info = self.create(app, content_type, size)?;
+                self.write(app, &info.handle, 0, data).map(Reply::Blob)
             }
             Call::BlobsCreate { size, .. } if size > self.limit => Err(too_large(size, self.limit)),
             Call::BlobsCreate { content_type, size } => {
-                self.create(&conn, app, content_type, size).map(Reply::Blob)
+                self.create(app, content_type, size).map(Reply::Blob)
             }
             Call::BlobsWrite {
                 handle,
                 offset,
                 data,
-            } => self
-                .write(&conn, app, &handle, offset, data)
-                .map(Reply::Blob),
+            } => self.write(app, &handle, offset, data).map(Reply::Blob),
             Call::BlobsGet {
                 handle,
                 offset,
                 length,
-            } => self.get(&conn, app, &handle, offset, length),
-            Call::BlobsInfo { handle } => Ok(Reply::Blob(mine(&conn, app, &handle)?.info)),
+            } => self.get(app, &handle, offset, length),
+            Call::BlobsInfo { handle } => Ok(Reply::Blob(self.mine(app, &handle)?.info)),
             Call::BlobsDelete { handle } => {
-                mine(&conn, app, &handle)?;
-                conn.execute("DELETE FROM blobs WHERE handle = ?1", params![handle])
-                    .map_err(internal)?;
+                self.mine(app, &handle)?;
+                self.execute("DELETE FROM blobs WHERE handle = ?1", (handle.clone(),))?;
                 match std::fs::remove_file(self.path(&handle)) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(internal(e)),
                     _ => {}
@@ -141,7 +142,6 @@ impl Blobs {
 
     fn create(
         &self,
-        conn: &Connection,
         app: Option<&str>,
         content_type: String,
         size: u64,
@@ -153,12 +153,16 @@ impl Blobs {
         File::create(self.path(&handle))
             .and_then(|f| f.sync_all())
             .map_err(internal)?;
-        conn.execute(
+        self.execute(
             "INSERT INTO blobs (handle, owner, content_type, size, written)
              VALUES (?1, ?2, ?3, ?4, 0)",
-            params![handle, app, content_type, size],
-        )
-        .map_err(internal)?;
+            (
+                handle.clone(),
+                app.map(str::to_string),
+                content_type.clone(),
+                size,
+            ),
+        )?;
         Ok(BlobInfo {
             handle,
             content_type,
@@ -169,13 +173,12 @@ impl Blobs {
 
     fn write(
         &self,
-        conn: &Connection,
         app: Option<&str>,
         handle: &str,
         offset: u64,
         data: Bytes,
     ) -> Result<BlobInfo, WireError> {
-        let mut info = mine(conn, app, handle)?.info;
+        let mut info = self.mine(app, handle)?.info;
         if offset != info.written {
             let message = format!("{handle} expects offset {}", info.written);
             return Err(WireError::new(ErrorCode::BadRequest, message));
@@ -195,24 +198,22 @@ impl Blobs {
         file.seek(SeekFrom::Start(offset)).map_err(internal)?;
         file.write_all(&data.0).map_err(internal)?;
         file.sync_data().map_err(internal)?;
-        conn.execute(
+        self.execute(
             "UPDATE blobs SET written = ?2 WHERE handle = ?1",
-            params![handle, end],
-        )
-        .map_err(internal)?;
+            (handle.to_string(), end),
+        )?;
         info.written = end;
         Ok(info)
     }
 
     fn get(
         &self,
-        conn: &Connection,
         app: Option<&str>,
         handle: &str,
         offset: u64,
         length: Option<u64>,
     ) -> Result<Reply, WireError> {
-        let info = mine(conn, app, handle)?.info;
+        let info = self.mine(app, handle)?.info;
         if !info.complete() {
             let message = format!("{handle} has {} of {} bytes", info.written, info.size);
             return Err(WireError::new(ErrorCode::Incomplete, message));
@@ -230,32 +231,35 @@ impl Blobs {
             data: Bytes(data),
         })
     }
-}
 
-/// The caller's blob. Another app's handle answers exactly as an unknown
-/// one; the shell reaches every blob.
-fn mine(conn: &Connection, app: Option<&str>, handle: &str) -> Result<Row, WireError> {
-    let row = conn
-        .query_row(
-            "SELECT owner, content_type, size, written FROM blobs WHERE handle = ?1",
-            params![handle],
-            |row| {
-                Ok(Row {
-                    owner: row.get(0)?,
-                    info: BlobInfo {
-                        handle: handle.to_string(),
-                        content_type: row.get(1)?,
-                        size: row.get(2)?,
-                        written: row.get(3)?,
-                    },
+    /// The caller's blob. Another app's handle answers exactly as an unknown
+    /// one; the shell reaches every blob.
+    fn mine(&self, app: Option<&str>, handle: &str) -> Result<Row, WireError> {
+        let key = handle.to_string();
+        let row = self
+            .store
+            .read_blocking(move |conn| {
+                conn.prepare_cached(
+                    "SELECT owner, content_type, size, written FROM blobs WHERE handle = ?1",
+                )?
+                .query_row(params![key], |row| {
+                    Ok(Row {
+                        owner: row.get(0)?,
+                        info: BlobInfo {
+                            handle: key.clone(),
+                            content_type: row.get(1)?,
+                            size: row.get(2)?,
+                            written: row.get(3)?,
+                        },
+                    })
                 })
-            },
-        )
-        .optional()
-        .map_err(internal)?;
-    match row {
-        Some(row) if app.is_none() || row.owner.as_deref() == app => Ok(row),
-        _ => Err(unknown(handle)),
+                .optional()
+            })
+            .map_err(internal)?;
+        match row {
+            Some(row) if app.is_none() || row.owner.as_deref() == app => Ok(row),
+            _ => Err(unknown(handle)),
+        }
     }
 }
 

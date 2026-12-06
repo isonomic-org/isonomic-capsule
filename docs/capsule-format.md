@@ -33,7 +33,7 @@ On macOS it is `~/Library/Application Support/Isonomic/Capsule` (`ISONOMIC_CAPSU
 | Path | What | Versioned by |
 |---|---|---|
 | `capsule.json` | The marker. | itself |
-| `registry.db` | SQLite: `grants` and `tokens` (each granted app and its token's digest), `sessions` and `session_events` (agent sessions and their logs), `blobs` (apps' stored files), `services` (observed service state). | The Capsule format. Tables are made with `CREATE TABLE IF NOT EXISTS`, so a later build that changes a table's shape must bump the format and migrate. |
+| `registry.db` | SQLite: `grants` and `tokens` (each granted app and its token's digest), `sessions` and `session_events` (agent sessions and their logs), `blobs` (apps' stored files), `services` (observed service state). | The Capsule format, and within it the schema step in `PRAGMA user_version` (see "The registry's schema" below). |
 | `session_events.schema` | Each logged event carries the harness's event schema revision (1 today). | The harness. Every later harness must read every revision earlier builds wrote; the fixture test below holds the engine to it. |
 | `secrets/token.key` | 32 random bytes, made on first start, user-only. Apps' tokens are derived from it, and only their digests are stored. | Never changes. Replacing it would revoke every app's token. |
 | `models/` | One file per model, named by the model library manifest's `file_name`. A model is installed when its file is there at full size. `<name>.part` is a download not yet finished; the next attempt continues it. | The manifest. A later manifest that keeps a file name reuses the file; one that renames it downloads the model again. |
@@ -53,17 +53,27 @@ On macOS it is `~/Library/Application Support/Isonomic/Capsule` (`ISONOMIC_CAPSU
 | `services/postgres/` | The bundled database's data (PostgreSQL 18). | The database's major version, in its own `PG_VERSION`. The engine refuses a data directory of another major version, since one cannot read another's files. Moving to a new major version needs an upgrade step written for it, and a format bump. |
 | `services/cache/` | The cache and queue service's data. | Its own. Disposable: losing it loses nothing a person made. |
 | `reports/pending/` | Problem reports waiting to be shown, one JSON file each (`<unix millis>-<kind>.json`), written by the window and the engine. Each holds only scrubbed text; nothing is sent. The window prunes them (30 days, 20 at most). | The report format, 1 today, in each file's `format`. Older builds ignore the folder. |
-| `unreadable/` | A `registry.db` that failed SQLite's check at start, moved here whole with its `-wal` and `-shm` as `registry-<UTC stamp>.db`, never deleted and never written. What still reads from it (chats, then stored files, then approvals) is copied into the new registry first; the engine's start message says how many chats came back and how many could not be read. | Not versioned; kept for recovery by hand. |
+| `unreadable/` | A `registry.db` that failed SQLite's check at start, moved here whole with its `-wal`, `-shm` and `-journal` as `registry-<UTC stamp>.db`, never deleted and never written. What still reads from it (chats, then stored files, then approvals) is copied into the new registry first; the engine's start message says how many chats came back and how many could not be read. | Not versioned; kept for recovery by hand. |
 | `logs/` | `engine.log` and the services' logs. | Not versioned; read by people. |
 | `run/` | Sockets (or `/tmp/isonomic-<uid>-<hash>/` when the Capsule's path is too deep for one). | Not versioned; made at every start. |
 | `settings/` | The window's settings, such as `start-at-login-off`. | The window. |
+
+## The registry's schema
+
+`registry.db` is opened in one place, `registry::Store`, which owns every table's definition (`crates/registry/src/store/schema.rs`).
+
+- **Steps.** The schema is an ordered list of steps that is only ever added to. `PRAGMA user_version` is the number of steps applied. Step 1 is format 1's tables, made where missing, so a registry from a build before the steps (version 0) is adopted with its rows.
+- **A step and the format.** Each step names the Capsule format it belongs to. A step that adds a table, or a column with a default that older builds ignore, stays in the current format. A step that changes a shape comes with a format bump, as below.
+- **A later registry.** A `user_version` above this build's is refused and nothing is changed, the same rule as the marker's.
+- **Settings.** Write-ahead logging (`-wal` and `-shm` files beside the database while it is open), a full sync on every commit, foreign keys enforced. The mode is kept in the file; a build from before it opens the file as it is.
+- **Reading it from outside the engine** is not supported. A tool that must should open it read-write, which the write-ahead log needs, and should not copy the file while the engine runs.
 
 ## Changing the format
 
 A change to any table's shape, to where something lives, or to what a file holds:
 
 1. Bump `CAPSULE_FORMAT` in `crates/capsule-core/src/format.rs`.
-2. Add the migration from the previous format, run by `format::open` before anything opens the data, and make it safe to run again after a crash part-way through.
+2. Add the migration from the previous format, run by `format::open` before anything opens the data, and make it safe to run again after a crash part-way through. A change inside `registry.db` is a new schema step naming the new format; the store runs it in one transaction.
 3. Write a new fixture beside the old one (`crates/agents/tests/fixtures/capsule-format-<n>/`) with the build that writes the new format, and keep the old fixture's test passing: every earlier format must still open.
 
 A new table, or a new column that older builds ignore and that has a default, is not a change of format; the older fixture's test says whether that holds.
