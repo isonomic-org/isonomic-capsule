@@ -180,3 +180,53 @@ async fn the_log_survives_reopening_the_database() {
     store.append(&s, &events("ses_1", 3..=3)).await.unwrap();
     assert_eq!(store.list_meta(None).await.unwrap().len(), 1);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sessions_appended_at_once_each_keep_their_order_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("registry.db");
+    let store = std::sync::Arc::new(SqliteSessionStore::open(&path).unwrap());
+    let tasks: Vec<_> = (0..6)
+        .map(|n| {
+            let store = std::sync::Arc::clone(&store);
+            tokio::spawn(async move {
+                let id = format!("ses_{n}");
+                let s = session(&id);
+                for seq in 1..=20 {
+                    store.append(&s, &events(&id, seq..=seq)).await.unwrap();
+                    // Each append is readable as soon as it is answered.
+                    let read = store.read(&s, seq - 1, 5).await.unwrap();
+                    assert_eq!(read.iter().map(|e| e.seq).collect::<Vec<_>>(), [seq]);
+                }
+            })
+        })
+        .collect();
+    for task in tasks {
+        task.await.unwrap();
+    }
+    drop(store);
+    let store = SqliteSessionStore::open(&path).unwrap();
+    for n in 0..6 {
+        let id = format!("ses_{n}");
+        let log = store.read(&session(&id), 0, 100).await.unwrap();
+        assert_eq!(log, events(&id, 1..=20));
+    }
+}
+
+#[tokio::test]
+async fn the_session_tables_share_the_registry_with_its_other_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("registry.db");
+    let shared = registry::Store::open(&path).unwrap();
+    let store = SqliteSessionStore::on(shared.clone());
+    store.put_meta(&meta("ses_1", "chat", None)).await.unwrap();
+    // Another opener of the same file is on the same store, and sees it.
+    assert!(shared.same_as(&registry::Store::open(&path).unwrap()));
+    let again = SqliteSessionStore::open(&path).unwrap();
+    assert_eq!(again.list_meta(Some(&app("chat"))).await.unwrap().len(), 1);
+    assert!(again
+        .list_meta(Some(&app("notes")))
+        .await
+        .unwrap()
+        .is_empty());
+}

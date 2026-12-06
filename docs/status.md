@@ -14,13 +14,24 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-12-06 · One storage layer for the registry; SQLite off the runtime
+
+Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-registry.md).
+
+- **`registry::Store` is the one way into `registry.db`.** It owns every table's definition, the schema version (`PRAGMA user_version`) and the settings: write-ahead logging, `synchronous=FULL`, foreign keys on, a five second busy timeout on every connection. The service table had no busy timeout before.
+- **SQLite runs on the store's own threads:** one writer, two readers. Sessions, approvals, service state, stored files' rows and the ID's resources all go through it. Session calls await the answer; calls that cannot await hand their worker's other tasks on before they wait.
+- **The start-up check finishes what a crash interrupted** before it judges the file: a commit cut short is rolled back, and commits in the write-ahead log are read. It used to read the main file alone, which could set a recoverable registry aside.
+- **`connections.json` survives a power cut:** part file, sync, rename, folder sync (`capsule_core::durable`). It was renamed without a sync and could come back empty.
+- **Not a format change.** A Capsule from 0.9.0 is adopted as it is, and still opens in 0.9.0 afterwards.
+
 ## 2026-12-06 · Broker, model stream and lifecycle fixes (review ranks 3 to 5)
 
-- **Broker.** A reply too large to frame is answered with an error for the same request (`too_large`); it used to end the writer and leave the client waiting on an open socket. An event too large to frame closes the connection, so its subscriber sees it. `system.subscribe` listens before its snapshot and forwards only after its reply is queued. Subscriptions that ended are forgotten at the next request. A panic with the grants lock held no longer fails every later token check.
+- **Broker.** A reply too large to frame is answered with an error for the same request (`too_large`); it used to end the writer and leave the client waiting on an open socket. An event too large to frame closes the connection, so its subscriber sees it. `system.subscribe` listens before its snapshot and forwards only after its reply is queued. Subscriptions that ended are forgotten at the next request. (The grants lock that a panic could poison is gone with the registry's storage layer, below.)
 - **Model streams.** A stream that ends with no finish reason is a transient error (`model.ended`), never a complete reply, and a failure part way is transient too, so the host tries the step again. `models.stream` ends such a reply with `stop: error`. Token counts are still chunk counts: the inference provider reports no usage.
-- **Lifecycle.** SIGTERM and SIGINT are handled from the engine's first line, and the tier start runs beside the wait for a stop. Shutdown order: no new connections, the agents host's `shutdown()` (turns cancelled, events written; agents calls are refused from then on), the model workers, the services by tier, the socket file. The single-engine lock is held to the end.
-- **Open:** a stop during a slow start waits for that start to settle (up to its timeout) before the services stop, because the ported supervisor holds its lock through the readiness loop (needs approval to change).
-- **Tests:** one regression test per fix, and a scripted model server in `test-support`.
+- **Lifecycle.** SIGTERM and SIGINT are handled from the engine's first line, and the tier start runs beside the wait for a stop. Shutdown order: no new connections (open ones are still served), the agents host, the model workers, the services by tier, the socket file. The single-engine lock is held to the end.
+- **Nothing starts again on an open connection.** Every agents call passes a gate that the shutdown closes: it waits for the calls in flight, then the host cancels its turns and writes them down, and every later call is refused. The gateway refuses to make a worker once it is stopping, and a call that already had its worker stops it again and is refused (`model_unavailable`).
+- **Every step has a limit:** the agents host 10 s, the model workers 30 s, a start still running 30 s, the services 60 s. A step still going at its limit is logged (`shutdown: … did not finish in N s; going on without it`) and the next one runs, so the socket file is always removed. A start that has not settled at its limit is given up, and what it started is stopped; the ported supervisor is unchanged. A child left behind by a step that ran out of time is ended by its guardian when the engine exits.
+- **Tests:** one regression test per fix, among them: a worker running, or starting, at the gateway's shutdown is stopped and no later stream starts one; a stopped accept loop refuses new connections and serves the open ones; each stuck shutdown step, on a paused clock; the stop during a slow start now checks the services' processes, the socket file and the lock, not the log alone. A scripted model server in `test-support`.
 
 ## 2026-12-04 · Robustness pass
 
@@ -113,28 +124,6 @@ Newest first. This file is the engine's status from now on. The history of each 
   - the same approval succeeds;
   - Chat's data calls pass the check;
   - a new app's approval is refused with the plain message.
-
-## 2026-11-16 · Registry: a damaged registry gives back what it still can
-
-- **Before the engine starts on a new registry,** what can still be read from the set-aside copy is copied into it (`registry::salvage`). Order:
-  - the chats (`sessions` and their `session_events`);
-  - the list of stored files (`blobs`);
-  - the approvals (`grants` and `tokens`) and the ID's records;
-  - indexes, which are made anew last, so a damaged index costs nothing.
-  `services` is not copied: it is rebuilt at start.
-- **The set-aside copy is never opened.** The work runs on a throwaway duplicate with its `-wal`, so the latest writes are read too, and the duplicate is removed afterwards.
-- **Row by row, by key,** because a damaged page then costs only its own rows:
-  - tables with rowids are read one rowid at a time;
-  - a chat's events are read one sequence number at a time;
-  - a row that fails to read is counted as lost, and a row that is not there was deleted;
-  - probes are bounded, so a table whose root is damaged cannot hold up the start.
-- **The start message says what came back,** for example "297 chats recovered, 3 could not be read. Approved apps keep their approvals." If nothing in the file could be read, it says so, and that apps must be approved again. In every case it says that data and files are kept, and that what was not recovered stays in the set-aside copy.
-- **Checked, on a registry built with the engine's own table definitions:**
-  - a damaged header gives back nothing, and says so;
-  - one damaged page of the chats table costs only that page's chats, while every approval, every stored file and every recovered chat's history comes back;
-  - a damaged page inside one chat's history: that chat comes back with the events on both sides of the page and is reported as missing part of its history, and every other chat is whole;
-  - a damaged index costs nothing;
-  - in each case the set-aside copy is unchanged byte for byte, no working copy is left, and the new registry passes the check.
 
 ## 2026-11-16 · Engine core and broker: a damaged registry is set aside; the socket under hostile input
 

@@ -274,6 +274,7 @@ name = "connections"
 version = "0.9.0"
 dependencies = [
  "broker",
+ "capsule-core",
  "futures-util",
  "harness-core",
  "harness-toolkit",
@@ -1811,6 +1812,7 @@ dependencies = [
  "capsule-core",
  "rusqlite",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
