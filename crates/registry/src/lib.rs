@@ -8,17 +8,22 @@
 //!
 //! Writers persist here before they notify any subscriber, so nobody woken by
 //! a notification can read a stale row.
+//!
+//! Every table in `registry.db` is reached through [`store::Store`], which
+//! owns the schema, the settings and the threads SQLite runs on.
 
 pub mod check;
 mod grants;
 pub mod salvage;
+pub mod store;
 
 pub use grants::{Grant, GrantStore};
+pub use store::Store;
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, OptionalExtension, Row};
 
 use capsule_core::{Clock, ServiceState, SystemClock};
 
@@ -34,22 +39,40 @@ pub struct ServiceRecord {
 }
 
 pub struct ServiceRegistry {
-    conn: Mutex<Connection>,
+    store: Store,
     clock: Arc<dyn Clock>,
+}
+
+const COLUMNS: &str = "name, port, socket, state, restart_count, last_healthy_unix";
+
+fn record(row: &Row<'_>) -> rusqlite::Result<ServiceRecord> {
+    Ok(ServiceRecord {
+        name: row.get(0)?,
+        port: row.get::<_, Option<u16>>(1)?,
+        socket: row.get(2)?,
+        state: row.get(3)?,
+        restart_count: row.get(4)?,
+        last_healthy_unix: row.get(5)?,
+    })
 }
 
 impl ServiceRegistry {
     /// On-disk registry under the app-data root.
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        Self::init(Connection::open(path)?)
+        Ok(Self::on(Store::open(path)?))
     }
 
     /// In-memory registry (tests).
     pub fn in_memory() -> rusqlite::Result<Self> {
-        Self::init(Connection::open_in_memory()?)
+        Ok(Self::on(Store::in_memory()?))
+    }
+
+    /// The registry in `store`.
+    pub fn on(store: Store) -> Self {
+        Self {
+            store,
+            clock: Arc::new(SystemClock),
+        }
     }
 
     /// Replace the clock that stamps `last_healthy_unix` (tests).
@@ -58,111 +81,88 @@ impl ServiceRegistry {
         self
     }
 
-    fn init(conn: Connection) -> rusqlite::Result<Self> {
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS services (\n                name TEXT PRIMARY KEY,\n                port INTEGER,\n                socket TEXT,\n                state TEXT NOT NULL DEFAULT 'stopped',\n                restart_count INTEGER NOT NULL DEFAULT 0,\n                last_healthy_unix INTEGER\n            );",
-        )?;
-        Ok(Self {
-            conn: Mutex::new(conn),
-            clock: Arc::new(SystemClock),
+    // Each record is one statement, so one commit: the row is made if it is
+    // not there yet, and only the named column changes if it is.
+
+    pub fn record_port(&self, name: &str, port: u16) -> rusqlite::Result<()> {
+        let name = name.to_string();
+        self.store.write_blocking(move |conn| {
+            conn.prepare_cached(
+                "INSERT INTO services (name, port) VALUES (?1, ?2)
+                 ON CONFLICT(name) DO UPDATE SET port = excluded.port",
+            )?
+            .execute(params![name, port])?;
+            Ok(())
         })
     }
 
-    fn ensure_row(conn: &Connection, name: &str) -> rusqlite::Result<()> {
-        conn.execute(
-            "INSERT OR IGNORE INTO services (name) VALUES (?1)",
-            params![name],
-        )?;
-        Ok(())
-    }
-
-    pub fn record_port(&self, name: &str, port: u16) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().expect("registry lock");
-        Self::ensure_row(&conn, name)?;
-        conn.execute(
-            "UPDATE services SET port = ?2 WHERE name = ?1",
-            params![name, port],
-        )?;
-        Ok(())
-    }
-
     pub fn record_socket(&self, name: &str, socket: &Path) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().expect("registry lock");
-        Self::ensure_row(&conn, name)?;
-        conn.execute(
-            "UPDATE services SET socket = ?2 WHERE name = ?1",
-            params![name, socket.display().to_string()],
-        )?;
-        Ok(())
+        let (name, socket) = (name.to_string(), socket.display().to_string());
+        self.store.write_blocking(move |conn| {
+            conn.prepare_cached(
+                "INSERT INTO services (name, socket) VALUES (?1, ?2)
+                 ON CONFLICT(name) DO UPDATE SET socket = excluded.socket",
+            )?
+            .execute(params![name, socket])?;
+            Ok(())
+        })
     }
 
     pub fn record_state(&self, name: &str, state: &str) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().expect("registry lock");
-        Self::ensure_row(&conn, name)?;
-        conn.execute(
-            "UPDATE services SET state = ?2 WHERE name = ?1",
-            params![name, state],
-        )?;
-        Ok(())
+        let (name, state) = (name.to_string(), state.to_string());
+        self.store.write_blocking(move |conn| {
+            conn.prepare_cached(
+                "INSERT INTO services (name, state) VALUES (?1, ?2)
+                 ON CONFLICT(name) DO UPDATE SET state = excluded.state",
+            )?
+            .execute(params![name, state])?;
+            Ok(())
+        })
     }
 
     pub fn record_restart(&self, name: &str) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().expect("registry lock");
-        Self::ensure_row(&conn, name)?;
-        conn.execute(
-            "UPDATE services SET restart_count = restart_count + 1 WHERE name = ?1",
-            params![name],
-        )?;
-        Ok(())
+        let name = name.to_string();
+        self.store.write_blocking(move |conn| {
+            conn.prepare_cached(
+                "INSERT INTO services (name, restart_count) VALUES (?1, 1)
+                 ON CONFLICT(name) DO UPDATE SET restart_count = restart_count + 1",
+            )?
+            .execute(params![name])?;
+            Ok(())
+        })
     }
 
     pub fn record_healthy(&self, name: &str) -> rusqlite::Result<()> {
         let now = self.clock.now_unix();
-        let conn = self.conn.lock().expect("registry lock");
-        Self::ensure_row(&conn, name)?;
-        conn.execute(
-            "UPDATE services SET state = 'healthy', last_healthy_unix = ?2 WHERE name = ?1",
-            params![name, now],
-        )?;
-        Ok(())
+        let name = name.to_string();
+        self.store.write_blocking(move |conn| {
+            conn.prepare_cached(
+                "INSERT INTO services (name, state, last_healthy_unix) VALUES (?1, 'healthy', ?2)
+                 ON CONFLICT(name) DO UPDATE SET
+                    state = excluded.state, last_healthy_unix = excluded.last_healthy_unix",
+            )?
+            .execute(params![name, now])?;
+            Ok(())
+        })
     }
 
     pub fn get(&self, name: &str) -> rusqlite::Result<Option<ServiceRecord>> {
-        let conn = self.conn.lock().expect("registry lock");
-        conn.query_row(
-            "SELECT name, port, socket, state, restart_count, last_healthy_unix FROM services WHERE name = ?1",
-            params![name],
-            |row| {
-                Ok(ServiceRecord {
-                    name: row.get(0)?,
-                    port: row.get::<_, Option<u16>>(1)?,
-                    socket: row.get(2)?,
-                    state: row.get(3)?,
-                    restart_count: row.get(4)?,
-                    last_healthy_unix: row.get(5)?,
-                })
-            },
-        )
-        .optional()
+        let name = name.to_string();
+        self.store.read_blocking(move |conn| {
+            conn.prepare_cached(&format!("SELECT {COLUMNS} FROM services WHERE name = ?1"))?
+                .query_row(params![name], record)
+                .optional()
+        })
     }
 
     /// Every recorded service, in name order.
     pub fn all(&self) -> rusqlite::Result<Vec<ServiceRecord>> {
-        let conn = self.conn.lock().expect("registry lock");
-        let mut stmt = conn.prepare(
-            "SELECT name, port, socket, state, restart_count, last_healthy_unix FROM services ORDER BY name",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(ServiceRecord {
-                name: row.get(0)?,
-                port: row.get::<_, Option<u16>>(1)?,
-                socket: row.get(2)?,
-                state: row.get(3)?,
-                restart_count: row.get(4)?,
-                last_healthy_unix: row.get(5)?,
-            })
-        })?;
-        rows.collect()
+        self.store.read_blocking(|conn| {
+            let mut stmt =
+                conn.prepare_cached(&format!("SELECT {COLUMNS} FROM services ORDER BY name"))?;
+            let rows = stmt.query_map([], record)?;
+            rows.collect()
+        })
     }
 
     /// Aggregate status light over every recorded service, using the same rule

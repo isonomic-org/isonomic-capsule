@@ -88,7 +88,16 @@ async fn run() -> Result<(), AnyError> {
 
     // Tier 0: the registry and the broker socket. Binding first refuses a
     // second engine early and lets the window watch the services start.
-    let registry = Arc::new(ServiceRegistry::open(&paths.registry_db())?);
+    // One store for `registry.db`: its schema, its settings and the threads
+    // SQLite runs on. Everything below that opens the file shares it.
+    let store = registry::Store::open(&paths.registry_db())?;
+    if store.journal_mode() != "wal" {
+        log(format!(
+            "the registry stays in journal mode {} for this run: another process held it",
+            store.journal_mode()
+        ));
+    }
+    let registry = Arc::new(ServiceRegistry::on(store.clone()));
     let listener = match broker::bind(&paths.engine_socket()) {
         Ok(listener) => listener,
         // Not a failure: the engine the user wanted is up. Exiting cleanly
@@ -154,7 +163,7 @@ async fn run() -> Result<(), AnyError> {
     let total_memory_bytes = hardware.probe().total_memory_bytes;
     let system = StackSystem::new(Arc::clone(&stack), Some(registry), hardware, profile);
     let apps = Arc::new(broker::Apps::new(
-        registry::GrantStore::open(&paths.registry_db())?,
+        registry::GrantStore::on(store.clone()),
         broker::TokenKey::load_or_create(&paths.token_key())?,
     ));
     // The model gateway: local models in the Capsule, run by the bundled
@@ -213,7 +222,7 @@ async fn run() -> Result<(), AnyError> {
             }
         };
     let host = agents::start(agents::Parts {
-        store: Arc::new(agents::SqliteSessionStore::open(&paths.registry_db())?),
+        store: Arc::new(agents::SqliteSessionStore::on(store.clone())),
         scopes: Arc::new(agents::EngineScopes::new(
             Arc::clone(&apps),
             Arc::new(capsule_core::SystemClock),
