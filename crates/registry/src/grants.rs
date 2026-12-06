@@ -9,7 +9,7 @@
 //! digest; earlier digests stay, so tokens already handed out keep working.
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -56,10 +56,19 @@ impl GrantStore {
         })
     }
 
+    /// The connection, whatever happened to an earlier holder of the lock.
+    /// A panic while it was held poisons the mutex, and refusing it from
+    /// then on would fail every later token check. The connection itself
+    /// is still sound: a transaction cut short by the panic was rolled
+    /// back when it was dropped.
+    fn lock(&self) -> MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Record an approval and the digest of the token issued for it, in one
     /// transaction. Returns once both are on disk.
     pub fn record(&self, grant: &Grant, token_digest: &str) -> rusqlite::Result<()> {
-        let mut conn = self.conn.lock().expect("grants lock");
+        let mut conn = self.lock();
         let tx = conn.transaction()?;
         tx.execute(
             "INSERT INTO grants (app, manifest) VALUES (?1, ?2)
@@ -76,7 +85,7 @@ impl GrantStore {
     /// The approval a token digest belongs to, with the app's current
     /// manifest; `None` for a token never issued.
     pub fn find(&self, token_digest: &str) -> rusqlite::Result<Option<Grant>> {
-        let conn = self.conn.lock().expect("grants lock");
+        let conn = self.lock();
         conn.query_row(
             "SELECT g.app, g.manifest FROM tokens t JOIN grants g ON g.app = t.app
              WHERE t.digest = ?1",
@@ -93,7 +102,7 @@ impl GrantStore {
 
     /// Every app approved so far, with its current manifest.
     pub fn all(&self) -> rusqlite::Result<Vec<Grant>> {
-        let conn = self.conn.lock().expect("grants lock");
+        let conn = self.lock();
         let mut rows = conn.prepare("SELECT app, manifest FROM grants ORDER BY app")?;
         let grants = rows.query_map([], |row| {
             Ok(Grant {
@@ -127,6 +136,25 @@ mod tests {
         store.record(&grant("{\"v\":2}"), "b").unwrap();
         assert_eq!(store.find("a").unwrap(), Some(grant("{\"v\":2}")));
         assert_eq!(store.find("b").unwrap(), Some(grant("{\"v\":2}")));
+    }
+
+    #[test]
+    fn a_panic_while_the_lock_is_held_does_not_fail_later_checks() {
+        let store = std::sync::Arc::new(GrantStore::in_memory().unwrap());
+        store.record(&grant("{}"), "a").unwrap();
+        let held = std::sync::Arc::clone(&store);
+        let panicked = std::thread::spawn(move || {
+            let _conn = held.conn.lock().unwrap();
+            panic!("a panic with the grants lock held");
+        })
+        .join();
+        assert!(panicked.is_err());
+        assert!(store.conn.is_poisoned());
+
+        assert_eq!(store.find("a").unwrap(), Some(grant("{}")));
+        store.record(&grant("{\"v\":2}"), "b").unwrap();
+        assert_eq!(store.find("b").unwrap(), Some(grant("{\"v\":2}")));
+        assert_eq!(store.all().unwrap().len(), 1);
     }
 
     #[test]

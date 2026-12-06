@@ -19,6 +19,8 @@ pub mod identity;
 pub mod models;
 mod random;
 pub mod sql;
+mod status_feed;
+mod writer;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
