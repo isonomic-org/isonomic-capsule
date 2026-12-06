@@ -30,17 +30,6 @@ pub(crate) fn kill_group_now(pgid: u32) {
     let _ = pgid;
 }
 
-pub(crate) fn kill_pid(pid: u32) {
-    #[cfg(unix)]
-    if pid != 0 {
-        unsafe {
-            libc::kill(pid as libc::pid_t, libc::SIGKILL);
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = pid;
-}
-
 #[cfg(unix)]
 pub(crate) async fn terminate_group(pid: u32, signal: StopSignal, grace: Duration) {
     if pid == 0 {
@@ -192,19 +181,37 @@ pub(crate) fn spawn_child(shared: &Arc<Shared>, addr: &Endpoint) -> std::io::Res
     Ok((child, pid))
 }
 
+/// Copy a child's output into the log sink, line by line, until it closes
+/// the pipe. Bytes that are not UTF-8 are replaced, never fatal: a pump that
+/// stopped there would close the pipe, and the child's next write would end
+/// it with SIGPIPE.
 pub(crate) fn spawn_log_pump<R>(logs: Arc<LogSink>, reader: R, label: &'static str)
 where
     R: AsyncRead + Unpin + Send + 'static,
 {
     tokio::spawn(async move {
-        let mut lines = BufReader::new(reader).lines();
+        let mut reader = BufReader::new(reader);
+        let mut line = Vec::new();
         loop {
-            match lines.next_line().await {
-                Ok(Some(line)) => logs.append(&format!("[{label}] {line}")),
-                Ok(None) => break,
+            line.clear();
+            match reader.read_until(b'\n', &mut line).await {
+                Ok(0) => break,
+                Ok(_) => {
+                    if line.last() == Some(&b'\n') {
+                        line.pop();
+                        if line.last() == Some(&b'\r') {
+                            line.pop();
+                        }
+                    }
+                    logs.append(&format!("[{label}] {}", String::from_utf8_lossy(&line)));
+                }
                 Err(error) => {
-                    // Say so: a pump that dies silently looks like a quiet service.
+                    // Say so: a pump that dies silently looks like a quiet
+                    // service. Then keep the pipe drained for as long as it
+                    // can be read, so the child is not stopped by a full or
+                    // closed pipe.
                     logs.append(&format!("[{label}] log capture stopped: {error}"));
+                    let _ = tokio::io::copy(&mut reader, &mut tokio::io::sink()).await;
                     break;
                 }
             }

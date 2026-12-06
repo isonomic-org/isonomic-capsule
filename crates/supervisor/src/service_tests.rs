@@ -13,14 +13,14 @@ use super::*;
 use crate::env::SYSTEM_PATH;
 use crate::spawn::resolve_args;
 
-fn write_script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
+pub(super) fn write_script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
     test_support::write_executable(&path, body.as_bytes());
     path
 }
 
 /// Stand-in protocol server: answers +PONG to everything.
-async fn spawn_pong_server() -> (SocketAddr, tokio::task::JoinHandle<()>) {
+pub(super) async fn spawn_pong_server() -> (SocketAddr, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let handle = tokio::spawn(async move {
@@ -38,7 +38,7 @@ async fn spawn_pong_server() -> (SocketAddr, tokio::task::JoinHandle<()>) {
     (addr, handle)
 }
 
-fn test_config(
+pub(super) fn test_config(
     binary: PathBuf,
     port: u16,
     registry: bool,
@@ -58,7 +58,7 @@ fn test_config(
     (config, registry)
 }
 
-async fn wait_for_state(sup: &ServiceSupervisor, want: ServiceState, within: Duration) {
+pub(super) async fn wait_for_state(sup: &ServiceSupervisor, want: ServiceState, within: Duration) {
     let mut rx = sup.subscribe();
     let result = tokio::time::timeout(within, rx.wait_for(|s| *s == want)).await;
     match result {
@@ -70,7 +70,7 @@ async fn wait_for_state(sup: &ServiceSupervisor, want: ServiceState, within: Dur
     }
 }
 
-async fn wait_until_gone(pid: u32, within: Duration) -> bool {
+pub(super) async fn wait_until_gone(pid: u32, within: Duration) -> bool {
     let deadline = Instant::now() + within;
     while Instant::now() < deadline {
         if unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 {

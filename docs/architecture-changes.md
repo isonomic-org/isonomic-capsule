@@ -15,7 +15,7 @@ Impact H/M/L. Effort S (under a day), M (days), L (more). Risk: chance of a regr
 | 5 | Lifecycle: signals before the tier start (F6); call `Host::shutdown()` (F4); the shutdown order of target item 7. | M-H | S | L | Matches `docs/plans/agents.md`. | In place (#106) |
 | 6 | A RAM reservation ledger, gating on the running estimate, made atomic with the worker start. | H | M | L | Stops two cold starts at once from overcommitting a small machine. | Open (#108) |
 | 7 | appdb: release the `clients` map lock before awaiting a role; a small pool per role; skip the txid query on reads; cache prepared statements. | H under load | S-M | L | One slow app no longer blocks all SQL. | Open (#108) |
-| 8 | Supervisor fixes (F7): reset backoff after Healthy, reset state on a failed spawn, a lossy log pump, stand the guardian down, kill the whole group, do not hold the lock through readiness, retry a failed first start. | H | S | M | **Ported code: needs approval first.** | Open (#105) |
+| 8 | Supervisor fixes (F7): reset backoff after Healthy, reset state on a failed spawn, a lossy log pump, stand the guardian down, kill the whole group, do not hold the lock through readiness, retry a failed first start. | H | S | M | Ported code: Omar approved the fixes as one change, with the retries and the joined restart. | In place (#105) |
 | 9 | Gateway admission: a slot semaphore per worker, the foreground ahead of titles, settle per slot. | H with more than one session | M | M | Measure re-read time on the Intel Mac before and after. | Open |
 | 10 | A token → `Arc<Manifest>` cache in `Apps`, cleared on grant or revoke. Identity: remember resource misses per version and stop re-granting on every `NeedsGrants`. | M | S | L-M | Invalidation must follow revocation exactly. | Open (#108) |
 | 11 | `has_call` against the host's memory or a `(session, call)` index. Split `list_meta` so its index is used. | M | S | L | An index table is a new table, not a format change. | Open |
@@ -28,7 +28,7 @@ Impact H/M/L. Effort S (under a day), M (days), L (more). Risk: chance of a regr
 | 18 | Framing: a buffered writer, the prefix without a copy, SQL rows serialised once; keep the hash state across a download resume. | L-M | S-M | L | Streaming and resume cost. | Open |
 | 19 | Docs: refresh `plans/agents.md`. | L | S | L | | Open |
 
-Order: 3, 4, 5 first; then 1 with 2; then 6, 7, 10, with 8 once approved; then 9, 11, 12; 14 to 17 later.
+Order: 3, 4, 5 first; then 1 with 2; then 6, 7, 10, with 8 (approved); then 9, 11, 12; 14 to 17 later.
 
 ## Open questions
 
@@ -37,6 +37,6 @@ Order: 3, 4, 5 first; then 1 with 2; then 6, 7, 10, with 8 once approved; then 9
 3. **Request concurrency.** Does the SDK promise in-order replies per connection? If it does, concurrent handlers need a reorder buffer.
 4. **Session retention.** What is the expected count and size of sessions after a year? That decides whether lazy loading (rank 14) is a version 1 or a later concern.
 5. **Slots.** Should a title share the conversation's worker, or run on the smallest model in its own worker under the ledger?
-6. **The supervisor's ported behaviour (F7).** Approve the fixes as one change, or item by item?
+6. **The supervisor's ported behaviour (F7).** Answered: approved as one change (#105), with the behaviour beyond a straight port: retries of a failed first start, a second `start` that joins a restart, and `ServiceError::Stopped`.
 7. **Schema ownership.** Should the storage layer own the identity and session tables, or should each crate register its migrations with it?
 8. **The area spec.** `isonomic-desktop/docs/architecture/` should be checked against the [target](architecture.md#2-target-architecture). Where should the target live in the long run?
