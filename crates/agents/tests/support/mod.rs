@@ -65,6 +65,16 @@ pub async fn shell(root: &Path, port: u16) -> Client {
 /// The same, with the engine's title rules on (`title_quiet`), as the
 /// engine binary runs them.
 pub async fn shell_with(root: &Path, port: u16, title_quiet: Option<Duration>) -> Client {
+    engine_with(root, port, title_quiet).await.0
+}
+
+/// The same, and the agents host itself, for what the engine binary does
+/// to it directly (its shutdown).
+pub async fn engine_with(
+    root: &Path,
+    port: u16,
+    title_quiet: Option<Duration>,
+) -> (Client, Arc<agents::EngineAgents>) {
     let paths = CapsulePaths::new(root);
     let models = root.join("models");
     std::fs::create_dir_all(&models).unwrap();
@@ -102,6 +112,7 @@ pub async fn shell_with(root: &Path, port: u16, title_quiet: Option<Duration>) -
     })
     .await
     .unwrap();
+    let host = Arc::new(host);
     let identity = identity::IdentityService::new(identity::Person::new(
         root,
         &capsule_core::format::open(&paths, "test")
@@ -116,7 +127,7 @@ pub async fn shell_with(root: &Path, port: u16, title_quiet: Option<Duration>) -
         blobs: Blobs::open(&paths.blobs_dir(), &paths.registry_db()).unwrap(),
         events: Events::default(),
         sql: Sql::new(Arc::new(appdb::StandIn::default())),
-        agents: Arc::new(host),
+        agents: host.clone(),
         models: gateway,
         identity: Arc::new(identity),
         connections: Arc::new(broker::NoConnections),
@@ -130,9 +141,10 @@ pub async fn shell_with(root: &Path, port: u16, title_quiet: Option<Duration>) -
     // A crashed engine leaves its socket file behind; binding takes over.
     let bound = broker::bind(&paths.engine_socket()).expect("the socket binds again");
     tokio::spawn(broker::serve(bound, system, Arc::new(services)));
-    Client::start(
+    let client = Client::start(
         &tokio::runtime::Handle::current(),
         unix_connector(paths.engine_socket()),
         Options::new("test"),
-    )
+    );
+    (client, host)
 }

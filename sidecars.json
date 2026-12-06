@@ -108,7 +108,8 @@
       "name": "qdrant",
       "version": "1.20.1",
       "license": "Apache-2.0",
-      "deferred": true,
+      "licenseUrl": "https://raw.githubusercontent.com/qdrant/qdrant/v1.20.1/LICENSE",
+      "licenseSha256": "210b508429e913d9de5301f90508bc2cbf5b2281de5b45e607c04d58f0f3bd8f",
       "targets": {
         "aarch64-apple-darwin": {
           "url": "https://github.com/qdrant/qdrant/releases/download/v1.20.1/qdrant-aarch64-apple-darwin.tar.gz",

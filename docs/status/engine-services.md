@@ -2,6 +2,45 @@
 
 Newest first.
 
+## 2026-12-06 · The vector database ships, on the lazy tier
+
+Omar's decision of 6 Dec, replacing the deferral of 15 Nov recorded below ("ships with its first user in wave 3").
+
+**Built**
+
+- The engine registers `vector` as a tier-2 service with one call (`supervisor::vector::register`, from `bin/isonomic-capsule`), from the definition of 15 Nov unchanged (`supervisor::vector`): loopback on a port the engine picks, the key, the second listener and telemetry off, payloads on disk on Low, readiness `GET /readyz`, stop on the termination signal.
+- At engine start, once the engine holds its socket:
+  - a vector database left running by an engine that died (its pid is in `vector.pid`, and it is the bundled program) is sent the termination signal and given the usual grace. This is not left to its first use, which on the lazy tier may never come. The engine logs the pid;
+  - `services/vector/` is made user-only and the key is read, or made once, into `services/vector/api.key` (0600);
+  - `logs/vector.log` is opened. The program is not started.
+- If the directory or the key cannot be made, the engine logs why and starts without the vector database: nothing is registered, so each use is refused (`no service named vector`) until the next engine start. The engine and the other services carry on.
+- On first use (`Stack::ensure_started("vector")`): the config is written, the program starts, and the caller waits for `/readyz`. It declares no memory footprint, so the RAM gate is not asked. A crash restarts it on the usual backoff, at the same address with the same key; Quit stops it before the cache and the database.
+- Until first use it is idle, not down: `system.status` leaves it out.
+- The program is found like the cache's: in its folder for this architecture under `sidecars/`, or fused for both Macs in the app (`Bundle::binary` with `vector::SIDECAR` and `vector::PROGRAM`). The engine logs where it resolved, and whether it is there, at start. A missing program fails each use until it is there; the engine and the other services carry on.
+- Problem reports name its pinned version.
+
+**Verified**
+
+- Hermetically (`crates/supervisor/tests/vector_service.rs`), registered by the engine's own call, with only the pacing changed, against a stand-in that takes the real program's arguments, reads the config the engine wrote and speaks its HTTP interface. The stand-in refuses a config that is not loopback-only with the second listener and telemetry off.
+  - Start: nothing runs after the engine's own start; the first use starts it; a second use starts nothing new.
+  - Readiness: `/readyz` answers 200 with no key, the port is the one recorded in the registry.
+  - Key: no key, an empty key and a key one character off are each refused with 401, for a read and for a write; the kept key reads and writes. The key is not in the service's log.
+  - Restart: force-killed, it is back at the same address with the same key and what was stored, and the restart is counted. Stopped and used again, and under a second engine on the same Capsule, likewise.
+  - Stop: on the termination signal it ends by itself, nothing is left listening, and its pid file is gone.
+  - Fault: with a file where its directory belongs, nothing is registered, the stack starts and a use is refused.
+- The engine binary itself (`bin/isonomic-capsule/tests/vector_engine.rs`), on a bundle of stand-ins:
+  - a program of the bundled one's name, running with its pid in `vector.pid`, is stopped by the engine's start with nothing asking for the vector database; the engine logs it, removes the pid file and serves on. The key is made, the log is opened and empty, and no config is written;
+  - with a file where `services/vector` belongs, the engine logs the fault and serves on.
+- The repository's manifest bundles the program the engine looks for, for the three targets (`bin/isonomic-capsule/tests/vector_bundled.rs`).
+- The real program, 15 Nov (entry below): the same config gave 401 without the key, 200 with it, `/readyz` 200 and a clean stop.
+
+**Open**
+
+- The real program has not been run under the engine since it was registered: the tests here use a stand-in, and this Linux machine's architecture has no pinned build. One run on the Intel Mac closes it.
+- A service starts in the engine's working directory. The real program looks for optional config files there and leaves a marker file there. The engine's own config file is read last and wins for every setting it names. Giving a service its own working directory is a change to the ported supervisor (rule 10), not made here.
+- Low's memory-mapped vector storage is still only the payload setting; the rest is set per collection, by the first user.
+- Nothing calls it yet (no interface, no first user).
+
 ## 2026-11-15 · `appdb`: an app's schemas are made when it is granted
 
 - `apps.grant` now sets the app's role, schemas and read access up right away, in the background after the reply, so the reply never waits on the database and a grant still succeeds while it starts. The setup before an app's first statement stays as the backstop.

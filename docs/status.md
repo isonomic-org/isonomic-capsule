@@ -23,6 +23,22 @@ Review finding F7 (rank 8), approved by Omar as one change under rule 10. Detail
 - **A stop never waits behind a start,** ends the monitor's backoff at once, and leaves a newer start alone.
 - **A core service (tiers 0 and 1) whose first start fails is retried** under the breaker, and the engine's cold start waits for the retries. Lazy services are not retried.
 - This closes the two supervisor items left open on 2026-12-04.
+- Older identity entries (17 and 16 Nov) moved, unchanged, to [Identity](status/identity.md).
+
+## 2026-12-06 · The vector database ships
+
+Omar's decision of 6 Dec. It replaces the deferral of 15 Nov, which held the vector database back until its first user in wave 3.
+
+- **Registered on the lazy tier.** The engine registers `vector` beside the database and the cache, as a tier-2 service (`supervisor::vector::register`): nothing runs until `Stack::ensure_started("vector")`, and until then it is left out of `system.status`. Its directory and key are made at engine start; its log is `logs/vector.log` and its pid file `vector.pid`. See [Services](status/engine-services.md).
+- **One left running is stopped at engine start,** not at its first use, which on this tier may never come. The engine does it once it holds its socket.
+- **A fault is not fatal.** If its directory or key cannot be made, the engine logs it and starts without the vector database; every use is refused until the next start.
+- **Bundled.** Its entry in `sidecars.json` (1.20.1, both Macs and Linux) is no longer deferred, so `fetch-sidecars` installs it and the app's bundle step ships it. Its release archive holds the program alone, so its licence text is a pinned download of its own (`licenseUrl`, `licenseSha256`); a changed licence pin installs it again. See [Packaging](status/packaging.md).
+- **Tested** hermetically. The service (`crates/supervisor/tests/vector_service.rs`, through the engine's own registration call): first use, readiness, a wrong key refused, back after a crash, started again after a stop and under the next engine, a clean stop. The engine binary (`bin/isonomic-capsule/tests/vector_engine.rs`): one left running is stopped at start, and a directory that cannot be made does not stop the engine.
+- **Not yet:** nothing in the engine calls it. No interface reaches it, and no part starts it, until its first user (Chat projects or the memory index) lands.
+- **For the orchestrator:**
+  - The spec and status in isonomic-desktop still say deferred, and the app grows by the program's size (75 MB arm64, 84 MB x86_64 unpacked).
+  - A run of the real program under the engine on the Intel Mac is still owed; see Services.
+  - **A ruling on rule 7 is needed.** The program's own name is in `sidecars.json` (the entry's name and its download addresses, now the licence's address too) and in two constants in `supervisor::vector` that locate it in the bundle. Both were on main before this work. The other bundled programs are named in the same places. This work names it nowhere else: tests and docs go through the constants. Either these places are allowed to name a bundled program, or the entry and its folder are renamed, which the window's bundle step must follow.
 
 ## 2026-12-06 · One storage layer for the registry; SQLite off the runtime
 
@@ -33,6 +49,13 @@ Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-reg
 - **The start-up check finishes what a crash interrupted** before it judges the file: a commit cut short is rolled back, and commits in the write-ahead log are read. It used to read the main file alone, which could set a recoverable registry aside.
 - **`connections.json` survives a power cut:** part file, sync, rename, folder sync (`capsule_core::durable`). It was renamed without a sync and could come back empty.
 - **Not a format change.** A Capsule from 0.9.0 is adopted as it is, and still opens in 0.9.0 afterwards.
+
+## 2026-12-06 · Broker, model stream and lifecycle fixes
+
+- **Broker.** A reply too large to frame is answered with an error for the same request (`too_large`); it used to end the writer and leave the client waiting on an open socket. An event too large to frame closes the connection, so its subscriber sees it. `system.subscribe` listens before its snapshot and forwards only after its reply is queued. Subscriptions that ended are forgotten at the next request.
+- **Model streams.** A stream that ends with no finish reason is a transient error (`model.ended`), never a complete reply, and a failure part way is transient too, so the host tries the step again. `models.stream` ends such a reply with `stop: error`. Token counts are still chunk counts: the inference provider reports no usage.
+- **Lifecycle.** SIGTERM and SIGINT are handled from the engine's first line. Shutdown order: no new connections, the agents host, the model workers, the services by tier, the socket file. Nothing starts again on a connection that is still open, and every step has a time limit, so the socket file is always removed. Detail in [Broker](status/engine-broker.md).
+- **Tests:** one regression test per fix, and a scripted model server in `test-support`.
 
 ## 2026-12-04 · Robustness pass
 
@@ -76,77 +99,6 @@ Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-reg
 - **Through the whole engine** (`agents/tests/recovery_kit.rs`): export on one Capsule, a fresh Capsule with its own key store, wrong words, a mistyped word and a planted file refused, restore to the same ID with a new kit, and a new app approval working with grants from the restored ID.
 - **A title no longer misses a prompt sent right after its reply** (`agents::model`). The title began listening for the person's next turn only once it started, so a prompt sent between the reply's end and the title's start went unseen, and the title held it for the whole quiet period. The title now also yields at once when a turn began after the reply it names. Found by `title_yields` failing on CI; a delayed title start reproduces it.
 - **`SDK_REF`** points at the head of the SDK's recovery kit pull request (`1b7f2a5`) until it merges; it moves to the merge commit then. `UI_REF` follows that SDK commit's.
-
-## 2026-11-17 · Identity: the recovery kit, engine side (no wire calls yet)
-
-- **The kit document** (`identity::kit`, format `isonomic-recovery-kit`, version 1) is JSON holding:
-  - the ID and when the kit was made;
-  - `recovery`, a 16-character fingerprint of the recovery key;
-  - the person's key log, each signed entry in hex;
-  - `check`, the SHA-256 of the rest.
-  A document that is not a kit, is newer, fails its check, or whose log does not verify is refused, in plain words.
-- **The words are not in the file** (the orchestrator's decision). Export gives them beside the document, for the person to write down on paper; version 1 has no printing. Restore needs both, so a found file alone gives nobody the ID.
-- **The words never reach** the engine's log, a problem report or an error message:
-  - a refusal names a word by its position, never by what was typed;
-  - the export and restore results' debug print hides the words.
-- **The words** (`identity::words`) use the standard 24-word encoding of 32 bytes, with an 8-bit checksum. The standard 2048-word English list is bundled (`recovery_words.txt`) and pinned by its published SHA-256, and the standard's own vectors pass. A wrong count, an unknown word, or a mistyped or swapped word is refused before any key work; case and spaces are ignored.
-- **Export** (`IdentityService::kit_export`) needs `person_asked`. It reads the seed from the key store, records `exported_at` in `identity/kit`, and logs `identity: recovery kit exported`, never the seed.
-- **Restore** (`IdentityService::kit_restore`):
-  - **checks:** the document verifies, the words' checksum holds, and the words derive the recovery key that the log's last entry commits to;
-  - **new keys:** new device keys and a new recovery seed go in this Mac's key store, under the next generation (`identity/keys`);
-  - **the entry:** one entry signed by the kit's recovery key retires every old signing key and commits the new keys. The ID does not change.
-  - **the kit is spent:** a rotation key is used once, so the old kit cannot restore again from the new record. The restore returns a new kit, and `saved_at` is cleared until the person saves it.
-  - **what the person is told:** the restore's `note` says the ID is back, that the kit used (with its date) is spent, to save the new kit and then destroy the old one, and that changes the old Mac made after the kit's date are set aside. The engine logs the same, without the words.
-  - **one limit:** "spent" can be told only from the newer record. A spent kit used on yet another empty Mac still restores, making another fork, since that Mac knows nothing newer. That is why the person is told to destroy the old kit.
-- **Where a restore is allowed:**
-  - on a Capsule with no ID, always;
-  - on a Capsule with an unused ID (no approved app, session or stored file), only with `replace_unused`. The old ID is moved to `identity/replaced-<stamp>/`, never deleted;
-  - otherwise it is refused, and nothing changes.
-- **An older kit,** exported before a later device rotation, still restores: device rotations cannot change the recovery commitment. Its entry then parts ways with the lost Mac's longer log. The library never resolves a fork: on the new Mac the restored log stays in force, and the longer one, if it turns up, is kept in `identity/forks/` and never adopted.
-- **The resource records** are now cached by owner, so a new ID reopens them.
-- **Checked** (`crates/identity/tests/kit.rs`, in-memory key stores, one per Mac):
-  - export, then a fresh Mac, then restore: the same ID; the old signing keys are no longer current, and a new one is;
-  - a new app's approval passes the check, and the kit's saved flag works;
-  - the spent kit is refused;
-  - refused plainly: wrong or swapped words, another kit's words, a damaged document, not a kit, a Capsule with apps, an unused ID without `replace_unused`, and export with no ID;
-  - with `replace_unused`, an unused ID is set aside;
-  - an older kit restores after a device rotation, and the lost Mac's log becomes a fork at entry 1;
-  - **planted words:** after export, restore and refusals, no two words of either kit in a row appear in the document, the log ring, a refusal or a debug print, and a mistyped word is never echoed.
-- **Not yet:** the wire calls (`identity.kit_export`, `kit_restore`, `kit_saved`, `kit_status`) wait for the SDK request. The broker will map these refusals to the new `recovery_refused` code.
-
-## 2026-11-16 · Identity: approving the same app again signs nothing
-
-- **The fault the Mac found** (build 0.9.0-143, the self-check's link run). On a scratch Capsule's second start, the window approved Chat again, as every launch does, and the engine answered `identity_unavailable`: "Your computer's key store didn't let Isonomic make your ID (no such key)". So the window had no token for Chat, and Chat never mounted.
-- **Why:** the engine's grant step opened the person's signing key before it checked whether the app already held the same grants. A scratch Capsule's in-memory keys are gone after its first run, so that open failed although nothing needed signing.
-- **The fix:** the grant step reads the person's ID from the Capsule, and opens the signing key only when grants must be signed: a new app, or changed capabilities. Approving the same app again, on any Capsule, no longer touches the key store at all. On a real Mac with an unsigned build, this also spares a keychain access at every launch.
-- **When signing is needed and the key is not there,** the engine now says so plainly instead of the misleading "didn't let Isonomic make your ID": "Your computer's key store doesn't have the key that signs for your Isonomic ID (…), so Isonomic can't approve a new app with it. Nothing was changed." The wire code is unchanged.
-- **Checked** (the engine on an empty in-memory store, as a restart leaves it):
-  - the same ID is read from the Capsule;
-  - the same approval succeeds;
-  - Chat's data calls pass the check;
-  - a new app's approval is refused with the plain message.
-
-## 2026-11-16 · Engine core and broker: a damaged registry is set aside; the socket under hostile input
-
-- **A damaged `registry.db` no longer stops the engine.** Before anything opens it, the engine runs SQLite's `quick_check` (`registry::check`). The check opens the file read-only and immutable, so it writes nothing and leaves `-wal` and `-shm` as they were.
-- **When the file fails the check,** it is moved whole, never deleted, into the Capsule's `unreadable/` folder, as `registry-<UTC stamp>.db` with its `-wal` and `-shm` beside it. The engine then starts with an empty registry and logs plainly what that means:
-  - apps must be approved again;
-  - their data in the database and their files are kept;
-  - the chats from before stay in the set-aside copy and are not shown.
-  Re-approval gives an app the same token, since tokens are derived from `token.key`.
-- **The socket under hostile input** (`crates/agents/tests/wire_fuzz.rs`). The test engine is sent:
-  - random bytes before any greeting;
-  - lengths of 0, 1, just over the limit and `u32::MAX`;
-  - a frame cut short and held open, and a connection that never greets;
-  - JSON nested 100,000 deep;
-  - 400 client requests from the SDK's frozen fixtures, mutated on four connections at once (flipped bytes, cut short, spliced junk, huge values).
-  The engine never panicked, answered at least nine in ten of the mutated requests (every frame with an intact length is answered), and a well-behaved client kept getting answers throughout. It is seeded, so every run sends the same input.
-- **Checked:**
-  - a healthy or missing registry is left alone, and the check touches nothing;
-  - a damaged one is moved aside byte for byte with its `-wal`;
-  - a path with spaces, `#` and `%` is checked where it is;
-  - stamps read as UTC;
-  - the fuzz run above.
 
 ## Known limitations of version 1
 

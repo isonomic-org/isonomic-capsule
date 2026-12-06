@@ -74,6 +74,12 @@ pub struct Sidecar {
     /// from it, since the app redistributes the program.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license_files: Option<Vec<String>>,
+    /// The licence text as its own pinned download, for an archive that
+    /// carries the program alone. Checked against `licenseSha256`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_sha256: Option<String>,
     /// Keyed by target triple. Insertion order is preserved.
     pub targets: Map<String, Value>,
     #[serde(flatten)]
@@ -102,6 +108,11 @@ impl Sidecar {
 
     pub fn is_deferred(&self) -> bool {
         self.deferred == Some(true)
+    }
+
+    /// Whether the manifest says where this program's licence text is.
+    pub fn names_a_licence(&self) -> bool {
+        self.license_files.is_some() || self.license_url.is_some()
     }
 
     pub fn is_directory(&self) -> bool {
@@ -247,6 +258,22 @@ impl Manifest {
             }
             if let Some(build) = &sidecar.build {
                 check_build(name, build)?;
+            }
+            // A licence fetched on its own is pinned like any download, and
+            // never recorded for the first time by a fetch.
+            match (&sidecar.license_url, &sidecar.license_sha256) {
+                (None, None) => {}
+                (Some(url), Some(sha)) => {
+                    if !url.starts_with("https://") {
+                        return fail(format!("{name}: licenseUrl must be https://"));
+                    }
+                    if !is_sha256(sha) {
+                        return fail(format!(
+                            "{name}: licenseSha256 must be 64 lowercase hex characters"
+                        ));
+                    }
+                }
+                _ => return fail(format!("{name}: licenseUrl and licenseSha256 go together")),
             }
             for required in APPLE_SLICES {
                 if !sidecar.targets.contains_key(required) {

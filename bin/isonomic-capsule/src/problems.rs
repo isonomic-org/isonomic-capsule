@@ -37,6 +37,7 @@ pub fn sidecar_version(name: &str) -> String {
 fn sidecar_of(service: &str) -> &str {
     match service {
         supervisor::cache::NAME => supervisor::cache::SIDECAR,
+        supervisor::vector::NAME => supervisor::vector::SIDECAR,
         other => other,
     }
 }
@@ -115,6 +116,10 @@ mod tests {
     fn the_bundled_versions_come_from_the_manifest() {
         assert_eq!(sidecar_version(sidecar_of("postgres")), "18.4.0");
         assert!(!sidecar_version(sidecar_of(supervisor::cache::NAME)).is_empty());
+        assert_eq!(
+            sidecar_version(sidecar_of(supervisor::vector::NAME)),
+            "1.20.1"
+        );
         assert!(!sidecar_version(MODEL_SERVER).is_empty());
         assert_eq!(sidecar_version("nothing"), "");
         assert_eq!(short(SDK_REF).len(), 7);
