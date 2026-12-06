@@ -14,9 +14,11 @@
 //!
 //! A miss is remembered for the version of things it was found in. The
 //! version moves on every approval, on the catch-up of apps approved
-//! before the person's ID existed, and when the person's ID changes; a
-//! miss from an earlier version counts for nothing, and one found while
-//! the version moved is not remembered at all.
+//! before the person's ID existed, when the catch-up inside a check
+//! records a resource that was not there (another app may have asked for
+//! that very name), and when the person's ID changes. A miss from an
+//! earlier version counts for nothing, and one found while the version
+//! moved is not remembered at all.
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};

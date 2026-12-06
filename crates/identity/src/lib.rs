@@ -180,6 +180,14 @@ impl Inner {
         done
     }
 
+    /// How many resources have been recorded through the handle kept
+    /// now, or `None` with none kept. A different answer after issuing
+    /// grants means a resource was recorded that was not there before.
+    fn recorded(&self) -> Option<u64> {
+        let kept = self.resources.lock().unwrap_or_else(|p| p.into_inner());
+        kept.as_ref().map(|r| r.recorded())
+    }
+
     fn held(&self, app: &str) -> Option<Arc<Held>> {
         let mut all = self.held.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(held) = all.get(app) {
@@ -370,13 +378,20 @@ impl broker::Identity for IdentityService {
                     let (manifest, call) = (manifest.clone(), call.clone());
                     let app = manifest.id.clone();
                     let done = tokio::task::spawn_blocking(move || {
-                        let as_of = inner.misses.version();
+                        let before = inner.recorded();
                         let issued = match inner.granted(&manifest) {
                             Ok(()) => true,
                             // No key store now: it may be there next time.
                             Err(IdentityError::Unavailable(_)) => false,
                             Err(e) => return Checked::Refused(unavailable(e)),
                         };
+                        // Issuing recorded this app's resources. If any is
+                        // new, a name another app asked for and missed may
+                        // be there now: its miss is checked again.
+                        if inner.recorded() != before {
+                            inner.misses.changed();
+                        }
+                        let as_of = inner.misses.version();
                         let checked = inner.check(&manifest, &call);
                         // Everything the manifest gives was issued and this
                         // is still not covered: remembered, so the next such

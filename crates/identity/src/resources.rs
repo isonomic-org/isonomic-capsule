@@ -19,6 +19,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use id_core::PrincipalId;
@@ -41,6 +42,8 @@ pub struct Resources {
     /// What has been looked up, so a warm check reads no database. Any
     /// write clears it: resources change rarely (an approval, a schema).
     cache: Mutex<Cache>,
+    /// Resources recorded through this handle (`recorded`).
+    recorded: AtomicU64,
 }
 
 #[derive(Default)]
@@ -64,6 +67,7 @@ impl Resources {
             store: Store::open(db)?,
             owner,
             cache: Mutex::new(Cache::default()),
+            recorded: AtomicU64::new(0),
         })
     }
 
@@ -82,6 +86,23 @@ impl Resources {
 
     fn cached(&self) -> std::sync::MutexGuard<'_, Cache> {
         self.cache.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// A new resource, where `execute` only changes or removes one.
+    fn record(
+        &self,
+        sql: &'static str,
+        params: impl rusqlite::Params + Send + 'static,
+    ) -> rusqlite::Result<()> {
+        self.execute(sql, params)?;
+        self.recorded.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// How many resources have been recorded through this handle. It
+    /// moves when a name that was not found before may be found now.
+    pub fn recorded(&self) -> u64 {
+        self.recorded.load(Ordering::SeqCst)
     }
 
     /// Whom every resource here belongs to.
@@ -119,7 +140,7 @@ impl Resources {
             return Ok(id);
         }
         let id = ResourceId::new(now_ms);
-        self.execute(
+        self.record(
             "INSERT INTO id_resources (id, kind, app, name, parent, collection)
              VALUES (?1, ?2, ?3, ?3, NULL, ?1)",
             (id.as_bytes().to_vec(), kind::SPACE, app.to_string()),
@@ -148,7 +169,7 @@ impl Resources {
             return Ok(id);
         }
         let id = ResourceId::new(now_ms);
-        self.execute(
+        self.record(
             "INSERT INTO id_resources (id, kind, app, name, parent, collection)
              VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
             (
@@ -169,7 +190,7 @@ impl Resources {
             return Ok(id);
         }
         let id = ResourceId::new(now_ms);
-        self.execute(
+        self.record(
             "INSERT INTO id_resources (id, kind, app, name, parent, collection)
              VALUES (?1, ?2, '', ?3, NULL, ?1)",
             (id.as_bytes().to_vec(), kind::SCHEMA, name.to_string()),
