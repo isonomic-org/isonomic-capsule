@@ -98,3 +98,86 @@ fn a_turn_in_flight_at_shutdown_is_ended_and_written_not_lost() {
     drop(second);
     drop(models);
 }
+
+/// Prompts are sent before, while and after the shutdown runs. Each is
+/// either taken, and then its turn is cancelled and its end is in the log
+/// when the shutdown returns, or refused: none is taken by a host that
+/// has already written its sessions down. The model server holds every
+/// reply open, so a turn ends only if the shutdown ends it. The gate that
+/// keeps a call in flight and the shutdown apart is tested on its own,
+/// step by step, in `stop_gate`.
+#[test]
+fn a_prompt_racing_the_shutdown_is_refused_or_its_turn_is_ended_and_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let server = FakeModelServer::start().await;
+        server.hold_stream_after_first_event();
+        let (shell, host) = engine_with(dir.path(), server.port(), None).await;
+        let chat = shell.scoped(shell.grant(chat_manifest()).await.unwrap());
+        let mut sessions = Vec::new();
+        for _ in 0..64 {
+            sessions.push(chat.agents().create("chat").await.unwrap());
+        }
+
+        // Four callers send one prompt after another, each to a session of
+        // its own, and the shutdown begins as soon as the first is taken:
+        // prompts are in flight around it.
+        let (taken, first_taken) = tokio::sync::mpsc::channel::<()>(sessions.len());
+        let callers: Vec<_> = sessions
+            .chunks(sessions.len() / 4)
+            .map(|sessions| {
+                let (chat, sessions, taken) = (chat.clone(), sessions.to_vec(), taken.clone());
+                tokio::spawn(async move {
+                    let mut accepted = Vec::new();
+                    for session in &sessions {
+                        accepted.push(match chat.agents().send_text(session, "Say hello").await {
+                            Ok(_) => taken.send(()).await.is_ok(),
+                            Err(ClientError::Engine(error)) => {
+                                assert_eq!(error.code, ErrorCode::Internal, "{}", error.message);
+                                false
+                            }
+                            Err(other) => panic!("a prompt was not answered: {other:?}"),
+                        });
+                    }
+                    accepted
+                })
+            })
+            .collect();
+        let mut first_taken = first_taken;
+        first_taken.recv().await.expect("no prompt was taken");
+        host.shutdown().await;
+        let mut accepted = Vec::new();
+        for caller in callers {
+            accepted.extend(caller.await.unwrap());
+        }
+        assert!(accepted.contains(&true), "no prompt was taken");
+        assert!(accepted.contains(&false), "no prompt was refused");
+
+        // What the next engine will find, read now: no turn is still open.
+        let paths = capsule_core::CapsulePaths::new(dir.path());
+        let store = agents::SqliteSessionStore::open(&paths.registry_db()).unwrap();
+        for (session, accepted) in sessions.iter().zip(accepted) {
+            let events = harness_log::SessionStore::read(&store, session, 0, 10_000)
+                .await
+                .unwrap();
+            let events: Vec<_> = events
+                .iter()
+                .map(|e| serde_json::to_value(e).unwrap())
+                .collect();
+            let of = |kind: &str| events.iter().filter(|e| e["type"] == kind).count();
+            let kinds: Vec<_> = events.iter().map(|e| e["type"].to_string()).collect();
+            let (starts, ends) = (of("turn.start"), of("turn.end"));
+            assert_eq!(starts, usize::from(accepted), "{kinds:?}");
+            assert_eq!(ends, starts, "a turn was left open: {kinds:?}");
+            for end in events.iter().filter(|e| e["type"] == "turn.end") {
+                assert_eq!(end["stop"], "cancelled", "{end}");
+            }
+        }
+        server.release_stream();
+    });
+}

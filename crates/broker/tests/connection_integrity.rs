@@ -131,6 +131,19 @@ impl Client {
 }
 
 async fn serve(system: Arc<dyn System>) -> (tempfile::TempDir, PathBuf) {
+    let (dir, socket, _server) = serve_until(system, std::future::pending()).await;
+    (dir, socket)
+}
+
+/// Serve until `stop` resolves; the accept loop's task comes back too.
+async fn serve_until(
+    system: Arc<dyn System>,
+    stop: impl std::future::Future<Output = ()> + Send + 'static,
+) -> (
+    tempfile::TempDir,
+    PathBuf,
+    tokio::task::JoinHandle<broker::EngineLock>,
+) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("run/engine.sock");
     let bound = broker::bind(&socket).unwrap();
@@ -148,8 +161,47 @@ async fn serve(system: Arc<dyn System>) -> (tempfile::TempDir, PathBuf) {
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
     };
-    tokio::spawn(broker::serve(bound, system, Arc::new(services)));
-    (dir, socket)
+    let services = Arc::new(services);
+    let server = tokio::spawn(broker::serve_until(bound, system, services, stop));
+    (dir, socket, server)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_accept_loop_refuses_new_connections_and_serves_the_open_ones() {
+    let (fake, _read) = Fake::new();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let (_dir, socket, server) = serve_until(fake, async {
+        let _ = stopped.await;
+    })
+    .await;
+    let mut open = Client::greeted(&socket).await;
+    let Outcome::Result(Reply::Status(_)) = open.call(Call::SystemStatus).await else {
+        panic!()
+    };
+
+    stop.send(()).unwrap();
+    // The loop is over: it hands back the single-engine lock.
+    let lock = server.await.unwrap();
+
+    // No new connection: the socket file is still there, and nothing
+    // listens on it.
+    assert!(socket.exists());
+    let refused = UnixStream::connect(&socket).await.unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::ConnectionRefused);
+    // A second engine is still refused: the lock is held.
+    assert!(matches!(
+        broker::bind(&socket),
+        Err(broker::BindError::AlreadyRunning(_))
+    ));
+
+    // The connection that was open goes on being answered.
+    for _ in 0..2 {
+        let Outcome::Result(Reply::Status(status)) = open.call(Call::SystemStatus).await else {
+            panic!("the open connection was not served after the stop")
+        };
+        assert_eq!(status.services.len(), 1);
+    }
+    drop(lock);
 }
 
 #[tokio::test(flavor = "multi_thread")]

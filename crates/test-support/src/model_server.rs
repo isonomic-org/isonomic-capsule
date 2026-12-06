@@ -36,13 +36,25 @@ pub struct ScriptedModelServer {
     state: Arc<State>,
 }
 
-impl ScriptedModelServer {
-    /// Answer the chat requests with `replies`, in order; the last one
-    /// answers every later request too.
-    pub fn start(replies: &[&str]) -> Self {
+/// A model server's port with nobody answering yet: a connection made to
+/// it waits, as on a model server that is still loading, until
+/// [`Waiting::answer`].
+pub struct Waiting {
+    listener: TcpListener,
+    port: u16,
+}
+
+impl Waiting {
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Start answering, the connections made so far first: the chat
+    /// requests get `replies`, in order; the last one answers every later
+    /// request too.
+    pub fn answer(self, replies: &[&str]) -> ScriptedModelServer {
         assert!(!replies.is_empty(), "script at least one reply");
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("the bound address").port();
+        let Self { listener, port } = self;
         let state = Arc::new(State {
             replies: Mutex::new(replies.iter().rev().map(|r| r.to_string()).collect()),
             chats: AtomicUsize::new(0),
@@ -60,7 +72,22 @@ impl ScriptedModelServer {
                 }
             }
         });
-        Self { port, state }
+        ScriptedModelServer { port, state }
+    }
+}
+
+impl ScriptedModelServer {
+    /// Answer the chat requests with `replies`, in order; the last one
+    /// answers every later request too.
+    pub fn start(replies: &[&str]) -> Self {
+        Self::waiting().answer(replies)
+    }
+
+    /// Take a loopback port and answer nothing on it yet.
+    pub fn waiting() -> Waiting {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
+        let port = listener.local_addr().expect("the bound address").port();
+        Waiting { listener, port }
     }
 
     pub fn port(&self) -> u16 {

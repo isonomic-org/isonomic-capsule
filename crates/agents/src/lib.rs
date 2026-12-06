@@ -16,6 +16,7 @@ mod scopes;
 mod service;
 pub mod settle;
 mod start;
+mod stop_gate;
 mod store;
 mod tool_calls;
 

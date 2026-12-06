@@ -17,8 +17,8 @@ use capsule_core::CapsulePaths;
 use supervisor::cache::{self, CacheLayout};
 use supervisor::postgres;
 
-/// Marks that it ran, beside itself, then waits like a server.
-const SERVER: &str = "#!/bin/sh\n: > \"$0.started\"\nexec /bin/sleep 3600\n";
+/// Writes its process id beside itself, then waits like a server.
+const SERVER: &str = "#!/bin/sh\necho $$ > \"$0.started\"\nexec /bin/sleep 3600\n";
 /// Stand-in first-time setup: creates the directory after `-D`.
 const INITDB: &str = "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -D ] && d=\"$2\"; shift; done\nmkdir -p \"$d\" && echo 17 > \"$d/PG_VERSION\"\n";
 
@@ -121,10 +121,18 @@ fn a_stop_signal_during_a_slow_start_stops_the_engine_in_order() {
     };
 
     // Both services are running and neither answers: the start is slow.
-    let started = |program: &Path| Path::new(&format!("{}.started", program.display())).exists();
+    let pid = |program: &Path| -> Option<i32> {
+        let file = format!("{}.started", program.display());
+        std::fs::read_to_string(file).ok()?.trim().parse().ok()
+    };
     wait_for(&mut engine, "the services to be started", || {
-        started(&database) && started(&cache_program)
+        pid(&database).is_some() && pid(&cache_program).is_some()
     });
+    let services = [pid(&database).unwrap(), pid(&cache_program).unwrap()];
+    // SAFETY (here and below): signal 0 sends nothing; it only asks
+    // whether the process exists.
+    let alive = |pid: i32| unsafe { libc::kill(pid, 0) == 0 };
+    assert!(services.iter().all(|pid| alive(*pid)));
     // SAFETY: the pid is this test's own child, which has not been waited for.
     assert_eq!(unsafe { libc::kill(engine.id() as i32, libc::SIGTERM) }, 0);
     wait_for(&mut engine, "the engine to hear the signal", || {
@@ -155,13 +163,30 @@ fn a_stop_signal_during_a_slow_start_stops_the_engine_in_order() {
             .unwrap_or_else(|| panic!("no {line:?} in: {log}"))
     };
     // The order: the signal, no new connections, the agents host, the
-    // services, and only then the socket.
+    // model workers, the services, and only then the socket.
     let order = [
         at("received SIGTERM"),
         at("shutdown: no new connections"),
         at("shutdown: turns cancelled and their events written"),
+        at("shutdown: model workers stopped"),
         at("shutdown: services stopped"),
     ];
     assert!(order.windows(2).all(|w| w[0] < w[1]), "{log}");
+    assert!(
+        !log.contains("did not finish"),
+        "a step ran out of time: {log}"
+    );
+    // What the log says is what happened: both services are gone, the
+    // socket file is removed, and the Capsule is free for the next engine.
+    for service in services {
+        assert!(!alive(service), "service {service} outlived the engine");
+    }
     assert!(!paths.engine_socket().exists(), "{log}");
+    let lock = std::fs::File::open(paths.engine_socket().with_extension("lock")).unwrap();
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: the descriptor is open and owned by `lock` for this call.
+        let free = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+        assert!(free, "the single-engine lock is still held");
+    }
 }

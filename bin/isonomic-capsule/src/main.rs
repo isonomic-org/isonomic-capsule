@@ -331,11 +331,12 @@ async fn run() -> Result<(), AnyError> {
     let running = lifecycle::Running {
         closing,
         server,
-        agents: host,
-        gateway,
-        stack,
+        agents: Box::pin(async move { host.shutdown().await }),
+        models: Box::pin(async move { gateway.shutdown().await }),
         starting,
+        services: Box::pin(async move { stack.shutdown().await }),
         socket: paths.engine_socket(),
+        limits: lifecycle::Limits::default(),
     };
     running.shut_down().await;
     log("stopped");

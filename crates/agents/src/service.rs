@@ -27,6 +27,7 @@ use tokio::sync::mpsc;
 
 use gateway::Gateway;
 
+use crate::stop_gate::StopGate;
 use crate::{convert, EngineScopes};
 
 pub struct EngineAgents {
@@ -38,9 +39,11 @@ pub struct EngineAgents {
     /// Mints the tokens `approvals.user_action` hands the window; `None`
     /// answers that call `unsupported`.
     scopes: Option<Arc<EngineScopes>>,
-    /// Set once the engine is stopping: no call is taken after it, so
-    /// nothing is accepted that the shutdown would not write down.
-    stopping: std::sync::atomic::AtomicBool,
+    /// Closed when the engine stops. Every call passes it and holds it
+    /// open until the host has answered, so the host's shutdown starts
+    /// with no call in flight and none arrives after: nothing is accepted
+    /// that the shutdown would not write down.
+    gate: StopGate,
 }
 
 /// The longest model name `sessions.create` takes, as the SDK checks it.
@@ -69,17 +72,16 @@ impl EngineAgents {
             store,
             gateway,
             scopes: None,
-            stopping: std::sync::atomic::AtomicBool::new(false),
+            gate: StopGate::default(),
         }
     }
 
-    /// The engine is stopping: take no more calls, cancel the turns in
-    /// flight and write every session's queued events to the log, so the
-    /// next start finds each turn ended in order, not cut off. Call it
-    /// before the services stop.
+    /// The engine is stopping: take no more calls, let the ones in flight
+    /// finish, then cancel the turns in flight and write every session's
+    /// queued events to the log, so the next start finds each turn ended
+    /// in order, not cut off. Call it before the services stop.
     pub async fn shutdown(&self) {
-        self.stopping
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.gate.close().await;
         self.host.shutdown().await;
     }
 
@@ -373,9 +375,10 @@ impl broker::Agents for EngineAgents {
         Box::pin(async move {
             let method = call.method();
             let app = manifest.map_or("shell", |m| m.id.as_str());
-            let answer = match self.stopping.load(std::sync::atomic::Ordering::SeqCst) {
-                true => Err(WireError::new(ErrorCode::Internal, STOPPING)),
-                false => self.reply(manifest, call).await,
+            let answer = match self.gate.enter().await {
+                None => Err(WireError::new(ErrorCode::Internal, STOPPING)),
+                // The passage is held until the host has answered.
+                Some(_passage) => self.reply(manifest, call).await,
             };
             if let Err(e) = &answer {
                 refused(app, method, e);
