@@ -1,8 +1,13 @@
-# Capsule engine: architecture review
+# Capsule engine: architecture
 
-Status: approved by Omar on 2026-12-06; implementation tracked in PRs #105-#108.
+The headless engine (`isonomic-capsule`) and the person's data it keeps, the Capsule: how it is built, where it falls short, and the architecture it is moving to. The changes that get it there, ranked, and the open questions are in [architecture-changes.md](architecture-changes.md).
 
-Area: the headless engine (`isonomic-capsule`) and the person's data it keeps, the Capsule. Reviewed at capsule `2b992bc`, with `SDK_REF` acacbbb, `INFERENCE_REF` 6f71866, `ID_REF` d39a507 and the harness at d7d8ab6 (the workspace pin). Read-only; nothing is built. "Probable": read in code, not reproduced.
+Section 1 describes the engine at commit `2b992bc`, with `SDK_REF` acacbbb, `INFERENCE_REF` 6f71866, `ID_REF` d39a507 and the harness at d7d8ab6 (the workspace pin). "Probable" means read in code, not reproduced.
+
+**Changed since that commit:**
+- **Storage (#107).** `registry::Store` is the one way into `registry.db`: write-ahead logging, `synchronous=FULL`, foreign keys on, a 5 s busy timeout on every connection, a schema version, and SQLite on the store's own threads (one writer, two readers). What section 1 says about the five connections, the missing PRAGMAs and SQLite on runtime threads no longer holds. The start-up check finishes what a crash interrupted (F5), a poisoned lock no longer spreads (F8), and `connections.json` is synced (part of F9).
+- **Broker, model streams, lifecycle (#106).** F1 to F4 and F6 are fixed.
+- **The vector database** is registered on tier 2; nothing starts it yet.
 
 ## 1. Current state
 
@@ -88,21 +93,20 @@ No PRAGMA is set (only `quick_check` at start-up). So the journal is the default
 - **RAM gate** (`capsule-core/src/ram_gate.rs`). The profile ceiling first, then critical pressure, then size plus `max(size/2, 512 MiB)` headroom against available memory.
   - It is stateless and reserves nothing, so two cold model starts at once both pass.
   - The gateway gates on the file size, not on the running estimate (file + 20 % + 0.5 GiB) that `fit` uses.
-  - The status doc (#20) still says a flat 2 GiB headroom.
 
 ### Failure modes found
 
-| # | Failure | Where | State |
+| # | Failure | Where | Finding |
 |---|---|---|---|
-| F1 | A reply too large to frame ends the writer task, but the read loop goes on. The client then gets no reply and no error, on an open socket. Only SQL replies are size-checked first. | `broker/src/conn.rs` `write_loop` | Confirmed in code |
-| F2 | `system.subscribe` starts its forwarder before the `subscribed` reply is queued, so an event can arrive before its reply. The other subscriptions start after it. | `conn.rs` | Confirmed in code |
-| F3 | A model stream that ends with no finish reason and no error is recorded as a complete reply (`Done`), so the host's transient-retry path never runs. A mid-stream error is `model_unavailable` and not transient, so the turn fails with no retry. | `agents/src/model.rs` | Confirmed |
-| F4 | The engine never calls the harness host's `shutdown()` ("cancel in-flight turns and flush"), though `docs/plans/agents.md` requires it. On SIGTERM mid-turn, queued events are dropped and the next `recover()` seals the turn. | `bin/isonomic-capsule/src/main.rs` | Confirmed |
-| F5 | The start-up check opens with `immutable=1` and moves `""`, `-wal` and `-shm`, never `-journal`. After a crash mid-commit, the main file is checked without its hot journal. A recoverable database can then be set aside and salvaged from torn pages, with a stale journal left behind. | `registry/src/check.rs` | Probable, untested |
-| F6 | Signal handlers are installed only after `start_tier_0_1`. A SIGTERM during a slow start (up to 300 s after an unclean shutdown) kills the engine outright, and only the guardians stop the services. | `main.rs` | Confirmed |
+| F1 | A reply too large to frame ends the writer task, but the read loop goes on. The client then gets no reply and no error, on an open socket. Only SQL replies are size-checked first. | `broker/src/conn.rs` `write_loop` | Confirmed in code; fixed |
+| F2 | `system.subscribe` starts its forwarder before the `subscribed` reply is queued, so an event can arrive before its reply. The other subscriptions start after it. | `conn.rs` | Confirmed in code; fixed |
+| F3 | A model stream that ends with no finish reason and no error is recorded as a complete reply (`Done`), so the host's transient-retry path never runs. A mid-stream error is `model_unavailable` and not transient, so the turn fails with no retry. | `agents/src/model.rs` | Confirmed; fixed |
+| F4 | The engine never calls the harness host's `shutdown()` ("cancel in-flight turns and flush"), though `docs/plans/agents.md` requires it. On SIGTERM mid-turn, queued events are dropped and the next `recover()` seals the turn. | `bin/isonomic-capsule/src/main.rs` | Confirmed; fixed |
+| F5 | The start-up check opens with `immutable=1` and moves `""`, `-wal` and `-shm`, never `-journal`. After a crash mid-commit, the main file is checked without its hot journal. A recoverable database can then be set aside and salvaged from torn pages, with a stale journal left behind. | `registry/src/check.rs` | Probable; fixed, with a test |
+| F6 | Signal handlers are installed only after `start_tier_0_1`. A SIGTERM during a slow start (up to 300 s after an unclean shutdown) kills the engine outright, and only the guardians stop the services. | `main.rs` | Confirmed; fixed |
 | F7 | Supervisor, ported:<br>• a failed spawn leaves Starting;<br>• the log pump stops at non-UTF-8, and the child may then get SIGPIPE;<br>• the backoff counter never resets after a healthy run (60 s waits after a few crashes);<br>• the guardian is not stood down on start failure;<br>• timeout and hang kill the leader only;<br>• the control lock is held through the readiness loop, so Quit waits;<br>• a failed first start is never retried. | `supervisor/src/service.rs`, `monitor.rs`, `spawn.rs` | Confirmed; changes need approval |
-| F8 | A poisoned grants mutex (`expect("grants lock")`) turns one panic into a panic on every later token check. | `registry/src/grants.rs` | Confirmed |
-| F9 | Blob orphans; `connections.json` not synced; renames without a directory sync. | See write paths | Confirmed |
+| F8 | A poisoned grants mutex (`expect("grants lock")`) turns one panic into a panic on every later token check. | `registry/src/grants.rs` | Confirmed; fixed |
+| F9 | Blob orphans; `connections.json` not synced; renames without a directory sync. | See write paths | Confirmed; `connections.json` fixed |
 | F10 | Attachments live in memory (`MemoryBlobs`), lost on restart; Chat's attach button is off in version 1. | `agents/src/start.rs` | Known |
 
 ### API surface
@@ -116,31 +120,32 @@ No PRAGMA is set (only `quick_check` at start-up). So the journal is the default
   - settle depends on the model server's `/slots` `is_processing` shape.
 - **Pins.** Nothing checks `SDK_REF`, `INFERENCE_REF` or `ID_REF` at build time; only CI's checkout does.
 
-### Spec and docs vs code
+### Docs vs code
 
-- The area spec (in the desktop app's repo, `isonomic-desktop/docs/architecture/`) was not available here, so this part is partial; the in-repo status docs and plans stood in for it.
 - `docs/plans/agents.md` is out of date:
   - it says "the model client waits on the gateway", but that is done;
   - `BlobStore` is `MemoryBlobs`, not the content store;
   - `ClientToolChannel` is `NoClientTools`, not the broker;
   - the Clock is the wall clock, not injected;
-  - it requires `shutdown()`, which is not called (F4).
-- `docs/status.md` names the harness at ef14f17, but the pin is d7d8ab6.
+  - it requires `shutdown()`, which was not called (F4).
 - Open by design:
   - R7 steps 5 and 6 (grant budgets; "ask first" is refused);
   - `identity.forks` on the wire;
-  - tier 2 and 3 services (nothing calls `add_gated` or `ensure_started`; the vector database is not registered);
+  - tier 2 and 3 services (nothing calls `ensure_started`);
   - `max_concurrent_apps` has no consumer;
   - remote model providers;
   - the reserved later crates.
 
 ## 2. Target architecture
 
-1. **One storage layer for `registry.db`.**
-   - A `store` module (or crate) owns every table's DDL, one `open()` with the PRAGMAs (WAL, `synchronous=NORMAL`, `foreign_keys=ON`, a busy timeout), `PRAGMA user_version`, and ordered migrations tied to `CAPSULE_FORMAT`.
-   - All access runs on one dedicated writer thread fed by a channel. With WAL, readers get a small read-only connection pool.
+Item 1 is in place. Of item 2 the helper exists (`capsule_core::durable`) and `connections.json` uses it. Of item 7 the signal handling and the shutdown order are in place.
+
+1. **One storage layer for `registry.db`.** In place as `registry::Store`.
+   - It owns every table's definition, the schema version (`PRAGMA user_version`) with ordered steps, and one set of settings: WAL, `synchronous=FULL`, `foreign_keys=ON`, a 5 s busy timeout on every connection.
+   - `synchronous=FULL` is kept on purpose: a commit is on disk before the call returns, so a power cut loses nothing that was acknowledged. WAL already takes readers off the writer's lock.
+   - Writes run one at a time on one writer thread, which holds the only connection that writes. Reads run on two reader threads, each with a read-only connection.
    - Nothing touches SQLite on a runtime thread.
-   - `check` and `salvage` match the journal mode actually used.
+   - `check` and `salvage` handle both journal modes: the write-ahead log, and the rollback journal of a registry from an older build.
 2. **One durable-write helper.** A unique part name, `sync_all`, rename, and a sync of the parent directory. Every file writer uses it: format, identity, connections, reports, downloads.
 3. **A thin broker.** The broker speaks the protocol only. A `broker-api` crate holds the traits, `BoxFuture` and an `Apps`/`TokenResolver` trait. `StackSystem` moves to the binary or to `supervisor`. Blob and grant storage sit behind the storage layer.
 4. **Concurrent requests per connection.** A bounded set of in-flight handlers (for example 16). Replies keep request ids, and every subscription starts only after its reply has been sent. If encoding fails, the client gets an error for that id; the connection never dies silently.
@@ -149,42 +154,3 @@ No PRAGMA is set (only `quick_check` at start-up). So the journal is the default
    - Per worker, a slot semaphore with the foreground turn ahead of titles, and settle per slot.
 6. **A bounded session working set.** Sessions load on first use and idle ones are evicted. The store gets a `get_meta(id)` and a tool-call index. This changes the harness (`SessionStore`, `recover`), so it lands upstream, then the pins move in the SDK and the capsule together.
 7. **An orderly lifecycle.** Signals are handled from the first line. Shutdown runs: stop accepting → host `shutdown()` (cancel and flush) → gateway workers → services, by tier → remove the socket.
-
-## 3. Ranked optimizations
-
-Impact H/M/L. Effort S (under a day), M (days), L (more). Risk: chance of a regression.
-
-| Rank | Change | Impact | Effort | Risk | Notes |
-|---|---|---|---|---|---|
-| 1 | One `open()` for `registry.db`: WAL, `synchronous=NORMAL`, a busy timeout on every connection (`ServiceRegistry` has none), `foreign_keys=ON`. Align `check` and `salvage` with it: drop `immutable=1` or move `-journal` too (F5). | H | S-M | M | About half the syncs per commit, and readers stop blocking on writers. NORMAL in WAL can lose the last commits on power loss but stays consistent. Run the salvage and format-1 fixture tests. |
-| 2 | Take SQLite off the runtime: a writer thread (or `spawn_blocking`) for `SessionStore`, `GrantStore`, `ServiceRegistry`; `prepare_cached`; drop the existence query per page. | H | M | L | Removes stalls of up to 5 s on worker threads during turns. |
-| 3 | Broker fixes: an error reply on encode failure (F1); start `system.subscribe` after its reply (F2); drop finished subscriptions; poison-tolerant grants lock (F8). | H | S | L | Each is a few lines, with a hermetic test. |
-| 4 | Model stream integrity: an end without a finish reason becomes an error; a worker error is transient (F3); report real token counts, not chunk counts. | H | S | L | Ends silent truncation; lets the host retry. |
-| 5 | Lifecycle: signals before the tier start (F6); call `Host::shutdown()` (F4); the shutdown order of target item 7. | M-H | S | L | Matches `docs/plans/agents.md`. |
-| 6 | A RAM reservation ledger, gating on the running estimate, made atomic with the worker start. | H | M | L | Stops two cold starts at once from overcommitting a small machine. |
-| 7 | appdb: release the `clients` map lock before awaiting a role; a small pool per role; skip the txid query on reads; cache prepared statements. | H under load | S-M | L | One slow app no longer blocks all SQL. |
-| 8 | Supervisor fixes (F7): reset backoff after Healthy, reset state on a failed spawn, a lossy log pump, stand the guardian down, kill the whole group, do not hold the lock through readiness, retry a failed first start. | H | S | M | **Ported code: needs approval first.** |
-| 9 | Gateway admission: a slot semaphore per worker, the foreground ahead of titles, settle per slot. | H with more than one session | M | M | Measure re-read time on the Intel Mac before and after. |
-| 10 | A token → `Arc<Manifest>` cache in `Apps`, cleared on grant or revoke. Identity: remember resource misses per version and stop re-granting on every `NeedsGrants`. | M | S | L-M | Invalidation must follow revocation exactly. |
-| 11 | `has_call` against the host's memory or a `(session, call)` index. Split `list_meta` so its index is used. | M | S | L | An index table is a new table, not a format change. |
-| 12 | Blobs: a lock per handle, no lock during reads, an orphan sweep at start, file deleted before row (or a tombstone). | M | M | L-M | Blob calls across apps stop running one at a time. |
-| 13 | The durable-write helper (target item 2), starting with `connections.json`. Merge the two log rings. | M | S | L | Durability after power loss. |
-| 14 | Harness, upstream: lazy load and eviction, `get_meta`, skip an unchanged `put_meta`. | H at scale | M-L | M | Cross-repo; moves the harness pin in the SDK and the capsule. |
-| 15 | Live queries ticked by schema or table instead of by any write. | M | M | M | Fewer reruns with many apps. |
-| 16 | Serve `system.retry` (add `retry` to `System`). | M | S | L | Closes the one SDK gap. |
-| 17 | Crate boundaries (target item 3). | L-M | M | L | No behaviour change. |
-| 18 | Framing: a buffered writer, the prefix without a copy, SQL rows serialised once; keep the hash state across a download resume. | L-M | S-M | L | Streaming and resume cost. |
-| 19 | Docs: refresh `plans/agents.md`, the harness pin in `status.md`, the RAM-gate headroom in `status/engine-supervisor.md`. | L | S | L | |
-
-Order: 3, 4, 5 first; then 1 with 2; then 6, 7, 10, asking approval for 8 meanwhile; then 9, 11, 12; 14 to 17 later.
-
-## 4. Open questions
-
-1. **Durability.** Is losing the last commit on power loss acceptable for session events, in exchange for WAL with `synchronous=NORMAL`? Or keep FULL with WAL? This needs a timing on the Intel Mac.
-2. **WAL and read-only openers.** The kit code opens `registry.db` read-only. A WAL database needs a writable `-shm`, or `immutable`. Which outside readers, if any, must keep working (the window, support tools)?
-3. **Request concurrency.** Does the SDK promise in-order replies per connection? If it does, concurrent handlers need a reorder buffer.
-4. **Session retention.** What is the expected count and size of sessions after a year? That decides whether lazy loading (rank 14) is a version 1 or a later concern.
-5. **Slots.** Should a title share the conversation's worker, or run on the smallest model in its own worker under the ledger?
-6. **The supervisor's ported behaviour (F7).** Approve the fixes as one change, or item by item?
-7. **Schema ownership.** Should the storage layer own the identity and session tables, or should each crate register its migrations with it?
-8. **The area spec.** `isonomic-desktop/docs/architecture/` should be checked against the target above. Where should this file's target live once it is accepted?
