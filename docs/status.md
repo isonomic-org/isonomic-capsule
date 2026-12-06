@@ -14,6 +14,21 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-12-06 · The vector database ships
+
+Omar's decision of 6 Dec. It replaces the deferral of 15 Nov, which held the vector database back until its first user in wave 3.
+
+- **Registered on the lazy tier.** The engine registers `vector` beside the database and the cache, as a tier-2 service (`supervisor::vector::register`): nothing runs until `Stack::ensure_started("vector")`, and until then it is left out of `system.status`. Its directory and key are made at engine start; its log is `logs/vector.log` and its pid file `vector.pid`. See [Services](status/engine-services.md).
+- **One left running is stopped at engine start,** not at its first use, which on this tier may never come. The engine does it once it holds its socket.
+- **A fault is not fatal.** If its directory or key cannot be made, the engine logs it and starts without the vector database; every use is refused until the next start.
+- **Bundled.** Its entry in `sidecars.json` (1.20.1, both Macs and Linux) is no longer deferred, so `fetch-sidecars` installs it and the app's bundle step ships it. Its release archive holds the program alone, so its licence text is a pinned download of its own (`licenseUrl`, `licenseSha256`); a changed licence pin installs it again. See [Packaging](status/packaging.md).
+- **Tested** hermetically. The service (`crates/supervisor/tests/vector_service.rs`, through the engine's own registration call): first use, readiness, a wrong key refused, back after a crash, started again after a stop and under the next engine, a clean stop. The engine binary (`bin/isonomic-capsule/tests/vector_engine.rs`): one left running is stopped at start, and a directory that cannot be made does not stop the engine.
+- **Not yet:** nothing in the engine calls it. No interface reaches it, and no part starts it, until its first user (Chat projects or the memory index) lands.
+- **For the orchestrator:**
+  - The spec and status in isonomic-desktop still say deferred, and the app grows by the program's size (75 MB arm64, 84 MB x86_64 unpacked).
+  - A run of the real program under the engine on the Intel Mac is still owed; see Services.
+  - **A ruling on rule 7 is needed.** The program's own name is in `sidecars.json` (the entry's name and its download addresses, now the licence's address too) and in two constants in `supervisor::vector` that locate it in the bundle. Both were on main before this work. The other bundled programs are named in the same places. This work names it nowhere else: tests and docs go through the constants. Either these places are allowed to name a bundled program, or the entry and its folder are renamed, which the window's bundle step must follow.
+
 ## 2026-12-06 · One storage layer for the registry; SQLite off the runtime
 
 Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-registry.md).
@@ -122,28 +137,6 @@ Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-reg
   - the same approval succeeds;
   - Chat's data calls pass the check;
   - a new app's approval is refused with the plain message.
-
-## 2026-11-16 · Engine core and broker: a damaged registry is set aside; the socket under hostile input
-
-- **A damaged `registry.db` no longer stops the engine.** Before anything opens it, the engine runs SQLite's `quick_check` (`registry::check`). The check opens the file read-only and immutable, so it writes nothing and leaves `-wal` and `-shm` as they were.
-- **When the file fails the check,** it is moved whole, never deleted, into the Capsule's `unreadable/` folder, as `registry-<UTC stamp>.db` with its `-wal` and `-shm` beside it. The engine then starts with an empty registry and logs plainly what that means:
-  - apps must be approved again;
-  - their data in the database and their files are kept;
-  - the chats from before stay in the set-aside copy and are not shown.
-  Re-approval gives an app the same token, since tokens are derived from `token.key`.
-- **The socket under hostile input** (`crates/agents/tests/wire_fuzz.rs`). The test engine is sent:
-  - random bytes before any greeting;
-  - lengths of 0, 1, just over the limit and `u32::MAX`;
-  - a frame cut short and held open, and a connection that never greets;
-  - JSON nested 100,000 deep;
-  - 400 client requests from the SDK's frozen fixtures, mutated on four connections at once (flipped bytes, cut short, spliced junk, huge values).
-  The engine never panicked, answered at least nine in ten of the mutated requests (every frame with an intact length is answered), and a well-behaved client kept getting answers throughout. It is seeded, so every run sends the same input.
-- **Checked:**
-  - a healthy or missing registry is left alone, and the check touches nothing;
-  - a damaged one is moved aside byte for byte with its `-wal`;
-  - a path with spaces, `#` and `%` is checked where it is;
-  - stamps read as UTC;
-  - the fuzz run above.
 
 ## Known limitations of version 1
 
