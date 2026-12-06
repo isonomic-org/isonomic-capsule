@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
 use crate::clock::ManualClock;
-use crate::hardware::{FixedHardware, Hardware, Profile};
+use std::sync::atomic::AtomicU64;
+
+use crate::hardware::{FixedHardware, Hardware, HardwareSource, Profile};
 use crate::memory::Pressure;
 use crate::ram_gate::ProfileRamGate;
 
@@ -23,6 +25,33 @@ fn ledger(free: u64) -> (RamLedger, Arc<ManualClock>) {
     let clock = Arc::new(ManualClock::at(1_000));
     let ledger = RamLedger::with_clock(Arc::new(gate), clock.clone());
     (ledger, clock)
+}
+
+/// A machine whose reading a test moves, as a load takes its memory.
+struct Moving(AtomicU64);
+
+impl HardwareSource for Moving {
+    fn probe(&self) -> Hardware {
+        Hardware {
+            total_memory_bytes: 64 * GIB,
+            available_memory_bytes: self.0.load(Ordering::SeqCst),
+            pressure: Pressure::Normal,
+        }
+    }
+}
+
+/// A ledger over a machine whose free memory the test sets.
+fn moving(free: u64) -> (RamLedger, Arc<Moving>) {
+    let hardware = Arc::new(Moving(AtomicU64::new(free)));
+    let gate = ProfileRamGate::new(Profile::High, hardware.clone());
+    let clock = Arc::new(ManualClock::at(1_000));
+    (RamLedger::with_clock(Arc::new(gate), clock), hardware)
+}
+
+impl Moving {
+    fn set(&self, free: u64) {
+        self.0.store(free, Ordering::SeqCst);
+    }
 }
 
 /// A start a test ends: `starting` answers true until the flag is set.
@@ -204,4 +233,69 @@ fn a_gate_that_knows_no_reservations_still_answers_for_the_model() {
     assert!(ledger
         .reserve("b", 2 * GIB, 3 * GIB, START, forever())
         .is_err());
+}
+
+#[test]
+fn memory_a_starting_load_has_taken_is_not_counted_twice() {
+    // Chat: a 4 GiB model, 5 GiB while it runs, on 8 GiB free.
+    let (ledger, machine) = moving(8 * GIB);
+    let (over, starting) = start();
+    ledger
+        .reserve("chat", 4 * GIB, 5 * GIB, START, starting)
+        .unwrap();
+    // Embeddings beside it: half a gibibyte, one with headroom.
+    let embed = |ledger: &RamLedger| ledger.check("embed", GIB / 2, GIB);
+    assert!(embed(&ledger).is_ok(), "3 GiB are left beside the promise");
+
+    // Halfway through chat's load the reading has fallen by what it took.
+    // The whole 5 GiB off the 4 GiB left would refuse a start that fits.
+    machine.set(4 * GIB);
+    assert_eq!(ledger.reserved_bytes(), GIB, "1 GiB of the 5 is to come");
+    assert!(embed(&ledger).is_ok());
+    // What is left for others is what it was before the load began.
+    let denial = ledger.check("big", 4 * GIB, 5 * GIB).unwrap_err();
+    assert_eq!(denial.available_bytes, 3 * GIB);
+
+    // Loaded, and not yet ready: nothing more is to come.
+    machine.set(3 * GIB);
+    assert_eq!(ledger.reserved_bytes(), 0);
+    assert!(embed(&ledger).is_ok());
+    let denial = ledger.check("big", 4 * GIB, 5 * GIB).unwrap_err();
+    assert_eq!(denial.available_bytes, 3 * GIB);
+    over.store(true, Ordering::SeqCst);
+    assert!(embed(&ledger).is_ok());
+}
+
+#[test]
+fn a_second_start_mid_load_reserves_beside_the_first() {
+    let (ledger, machine) = moving(16 * GIB);
+    let (first_over, first) = start();
+    ledger.reserve("a", 4 * GIB, 5 * GIB, START, first).unwrap();
+    // Three of a's five are in; b is admitted and reserves three.
+    machine.set(13 * GIB);
+    ledger
+        .reserve("b", 2 * GIB, 3 * GIB, START, forever())
+        .unwrap();
+    assert_eq!(ledger.reserved_bytes(), 5 * GIB, "two of a's, three of b's");
+    // Both load a little more.
+    machine.set(10 * GIB);
+    assert_eq!(ledger.reserved_bytes(), 2 * GIB);
+    // a is ready, having taken its five; b has one still to come.
+    first_over.store(true, Ordering::SeqCst);
+    machine.set(9 * GIB);
+    assert_eq!(ledger.reserved_bytes(), GIB);
+}
+
+#[test]
+fn memory_given_back_never_raises_what_is_held() {
+    let (ledger, machine) = moving(8 * GIB);
+    ledger
+        .reserve("a", 4 * GIB, 5 * GIB, START, forever())
+        .unwrap();
+    // The person closed something: more is free than when a was admitted.
+    machine.set(12 * GIB);
+    assert_eq!(ledger.reserved_bytes(), 5 * GIB);
+    // A reading below the floor holds nothing back, and does not wrap.
+    machine.set(GIB);
+    assert_eq!(ledger.reserved_bytes(), 0);
 }

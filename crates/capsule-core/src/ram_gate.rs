@@ -79,8 +79,8 @@ pub struct Load {
     /// What the model is expected to take while it runs; zero when the
     /// caller has no estimate. The load must fit at least this.
     pub running_bytes: u64,
-    /// Memory already promised to loads that are still starting, which the
-    /// system's own reading does not show yet.
+    /// Memory promised to loads that are still starting and not yet taken
+    /// by them, so the system's own reading does not show it yet.
     pub reserved_bytes: u64,
 }
 
@@ -92,6 +92,14 @@ pub trait RamGate: Send + Sync {
     /// reservations answers for the model alone.
     fn admit_load(&self, load: Load) -> Result<(), RamDenial> {
         self.admit(load.model_bytes)
+    }
+
+    /// What the system can give a new process now, where the gate reads
+    /// it. The ledger follows a starting load's memory with this: as the
+    /// reading falls, less of the reservation is still to come. A gate
+    /// that reads nothing answers `None`, and reservations count in full.
+    fn free_bytes(&self) -> Option<u64> {
+        None
     }
 }
 
@@ -162,7 +170,7 @@ impl RamGate for ProfileRamGate {
     fn admit_load(&self, load: Load) -> Result<(), RamDenial> {
         let model_bytes = load.model_bytes;
         let hardware = self.hardware.probe();
-        // What is free now, less what loads still starting will take.
+        // What is free now, less what loads still starting have yet to take.
         let free_bytes = hardware.available_memory_bytes;
         let available_bytes = free_bytes.saturating_sub(load.reserved_bytes);
         // Never less than the model plus headroom, nor than its running
@@ -213,6 +221,10 @@ impl RamGate for ProfileRamGate {
         }
 
         Ok(())
+    }
+
+    fn free_bytes(&self) -> Option<u64> {
+        Some(self.hardware.probe().available_memory_bytes)
     }
 }
 
