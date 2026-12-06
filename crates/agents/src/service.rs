@@ -27,6 +27,7 @@ use tokio::sync::mpsc;
 
 use gateway::Gateway;
 
+use crate::stop_gate::StopGate;
 use crate::{convert, EngineScopes};
 
 pub struct EngineAgents {
@@ -38,10 +39,18 @@ pub struct EngineAgents {
     /// Mints the tokens `approvals.user_action` hands the window; `None`
     /// answers that call `unsupported`.
     scopes: Option<Arc<EngineScopes>>,
+    /// Closed when the engine stops. Every call passes it and holds it
+    /// open until the host has answered, so the host's shutdown starts
+    /// with no call in flight and none arrives after: nothing is accepted
+    /// that the shutdown would not write down.
+    gate: StopGate,
 }
 
 /// The longest model name `sessions.create` takes, as the SDK checks it.
 pub use isonomic_proto::agents::MAX_MODEL_NAME;
+
+/// What every agents call is answered once the engine is stopping.
+const STOPPING: &str = "the engine is stopping; send this again once it is back";
 
 fn caller(manifest: Option<&Manifest>) -> Caller {
     match manifest {
@@ -63,7 +72,17 @@ impl EngineAgents {
             store,
             gateway,
             scopes: None,
+            gate: StopGate::default(),
         }
+    }
+
+    /// The engine is stopping: take no more calls, let the ones in flight
+    /// finish, then cancel the turns in flight and write every session's
+    /// queued events to the log, so the next start finds each turn ended
+    /// in order, not cut off. Call it before the services stop.
+    pub async fn shutdown(&self) {
+        self.gate.close().await;
+        self.host.shutdown().await;
     }
 
     /// Mint `approvals.user_action` tokens with `scopes`, the resolver the
@@ -356,7 +375,11 @@ impl broker::Agents for EngineAgents {
         Box::pin(async move {
             let method = call.method();
             let app = manifest.map_or("shell", |m| m.id.as_str());
-            let answer = self.reply(manifest, call).await;
+            let answer = match self.gate.enter().await {
+                None => Err(WireError::new(ErrorCode::Internal, STOPPING)),
+                // The passage is held until the host has answered.
+                Some(_passage) => self.reply(manifest, call).await,
+            };
             if let Err(e) = &answer {
                 refused(app, method, e);
             }

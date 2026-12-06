@@ -19,6 +19,8 @@ pub mod identity;
 pub mod models;
 mod random;
 pub mod sql;
+mod status_feed;
+mod writer;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -128,8 +130,32 @@ pub struct Services {
 
 /// Accept connections until the task is dropped.
 pub async fn serve(socket: EngineSocket, system: Arc<dyn System>, services: Arc<Services>) {
+    serve_until(socket, system, services, std::future::pending()).await;
+}
+
+/// What is left of the engine socket once it no longer accepts: the lock
+/// that keeps this engine the only one on its Capsule. Hold it until
+/// everything has stopped, so no second engine starts on services that
+/// are still shutting down.
+pub struct EngineLock(#[allow(dead_code)] std::fs::File);
+
+/// Accept connections until `stop` resolves. From then on no new
+/// connection is accepted; the ones already open go on being served, so a
+/// client still hears how its work ended.
+pub async fn serve_until(
+    socket: EngineSocket,
+    system: Arc<dyn System>,
+    services: Arc<Services>,
+    stop: impl std::future::Future<Output = ()>,
+) -> EngineLock {
+    let EngineSocket { listener, _lock } = socket;
+    tokio::pin!(stop);
     loop {
-        match socket.listener.accept().await {
+        let accepted = tokio::select! {
+            _ = &mut stop => break,
+            accepted = listener.accept() => accepted,
+        };
+        match accepted {
             Ok((stream, _)) => {
                 tokio::spawn(conn::handle(
                     stream,
@@ -140,4 +166,6 @@ pub async fn serve(socket: EngineSocket, system: Arc<dyn System>, services: Arc<
             Err(_) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
         }
     }
+    drop(listener);
+    EngineLock(_lock)
 }
