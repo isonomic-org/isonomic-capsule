@@ -14,6 +14,19 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-12-06 · Supervisor: the ported fixes
+
+Review finding F7 (rank 8), approved by Omar as one change under rule 10. Details in [Engine core and supervisor](status/engine-supervisor.md).
+
+- **A failed spawn** returns the service to Stopped; it stayed at Starting.
+- **The log pump** replaces bytes that are not UTF-8 and reads on. It used to stop there and close the pipe, so the child's next write could end it.
+- **The backoff starts over** after a run that stayed healthy for the breaker window (10 minutes).
+- **A start that fails** stands its guardian down and removes its pid note.
+- **A start timeout and a hang kill the whole process group,** not only its leader.
+- **A stop never waits behind a start.** The control lock is no longer held through reaping, spawning and the readiness wait; a start that is stopped answers `Stopped`.
+- **A core service (tiers 0 and 1) whose first start fails is retried** on the backoff schedule, under the breaker. Lazy services are not: the next caller asks again.
+- This closes the two supervisor items left open on 2026-12-04.
+
 ## 2026-12-04 · Robustness pass
 
 - **The token key is linked into place whole.** It was written in place, so a crash mid-write left a short `secrets/token.key` that stopped every later start. Each create writes its own part file, so two at once agree on the one key on disk. The Capsule marker is now synced before its rename.
@@ -149,22 +162,6 @@ Newest first. This file is the engine's status from now on. The history of each 
   - a path with spaces, `#` and `%` is checked where it is;
   - stamps read as UTC;
   - the fuzz run above.
-
-## 2026-11-16 · Engine core and reports: the engine's own log rotates; a run of identical panics is one report
-
-- **`logs/engine.log` is written by the engine now**, through `capsule_core::log`. It is rotated past 1 MiB, keeping one previous file (`engine.log.1`), like the services' logs. Lines also go to the terminal when the engine runs in one.
-  - Lines from before the Capsule is accepted still go to standard error, so a refused Capsule gets no log written into it.
-  - Until now the login agent sent standard error straight into `engine.log` and nothing rotated it.
-  - The window's plist should point `StandardErrorPath` at `logs/engine.stderr`, which then holds only what comes before the log opens and a panic's own output. I asked isonomic-desktop for this through the orchestrator.
-- **A run of identical panics is one report.** A panic with the same message and component as a pending panic report from the last 10 minutes updates that report rather than writing another:
-  - `repeats` counts the panics after the first;
-  - `when.last_unix_secs` says when the latest was;
-  - the report keeps its `id`.
-  An engine that panics at every start is relaunched by the login agent each time, so this replaces up to 20 identical reports with one. Other kinds are never merged.
-- **Checked:**
-  - the log rotates, keeping one previous file, and reopening appends;
-  - five panics two minutes apart make one report with `repeats` 4, while a different panic, or the same one after 10 minutes, is its own report;
-  - a refused Capsule gets neither a report nor an `engine.log`.
 
 ## Known limitations of version 1
 

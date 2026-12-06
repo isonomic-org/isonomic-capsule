@@ -6,8 +6,9 @@
 //! the backoff schedule with the circuit breaker, registry bookkeeping, and
 //! teardown on drop.
 //!
-//! Spec: architecture section 4.2. Spawning lives in `spawn.rs`, the crash and
-//! hang monitors in `monitor.rs`, tests in `service_tests.rs`: one
+//! Spec: architecture section 4.2. Spawning lives in `spawn.rs`, one launch
+//! (spawn, readiness, clean-up) in `launch.rs`, the crash and hang monitors
+//! in `monitor.rs`, tests in `service_tests.rs` and `recovery_tests.rs`: one
 //! responsibility per file, every file small.
 
 use std::collections::VecDeque;
@@ -24,11 +25,11 @@ use registry::ServiceRegistry;
 
 use crate::endpoint::Endpoint;
 use crate::env::ChildEnv;
+use crate::launch::first_start;
 use crate::logsink::{LogSink, DEFAULT_ROTATE_BYTES};
-use crate::monitor::{run_monitor, run_steady_probe};
 use crate::probe::Readiness;
-use crate::spawn::{alloc_endpoint, kill_group_now, spawn_child, terminate_group};
-use crate::{restart_backoff_secs, starting_probe_delay};
+use crate::restart_backoff_secs;
+use crate::spawn::{alloc_endpoint, kill_group_now, terminate_group};
 
 /// Restart window for the circuit breaker (spec: >5 restarts in 10 minutes).
 pub const BREAKER_WINDOW: Duration = Duration::from_secs(600);
@@ -109,6 +110,16 @@ pub struct ServiceConfig {
     /// alive, so a service is still found after the run directory was
     /// cleaned.
     pub own_pid_file: Option<PathBuf>,
+    /// Keep trying after a first start that fails (the child exits or never
+    /// answers): the failure is counted and backed off as a crash is, until
+    /// the breaker trips. `start` still returns the first failure at once.
+    /// Off by default; the stack turns it on for the core tiers. A lazy
+    /// service is never retried unasked: its caller, and the RAM gate, decide.
+    pub retry_first_start: bool,
+    /// How long a run must stay healthy for the next restart to begin the
+    /// backoff schedule again. The breaker window by default, so the backoff
+    /// forgets a crash when the breaker does.
+    pub backoff_reset_after: Duration,
 }
 
 impl ServiceConfig {
@@ -134,6 +145,8 @@ impl ServiceConfig {
             stop_grace: DEFAULT_STOP_GRACE,
             pid_file: None,
             own_pid_file: None,
+            retry_first_start: false,
+            backoff_reset_after: BREAKER_WINDOW,
         }
     }
 
@@ -159,6 +172,8 @@ pub enum ServiceError {
     StartFailed(String),
     #[error("{0} failed to become ready within {1:?}")]
     StartTimeout(String, Duration),
+    #[error("{0} was stopped while it was starting")]
+    Stopped(String),
     #[error("failed to spawn {0}: {1}")]
     Spawn(String, std::io::Error),
     #[error("io error: {0}")]
@@ -176,12 +191,25 @@ pub(crate) struct Shared {
     pub(crate) stopping: AtomicBool,
     pub(crate) generation: AtomicU64,
     pub(crate) pgid: AtomicU32,
+    /// The generation a crash monitor was last started for (`NO_MONITOR`
+    /// before the first). While it is the current one and the state is
+    /// Starting, the monitor is restarting the service.
+    pub(crate) monitor_gen: AtomicU64,
     /// The running child's guardian (`guardian`): it stops the child if
     /// the engine dies without doing so itself.
     pub(crate) guardian: std::sync::Mutex<Option<crate::guardian::Guardian>>,
 }
 
+/// `Shared::monitor_gen` before any monitor has run.
+pub(crate) const NO_MONITOR: u64 = u64::MAX;
+
 impl Shared {
+    /// A deliberate stop or a drop came since `generation` was read: whoever
+    /// asks must give way and publish nothing.
+    pub(crate) fn superseded(&self, generation: u64) -> bool {
+        self.generation.load(Ordering::SeqCst) != generation || self.stopping.load(Ordering::SeqCst)
+    }
+
     /// The child in process group `pgid` was reaped: its guardian stands
     /// down, without signalling a group whose number may come back.
     pub(crate) fn stand_down(&self, pgid: u32) {
@@ -229,6 +257,9 @@ pub(crate) struct ControlState {
 pub struct ServiceSupervisor {
     shared: Arc<Shared>,
     control: Arc<Mutex<ControlState>>,
+    /// One `start` at a time. Held through the readiness wait, which the
+    /// control lock no longer is, so `stop` never queues behind a start.
+    starting: Mutex<()>,
 }
 
 impl ServiceSupervisor {
@@ -256,12 +287,14 @@ impl ServiceSupervisor {
                 stopping: AtomicBool::new(false),
                 generation: AtomicU64::new(0),
                 pgid: AtomicU32::new(0),
+                monitor_gen: AtomicU64::new(NO_MONITOR),
                 guardian: std::sync::Mutex::new(None),
             }),
             control: Arc::new(Mutex::new(ControlState {
                 pid: None,
                 addr: None,
             })),
+            starting: Mutex::new(()),
         }
     }
 
@@ -309,14 +342,28 @@ impl ServiceSupervisor {
             _ => {}
         }
 
+        let turn = self.starting.lock().await;
         let mut ctl = self.control.lock().await;
-        match *self.shared.state_tx.borrow() {
+        let generation = self.shared.generation.load(Ordering::SeqCst);
+        let state = *self.shared.state_tx.borrow();
+        match state {
             ServiceState::Degraded => {
                 return Err(ServiceError::Degraded(self.shared.config.name.clone()))
             }
             ServiceState::Healthy => {
                 if let Some(addr) = ctl.addr.clone() {
                     return Ok(addr);
+                }
+            }
+            ServiceState::Starting
+                if self.shared.monitor_gen.load(Ordering::SeqCst) == generation =>
+            {
+                // The monitor is already restarting it. A second child would
+                // fight the first for the same port and data: wait instead.
+                if let Some(addr) = ctl.addr.clone() {
+                    drop(ctl);
+                    drop(turn);
+                    return self.await_restart(addr).await;
                 }
             }
             _ => {}
@@ -343,72 +390,25 @@ impl ServiceSupervisor {
         };
 
         self.shared.stopping.store(false, Ordering::SeqCst);
-        let generation = self.shared.generation.load(Ordering::SeqCst);
         self.shared.set_state(ServiceState::Starting);
+        // Released before the launch: reaping, spawning and the readiness
+        // wait can take minutes, and a stop must not wait behind them.
+        drop(ctl);
 
-        if let Some(old) = crate::orphan::reap(&self.shared.config).await {
-            self.shared.logs.append(&format!(
-                "stopped {} left running by an earlier engine (pid {old})",
-                self.shared.config.name
-            ));
-        }
-
-        let (mut child, pid) = spawn_child(&self.shared, &addr)
-            .map_err(|e| ServiceError::Spawn(self.shared.config.name.clone(), e))?;
-        ctl.pid = Some(pid);
-        self.shared.pgid.store(pid, Ordering::SeqCst);
-
-        let deadline = Instant::now() + self.shared.config.start_timeout;
-        let mut attempt = 0;
-        loop {
-            if self
-                .shared
-                .config
-                .readiness
-                .check(&addr, self.shared.config.probe_timeout)
-                .await
-            {
-                break;
-            }
-            if child.try_wait().ok().flatten().is_some() {
-                ctl.pid = None;
-                self.shared.pgid.store(0, Ordering::SeqCst);
-                self.shared.set_state(ServiceState::Stopped);
-                return Err(ServiceError::StartFailed(self.shared.config.name.clone()));
-            }
-            if Instant::now() >= deadline {
-                let _ = child.start_kill();
-                let _ = child.wait().await;
-                ctl.pid = None;
-                self.shared.pgid.store(0, Ordering::SeqCst);
-                self.shared.set_state(ServiceState::Stopped);
-                return Err(ServiceError::StartTimeout(
-                    self.shared.config.name.clone(),
-                    self.shared.config.start_timeout,
-                ));
-            }
-            tokio::time::sleep(starting_probe_delay(
-                attempt,
-                self.shared.config.probe_interval,
-            ))
-            .await;
-            attempt += 1;
-        }
-
-        self.shared.set_state(ServiceState::Healthy);
-        tokio::spawn(run_monitor(
-            Arc::clone(&self.shared),
-            Arc::clone(&self.control),
-            child,
-            generation,
-        ));
-        tokio::spawn(run_steady_probe(
-            Arc::clone(&self.shared),
-            Arc::clone(&self.control),
-            addr.clone(),
-            generation,
-        ));
+        first_start(&self.shared, &self.control, &addr, generation).await?;
         Ok(addr)
+    }
+
+    /// The monitor is restarting the service: its outcome is this start's.
+    async fn await_restart(&self, addr: Endpoint) -> Result<Endpoint, ServiceError> {
+        let name = self.shared.config.name.clone();
+        let mut state = self.subscribe();
+        let settled = state.wait_for(|s| *s != ServiceState::Starting).await;
+        match settled.map(|s| *s) {
+            Ok(ServiceState::Healthy) => Ok(addr),
+            Ok(ServiceState::Degraded) => Err(ServiceError::Degraded(name)),
+            _ => Err(ServiceError::Stopped(name)),
+        }
     }
 
     /// Deliberate stop: the configured stop signal to the process group, the
@@ -434,20 +434,30 @@ impl Drop for ServiceSupervisor {
 }
 
 async fn stop_with(shared: &Arc<Shared>, control: &Arc<Mutex<ControlState>>) {
-    shared.stopping.store(true, Ordering::SeqCst);
-    shared.generation.fetch_add(1, Ordering::SeqCst);
+    // Under the control lock, as a start reads the generation and spawns
+    // under it: the stop either comes first or sees the child's pid.
     let pid = {
         let mut ctl = control.lock().await;
+        shared.stopping.store(true, Ordering::SeqCst);
+        shared.generation.fetch_add(1, Ordering::SeqCst);
         ctl.pid.take()
     };
     if let Some(pid) = pid {
         terminate_group(pid, shared.config.stop_signal, shared.config.stop_grace).await;
     }
-    shared.pgid.store(0, Ordering::SeqCst);
-    crate::orphan::forget(&shared.config);
-    shared.set_state(ServiceState::Stopped);
+    let _ctl = control.lock().await;
+    // A start that came while the group was stopping owns the state now.
+    if shared.stopping.load(Ordering::SeqCst) {
+        shared.pgid.store(0, Ordering::SeqCst);
+        crate::orphan::forget(&shared.config);
+        shared.set_state(ServiceState::Stopped);
+    }
 }
 
 #[cfg(all(test, unix))]
 #[path = "service_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "recovery_tests.rs"]
+mod recovery_tests;

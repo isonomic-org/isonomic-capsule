@@ -5,7 +5,6 @@
 //! (restart on the backoff schedule, trip the breaker) and the steady-state
 //! probe (a hung service looks alive, so two failed probes kill it).
 
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use capsule_core::ServiceState;
@@ -14,32 +13,45 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 use crate::endpoint::Endpoint;
+use crate::launch::{await_ready, clear_child, set_state_unless_stopped, spawn_tracked, Outcome};
 use crate::service::{ControlState, Shared, BREAKER_WINDOW};
-use crate::spawn::{kill_pid, spawn_child};
-use crate::{should_trip_breaker, starting_probe_delay};
+use crate::should_trip_breaker;
+use crate::spawn::kill_group_now;
 
 /// Owns the child: reaps exits, distinguishes deliberate stops from crashes,
 /// restarts on the backoff schedule, trips the breaker into Degraded.
+///
+/// `child` is the running, healthy child and its pid. `None` means the first
+/// start failed and is to be retried: that failure is counted and backed off
+/// exactly as a crash is.
 pub(crate) async fn run_monitor(
     shared: Arc<Shared>,
     control: Arc<Mutex<ControlState>>,
-    mut child: Child,
+    mut child: Option<(Child, u32)>,
     generation: u64,
 ) {
     let mut attempt: u32 = 0;
+    let mut healthy_since = child.is_some().then(Instant::now);
     loop {
-        let pgid = child.id().unwrap_or(0);
-        let status = child.wait().await;
-        shared.stand_down(pgid);
-        if shared.generation.load(Ordering::SeqCst) != generation
-            || shared.stopping.load(Ordering::SeqCst)
-        {
-            return; // deliberate stop — not a crash
+        if let Some((mut running, pid)) = child.take() {
+            let status = running.wait().await;
+            shared.stand_down(pid);
+            if shared.superseded(generation) {
+                return; // deliberate stop — not a crash
+            }
+            shared.logs.append(&format!(
+                "{} exited unexpectedly ({status:?})",
+                shared.config.name
+            ));
+            // A run that stayed healthy long enough was not part of a crash
+            // loop: the next restart starts the backoff schedule over.
+            let run = healthy_since.take().map(|since| since.elapsed());
+            if run.is_some_and(|run| run >= shared.config.backoff_reset_after) {
+                attempt = 0;
+            }
+        } else if shared.superseded(generation) {
+            return;
         }
-        shared.logs.append(&format!(
-            "{} exited unexpectedly ({status:?})",
-            shared.config.name
-        ));
 
         let tripped = {
             let mut restarts = shared.restarts.lock().expect("restarts lock");
@@ -58,21 +70,24 @@ pub(crate) async fn run_monitor(
             shared
                 .logs
                 .append("circuit breaker tripped: >5 restarts in 10 min — entering degraded");
-            shared.set_state(ServiceState::Degraded);
-            let mut ctl = control.lock().await;
-            ctl.pid = None;
-            shared.pgid.store(0, Ordering::SeqCst);
+            let pid = control.lock().await.pid;
+            if let Some(pid) = pid {
+                clear_child(&shared, &control, pid).await;
+            }
+            set_state_unless_stopped(&shared, &control, generation, ServiceState::Degraded).await;
             return;
         }
 
-        shared.set_state(ServiceState::Starting);
+        if !set_state_unless_stopped(&shared, &control, generation, ServiceState::Starting).await {
+            return;
+        }
         tokio::time::sleep((shared.config.backoff)(attempt)).await;
         attempt = attempt.saturating_add(1);
         shared.note_restart();
-
-        if shared.generation.load(Ordering::SeqCst) != generation {
+        if shared.superseded(generation) {
             return;
         }
+
         let addr = {
             let ctl = control.lock().await;
             match ctl.addr.clone() {
@@ -80,55 +95,39 @@ pub(crate) async fn run_monitor(
                 None => return,
             }
         };
-        match spawn_child(&shared, &addr) {
-            Ok((new_child, pid)) => {
-                {
-                    let mut ctl = control.lock().await;
-                    ctl.pid = Some(pid);
-                }
-                shared.pgid.store(pid, Ordering::SeqCst);
-                child = new_child;
-            }
+        let (mut new_child, pid) = match spawn_tracked(&shared, &control, &addr, generation).await {
+            Ok(Some(spawned)) => spawned,
+            Ok(None) => return, // stopped during the backoff
             Err(error) => {
                 shared.logs.append(&format!("respawn failed: {error}"));
-                shared.set_state(ServiceState::Degraded);
+                set_state_unless_stopped(&shared, &control, generation, ServiceState::Degraded)
+                    .await;
                 return;
             }
-        }
+        };
 
-        let deadline = Instant::now() + shared.config.start_timeout;
-        let mut ready = false;
-        let mut attempt = 0;
-        while Instant::now() < deadline {
-            if shared
-                .config
-                .readiness
-                .check(&addr, shared.config.probe_timeout)
-                .await
-            {
-                ready = true;
-                break;
+        match await_ready(&shared, &mut new_child, &addr, generation).await {
+            Outcome::Ready => {
+                if set_state_unless_stopped(&shared, &control, generation, ServiceState::Healthy)
+                    .await
+                {
+                    healthy_since = Some(Instant::now());
+                }
             }
-            if shared.generation.load(Ordering::SeqCst) != generation {
-                return;
-            }
-            if child.try_wait().ok().flatten().is_some() {
-                break; // already dead — count it on the next wait()
-            }
-            tokio::time::sleep(starting_probe_delay(attempt, shared.config.probe_interval)).await;
-            attempt += 1;
+            // The whole group: a service's own children must not outlive it.
+            // The leader is not reaped yet, so the group number is still its.
+            Outcome::TimedOut => kill_group_now(pid),
+            // Already dead, or being stopped: the next wait() reaps it and
+            // tells a crash from a stop.
+            Outcome::Exited | Outcome::Stopped => {}
         }
-        if ready {
-            shared.set_state(ServiceState::Healthy);
-        } else if child.try_wait().ok().flatten().is_none() {
-            let _ = child.start_kill();
-        }
+        child = Some((new_child, pid));
     }
 }
 
 /// Steady-state readiness probing (spec: every 30 s). Two consecutive failures
-/// with the process still alive = hung service: kill it so the monitor's crash
-/// path restarts it.
+/// with the process still alive = hung service: kill its group so the
+/// monitor's crash path restarts it.
 pub(crate) async fn run_steady_probe(
     shared: Arc<Shared>,
     control: Arc<Mutex<ControlState>>,
@@ -138,9 +137,7 @@ pub(crate) async fn run_steady_probe(
     let mut consecutive_failures: u32 = 0;
     loop {
         tokio::time::sleep(shared.config.steady_probe_interval).await;
-        if shared.generation.load(Ordering::SeqCst) != generation
-            || shared.stopping.load(Ordering::SeqCst)
-        {
+        if shared.superseded(generation) {
             return;
         }
         match *shared.state_tx.borrow() {
@@ -158,13 +155,19 @@ pub(crate) async fn run_steady_probe(
         } else {
             consecutive_failures += 1;
             if consecutive_failures >= 2 {
-                shared
-                    .logs
-                    .append("readiness failed twice while process alive — killing for restart");
-                let pid = { control.lock().await.pid };
-                if let Some(pid) = pid {
-                    kill_pid(pid);
+                // Under the control lock, so a stop or a restart that came
+                // during the probe is never signalled by mistake.
+                let ctl = control.lock().await;
+                let healthy = *shared.state_tx.borrow() == ServiceState::Healthy;
+                if let (Some(pid), true, false) = (ctl.pid, healthy, shared.superseded(generation))
+                {
+                    shared
+                        .logs
+                        .append("readiness failed twice while process alive — killing for restart");
+                    // The whole group: its children hold the same resources.
+                    kill_group_now(pid);
                 }
+                drop(ctl);
                 consecutive_failures = 0;
             }
         }

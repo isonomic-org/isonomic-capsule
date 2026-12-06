@@ -2,6 +2,27 @@
 
 Newest first. Every deviation and deferral is recorded here.
 
+## 2026-12-06 · Supervisor: seven fixes to the ported lifecycle
+
+Finding F7 of the architecture review, approved by Omar as one change under rule 10. The ported tests are kept unchanged; the new ones are in `crates/supervisor/src/recovery_tests.rs`.
+
+- **A failed spawn returns to Stopped.** It left the service at Starting for good.
+- **The log pump is lossy, not fatal.** Output is read by bytes and bytes that are not UTF-8 are replaced. The pump used to stop at the first such line and close the pipe, so the child's next write could end it with SIGPIPE. After a read error it still says so, then keeps draining.
+- **The backoff starts over after a healthy run.** The step counter never reset, so a service that crashed once a week ended up waiting 60 s every time. A run that stayed healthy for `ServiceConfig::backoff_reset_after` resets it.
+- **A start that fails cleans up.** The child is reaped, its guardian stood down and its pid note removed, whether it exited, timed out or was stopped.
+- **A timeout and a hang kill the whole process group.** Both killed the leader only, leaving its children holding the port and the data.
+- **A stop never waits behind a start.** The control lock was held through reaping an earlier engine's service, spawning and the whole readiness wait (up to the start timeout), so Quit waited. It is now held only for the moments that read or change the pid, the generation and the state. A separate lock keeps starts one at a time. The readiness wait ends at once when the child exits or a stop comes. A start that is stopped answers the new `ServiceError::Stopped`.
+- **A failed first start is retried** when `ServiceConfig::retry_first_start` is set, which `Stack` does for tiers 0 and 1. `start` still returns the first failure at once; the monitor then treats it as a crash: counted in the breaker window, backed off, retried, Degraded after more than five in ten minutes.
+
+**Decisions where the review left it open (the safer choice each time)**
+
+- *How long is a healthy run?* The breaker window, 10 minutes. The backoff forgets a crash when the breaker does, and a service that crashes every few minutes keeps its long waits.
+- *Which first starts are retried?* Only an exit or a timeout, and only on the core tiers. A spawn that fails (a missing binary, a config file that cannot be written) is not retried, as a respawn that fails is not. A lazy service is never retried unasked: its next caller asks again, and the RAM gate is consulted first.
+- *A start while the monitor is restarting the service* now waits for that restart and takes its outcome. It used to launch a second child beside the monitor's. With retries this would have become common, so it is closed here.
+- *A stop that overlaps a newer start* no longer overwrites that start's state or pid note.
+
+**Not changed:** the breaker's numbers, the backoff schedule, the stop signal and grace, and a child that exits leaving others in its group (they are left, as before; the group's number may no longer be its own).
+
 ## 2026-11-16 · Supervisor: nothing a service runs outlives the engine
 
 - **A guardian beside every supervised service** (the database, the cache, and the lazy tier's services), approved by the orchestrator under rule 10.

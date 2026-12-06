@@ -106,6 +106,11 @@ impl Stack {
         config: ServiceConfig,
         memory_bytes: Option<u64>,
     ) -> Arc<ServiceSupervisor> {
+        // A core service that fails its first start is retried on the
+        // backoff schedule, under the breaker. A lazy service is not: its
+        // next caller asks again, and the RAM gate is consulted first.
+        let mut config = config;
+        config.retry_first_start |= matches!(tier, Tier::T0 | Tier::T1);
         let supervisor = Arc::new(ServiceSupervisor::new(config, self.registry.clone()));
         self.services.insert(
             name.clone(),
