@@ -24,11 +24,8 @@ use isonomic_provider::{ChatStream, GatewayError};
 use serde::{Deserialize, Serialize};
 
 /// The messages format's version header and the version this engine
-/// speaks. The header's name is fixed by the wire format and carries the
-/// name of the company that published it. It is the one exception to the
-/// project's naming rule (rule 7): Omar approved it on 2026-12-07 for
-/// this literal alone, because a provider refuses a request without it.
-/// Nothing else in the engine names that company.
+/// speaks. The wire format fixes the header's name, and a provider
+/// refuses a request without it.
 const MESSAGES_VERSION: (&str, &str) = ("anthropic-version", "2023-06-01");
 /// The messages format's key header.
 const MESSAGES_KEY: &str = "x-api-key";

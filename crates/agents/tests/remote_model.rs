@@ -8,7 +8,10 @@
 //! - a session picked onto a remote model runs its turn on the provider;
 //! - the remote-model rule holds at every turn: once the app's manifest
 //!   no longer allows remote models, the sessions it already has get no
-//!   further turn on one, from the app or from the window.
+//!   further turn on one, from the app or from the window;
+//! - the rule refuses what it cannot decide: a provider disconnected and
+//!   connected again, an app the window cannot look up, a session the
+//!   caller cannot open.
 
 mod support;
 
@@ -54,6 +57,13 @@ async fn gateway(root: &std::path::Path, provider: &ScriptedProvider, port: u16)
             config.probe_interval = Duration::from_millis(20);
         }))
         .with_providers(Arc::new(providers));
+    let gateway = Arc::new(gateway);
+    connect(&gateway, provider).await;
+    gateway
+}
+
+/// Connect the scripted provider; the first one is `example`.
+async fn connect(gateway: &Gateway, provider: &ScriptedProvider) {
     provider.route("/v1/models", 200, CHAT_MODELS);
     let call = Call::ModelsProviderAdd(AddProvider {
         name: "Example Models".into(),
@@ -64,7 +74,6 @@ async fn gateway(root: &std::path::Path, provider: &ScriptedProvider, port: u16)
     });
     let added = gateway.answer(None, call).await.unwrap();
     assert!(matches!(added, ModelsAnswer::Reply(Reply::Provider(_))));
-    Arc::new(gateway)
 }
 
 type ModelEvents = BoxStream<'static, Result<ModelEvent, ErrorInfo>>;
@@ -172,6 +181,9 @@ struct Rig {
     _dir: tempfile::TempDir,
     _local: FakeModelServer,
     provider: ScriptedProvider,
+    gateway: Arc<Gateway>,
+    store: Arc<SqliteSessionStore>,
+    host: harness_host::Host,
     shell: Client,
     chat: AppClient,
 }
@@ -187,8 +199,9 @@ async fn rig() -> Rig {
         GrantStore::open(&paths.registry_db()).unwrap(),
         TokenKey::fixed([3; 32]),
     ));
-    let host = agents::start(Parts {
-        store: Arc::new(SqliteSessionStore::open(&paths.registry_db()).unwrap()),
+    let store = Arc::new(SqliteSessionStore::open(&paths.registry_db()).unwrap());
+    let served = agents::start(Parts {
+        store: store.clone(),
         scopes: Arc::new(EngineScopes::new(Arc::clone(&apps), Arc::new(SystemClock))),
         model: Arc::new(PlainReplies(GatewayModel::new(Arc::clone(&gateway)))),
         locale: EngineLocale {
@@ -203,13 +216,14 @@ async fn rig() -> Rig {
     })
     .await
     .unwrap();
+    let host = served.host().clone();
     let services = Services {
         apps,
         blobs: Blobs::open(&paths.blobs_dir(), &paths.registry_db()).unwrap(),
         events: Events::default(),
         sql: Sql::new(Arc::new(appdb::StandIn::default())),
-        agents: Arc::new(host),
-        models: gateway,
+        agents: Arc::new(served),
+        models: gateway.clone(),
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
     };
@@ -231,6 +245,9 @@ async fn rig() -> Rig {
         _dir: dir,
         _local: local,
         provider,
+        gateway,
+        store,
+        host,
         shell,
         chat,
     }
@@ -324,4 +341,73 @@ async fn a_session_runs_on_a_remote_model_while_its_app_may_use_one() {
     rig.shell.grant(chat_manifest(true)).await.unwrap();
     let end = turn(&rig, &session, "Say it again", 2).await;
     assert_eq!(end["stop"], "done", "{end}");
+}
+
+/// Send and continue as Chat, and send from the window: all refused.
+async fn assert_no_turn(rig: &Rig, session: &SessionId) {
+    let agents = rig.chat.agents();
+    let sent = agents.send_text(session, "Say more").await;
+    assert_eq!(code(sent), ErrorCode::UnknownModel);
+    let continued = agents.continue_reply(session).await;
+    assert_eq!(code(continued), ErrorCode::UnknownModel);
+    let window = rig.shell.agents().send_text(session, "Say more").await;
+    assert_eq!(code(window), ErrorCode::UnknownModel);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_disconnected_and_connected_again_opens_no_gap() {
+    let rig = rig().await;
+    let route = "/v1/chat/completions";
+    rig.provider
+        .route(route, 200, &format!("{CHAT_START}{CHAT_END}"));
+    let agents = rig.chat.agents();
+    let session = agents.create_with(create("example/small")).await.unwrap();
+
+    // The provider is gone and Chat's manifest loses remote models: the
+    // session's model is no longer listed, and is still a remote one.
+    rig.gateway.providers().unwrap().remove("example").unwrap();
+    assert!(rig.gateway.remote_info("example/small").is_none());
+    assert!(rig.gateway.may_be_remote("example/small"));
+    rig.shell.grant(chat_manifest(false)).await.unwrap();
+    assert_no_turn(&rig, &session).await;
+
+    // Connected again under the same id: refused as before, and nothing
+    // was sent to it.
+    connect(&rig.gateway, &rig.provider).await;
+    assert!(rig.gateway.remote_info("example/small").is_some());
+    assert_no_turn(&rig, &session).await;
+    assert!(rig.provider.seen(CHATS).is_empty());
+
+    // Local names are never taken for remote ones.
+    for local in ["local:default", "local:a/b", "small", "default"] {
+        assert!(!rig.gateway.may_be_remote(local), "{local}");
+    }
+    // Allowed again, the session goes on.
+    rig.shell.grant(chat_manifest(true)).await.unwrap();
+    let end = turn(&rig, &session, "Say it again", 1).await;
+    assert_eq!(end["stop"], "done", "{end}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_the_rule_cannot_decide_is_refused() {
+    let rig = rig().await;
+    let agents = rig.chat.agents();
+    let session = agents.create_with(create("example/small")).await.unwrap();
+
+    // The window, with no way to look up the app that owns the session.
+    let gateway = Some(rig.gateway.clone());
+    let blind = agents::EngineAgents::new(rig.host.clone(), rig.store.clone(), gateway);
+    let call = Call::SessionsContinue(isonomic_proto::agents::SessionRef {
+        session: session.clone(),
+    });
+    let answer = broker::Agents::answer(&blind, None, call).await;
+    assert_eq!(answer.err().map(|e| e.code), Some(ErrorCode::UnknownModel));
+
+    // A session the caller cannot open: the host's own answer, no turn.
+    let mut other = chat_manifest(false);
+    other.id = "com.isonomic.notes".into();
+    let notes = rig.shell.scoped(rig.shell.grant(other).await.unwrap());
+    let sent = notes.agents().send_text(&session, "Say more").await;
+    assert_eq!(code(sent), ErrorCode::NotFound);
+    assert!(rig.provider.seen(CHATS).is_empty());
 }

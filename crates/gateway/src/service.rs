@@ -19,7 +19,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::catalogue::{detail, info};
 use crate::{failure, Gateway};
 
-fn caller(manifest: Option<&Manifest>) -> Caller<'_> {
+pub(crate) fn caller(manifest: Option<&Manifest>) -> Caller<'_> {
     match manifest {
         None => Caller::Shell,
         Some(m) => Caller::App {

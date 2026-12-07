@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use isonomic_proto::auth::{authorize_model, Caller};
 use isonomic_proto::models::{ModelDetail, ModelInfo, ModelState, StreamRequest};
-use isonomic_proto::{Call, ErrorCode, Reply, WireError};
+use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 use isonomic_provider::ChatStream;
 
 use crate::providers::Providers;
@@ -35,6 +35,33 @@ impl Gateway {
     /// A connected provider's model, by its id; `None` for any other id.
     pub fn remote_info(&self, model: &str) -> Option<ModelInfo> {
         self.providers.as_ref()?.info(model)
+    }
+
+    /// Whether `model` is, or may come to be, a connected provider's
+    /// model: one listed now, or a name of a provider model's shape
+    /// (`<provider>/<id>`, never `local:`) that no local model has. A
+    /// provider can be connected, or list its models again, between a
+    /// check and the call it guards, so the shape counts as much as the
+    /// listing.
+    pub fn may_be_remote(&self, model: &str) -> bool {
+        if self.providers.is_none() {
+            return false;
+        }
+        self.remote_info(model).is_some()
+            || (!model.starts_with("local:")
+                && model.contains('/')
+                && self.catalogue().get(model).is_none())
+    }
+
+    /// Whether the app with `manifest` (the window, for `None`) may use
+    /// remote models, asked for `model` whether or not a provider lists
+    /// it now. Refused as for a model that does not exist.
+    pub fn check_remote_model(
+        &self,
+        manifest: Option<&Manifest>,
+        model: &str,
+    ) -> Result<(), WireError> {
+        self.remote_allowed(crate::service::caller(manifest), model)
     }
 
     /// Every remote model `allowed` lets through.
