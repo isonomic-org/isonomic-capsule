@@ -22,6 +22,18 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **Linked folders, kit switches and their grants are in the registry's store.** Their three tables (`id_folders`, `id_kit_switches`, `id_kit_grants`) are schema step 2 of `registry.db`, and the permissions service reads and writes them on the store's threads; it used to open a connection of its own. A Capsule that already has the tables is adopted as it is. See [Registry](status/engine-registry.md).
 - **Checked:** `cargo fmt`, `cargo clippy` with warnings denied, and `cargo test --workspace` against the SDK at cf626b7: everything passes.
 
+## 2026-12-06 · Supervisor: the ported lifecycle, fixed
+
+A change to ported code (rule 10). Omar approved it, and explicitly the behaviour that goes beyond a straight port: the retries of a core service's first start, a second `start` that joins a restart under way, and the new `ServiceError::Stopped`. Details in [Engine core and supervisor](status/engine-supervisor.md).
+
+- A failed spawn returns to Stopped. The log pump reads past bytes that are not UTF-8, and past a read error. The backoff starts over after a run that stayed healthy for 10 minutes.
+- A start that fails cleans up after itself. A start timeout and a hang kill the whole process group. A crashed child's pid is forgotten at once.
+- **A stop never waits behind a start:** it ends the readiness wait, a probe in flight included, and the monitor's backoff, and leaves a newer start alone.
+- **A core service (tiers 0 and 1) whose first start fails is retried** under the breaker, and the engine's cold start waits for the retries. Lazy services are not retried.
+- **A start that is given up cuts nothing off half way.** Quit gives up a core start that has not settled in 30 s: the launches under way stay whole and are stopped in order, and tier 1 is not started after it.
+- This closes the two supervisor items left open on 2026-12-04.
+- Older identity entries (17 and 16 Nov) moved to [Identity](status/identity.md).
+
 ## 2026-12-06 · The vector database ships
 
 Omar's decision of 6 Dec. It replaces the deferral of 15 Nov, which held the vector database back until its first user in wave 3.
@@ -39,7 +51,7 @@ Omar's decision of 6 Dec. It replaces the deferral of 15 Nov, which held the vec
 
 ## 2026-12-06 · One storage layer for the registry; SQLite off the runtime
 
-Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-registry.md).
+Ranks 1 and 2 of the [ranked changes](architecture-changes.md) to the [architecture](architecture.md). Detail in [Registry](status/engine-registry.md).
 
 - **`registry::Store` is the one way into `registry.db`.** It owns every table's definition, the schema version (`PRAGMA user_version`) and the settings: write-ahead logging, `synchronous=FULL`, foreign keys on, a five second busy timeout on every connection. The service table had no busy timeout before.
 - **SQLite runs on the store's own threads:** one writer, two readers. Sessions, approvals, service state, stored files' rows and the ID's resources all go through it. Session calls await the answer; calls that cannot await hand their worker's other tasks on before they wait.
@@ -84,7 +96,7 @@ Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-reg
 
 ## 2026-11-27 · Connected apps in chat sessions
 
-- **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it. `UI_REF` stays 6e0c4a5.
+- **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it (d7d8ab6 since; see [Connections](status/connections.md)). `UI_REF` stays 6e0c4a5.
 - **Chat sessions get the connected-app tools** (`connections`, `connection_read`, `connection_act`, from `harness_toolkit::connected`) over the engine's connections. `connection_act` waits for the person's approval. See [Connections](status/connections.md).
 - **`Connections::operations`** lists a connection's tools with their input schema and `reads_only` from the server's `readOnlyHint` (false when it says nothing).
 

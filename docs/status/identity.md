@@ -10,7 +10,7 @@ Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check
   - the person's key log, each signed entry in hex;
   - `check`, the SHA-256 of the rest.
   A document that is not a kit, is newer, fails its check, or whose log does not verify is refused, in plain words.
-- **The words are not in the file**. Export gives them beside the document, for the person to write down on paper; version 1 has no printing. Restore needs both, so a found file alone gives nobody the ID.
+- **The words are not in the file.** Export gives them beside the document, for the person to write down on paper; version 1 has no printing. Restore needs both, so a found file alone gives nobody the ID.
 - **The words never reach** the engine's log, a problem report or an error message:
   - a refusal names a word by its position, never by what was typed;
   - the export and restore results' debug print hides the words.
@@ -38,7 +38,6 @@ Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check
   - an older kit restores after a device rotation, and the lost Mac's log becomes a fork at entry 1;
   - **planted words:** after export, restore and refusals, no two words of either kit in a row appear in the document, the log ring, a refusal or a debug print, and a mistyped word is never echoed.
 - **Not yet:** the wire calls (`identity.kit_export`, `kit_restore`, `kit_saved`, `kit_status`) wait for the SDK request. The broker will map these refusals to the new `recovery_refused` code.
-
 
 ## 2026-11-16 · Identity: approving the same app again signs nothing
 
