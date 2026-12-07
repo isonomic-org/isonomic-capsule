@@ -107,6 +107,8 @@ pub struct Providers {
     path: PathBuf,
     keys: Arc<dyn Keys>,
     held: Mutex<Vec<Held>>,
+    /// How long a provider may go quiet before a call to it ends.
+    quiet: std::time::Duration,
 }
 
 fn refused(message: impl Into<String>) -> WireError {
@@ -218,7 +220,15 @@ impl Providers {
             path,
             keys,
             held: Mutex::new(held),
+            quiet: crate::remote::QUIET,
         })
+    }
+
+    /// End a call when its provider goes quiet for `quiet`, not the
+    /// engine's two minutes: for tests of that limit.
+    pub fn with_quiet(mut self, quiet: std::time::Duration) -> Self {
+        self.quiet = quiet;
+        self
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, Vec<Held>> {
@@ -268,7 +278,7 @@ impl Providers {
         let key = String::from_utf8(key).ok()?;
         Some(Found {
             info: info(provider, &listed),
-            remote: Remote::new(record.format, &record.url, key),
+            remote: Remote::new(record.format, &record.url, key, self.quiet),
             upstream: listed.id,
         })
     }
@@ -300,7 +310,7 @@ impl Providers {
         if key.is_empty() {
             return Err(refused("A provider needs a key."));
         }
-        let remote = Remote::new(request.format, &url, key.clone());
+        let remote = Remote::new(request.format, &url, key.clone(), self.quiet);
         let models = remote.models().await.map_err(|Refusal(why)| refused(why))?;
         if models.is_empty() {
             return Err(refused("The provider lists no models for this key."));
@@ -369,7 +379,7 @@ impl Providers {
                 };
                 let key = self.keys.get(&key_name(&id)).ok().flatten();
                 let key = key.and_then(|k| String::from_utf8(k).ok());
-                key.map(|key| Remote::new(h.record.format, &h.record.url, key))
+                key.map(|key| Remote::new(h.record.format, &h.record.url, key, self.quiet))
             };
             let outcome = match remote {
                 Some(remote) => remote.models().await,

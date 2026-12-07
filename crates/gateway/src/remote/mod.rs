@@ -24,7 +24,11 @@ use isonomic_provider::{ChatStream, GatewayError};
 use serde::{Deserialize, Serialize};
 
 /// The messages format's version header and the version this engine
-/// speaks. The format names its headers after its first publisher.
+/// speaks. The header's name is fixed by the wire format and carries the
+/// name of the company that published it. It is the one exception to the
+/// naming rule (CLAUDE.md, rule 7): Omar approved it on 2026-12-07 for
+/// this literal alone, because a provider refuses a request without it.
+/// Nothing else in the engine names that company.
 const MESSAGES_VERSION: (&str, &str) = ("anthropic-version", "2023-06-01");
 /// The messages format's key header.
 const MESSAGES_KEY: &str = "x-api-key";
@@ -33,7 +37,7 @@ const MESSAGES_KEY: &str = "x-api-key";
 const CONNECT: Duration = Duration::from_secs(15);
 /// How long a provider may go quiet: before it answers, and between the
 /// pieces of a reply.
-const QUIET: Duration = Duration::from_secs(120);
+pub(crate) const QUIET: Duration = Duration::from_secs(120);
 /// How long a provider may take to list its models.
 const LIST: Duration = Duration::from_secs(30);
 /// The most of a model list or an error body that is read.
@@ -65,12 +69,14 @@ pub(crate) struct Remote {
 }
 
 impl Remote {
-    pub(crate) fn new(format: ProviderFormat, base: &str, key: String) -> Self {
+    /// A client for the provider at `base`, which may go quiet for `quiet`
+    /// ([`QUIET`] in the engine).
+    pub(crate) fn new(format: ProviderFormat, base: &str, key: String, quiet: Duration) -> Self {
         let mut http = reqwest::Client::builder()
             // The key goes to the address the person gave, nowhere else.
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(CONNECT)
-            .read_timeout(QUIET);
+            .read_timeout(quiet);
         if base.starts_with("http://") {
             // A plain address is this computer's own: a proxy named in the
             // environment would be handed the key in the clear.
@@ -154,9 +160,15 @@ impl Remote {
         };
         let listed = data.iter().filter_map(|item| {
             let id = text(&item["id"])?;
+            // A list that quotes the key back: a model whose id holds it is
+            // left out (cut, the id would name nothing), and it is cut out
+            // of a name. Both are saved and shown, and the key never is.
+            if self.scrub(&id) != id {
+                return None;
+            }
             let name = text(&item["display_name"]).or_else(|| text(&item["name"]));
             Some(Listed {
-                name: name.unwrap_or_else(|| id.clone()),
+                name: name.map_or_else(|| id.clone(), |name| self.scrub(&name)),
                 id,
                 context_length: item["context_length"]
                     .as_u64()

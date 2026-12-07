@@ -7,7 +7,10 @@
 //! The preset names a model as `local:default` (the user's default chat
 //! model), `local:smallest` (the smallest installed one, for titles) or
 //! `local:<id>`. The host runs as the engine, so the shell's access applies;
-//! an app reaches the host only through its own sessions.
+//! an app reaches the host only through its own sessions. Whether a
+//! session's app may use a remote model is checked before each turn
+//! begins ([`crate::turn_model`]), not here: a model request does not say
+//! whose it is.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -69,7 +72,6 @@ impl GatewayModel {
         self
     }
 
-    /// The catalogue id a preset's model name stands for.
     /// The catalogue id a model name stands for. An alias with no installed
     /// model answers `Ok(None)` (the gateway then says none is installed);
     /// a name the catalogue does not know, which a person may have picked,

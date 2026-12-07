@@ -2,6 +2,15 @@
 
 Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`.
 
+## 2026-12-07 · Gateway: what a misbehaving provider cannot do
+
+- **A key quoted in the model list** is not saved in `providers.json` and not shown: a model whose id holds the key is left out, and the key is cut out of a name.
+- **The quiet limit can be set** (`Providers::with_quiet`), so a test ends a quiet reply in a fraction of a second; the engine keeps its 120 seconds.
+- **Tests,** against the scripted provider in `test-support` (`provider`), which can redirect, cut a reply, go quiet, and record every request:
+  - `tests/providers_wire.rs`: a redirect (301, 302, 303, 307, 308) on the model list or on a chat is not followed and the second address gets no request; a reply cut before its finish reason ends in an error, in both formats, and one that gave its finish reason is whole without the closing frame; a provider quiet before or during a reply ends it with "took too long"; the key in the model list.
+  - `tests/providers_proxy.rs`: with a proxy named in the environment, an `http` provider is called directly and the proxy gets nothing. Alone in its file, because the proxy is read from the environment once per process.
+- **The agents host** checks a session's remote model against its app's manifest before every turn; see [Agents](agents.md) and `agents/tests/remote_model.rs`.
+
 ## 2026-11-29 · Gateway: remote model providers with the person's own key
 
 - **What it is:** the person connects a remote provider in Settings: a name, a wire format (`chat` or `messages`), a base address and a key. The window supplies the address, so the engine names no provider.

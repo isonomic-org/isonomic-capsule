@@ -143,6 +143,12 @@ impl Open {
         Some(found)
     }
 
+    /// Put back grants a failed revoke took out, in their order.
+    fn restore(&mut self, out: Vec<Held>) {
+        self.grants.extend(out);
+        self.grants.sort_by_key(|g| g.n);
+    }
+
     /// Revoke the standing grants `gone` picks: recorded as revoked first,
     /// then forgotten, with the session approvals that rested on them.
     fn revoke(&mut self, inner: &Inner, gone: impl Fn(&Held) -> bool) -> Result<(), IdentityError> {
@@ -150,18 +156,20 @@ impl Open {
         self.grants = kept;
         let ids: Vec<GrantId> = out.iter().map(|g| g.grant.id()).collect();
         let numbers: Vec<i64> = out.iter().map(|g| g.n).collect();
-        let done = inner
-            .apps
-            .revoke(&ids)
-            .map_err(saved)
-            .and_then(|()| self.store.remove_grants(&numbers).map_err(saved));
-        if let Err(e) = done {
+        if let Err(e) = inner.apps.revoke(&ids) {
             // Nothing is forgotten that is not recorded as revoked.
-            self.grants.extend(out);
-            self.grants.sort_by_key(|g| g.n);
-            return Err(e);
+            self.restore(out);
+            return Err(saved(e));
         }
+        // Recorded as revoked: from here on every check says so, whatever
+        // happens to the rows.
         self.revoked.extend(ids);
+        if let Err(e) = self.store.remove_grants(&numbers) {
+            // The rows are still there, so the grants stay listed, and a
+            // second revoke removes them. They allow nothing meanwhile.
+            self.restore(out);
+            return Err(saved(e));
+        }
         let grants = &self.grants;
         self.approvals.retain(|a| {
             grants
@@ -273,7 +281,13 @@ impl Permissions {
     /// standing grants, and the session's approvals that rest on one.
     pub fn held(&self, app: &AppId, session: &SessionId) -> Vec<HeldGrant> {
         let listed = self.with(|open| {
-            let standing = open.grants.iter().filter(|g| g.app == app.as_str());
+            // A grant recorded as revoked whose row could not be removed
+            // is still listed for the person, and no session holds it.
+            let revoked = &open.revoked;
+            let standing = open
+                .grants
+                .iter()
+                .filter(|g| g.app == app.as_str() && !revoked.contains(&g.grant.id()));
             let mut out: Vec<HeldGrant> = standing
                 .clone()
                 .map(|g| HeldGrant {

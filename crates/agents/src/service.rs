@@ -158,6 +158,18 @@ impl EngineAgents {
         Ok(())
     }
 
+    /// A turn is about to begin: the remote-model rule, as the session's
+    /// app stands now ([`crate::turn_model`]).
+    async fn check_turn(
+        &self,
+        manifest: Option<&Manifest>,
+        who: &Caller,
+        session: &SessionId,
+    ) -> Result<(), WireError> {
+        let (gateway, scopes) = (self.gateway.as_deref(), self.scopes.as_deref());
+        crate::turn_model::check(&self.host, gateway, scopes, manifest, who, session).await
+    }
+
     pub fn host(&self) -> &Host {
         &self.host
     }
@@ -238,6 +250,7 @@ impl EngineAgents {
                 if let Some(gateway) = &self.gateway {
                     gateway.foreground_began();
                 }
+                self.check_turn(manifest, who, &s.session).await?;
                 let input = Input {
                     content: s.content,
                     client_ref: s.client_ref,
@@ -251,6 +264,7 @@ impl EngineAgents {
                 if let Some(gateway) = &self.gateway {
                     gateway.foreground_began();
                 }
+                self.check_turn(manifest, who, &r.session).await?;
                 done(host.continue_reply(who, &r.session).await)?
             }
             Call::SessionsCancel(r) => {
