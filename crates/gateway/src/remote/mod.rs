@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 /// The messages format's version header and the version this engine
 /// speaks. The header's name is fixed by the wire format and carries the
 /// name of the company that published it. It is the one exception to the
-/// naming rule (CLAUDE.md, rule 7): Omar approved it on 2026-12-07 for
+/// project's naming rule (rule 7): Omar approved it on 2026-12-07 for
 /// this literal alone, because a provider refuses a request without it.
 /// Nothing else in the engine names that company.
 const MESSAGES_VERSION: (&str, &str) = ("anthropic-version", "2023-06-01");
