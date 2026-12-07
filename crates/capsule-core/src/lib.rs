@@ -14,6 +14,7 @@ pub mod log;
 pub mod memory;
 pub mod paths;
 pub mod ram_gate;
+pub mod ram_ledger;
 pub mod state;
 
 pub use clock::{Clock, ManualClock, SystemClock};
@@ -24,6 +25,7 @@ pub use hardware::{FixedHardware, Hardware, HardwareSource, Profile, SystemHardw
 pub use memory::Pressure;
 pub use paths::CapsulePaths;
 pub use ram_gate::{
-    ProfileRamGate, RamDenial, RamGate, DEFAULT_HEADROOM_BYTES, MIN_HEADROOM_BYTES,
+    Load, ProfileRamGate, RamDenial, RamGate, DEFAULT_HEADROOM_BYTES, MIN_HEADROOM_BYTES,
 };
+pub use ram_ledger::{RamLedger, Starting};
 pub use state::{ServiceState, Tier};

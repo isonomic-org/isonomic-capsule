@@ -5,6 +5,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Broker](status/engine-broker.md): the socket server and the wire interfaces (tokens, blobs, events, sql).
 - [Agents](status/agents.md): agent sessions over the harness host.
 - [Gateway](status/gateway.md): local models, the catalogue, downloads and the chat workers.
+- [Remote model providers](status/providers.md): providers connected with the person's own key.
 - [Registry](status/engine-registry.md): observed state, grants.
 - [Engine core and supervisor](status/engine-supervisor.md): profiles, the lazy tier, the RAM gate.
 - [Services](status/engine-services.md): the database, the cache, the vector database.
@@ -19,17 +20,27 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **A session's remote model is checked at every turn** (`agents::turn_model`). `sessions.send` and `sessions.continue` look at the manifest of the app that owns the session as it stands then, so an app whose manifest loses `remote` gets no further turn on a remote model on the sessions it already has, from the app or from the window (`unknown_model`). Its sessions on local models go on, and so do the person's own.
 - **A grant recorded as revoked allows nothing at once,** also when its row could not be removed from `registry.db`. It used to answer Allow until the next start. It stays listed, so revoking it again removes it.
 - **A key the provider quotes in its model list is never saved or shown:** a model whose id holds the key is left out, and the key is cut out of names.
-- **Tested against a scripted provider** (`test-support`): redirects are never followed, a reply cut before its finish reason is an error, a quiet provider ends the reply, an `http` provider is not called through a proxy; and sessions on a remote model at the agents level (limits, a whole turn, tool calls). See [Gateway](status/gateway.md).
+- **Tested against a scripted provider** (`test-support`): redirects are never followed, a reply cut before its finish reason is an error, a quiet provider ends the reply, an `http` provider is not called through a proxy; and sessions on a remote model at the agents level (limits, a whole turn, tool calls). See [Remote model providers](status/providers.md).
 - **One naming exception (rule 7), approved by Omar on 2026-12-07:** the messages format's version header is named after the company that published the format, and a provider refuses a request without it. That one literal, in `gateway::remote`, is the only place the engine names it.
-- The two entries of 25 Nov (the recovery kit on the wire) moved to [Identity](status/identity.md).
+- **Moved out of this file:** the provider entries of 6 Dec and 29 Nov to [Remote model providers](status/providers.md); linked folders (29 Nov) and the recovery kit on the wire (25 Nov) to [Identity](status/identity.md); connected apps and tool server connections (27 Nov) to [Connections](status/connections.md).
 
-## 2026-12-06 · Remote model providers: on the SDK's merge commit, with main's storage layer
+## 2026-12-06 · Memory reservations for starting models, pooled app SQL, token lookups from memory
 
-- **`SDK_REF` is cf626b7,** the commit that merged the SDK's provider calls. The wire is the same as at the pin before it (06f8b88); the SDK's client also gained a Windows transport, which the engine does not use. The harness stays at d9511fb, as that SDK pins it, and `UI_REF` at cf92803.
-- **The whole conformance run passes,** the three `permissions.` checks and `models.provider_unknown` among them: the permissions calls below serve them.
-- **Providers sit on the same storage and lifecycle as everything else.** The agents host's sessions use the registry's one store, and a local model's stream is refused while the engine stops, with providers connected or not.
-- **Linked folders, kit switches and their grants are in the registry's store.** Their three tables (`id_folders`, `id_kit_switches`, `id_kit_grants`) are schema step 2 of `registry.db`, and the permissions service reads and writes them on the store's threads; it used to open a connection of its own. A Capsule that already has the tables is adopted as it is. See [Registry](status/engine-registry.md).
-- **Checked:** `cargo fmt`, `cargo clippy` with warnings denied, and `cargo test --workspace` against the SDK at cf626b7: everything passes.
+- **Gateway and engine core: a RAM reservation ledger.** The gate read free memory and kept no state, so two cold model starts at once both passed. `capsule_core::RamLedger` admits a load and reserves its running estimate (file + 20 % + 0.5 GiB, the figure `fit` shows) in one step. Each model worker's gate reserves at the moment the inference supervisor launches it, restarts included. The reservation ends when the worker next leaves Starting (ready, or failed), and never outlives the start's time limit by more than 30 s. A load must now fit the larger of model + headroom (as before) and its running estimate, so the gate is never looser than it was. The refusal says another model is still starting.
+  - **Memory a starting load has already taken is not counted twice.** The free-memory reading falls as a model loads. The ledger keeps the reading it expects once every standing start has loaded, and holds back only what the reading still has to fall to get there, never more than is reserved. A second start that fits (embeddings beside chat) is admitted halfway through the first one's load. A fall is taken for the loads'; if something else took the memory, the gate's own reading and headroom still apply.
+  - **The binary makes the gate, the ledger, the service stack and the gateway in one place** (`memory.rs`), so the stack's gated starts and the gateway's models ask the same ledger.
+- **App databases: one app's slow statement no longer blocks every app's SQL.** The map of connections was locked while waiting for a role's connection. Connections are now pooled by role, two each, and the pools are locked only to take or give back a connection. App setup stays one at a time.
+  - **At most 40 connections are open over all apps** (`appdb::MAX_OPEN`). At the limit, the connection idle longest is closed for the role that needs one; a call waits only when all 40 are out. A connection unused for five minutes is closed by the next call of any app. The server is now started with `max_connections=100` stated (it was the server's default), so the engine's limit is held to a known figure.
+  - **Statements prepared on a connection are kept** (64 per connection, by schema and text; past that the connection starts over) and run again without a parse. A call is run again, once and from its start, only when a statement kept from an earlier call is itself refused as stale while it runs. An error in a statement prepared in the same call (a syntax error, a missing table) is the caller's answer and reruns nothing.
+  - **Whether a statement wrote** is still asked every time, since any method may run a write. The question travels with the statement as a plain query and costs no round trip. Nothing is prepared for it, so an app that discards its connection's prepared statements cannot make it fail.
+- **Broker: a token resolves from memory.** `Apps::manifest` keeps each token's manifest (`Arc<Manifest>`) after the first lookup and drops everything kept on each approval, under the lock the approval is recorded under. Unknown tokens are not kept.
+- **Identity: a call no grant covers is remembered.** Once an app's grants have been issued and a call is still not covered, the same call is refused from memory; it no longer re-issues grants and rewrites resources on a blocking thread each time. Every miss is forgotten on an approval, on the catch-up of earlier approvals, on a change of the person's ID, and when the catch-up inside one app's check records a resource that was not there, since another app may have asked for that very name.
+- **Tests:** all hermetic.
+  - The ledger with a reading the test moves during a start, and two starts overlapping mid-load.
+  - The binary's wiring: a reservation made through the gateway's ledger refuses a gated service on the stack.
+  - The pooled database client against a fake server that speaks the real wire protocol (`crates/appdb/tests/support`): the connection limit over 48 apps, the 64-statement limit, a batch rerun whole after a stale statement, a syntax error and a missing table that rerun nothing, an app that discards its prepared statements.
+  - Identity: one app's remembered miss is checked again after another app's catch-up records the schema.
+  - Not run here: the real-database tests (`--ignored`, need the server binaries).
 
 ## 2026-12-06 · Supervisor: the ported lifecycle, fixed
 
@@ -87,33 +98,6 @@ Ranks 1 and 2 of the [ranked changes](architecture-changes.md) to the [architect
 ## 2026-12-04 · Tests on the new chat preset
 
 - **The chat preset at the harness pin (version 8) offers display widgets** whenever the model calls tools, so a local chat session's request now carries tools even with `engine_tools` off. The inference testkit's fake model server answers any request with tools by calling tools, so the plain-reply tests (`gateway_turn`, `session_model`, `crash_recovery`, `older_capsule`, `title_yields`) ran each turn to its steps budget. Their model is now wrapped as one that calls no tools (`PlainReplies` in the agents test support); the engine itself is unchanged.
-
-## 2026-11-29 · Linked folders, grants and the permissions calls (#88)
-
-- **The `permissions` interface is served** (`identity::permissions`): `grant`, `list` and `revoke` for the window, `list` for an app's own. A linked folder is a folder resource the person owns plus signed grants to the app (read; write marked "ask first"); web access is two grants; other kits are a switch (not asked, on, off). `permissions.request` is refused for everyone until a token for it can be minted (SDK open points).
-- **Never linkable:** the Capsule directory, key stores, other apps' data, system folders, the home folder and what holds it answer `not_linkable` and write nothing.
-- **The agents host checks these grants** (`agents::EngineGrants`): the identity check function over grants held in memory, so a warm check reads nothing from disk. Session approvals live in memory and go on purge. No kit tool is offered yet: the file service is #89.
-- **Conformance passes with the permissions group on.** Deviations: `docs/kits-deviations.md`. The check's cost: `cargo test --release -p identity --test permissions_warm -- --ignored --nocapture`.
-
-## 2026-11-29 · Remote model providers with the person's own key
-
-- **Pins:** `SDK_REF` 06f8b88 (the head of the SDK's provider pull request at the time; now its merge commit, see the top entry), the harness at d9511fb, as that SDK pins it, `UI_REF` cf92803. `INFERENCE_REF` stays 6f71866.
-- **`models.providers`, `provider_add` and `provider_remove`** (shell only): the person connects a remote model provider with their own key. The key is checked by listing the provider's models, kept in the computer's key store and nowhere else, and the models are listed as remote under `<provider id>/<model id>`. `models.stream` and agent sessions run on them for callers whose manifest allows remote models. See [Gateway](status/gateway.md).
-- **The harness move is compile-only.** The agents adapter passes no folder grants, no files kit and no skill store, and hands `remember` on `approvals.decide` to the host.
-- **Hardening:** a plain `http` (loopback) provider is never called through a proxy; a provider that goes quiet for 120 seconds ends the reply; a chat reply that gave its finish reason is whole without the closing frame; records in `providers.json` are checked against the address rule at start and left out if they fail; an app without remote models is answered `unknown_model` for a remote id; `local:` never names a remote model. A second provider under one long name gets an id cut so that its number fits, so it is still there after a restart.
-- **Was blocked** on three `permissions.` conformance checks that came with this SDK; the permissions calls above serve them now.
-
-## 2026-11-27 · Connected apps in chat sessions
-
-- **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it (d7d8ab6 since; see [Connections](status/connections.md)). `UI_REF` stays 6e0c4a5.
-- **Chat sessions get the connected-app tools** (`connections`, `connection_read`, `connection_act`, from `harness_toolkit::connected`) over the engine's connections. `connection_act` waits for the person's approval. See [Connections](status/connections.md).
-- **`Connections::operations`** lists a connection's tools with their input schema and `reads_only` from the server's `readOnlyHint` (false when it says nothing).
-
-## 2026-11-27 · Tool server connections
-
-- **A new crate, `connections`,** keeps the person's tool servers and answers `connections.list`, `add`, `sign_in`, `remove` and `tools` for the shell (`connections::wire::Wire` behind `broker::Connections`). Each change of state is a `connection` event on the shell's status subscription. See [Connections](status/connections.md).
-- **The conformance run** now uses the real connections in place of the in-memory stand-in.
-- **Not yet:** the connected-app tools in chat sessions. They need the harness at ef14f17 (`harness_toolkit::connected`, `Connections::operations`), which comes with the SDK's repin. The code is ready for that change.
 
 ## 2026-11-27 · The model setup, and tools on local models
 

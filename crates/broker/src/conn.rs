@@ -230,7 +230,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 )),
             },
             call if call.interface() == Interface::Models => {
-                match services.models.answer(manifest.as_ref(), call).await {
+                match services.models.answer(manifest.as_deref(), call).await {
                     Ok(ModelsAnswer::Reply(reply)) => Outcome::Result(reply),
                     Ok(ModelsAnswer::Download {
                         model,
@@ -285,7 +285,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 Err(error) => Outcome::Error(error),
             },
             call if call.interface() == Interface::Permissions => {
-                let answered = services.identity.permissions(manifest.as_ref(), call);
+                let answered = services.identity.permissions(manifest.as_deref(), call);
                 answered.await.map_or_else(Outcome::Error, Outcome::Result)
             }
             call if call.interface() == Interface::Connections => {
@@ -295,7 +295,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 }
             }
             call if call.interface() == Interface::Agents => {
-                match services.agents.answer(manifest.as_ref(), call).await {
+                match services.agents.answer(manifest.as_deref(), call).await {
                     Ok(AgentsAnswer::Reply(reply)) => Outcome::Result(reply),
                     Ok(AgentsAnswer::Stream(start)) => {
                         let subscription = next_subscription;
@@ -307,7 +307,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 }
             }
             call if call.interface() == Interface::Sql => {
-                match services.sql.answer(manifest.as_ref(), call).await {
+                match services.sql.answer(manifest.as_deref(), call).await {
                     Ok(Answer::Reply(reply)) => Outcome::Result(reply),
                     Ok(Answer::Live(rows, live)) => {
                         let subscription = next_subscription;
@@ -325,14 +325,14 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 sender,
                 app,
             } => {
-                let caller = manifest.as_ref().map(|m| m.id.as_str());
+                let caller = manifest.as_deref().map(|m| m.id.as_str());
                 match services.events.publish(caller, app, topic, data, sender) {
                     Ok(()) => Outcome::Result(Reply::Published {}),
                     Err(error) => Outcome::Error(error),
                 }
             }
             Call::EventsSubscribe { topics, app } => {
-                let caller = manifest.as_ref().map(|m| m.id.as_str());
+                let caller = manifest.as_deref().map(|m| m.id.as_str());
                 match services.events.subscribe(caller, app, topics) {
                     Ok(listener) => {
                         let subscription = next_subscription;
@@ -345,7 +345,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 }
             }
             call if call.interface() == Interface::Blobs => {
-                let app = manifest.as_ref().map(|m| m.id.clone());
+                let app = manifest.as_deref().map(|m| m.id.clone());
                 let services = Arc::clone(&services);
                 let work = move || services.blobs.answer(app.as_deref(), call);
                 match tokio::task::spawn_blocking(work).await {

@@ -13,15 +13,16 @@ use std::sync::Arc;
 
 use broker::StackSystem;
 use capsule_core::config::ENV_PROFILE;
-use capsule_core::{EngineConfig, HardwareSource, Profile, ProfileRamGate, SystemHardware, Tier};
+use capsule_core::{EngineConfig, HardwareSource, Profile, SystemHardware, Tier};
 use packaging::Bundle;
 use registry::ServiceRegistry;
 use supervisor::cache::{self, CacheLayout};
 use supervisor::postgres::{self, PostgresLayout};
 use supervisor::vector::{self, VectorLayout};
-use supervisor::{ChildEnv, Stack};
+use supervisor::ChildEnv;
 
 mod lifecycle;
+mod memory;
 mod problems;
 
 type AnyError = Box<dyn std::error::Error + Send + Sync>;
@@ -161,10 +162,12 @@ async fn run() -> Result<(), AnyError> {
     let mut cache_service = cache::service(&cache_layout, profile, ChildEnv::minimal());
     cache_service.logs_dir = Some(paths.logs_dir());
     cache_service.pid_file = Some(paths.run_dir().join("cache.pid"));
-    // The RAM gate sees the chosen profile, override included, and reads free
-    // memory at each gated start.
-    let gate = Arc::new(ProfileRamGate::new(profile, Arc::clone(&hardware)));
-    let mut stack = Stack::new(Some(Arc::clone(&registry))).with_gate(gate.clone());
+
+    // The memory gate and its one ledger for the process: memory promised
+    // to a model that is still starting counts against every other gated
+    // start, services included (`memory`).
+    let memory = memory::Memory::new(profile, Arc::clone(&hardware));
+    let mut stack = memory.stack(Some(Arc::clone(&registry)));
     stack.add(postgres::NAME, Tier::T1, service);
     stack.add(cache::NAME, Tier::T1, cache_service);
     // The vector database, on the lazy tier: `Stack::ensure_started` starts
@@ -214,21 +217,21 @@ async fn run() -> Result<(), AnyError> {
         ))),
     );
     let gateway = Arc::new(
-        gateway::Gateway::new(
-            isonomic_model_library::Manifest::builtin(),
-            paths.models_dir(),
-            server,
-            gate.clone(),
-            slow,
-        )
-        .with_machine(gateway::Machine {
-            profile: profile.to_string(),
-            total_memory_bytes,
-        })
-        // A reader who answers after ten minutes keeps the warm model and
-        // its cache on the standard profile.
-        .with_idle_unload(profile.model_idle_unload())
-        .with_on_worker(problems::on_worker(&reporter)),
+        memory
+            .gateway(
+                isonomic_model_library::Manifest::builtin(),
+                paths.models_dir(),
+                server,
+                slow,
+            )
+            .with_machine(gateway::Machine {
+                profile: profile.to_string(),
+                total_memory_bytes,
+            })
+            // A reader who answers after ten minutes keeps the warm model and
+            // its cache on the standard profile.
+            .with_idle_unload(profile.model_idle_unload())
+            .with_on_worker(problems::on_worker(&reporter)),
     );
     let gateway = match providers {
         Ok(providers) => {

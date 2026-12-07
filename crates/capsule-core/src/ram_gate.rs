@@ -30,6 +30,10 @@
 //! unchanged. The inference workspace declares the same seam and leaves the
 //! hardware-aware gate to the engine: this is that gate, not a second copy.
 //!
+//! The gate itself keeps no state. Loads that are still starting are held
+//! in the reservation ledger (`ram_ledger`), which puts each new load to
+//! the gate with what is already promised ([`Load`]).
+//!
 //! Memory readings come through an injectable source, so these tests do not
 //! depend on whatever the CI runner happens to have free.
 
@@ -66,8 +70,37 @@ impl fmt::Display for RamDenial {
     }
 }
 
+/// One load, as the reservation ledger puts it to the gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Load {
+    /// The model's file size: what the profile ceiling and the headroom
+    /// are worked out from.
+    pub model_bytes: u64,
+    /// What the model is expected to take while it runs; zero when the
+    /// caller has no estimate. The load must fit at least this.
+    pub running_bytes: u64,
+    /// Memory promised to loads that are still starting and not yet taken
+    /// by them, so the system's own reading does not show it yet.
+    pub reserved_bytes: u64,
+}
+
 pub trait RamGate: Send + Sync {
     fn admit(&self, model_bytes: u64) -> Result<(), RamDenial>;
+
+    /// Admit a load with its running estimate, beside what is already
+    /// promised to others (see `ram_ledger`). A gate that knows nothing of
+    /// reservations answers for the model alone.
+    fn admit_load(&self, load: Load) -> Result<(), RamDenial> {
+        self.admit(load.model_bytes)
+    }
+
+    /// What the system can give a new process now, where the gate reads
+    /// it. The ledger follows a starting load's memory with this: as the
+    /// reading falls, less of the reservation is still to come. A gate
+    /// that reads nothing answers `None`, and reservations count in full.
+    fn free_bytes(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// Headroom on top of a model: fixed, or grown with the model.
@@ -128,9 +161,23 @@ impl ProfileRamGate {
 
 impl RamGate for ProfileRamGate {
     fn admit(&self, model_bytes: u64) -> Result<(), RamDenial> {
+        self.admit_load(Load {
+            model_bytes,
+            ..Load::default()
+        })
+    }
+
+    fn admit_load(&self, load: Load) -> Result<(), RamDenial> {
+        let model_bytes = load.model_bytes;
         let hardware = self.hardware.probe();
-        let available_bytes = hardware.available_memory_bytes;
-        let required_bytes = model_bytes.saturating_add(self.headroom_for(model_bytes));
+        // What is free now, less what loads still starting have yet to take.
+        let free_bytes = hardware.available_memory_bytes;
+        let available_bytes = free_bytes.saturating_sub(load.reserved_bytes);
+        // Never less than the model plus headroom, nor than its running
+        // estimate where the caller has one.
+        let required_bytes = model_bytes
+            .saturating_add(self.headroom_for(model_bytes))
+            .max(load.running_bytes);
         let denial = |reason: String| RamDenial {
             required_bytes,
             available_bytes,
@@ -158,6 +205,13 @@ impl RamGate for ProfileRamGate {
         }
 
         // 3. What the system can give a new process now.
+        if required_bytes > available_bytes && required_bytes <= free_bytes {
+            return Err(denial(format!(
+                "Another model is still starting and needs the memory that is free right now ({} of {}). Try again when it has loaded, or choose a smaller model.",
+                gb(load.reserved_bytes),
+                gb(free_bytes)
+            )));
+        }
         if required_bytes > available_bytes {
             return Err(denial(format!(
                 "Not enough free memory to start this model right now: it needs about {}, and {} is free. Close some apps or browser tabs, then try again, or choose a smaller model.",
@@ -167,6 +221,10 @@ impl RamGate for ProfileRamGate {
         }
 
         Ok(())
+    }
+
+    fn free_bytes(&self) -> Option<u64> {
+        Some(self.hardware.probe().available_memory_bytes)
     }
 }
 

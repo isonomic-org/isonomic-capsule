@@ -7,18 +7,23 @@
 //! transaction, on a connection logged in as the caller's role, with the
 //! search path set to the chosen schema for that transaction only.
 //! Placeholders use the extended protocol, so one call is one statement.
+//!
+//! Connections are pooled by role (`pool`) and keep the statements
+//! prepared on them (`statements`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex as SyncMutex};
+use std::sync::Mutex as SyncMutex;
 
 use isonomic_proto::sql::{Column, Statement};
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 use tokio::sync::{broadcast, Mutex, OnceCell};
 use tokio_postgres::types::ToSql;
-use tokio_postgres::{Client, Config, NoTls, Transaction};
+use tokio_postgres::{Client, Config, NoTls, SimpleQueryMessage, Transaction};
 
+use crate::pool::{Lease, Pools};
 use crate::roles::{self, role_name, Setup};
+use crate::statements::{Conn, Refused};
 use crate::values::{Cell, Param};
 use crate::{quote, sql_error, BoxFuture, Database, Runner};
 
@@ -33,7 +38,11 @@ pub struct PgDatabase {
     /// A database that always exists, to create the apps' one from.
     bootstrap: String,
     created: OnceCell<()>,
-    clients: Mutex<HashMap<String, Arc<Mutex<Client>>>>,
+    /// Each role's connections (`pool`): one app's slow statement holds
+    /// up no other app.
+    pools: Pools<Conn>,
+    /// One app is set up at a time, whichever connection does it.
+    provisioning: Mutex<()>,
     /// Apps whose setup is complete for their current manifest.
     ready: SyncMutex<HashSet<String>>,
     written: broadcast::Sender<()>,
@@ -64,6 +73,19 @@ fn unavailable(error: impl std::fmt::Display) -> WireError {
     )
 }
 
+/// One call, as the three methods put it.
+enum Call<'a> {
+    Query(&'a str, &'a [SqlValue]),
+    Execute(&'a str, &'a [SqlValue]),
+    Batch(&'a [Statement]),
+}
+
+enum Answer {
+    Rows(Rows),
+    Count(u64),
+    Counts(Vec<u64>),
+}
+
 impl PgDatabase {
     /// The server listening in `socket_dir` (socket `.s.PGSQL.<port>`),
     /// reached as `admin`, the cluster's superuser, from `bootstrap`.
@@ -74,7 +96,8 @@ impl PgDatabase {
             admin: admin.to_string(),
             bootstrap: bootstrap.to_string(),
             created: OnceCell::new(),
-            clients: Mutex::new(HashMap::new()),
+            pools: Pools::new(),
+            provisioning: Mutex::new(()),
             ready: SyncMutex::new(HashSet::new()),
             written: broadcast::channel(64).0,
         }
@@ -111,9 +134,8 @@ impl PgDatabase {
                     let create = format!("CREATE DATABASE {}", quote(APPS_DATABASE));
                     boot.batch_execute(&create).await.map_err(failure)?;
                 }
-                let admin = self.client(&self.admin).await?;
-                let admin = admin.lock().await;
-                roles::lock_down(&admin, APPS_DATABASE)
+                let admin = self.lease(&self.admin).await?;
+                roles::lock_down(&admin.client, APPS_DATABASE)
                     .await
                     .map_err(failure)
             })
@@ -121,17 +143,12 @@ impl PgDatabase {
             .map(|_| ())
     }
 
-    /// A connection logged in as `role`, opened again if it closed.
-    async fn client(&self, role: &str) -> Result<Arc<Mutex<Client>>, WireError> {
-        let mut clients = self.clients.lock().await;
-        if let Some(client) = clients.get(role) {
-            if !client.lock().await.is_closed() {
-                return Ok(Arc::clone(client));
-            }
-        }
-        let client = Arc::new(Mutex::new(self.connect(role, APPS_DATABASE).await?));
-        clients.insert(role.to_string(), Arc::clone(&client));
-        Ok(client)
+    /// A connection logged in as `role`, for one call: one of the role's
+    /// own that is free and still open, else a new one. Waiting for it
+    /// holds nothing another role needs.
+    async fn lease(&self, role: &str) -> Result<Lease<Conn>, WireError> {
+        let open = || async { Ok(Conn::new(self.connect(role, APPS_DATABASE).await?)) };
+        self.pools.lease(role, open).await
     }
 
     /// The role a runner's statements run as, set up first if need be.
@@ -140,34 +157,50 @@ impl PgDatabase {
         let Runner::App(manifest) = runner else {
             return Ok(self.admin.clone());
         };
-        let done = self.lock_ready().contains(&manifest.id);
-        if !done {
-            let admin = self.client(&self.admin).await?;
-            let admin = admin.lock().await;
-            match roles::provision(&admin, APPS_DATABASE, manifest).await {
-                Ok(Setup::Complete) => {
-                    self.lock_ready().insert(manifest.id.clone());
+        if !self.lock_ready().contains(&manifest.id) {
+            let _one = self.provisioning.lock().await;
+            // Another call may have set the app up meanwhile.
+            if !self.lock_ready().contains(&manifest.id) {
+                let admin = self.lease(&self.admin).await?;
+                match roles::provision(&admin.client, APPS_DATABASE, manifest).await {
+                    Ok(Setup::Complete) => {
+                        self.lock_ready().insert(manifest.id.clone());
+                    }
+                    Ok(Setup::Waiting) => {}
+                    Err(message) => return Err(sql_error(message)),
                 }
-                Ok(Setup::Waiting) => {}
-                Err(message) => return Err(sql_error(message)),
             }
         }
         Ok(role_name(&manifest.id))
     }
 
-    /// Commit, and tick `written` if the transaction wrote anything. The
-    /// database knows: a transaction id is assigned only on a write.
-    async fn commit(&self, tx: Transaction<'_>) -> Result<(), WireError> {
-        let row = tx
-            .query_one("SELECT txid_current_if_assigned() IS NOT NULL", &[])
-            .await
-            .map_err(failure)?;
-        let wrote: bool = row.get(0);
-        tx.commit().await.map_err(failure)?;
-        if wrote {
-            let _ = self.written.send(());
+    /// Run one call in its own transaction, as the runner's role, and tick
+    /// `written` if it wrote. When a statement kept on the connection is
+    /// refused as one gone stale, the call is tried once more with nothing
+    /// kept: the first try was rolled back whole.
+    async fn run(
+        &self,
+        runner: Runner<'_>,
+        schema: &str,
+        call: Call<'_>,
+    ) -> Result<Answer, WireError> {
+        let role = self.role_for(runner).await?;
+        let mut conn = self.lease(&role).await?;
+        let mut done = attempt(&mut conn, schema, &call).await;
+        if let Err(Refused::Kept(_)) = &done {
+            conn.kept.forget();
+            done = attempt(&mut conn, schema, &call).await;
         }
-        Ok(())
+        match done {
+            Ok((answer, wrote)) => {
+                if wrote {
+                    let _ = self.written.send(());
+                }
+                Ok(answer)
+            }
+            Err(Refused::Database(error) | Refused::Kept(error)) => Err(failure(error)),
+            Err(Refused::Call(error)) => Err(error),
+        }
     }
 
     fn lock_ready(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
@@ -175,28 +208,19 @@ impl PgDatabase {
     }
 }
 
-async fn begin<'c>(client: &'c mut Client, schema: &str) -> Result<Transaction<'c>, WireError> {
-    let tx = client.transaction().await.map_err(failure)?;
-    let path = format!("SET LOCAL search_path TO {}", quote(schema));
-    tx.batch_execute(&path).await.map_err(failure)?;
-    Ok(tx)
-}
+/// Asks whether the transaction has written: the database assigns a
+/// transaction id only on a write.
+const WROTE: &str = "SELECT txid_current_if_assigned() IS NOT NULL";
 
-/// Prepare one statement and check it takes as many parameters as given.
-async fn prepare(
-    tx: &Transaction<'_>,
-    sql: &str,
-    params: &[SqlValue],
-) -> Result<tokio_postgres::Statement, WireError> {
-    let statement = tx.prepare(sql).await.map_err(failure)?;
-    if statement.params().len() != params.len() {
-        return Err(sql_error(format!(
-            "the statement takes {} parameters, {} were given",
-            statement.params().len(),
-            params.len()
-        )));
-    }
-    Ok(statement)
+/// Whether the transaction has written anything. Asked as a plain query:
+/// nothing is prepared for it, so nothing an app's statement does to the
+/// connection's prepared statements can make the question fail.
+async fn wrote(tx: &Transaction<'_>) -> Result<bool, tokio_postgres::Error> {
+    let answer = tx.simple_query(WROTE).await?;
+    Ok(answer.iter().any(|message| match message {
+        SimpleQueryMessage::Row(row) => row.get(0) == Some("t"),
+        _ => false,
+    }))
 }
 
 fn refs(params: &[SqlValue]) -> Vec<Param<'_>> {
@@ -205,6 +229,80 @@ fn refs(params: &[SqlValue]) -> Vec<Param<'_>> {
 
 fn dyn_refs<'a>(params: &'a [Param<'a>]) -> Vec<&'a (dyn ToSql + Sync)> {
     params.iter().map(|p| p as &(dyn ToSql + Sync)).collect()
+}
+
+fn rows_of(
+    statement: &tokio_postgres::Statement,
+    rows: &[tokio_postgres::Row],
+) -> Result<Rows, Refused> {
+    let columns = statement
+        .columns()
+        .iter()
+        .map(|c| Column {
+            name: c.name().to_string(),
+            kind: c.type_().name().to_string(),
+        })
+        .collect::<Vec<_>>();
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mut values = Vec::with_capacity(columns.len());
+        for i in 0..columns.len() {
+            let Cell(value) = row
+                .try_get(i)
+                .map_err(|e| Refused::Call(sql_error(message(&e))))?;
+            values.push(value);
+        }
+        out.push(values);
+    }
+    Ok(Rows { columns, rows: out })
+}
+
+/// One try at a call: a transaction with the search path set to `schema`
+/// for it alone, the statements, and whether they wrote. Leaving early
+/// drops the transaction, which rolls it back.
+///
+/// The question whether a single statement wrote is sent along with the
+/// statement, not after its answer: any statement may write, whichever
+/// method ran it, so the question is always asked, but it costs no round
+/// trip of its own.
+async fn attempt(
+    conn: &mut Conn,
+    schema: &str,
+    call: &Call<'_>,
+) -> Result<(Answer, bool), Refused> {
+    let Conn { client, kept } = conn;
+    let tx = client.transaction().await?;
+    let path = format!("SET LOCAL search_path TO {}", quote(schema));
+    tx.batch_execute(&path).await?;
+    let (answer, wrote) = match *call {
+        Call::Query(sql, params) => {
+            let prepared = kept.statement(&tx, schema, sql, params).await?;
+            let values = refs(params);
+            let values = dyn_refs(&values);
+            let (rows, wrote) = tokio::join!(tx.query(&prepared.statement, &values), wrote(&tx));
+            let rows = rows.map_err(|e| prepared.refused(e))?;
+            (Answer::Rows(rows_of(&prepared.statement, &rows)?), wrote?)
+        }
+        Call::Execute(sql, params) => {
+            let prepared = kept.statement(&tx, schema, sql, params).await?;
+            let values = refs(params);
+            let values = dyn_refs(&values);
+            let (n, wrote) = tokio::join!(tx.execute(&prepared.statement, &values), wrote(&tx));
+            (Answer::Count(n.map_err(|e| prepared.refused(e))?), wrote?)
+        }
+        Call::Batch(statements) => {
+            let mut counts = Vec::with_capacity(statements.len());
+            for one in statements {
+                let prepared = kept.statement(&tx, schema, &one.sql, &one.params).await?;
+                let values = refs(&one.params);
+                let n = tx.execute(&prepared.statement, &dyn_refs(&values)).await;
+                counts.push(n.map_err(|e| prepared.refused(e))?);
+            }
+            (Answer::Counts(counts), wrote(&tx).await?)
+        }
+    };
+    tx.commit().await?;
+    Ok((answer, wrote))
 }
 
 impl Database for PgDatabase {
@@ -216,35 +314,10 @@ impl Database for PgDatabase {
         params: &'a [SqlValue],
     ) -> BoxFuture<'a, Result<Rows, WireError>> {
         Box::pin(async move {
-            let role = self.role_for(runner).await?;
-            let client = self.client(&role).await?;
-            let mut client = client.lock().await;
-            let tx = begin(&mut client, schema).await?;
-            let statement = prepare(&tx, sql, params).await?;
-            let values = refs(params);
-            let rows = tx
-                .query(&statement, &dyn_refs(&values))
-                .await
-                .map_err(failure)?;
-            let columns = statement
-                .columns()
-                .iter()
-                .map(|c| Column {
-                    name: c.name().to_string(),
-                    kind: c.type_().name().to_string(),
-                })
-                .collect::<Vec<_>>();
-            let mut out = Vec::with_capacity(rows.len());
-            for row in &rows {
-                let mut values = Vec::with_capacity(columns.len());
-                for i in 0..columns.len() {
-                    let Cell(value) = row.try_get(i).map_err(|e| sql_error(message(&e)))?;
-                    values.push(value);
-                }
-                out.push(values);
+            match self.run(runner, schema, Call::Query(sql, params)).await? {
+                Answer::Rows(rows) => Ok(rows),
+                _ => Err(unavailable("a query answered without rows")),
             }
-            self.commit(tx).await?;
-            Ok(Rows { columns, rows: out })
         })
     }
 
@@ -256,18 +329,10 @@ impl Database for PgDatabase {
         params: &'a [SqlValue],
     ) -> BoxFuture<'a, Result<u64, WireError>> {
         Box::pin(async move {
-            let role = self.role_for(runner).await?;
-            let client = self.client(&role).await?;
-            let mut client = client.lock().await;
-            let tx = begin(&mut client, schema).await?;
-            let statement = prepare(&tx, sql, params).await?;
-            let values = refs(params);
-            let n = tx
-                .execute(&statement, &dyn_refs(&values))
-                .await
-                .map_err(failure)?;
-            self.commit(tx).await?;
-            Ok(n)
+            match self.run(runner, schema, Call::Execute(sql, params)).await? {
+                Answer::Count(n) => Ok(n),
+                _ => Err(unavailable("a write answered without a count")),
+            }
         })
     }
 
@@ -278,23 +343,10 @@ impl Database for PgDatabase {
         statements: &'a [Statement],
     ) -> BoxFuture<'a, Result<Vec<u64>, WireError>> {
         Box::pin(async move {
-            let role = self.role_for(runner).await?;
-            let client = self.client(&role).await?;
-            let mut client = client.lock().await;
-            let tx = begin(&mut client, schema).await?;
-            let mut counts = Vec::with_capacity(statements.len());
-            for one in statements {
-                let statement = prepare(&tx, &one.sql, &one.params).await?;
-                let values = refs(&one.params);
-                let n = tx
-                    .execute(&statement, &dyn_refs(&values))
-                    .await
-                    .map_err(failure)?;
-                counts.push(n);
+            match self.run(runner, schema, Call::Batch(statements)).await? {
+                Answer::Counts(counts) => Ok(counts),
+                _ => Err(unavailable("a batch answered without its counts")),
             }
-            // Dropping the transaction on any error above rolls it back.
-            self.commit(tx).await?;
-            Ok(counts)
         })
     }
 

@@ -30,7 +30,7 @@ use isonomic_proto::{Call, Manifest};
 use crate::apps::{read, write};
 
 /// What a call is checked against.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
     /// The app's space: its blobs and its sessions.
     Space,
