@@ -15,8 +15,10 @@
 //! [`StandIn`] answers without one, for hermetic tests of the layers above.
 
 mod pg;
+mod pool;
 mod roles;
 mod standin;
+mod statements;
 mod values;
 
 use std::future::Future;
@@ -26,6 +28,7 @@ use isonomic_proto::sql::Statement;
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 
 pub use pg::PgDatabase;
+pub use pool::MAX_OPEN;
 pub use roles::role_name;
 pub use standin::StandIn;
 
