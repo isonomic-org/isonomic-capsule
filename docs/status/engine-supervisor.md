@@ -2,6 +2,43 @@
 
 Newest first. Every deviation and deferral is recorded here.
 
+## 2026-12-06 · Supervisor: seven fixes to the ported lifecycle
+
+A change to ported code, approved by Omar under rule 10 as one change. **His approval explicitly covers the behaviour that goes beyond a straight port:** the retries of a failed first start, a second `start` that joins a restart under way, and the new `ServiceError::Stopped`. The ported tests are kept unchanged; the new ones are beside them in `crates/supervisor/src/`.
+
+- **A failed spawn returns to Stopped.** It left the service at Starting for good.
+- **The log pump is lossy, not fatal.** Output is read by bytes and bytes that are not UTF-8 are replaced. The pump used to stop at the first such line and close the pipe, so the child's next write could end it with SIGPIPE. After a read error it still says so, then keeps draining.
+- **The backoff starts over after a healthy run.** The step counter never reset, so a service that crashed once a week ended up waiting 60 s every time. A run that stayed healthy for `ServiceConfig::backoff_reset_after` resets it.
+- **A start that fails cleans up.** The child is reaped, its guardian stood down and its pid note removed, whether it exited, timed out or was stopped.
+- **A timeout and a hang kill the whole process group.** Both killed the leader only, leaving its children holding the port and the data.
+- **A stop never waits behind a start.** The control lock was held through reaping an earlier engine's service, spawning and the whole readiness wait (up to the start timeout), so Quit waited. It is now held only for the moments that read or change the pid, the generation and the state. A separate lock keeps starts one at a time. The readiness wait ends when the child exits or a stop comes, without waiting for the probe in flight to answer or time out (2 s by default). The stop then waits only for the child to exit, which it checks every 50 ms. A start that is stopped answers the new `ServiceError::Stopped`.
+- **A failed first start is retried** when `ServiceConfig::retry_first_start` is set, which `Stack` does for tiers 0 and 1. `start` still returns the first failure at once; the monitor then treats it as a crash: counted in the breaker window, backed off, retried, Degraded after more than five in ten minutes.
+
+**Open choices (the safer one each time)**
+
+- *How long is a healthy run?* The breaker window, 10 minutes. The backoff forgets a crash when the breaker does, and a service that crashes every few minutes keeps its long waits.
+- *Which first starts are retried?* Only an exit or a timeout, and only on the core tiers. A spawn that fails (a missing binary, a config file that cannot be written) is not retried, as a respawn that fails is not. A lazy service is never retried unasked: its next caller asks again, and the RAM gate is consulted first.
+- *A start while the monitor is restarting the service* now waits for that restart and takes its outcome. It used to launch a second child beside the monitor's. With retries this would have become common, so it is closed here.
+- *A stop that overlaps a newer start* no longer overwrites that start's state or pid note.
+
+**Added since, to the same change**
+
+- **A crashed child's pid and group number are forgotten as soon as it is reaped,** before the backoff. They stayed set through it, so a stop, a drop or the hang probe could signal a number the system had given to something else.
+- **A stop ends the monitor's backoff at once.** The monitor used to sleep the backoff out (up to 60 s) before it noticed. The restart the stop cut short is still counted, as before.
+- **The stack waits for a core service through its retries.** `Stack::start_tier_0_1` took the first failure as its answer, so the engine logged "core services did not start" and recorded no cold start even when the retry came up. It now answers with the retries' outcome: started, in the time it took, or Degraded. `ServiceSupervisor::start` itself still returns the first failure at once.
+- **Quit during the core start.** The engine starts the core tiers beside its wait for a stop. A start that has not settled 30 s after the stop is given up, and the services are then stopped by tier.
+- **A start that is given up cuts nothing off half way.** A first start runs in a task of its own. When its caller stops waiting, the launch goes on to its end, the next `start` waits for it and launches nothing, and a stop ends it like any other. Before, the child was killed with its pid, guardian and state left behind. `Stack::start_tier_0_1` runs tier 1 inside its own wait, so giving it up starts nothing more.
+- **The hang probe ends with its service.** It used to sleep on until its next interval (30 s) after a stop.
+- **No timer decides a new test.** The fake protocol server is switched by the test (answer, refuse, hold a probe), and a probe has an hour to time out. A service that is not ready yet has its probe held and answered when the test opens the gate. The hang probe runs when the test asks, not on an interval. A helper process's death is the end of a fifo it holds. A wait is for the thing itself, giving way to other tasks meanwhile. The limits left on those waits only end a test that has already failed. The ported tests in `service_tests.rs` and `stack_tests.rs` keep their short intervals, unchanged.
+- **New tests,** by file:
+  - `recovery_tests.rs`: a failed spawn, a start that exits (also with its probe held), a start timeout and a hang with a helper in the group, a stop during a start whose probe is held, both backoff cases.
+  - `retry_tests.rs`: a retried first start, a start that joins a restart (seen joining, with the launch count checked before the service is ready), the breaker, the stack's wait on a retry that succeeds and on retries that all fail.
+  - `overlap_tests.rs`: a stop during the backoff, during the monitor's re-probe, and still waiting for its child when a newer start is up.
+  - `cancel_tests.rs`: a core start given up in tier 0's readiness wait (tier 1 is never started), tier-1 starts given up and run into the shutdown, a shutdown while tier 1 is still starting, a start after one that was given up.
+  - `pump_tests.rs`: output that is not UTF-8 (unit and through a real child), a read error that is logged with the rest drained, a second error that ends the drain.
+
+**Not changed:** the breaker's numbers, the backoff schedule, the stop signal and grace, and a child that exits leaving others in its group (they are left, as before; the group's number may no longer be its own).
+
 ## 2026-11-16 · Supervisor: nothing a service runs outlives the engine
 
 - **A guardian beside every supervised service** (the database, the cache, and the lazy tier's services), approved by the orchestrator under rule 10.
