@@ -328,7 +328,7 @@ async fn run() -> Result<(), AnyError> {
             locale,
             profile,
             // Ask the person, a to-do list, a plan, the time: offered to
-            // sessions whose preset allows them, on models that call tools.
+            // sessions whose preset allows them.
             engine_tools: true,
             gateway: Some(Arc::clone(&gateway)),
             // The connected apps' tools, over the person's connections.

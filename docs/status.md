@@ -17,7 +17,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 ## 2026-12-08 · The chat preset's engine tools are offered
 
-- **The engine serves its own tools** (`ask_user`, `todo`, `plan`, `now`) to sessions whose preset allows them, so a chat can ask the person a question. The host offers no tool to a model that does not call tools.
+- **The engine serves its own tools** (`ask_user`, `todo`, `plan`, `now`) to sessions whose preset allows them, so a chat can ask the person a question. Every model the gateway serves takes them, as it takes the connection tools.
 
 ## 2026-12-07 · Remote model providers: the rule at every turn, and what the wire tests hold
 
