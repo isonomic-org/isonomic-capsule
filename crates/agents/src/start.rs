@@ -22,9 +22,9 @@ pub struct Parts {
     pub locale: EngineLocale,
     pub profile: capsule_core::Profile,
     /// Offer the harness's engine tools (ask the person, a to-do list, a
-    /// plan, the time) to sessions whose preset allows them. Off for V1:
-    /// local models take no tools, and with none offered the chat preset
-    /// leaves its tools and approvals paragraph out of the prompt.
+    /// plan, the time) to sessions whose preset allows them. The host
+    /// offers no tool to a model that does not call tools, so a session on
+    /// one is asked as if none were served.
     pub engine_tools: bool,
     /// Checks the model a session is created with (the stream rule);
     /// `None` passes any name, for hosts on a scripted model.

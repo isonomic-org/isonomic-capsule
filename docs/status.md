@@ -15,6 +15,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-12-08 · The chat preset's engine tools are offered
+
+- **The engine serves its own tools** (`ask_user`, `todo`, `plan`, `now`) to sessions whose preset allows them, so a chat can ask the person a question. The host offers no tool to a model that does not call tools.
+
 ## 2026-12-07 · Remote model providers: the rule at every turn, and what the wire tests hold
 
 - **A session's remote model is checked at every turn** (`agents::turn_model`). `sessions.send` and `sessions.continue` look at the manifest of the app that owns the session as it stands then, so an app whose manifest loses `remote` gets no further turn on a remote model on the sessions it already has, from the app or from the window (`unknown_model`). Its sessions on local models go on, and so do the person's own.
