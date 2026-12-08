@@ -31,6 +31,8 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
 
 const CHILD_ROLE: &str = "ISONOMIC_TEST_BLOB_WRITER";
+/// The line the blob writer child prints after each acknowledged write.
+const ACK: &str = "isonomic-test-blob-write-acked";
 
 fn manifest(name: &str) -> Manifest {
     Manifest {
@@ -352,6 +354,8 @@ fn blob_writer_child() {
                 data: Bytes(chunk.to_vec()),
             };
             blobs.answer(None, write).unwrap();
+            // One line per acknowledged write; the parent counts them.
+            println!("{ACK}");
         }
     }
 }
@@ -424,14 +428,23 @@ fn an_engine_killed_mid_write_keeps_every_counted_blob_byte() {
             .args(["--exact", "blob_writer_child", "--ignored", "--nocapture"])
             .env_clear()
             .env(CHILD_ROLE, dir.path())
-            .stdout(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
-        // Long enough for several blobs, short enough to land mid-blob.
-        std::thread::sleep(Duration::from_millis(150 + 97 * round as u64));
-        unsafe { libc::kill(child.id() as i32, libc::SIGKILL) };
+        // Kill after a set number of acknowledged writes, not after a
+        // time: a blob is four writes, so most rounds land mid-blob.
+        let target = 6 + 5 * round;
+        let stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+        let acked = std::io::BufRead::lines(stdout)
+            .map(Result::unwrap)
+            .filter(|line| line == ACK)
+            .take(target)
+            .count();
+        assert_eq!(acked, target, "round {round}: the child stopped early");
+        child.kill().unwrap(); // SIGKILL
         child.wait().unwrap();
         let (complete, partial) = check_after_kill(&paths);
+        assert!(complete + partial > 0, "round {round}: no blob checked");
         println!("round {round}: {complete} complete, {partial} resumed");
     }
 }
