@@ -11,8 +11,8 @@ use harness_host::{
 };
 use harness_toolkit::toolkit;
 
-use crate::deps::{EngineLocale, NoClientTools, TokioSpawner, WallClock};
-use crate::{EngineAgents, EngineScopes, SqliteSessionStore};
+use crate::deps::{EngineLocale, TokioSpawner, WallClock};
+use crate::{ConnectedApps, EngineAgents, EngineScopes, SqliteSessionStore};
 
 /// What the engine supplies to the agents host.
 pub struct Parts {
@@ -62,10 +62,11 @@ pub async fn start_with_grants(
     grants: Option<Arc<dyn harness_toolkit::Grants>>,
 ) -> Result<EngineAgents, harness_host::HostError> {
     let spawner: Arc<dyn Spawner> = Arc::new(TokioSpawner);
+    let clients = Arc::new(ConnectedApps::default());
     let deps = Deps {
         store: parts.store.clone(),
         model: parts.model,
-        clients: Arc::new(NoClientTools),
+        clients: clients.clone(),
         scopes: parts.scopes.clone(),
         blobs: Arc::new(MemoryBlobs::default()),
         spawner: Arc::clone(&spawner),
@@ -89,5 +90,7 @@ pub async fn start_with_grants(
     config.profile = Some(profile(parts.profile));
     let host = Host::new(deps, config);
     host.recover().await?;
-    Ok(EngineAgents::new(host, parts.store, parts.gateway).with_scopes(parts.scopes))
+    Ok(EngineAgents::new(host, parts.store, parts.gateway)
+        .with_scopes(parts.scopes)
+        .with_clients(clients))
 }

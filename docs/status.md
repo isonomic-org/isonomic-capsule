@@ -15,6 +15,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-12-08 · Client tools reach the app
+
+- **An app's client tool calls are served** (`agents::ConnectedApps`). An app counts as connected while a broker connection it has called on is open; the broker tells the host as apps come and go. A call reaches the app as `tool.call` and its `tools.result` closes it. A call open when the app drops waits for it and closes once it answers again.
+
 ## 2026-12-07 · Remote model providers: the rule at every turn, and what the wire tests hold
 
 - **A session's remote model is checked at every turn** (`agents::turn_model`). `sessions.send` and `sessions.continue` look at the manifest of the app that owns the session as it stands then, so an app whose manifest loses `remote` gets no further turn on a remote model on the sessions it already has, from the app or from the window (`unknown_model`). Its sessions on local models go on, and so do the person's own.

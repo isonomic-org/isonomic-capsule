@@ -5,7 +5,7 @@
 //! and events out. A single writer task owns the socket's write half, so
 //! frames never interleave.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use isonomic_proto::auth::{authorize, Caller, Interface};
@@ -52,6 +52,9 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
     let mut cancels: HashMap<u64, oneshot::Sender<()>> = HashMap::new();
     let mut next_subscription: u64 = 1;
     let mut greeted = false;
+    // The apps that have called on this connection: each counts as
+    // connected for client tool calls until it closes.
+    let mut apps: HashSet<String> = HashSet::new();
 
     loop {
         let body = tokio::select! {
@@ -125,6 +128,11 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 }
             },
         };
+        if let Some(manifest) = &manifest {
+            if apps.insert(manifest.id.clone()) {
+                services.agents.connected(&manifest.id).await;
+            }
+        }
         let caller = match &manifest {
             None => Caller::Shell,
             Some(manifest) => Caller::App {
@@ -388,6 +396,9 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
     }
     drop(outbox);
     let _ = writer_task.await;
+    for app in apps {
+        services.agents.disconnected(&app).await;
+    }
 }
 
 #[cfg(test)]

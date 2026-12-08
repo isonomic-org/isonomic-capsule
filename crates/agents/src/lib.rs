@@ -8,6 +8,7 @@
 //! Built so far: the session log and registry on SQLite, and the token
 //! resolver with user-action tokens.
 
+mod clients;
 mod convert;
 pub mod deps;
 mod grants;
@@ -22,6 +23,7 @@ mod store;
 mod tool_calls;
 mod turn_model;
 
+pub use clients::ConnectedApps;
 pub use grants::EngineGrants;
 pub use model::{is_title, GatewayModel, TITLE_QUIET, YIELDED};
 pub use scopes::{EngineScopes, USER_ACTION_TTL_SECS};

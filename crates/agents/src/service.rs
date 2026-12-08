@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use broker::agents::{AgentsAnswer, BoxFuture, Starter};
-use harness_core::{CallId, Event as LogEvent, SessionId};
+use harness_core::{AppId, CallId, Event as LogEvent, SessionId};
 use harness_host::{
     AnswerInput, AppKind, Caller, ClientOutcome, CreateOptions, Host, HostError, Input,
     Subscription, Update, UserActionToken,
@@ -28,7 +28,7 @@ use tokio::sync::mpsc;
 use gateway::Gateway;
 
 use crate::stop_gate::StopGate;
-use crate::{convert, EngineScopes};
+use crate::{convert, ConnectedApps, EngineScopes};
 
 pub struct EngineAgents {
     host: Host,
@@ -39,6 +39,9 @@ pub struct EngineAgents {
     /// Mints the tokens `approvals.user_action` hands the window; `None`
     /// answers that call `unsupported`.
     scopes: Option<Arc<EngineScopes>>,
+    /// The apps with a live connection: the host's client tool channel,
+    /// told of each connection the broker opens and closes.
+    clients: Arc<ConnectedApps>,
     /// Closed when the engine stops. Every call passes it and holds it
     /// open until the host has answered, so the host's shutdown starts
     /// with no call in flight and none arrives after: nothing is accepted
@@ -72,6 +75,7 @@ impl EngineAgents {
             store,
             gateway,
             scopes: None,
+            clients: Arc::default(),
             gate: StopGate::default(),
         }
     }
@@ -89,6 +93,13 @@ impl EngineAgents {
     /// host verifies them with.
     pub fn with_scopes(mut self, scopes: Arc<EngineScopes>) -> Self {
         self.scopes = Some(scopes);
+        self
+    }
+
+    /// Count connections in `clients`, the channel the host was built
+    /// with, so its client tool calls reach apps that are connected.
+    pub fn with_clients(mut self, clients: Arc<ConnectedApps>) -> Self {
+        self.clients = clients;
         self
     }
 
@@ -399,6 +410,29 @@ impl broker::Agents for EngineAgents {
                 refused(app, method, e);
             }
             answer
+        })
+    }
+
+    fn connected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let app = AppId::from(app);
+            // Counted even while stopping, so the counts stay balanced.
+            if self.clients.connect(&app) {
+                if let Some(_passage) = self.gate.enter().await {
+                    self.host.client_connected(&app).await;
+                }
+            }
+        })
+    }
+
+    fn disconnected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let app = AppId::from(app);
+            if self.clients.disconnect(&app) {
+                if let Some(_passage) = self.gate.enter().await {
+                    self.host.client_disconnected(&app).await;
+                }
+            }
         })
     }
 }
