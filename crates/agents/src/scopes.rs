@@ -58,6 +58,11 @@ impl EngineScopes {
         }
     }
 
+    /// The manifest the shell approved for `app`, as it stands now.
+    pub fn manifest_of(&self, app: &str) -> Option<isonomic_proto::Manifest> {
+        self.apps.manifests().into_iter().find(|m| m.id == app)
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Minted>> {
         self.actions.lock().unwrap_or_else(|p| p.into_inner())
     }

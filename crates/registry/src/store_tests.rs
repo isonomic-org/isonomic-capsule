@@ -9,13 +9,18 @@ use rusqlite::{params, Connection};
 use super::schema::{BUSY_TIMEOUT, SCHEMA_VERSION, STEPS};
 use super::*;
 
-const TABLES: [&str; 6] = [
+const TABLES: [&str; 10] = [
     "blobs",
     "grants",
+    "id_folders",
+    "id_kit_grants",
+    "id_kit_switches",
     "id_resources",
     "services",
     "session_events",
     "sessions",
+    // SQLite's own, for the tables whose row numbers are never used twice.
+    "sqlite_sequence",
 ];
 
 fn pragma(conn: &Connection, name: &str) -> rusqlite::Result<i64> {

@@ -5,6 +5,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Broker](status/engine-broker.md): the socket server and the wire interfaces (tokens, blobs, events, sql).
 - [Agents](status/agents.md): agent sessions over the harness host.
 - [Gateway](status/gateway.md): local models, the catalogue, downloads and the chat workers.
+- [Remote model providers](status/providers.md): providers connected with the person's own key.
 - [Registry](status/engine-registry.md): observed state, grants.
 - [Engine core and supervisor](status/engine-supervisor.md): profiles, the lazy tier, the RAM gate.
 - [Services](status/engine-services.md): the database, the cache, the vector database.
@@ -13,6 +14,15 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
+
+## 2026-12-07 · Remote model providers: the rule at every turn, and what the wire tests hold
+
+- **A session's remote model is checked at every turn** (`agents::turn_model`). `sessions.send` and `sessions.continue` look at the manifest of the app that owns the session as it stands then, so an app whose manifest loses `remote` gets no further turn on a remote model on the sessions it already has, from the app or from the window (`unknown_model`). Its sessions on local models go on, and so do the person's own.
+- **The turn check refuses when it cannot decide.** A session that cannot be opened, a preset that cannot be read, and an app's session reached from the window when the app's manifest cannot be looked up are all refused. A model name of a provider model's shape (`<provider>/<id>`) that no local model has counts as remote whether or not a provider lists it at that moment, so a provider that is disconnected and connected again, or lists its models again, opens no gap.
+- **A grant recorded as revoked allows nothing at once,** also when its row could not be removed from `registry.db`. It used to answer Allow until the next start. It stays listed, so revoking it again removes it.
+- **A key the provider quotes in its model list is never saved or shown:** a model whose id holds the key is left out, and the key is cut out of names.
+- **Tested against a scripted provider** (`test-support`): redirects are never followed, a reply cut before its finish reason is an error, a quiet provider ends the reply, an `http` provider is not called through a proxy; and sessions on a remote model at the agents level (limits, a whole turn, tool calls). See [Remote model providers](status/providers.md).
+- **Moved out of this file:** the provider entries of 6 Dec and 29 Nov to [Remote model providers](status/providers.md); linked folders (29 Nov) and the recovery kit on the wire (25 Nov) to [Identity](status/identity.md); connected apps and tool server connections (27 Nov) to [Connections](status/connections.md).
 
 ## 2026-12-06 · Memory reservations for starting models, pooled app SQL, token lookups from memory
 
@@ -85,17 +95,9 @@ Ranks 1 and 2 of the [ranked changes](architecture-changes.md) to the [architect
 - **Review fixes:** the sign-in page reads each connection on its own, at most 16 at once, so silent clients hold neither the page nor the engine's descriptors; its tests run on the real clock with no wait to pass. A sign-in's credential is written on a blocking thread with no lock held, then deleted again if the connection was removed meanwhile. `Connections::sign_ins_done` waits for background sign-ins, and the connection tests wait on change events, not sleeps. `write_executable` lives in the new `test-support` crate.
 - **Open, ported supervisor (needs approval):** a failed spawn leaves a service at Starting; the log pump stops at the first line that is not UTF-8.
 
-## 2026-11-27 · Connected apps in chat sessions
+## 2026-12-04 · Tests on the new chat preset
 
-- **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it (d7d8ab6 since; see [Connections](status/connections.md)). `UI_REF` stays 6e0c4a5.
-- **Chat sessions get the connected-app tools** (`connections`, `connection_read`, `connection_act`, from `harness_toolkit::connected`) over the engine's connections. `connection_act` waits for the person's approval. See [Connections](status/connections.md).
-- **`Connections::operations`** lists a connection's tools with their input schema and `reads_only` from the server's `readOnlyHint` (false when it says nothing).
-
-## 2026-11-27 · Tool server connections
-
-- **A new crate, `connections`,** keeps the person's tool servers and answers `connections.list`, `add`, `sign_in`, `remove` and `tools` for the shell (`connections::wire::Wire` behind `broker::Connections`). Each change of state is a `connection` event on the shell's status subscription. See [Connections](status/connections.md).
-- **The conformance run** now uses the real connections in place of the in-memory stand-in.
-- **Not yet:** the connected-app tools in chat sessions. They need the harness at ef14f17 (`harness_toolkit::connected`, `Connections::operations`), which comes with the SDK's repin. The code is ready for that change.
+- **The chat preset at the harness pin (version 8) offers display widgets** whenever the model calls tools, so a local chat session's request now carries tools even with `engine_tools` off. The inference testkit's fake model server answers any request with tools by calling tools, so the plain-reply tests (`gateway_turn`, `session_model`, `crash_recovery`, `older_capsule`, `title_yields`) ran each turn to its steps budget. Their model is now wrapped as one that calls no tools (`PlainReplies` in the agents test support); the engine itself is unchanged.
 
 ## 2026-11-27 · The model setup, and tools on local models
 
@@ -105,19 +107,6 @@ Ranks 1 and 2 of the [ranked changes](architecture-changes.md) to the [architect
 - **Tools reach local models**, through `models.stream` and agent sessions alike. See [Agents](status/agents.md).
 - **The broker's connections seam:** `Services.connections` (`broker::Connections`) answers `connections.*`, and its changes go to the shell's status subscription as `connection` events, beside `service_status`. The engine passes `NoConnections` (every call `unsupported`) until the tool server connections land in the next pull request. The conformance run uses an in-memory stand-in (`agents/tests/conformance_support`), which reaches no server, for the SDK's connection checks.
 - **`NoModels`** answers `models.catalogue` with an empty list and `models.remove` with `unknown_model`.
-
-## 2026-11-25 · SDK_REF at the SDK's recovery kit merge
-
-- **`SDK_REF`** moves from the recovery kit pull request's head (`1b7f2a5`) to its merge commit on the SDK's main (`ca0e4d8`). The SDK code is the same; only its CI files changed.
-
-## 2026-11-25 · Identity: the recovery kit on the wire
-
-- **The four calls** the SDK added (`identity.kit_export`, `kit_restore`, `kit_saved`, `kit_status`) are answered by the broker, for the shell only. `broker::Identity` has them, refused by default; `IdentityService` does the work off the runtime (`identity::kit_calls`).
-- **Errors:** every refusal is `recovery_refused`, with the identity crate's fixed sentences. A word is named by its position, never by what was typed, and the kit is never quoted. A key store or disk failure is `identity_unavailable`. Nothing in the broker logs a call or a reply.
-- **`kit_saved` before any export** is refused, as the interface says.
-- **Through the whole engine** (`agents/tests/recovery_kit.rs`): export on one Capsule, a fresh Capsule with its own key store, wrong words, a mistyped word and a planted file refused, restore to the same ID with a new kit, and a new app approval working with grants from the restored ID.
-- **A title no longer misses a prompt sent right after its reply** (`agents::model`). The title began listening for the person's next turn only once it started, so a prompt sent between the reply's end and the title's start went unseen, and the title held it for the whole quiet period. The title now also yields at once when a turn began after the reply it names. Found by `title_yields` failing on CI; a delayed title start reproduces it.
-- **`SDK_REF`** points at the head of the SDK's recovery kit pull request (`1b7f2a5`) until it merges; it moves to the merge commit then. `UI_REF` follows that SDK commit's.
 
 ## Known limitations of version 1
 

@@ -1,0 +1,108 @@
+# Tool kits: deviations
+
+Every place the engine's kit code differs from the tool kits design: what,
+and why. A deviation without an entry is a defect. Newest entries go at the
+end of their section.
+
+## Planned deviations
+
+The design's own rules (grants, access before the verdict, flat inputs,
+result caps, the three-flag rule) are listed in the harness's
+`docs/kits-deviations.md`. They hold here unchanged.
+
+## Linked folders, grants and the permissions calls (#88)
+
+Built on the identity library at `ID_REF` (grants, the check function,
+the chain cache) and on the capability-handle crate, version 4.0.3, as a
+dependency, for opening a folder as a handle and reading the handle's own
+metadata. No code was ported or vendored. The SDK's test engine
+(`crates/testkit/src/permissions.rs`) is the reference behaviour for the
+four calls, and the engine follows its deviations 4 to 8 and 14 to 17 as
+the SDK records them.
+
+1. **Folder and kit grants are kept apart from the app's data grants.**
+   The design calls a linked folder "the identity library's grant, already
+   issued and checked by the engine for app data". They are the same
+   library's grants, signed by the same key and checked by the same
+   function, but kept in `registry.db` (`id_kit_grants`) and not in
+   `identity/grants/<app>.grants`: that file is replaced whole whenever an
+   app is approved again, which would end every linked folder at each
+   launch. Revocations go to the one shared list, `identity/revoked`.
+2. **A folder is a resource on its own, not in the app's space.** An app
+   holds read and write on its whole space. A folder recorded there would
+   be readable and writable through that grant, without asking. Each
+   folder, and what a kit's switch covers (`web`, `site`), is a resource
+   of its own that only a grant naming it reaches.
+3. **A session approval is the check function's `approved`.** The design
+   says the engine holds session approvals in memory. They are held in
+   memory, and reach the decision as the identity check's own "a person
+   approved exactly this use", so one answers a grant's "ask first" and
+   allows nothing once that grant is gone.
+4. **"Always" is kept only where a grant on exactly that scope stands.**
+   For a scope covered only by a grant on every scope of its kind (a
+   site, under the web grant), "always" records nothing: the design's
+   scope table gives a site a session approval and nothing else, and the
+   harness offers no more than "this session" there. Should one arrive
+   anyway, the person is asked again on the next call. The harness's
+   in-memory grants would issue a standing grant for the site.
+5. **A grant for one session or until a time answers `unsupported`.** The
+   design gives `permissions.grant` an optional session and end time. The
+   design also says narrowing a folder to one session arrives later, with
+   agents as principals, and the SDK has not defined how such a grant is
+   listed. The test engine answers the same.
+6. **`permissions.request` is refused for everyone.** The call needs a
+   verified user-action token, and nothing mints one for a permission
+   request (the SDK's open points, its deviation 9). The engine verifies
+   none, shows nothing and records nothing. This needs the owner's
+   decision before the call can complete.
+7. **A switch for a kit other than `web` is a switch alone.** The design
+   says every kit switch is a grant. Web access is two grants. Commands in
+   a folder are not on the wire yet (the SDK's deviation 7), and no other
+   kit has a grant defined, so their switches record the person's answer
+   and issue nothing.
+8. **A folder that cannot be opened answers `not_linkable`.** The design
+   names the code for places that can never be linked. A path that does
+   not exist, is not a folder or cannot be opened is answered the same
+   way, in other words, and nothing is written.
+9. **The never-linkable list is broader than the design's five names.**
+   Under the home folder every hidden folder and the library folder are
+   refused as other apps' data, a folder that holds the home folder or
+   the Capsule directory is refused with it, and names are compared
+   without regard to letter case. System folders are a fixed list; the
+   person's scratch space inside them (the temporary folders) is not
+   refused. Another person's home folder has no rules of its own.
+10. **A folder is resolved, judged, opened and confirmed, every time.**
+    The design says a path is resolved by the engine and that nothing may
+    be swapped between the check and the use. One function
+    (`permissions/folder.rs`) links a folder and opens a linked one
+    again: it resolves the path, requires a linked folder to resolve to
+    the very path it was linked under, judges it against the
+    never-linkable list, opens it without following a final link (the
+    capability-handle crate holds the handle), and keeps the handle only
+    if it is the folder the path itself names and the path still resolves
+    to itself. A folder
+    moved away or swapped for a link is not reachable and yields no
+    handle, also when the link points somewhere harmless. Resolving
+    paths inside a folder step by step is the file service's (#89).
+11. **Without the person's key nothing can be granted.** Grants are signed
+    by the person. On a computer with no key store the engine can make no
+    ID, so linking a folder or turning web access on answers
+    `identity_unavailable`. Ending a grant needs no key.
+12. **Invariant 4 uses the property-testing crate the design names;**
+    the harness walks its closed sets instead (its deviation 6). Here the
+    sequences of approvals, forks and purges are generated.
+13. **The usage texts are a module, not a property list.** The engine has
+    no app bundle of its own. `packaging::usage` holds the keys and texts
+    and renders the fragment; whatever assembles the app's property list
+    takes it from there.
+14. **The permissions calls answer through the identity seam.** The
+    broker hands `permissions.*` to the service that holds the person's
+    ID, since every answer is a grant from that ID. No host interface of
+    the harness changed.
+15. **With no home folder known, nothing is linked.** The design does not
+    say what an engine started without a home path does. The home rules
+    cannot be applied then, so every link answers `not_linkable`.
+16. **A path that is not full answers `not_linkable`.** The design has the
+    window pass what its folder picker chose. A relative path would be
+    resolved against the engine's working directory; it is refused before
+    it is resolved.

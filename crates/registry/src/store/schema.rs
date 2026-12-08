@@ -28,9 +28,10 @@ pub struct Step {
 }
 
 /// The steps, oldest first. Append only.
-pub const STEPS: &[Step] = &[Step {
-    format: 1,
-    sql: "CREATE TABLE IF NOT EXISTS services (
+pub const STEPS: &[Step] = &[
+    Step {
+        format: 1,
+        sql: "CREATE TABLE IF NOT EXISTS services (
             name TEXT PRIMARY KEY,
             port INTEGER,
             socket TEXT,
@@ -76,7 +77,43 @@ pub const STEPS: &[Step] = &[Step {
         );
         CREATE UNIQUE INDEX IF NOT EXISTS id_resources_by_name
             ON id_resources (kind, app, name);",
-}];
+    },
+    // What the person lets each app's sessions reach: linked folders, kit
+    // switches and the signed grants that stand for them. `bookmark` is
+    // reserved: a build distributed through an app store keeps a stored
+    // bookmark per folder there. A build from before this step made the
+    // same tables itself, so the step only makes what is missing.
+    Step {
+        format: 1,
+        sql: "CREATE TABLE IF NOT EXISTS id_folders (
+            n INTEGER PRIMARY KEY AUTOINCREMENT,
+            app TEXT NOT NULL,
+            name TEXT NOT NULL,
+            path TEXT NOT NULL,
+            access TEXT NOT NULL,
+            resource BLOB NOT NULL,
+            bookmark BLOB
+        );
+        CREATE TABLE IF NOT EXISTS id_kit_switches (
+            app TEXT NOT NULL,
+            kit TEXT NOT NULL,
+            state TEXT NOT NULL,
+            PRIMARY KEY (app, kit)
+        );
+        CREATE TABLE IF NOT EXISTS id_kit_grants (
+            n INTEGER PRIMARY KEY AUTOINCREMENT,
+            app TEXT NOT NULL,
+            effect TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            scope TEXT NOT NULL,
+            label TEXT NOT NULL,
+            ask_first INTEGER NOT NULL,
+            remembered INTEGER NOT NULL,
+            resource BLOB NOT NULL,
+            signed BLOB NOT NULL
+        );",
+    },
+];
 
 /// The `user_version` of a database with every step applied.
 pub const SCHEMA_VERSION: u32 = STEPS.len() as u32;

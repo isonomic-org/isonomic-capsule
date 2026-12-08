@@ -63,6 +63,12 @@ impl Models for NoModels {
                     ErrorCode::UnknownModel,
                     format!("no model {}", r.id),
                 )),
+                // No providers either: none is listed and none can be removed.
+                Call::ModelsProviders(_) => Ok(ModelsAnswer::Reply(Reply::Providers(Vec::new()))),
+                Call::ModelsProviderRemove(r) => Err(WireError::new(
+                    ErrorCode::ProviderNotFound,
+                    format!("no provider {}", r.id),
+                )),
                 _ => Err(WireError::new(
                     ErrorCode::UnknownMethod,
                     format!("this engine does not serve {method} yet"),

@@ -16,6 +16,7 @@ capsule-core.workspace = true
 harness-host.workspace = true
 harness-preset.workspace = true
 harness-toolkit.workspace = true
+identity.workspace = true
 libc.workspace = true
 isonomic-proto.workspace = true
 harness-core.workspace = true
@@ -29,7 +30,6 @@ tokio.workspace = true
 [dev-dependencies]
 test-support.workspace = true
 connections.workspace = true
-identity.workspace = true
 libc.workspace = true
 isonomic-inference-testkit.workspace = true
 isonomic-model-library.workspace = true

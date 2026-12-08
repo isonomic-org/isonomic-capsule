@@ -8,7 +8,7 @@
 use isonomic_proto::identity::{
     Identity as PersonIdentity, KitRestore, KitRestored, KitStatus, RecoveryKit,
 };
-use isonomic_proto::{Call, ErrorCode, Manifest, WireError};
+use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 
 use crate::agents::BoxFuture;
 
@@ -30,6 +30,19 @@ pub trait Identity: Send + Sync + 'static {
     /// grants. Nothing to do by default.
     fn granted<'a>(&'a self, _manifest: &'a Manifest) -> BoxFuture<'a, Result<(), WireError>> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// Answer one `permissions.*` call for `manifest`'s app (`None` is the
+    /// shell): linked folders, kit switches and remembered approvals are
+    /// grants from the person. `proto::auth::authorize` has already run.
+    /// Not served by default.
+    fn permissions<'a>(
+        &'a self,
+        _manifest: Option<&'a Manifest>,
+        call: Call,
+    ) -> BoxFuture<'a, Result<Reply, WireError>> {
+        let message = format!("this engine does not serve {} yet", call.method());
+        Box::pin(async move { Err(WireError::new(ErrorCode::UnknownMethod, message)) })
     }
 
     /// The person's recovery kit (`identity.kit_export`), only when the

@@ -49,6 +49,18 @@ fn profile(p: capsule_core::Profile) -> Profile {
 /// are kept in memory until the host's blob store is backed by the
 /// engine's (V1 Chat sends none).
 pub async fn start(parts: Parts) -> Result<EngineAgents, harness_host::HostError> {
+    start_with_grants(parts, None).await
+}
+
+/// The same, with the person's grants: what each session may reach
+/// (linked folders, kit switches, remembered approvals). The host asks
+/// them before it offers or judges a kit tool, passes on what a person
+/// chose to remember, and drops a purged session's approvals. `None`
+/// offers no kit at all.
+pub async fn start_with_grants(
+    parts: Parts,
+    grants: Option<Arc<dyn harness_toolkit::Grants>>,
+) -> Result<EngineAgents, harness_host::HostError> {
     let spawner: Arc<dyn Spawner> = Arc::new(TokioSpawner);
     let deps = Deps {
         store: parts.store.clone(),
@@ -60,6 +72,11 @@ pub async fn start(parts: Parts) -> Result<EngineAgents, harness_host::HostError
         clock: Arc::new(WallClock),
         executor: Arc::new(InProcessExecutor::new(spawner)),
         locale: Arc::new(parts.locale.clone()),
+        // The files kit and skills are not served yet, so no kit tool is
+        // offered whatever the grants say.
+        grants,
+        files: None,
+        skills: None,
     };
     let mut config = memory_config();
     config.tools = match parts.engine_tools {

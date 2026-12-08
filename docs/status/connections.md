@@ -2,6 +2,18 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-11-27 · Connected apps in chat sessions
+
+- **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it (d7d8ab6 since; see the later entries). `UI_REF` stays 6e0c4a5.
+- **Chat sessions get the connected-app tools** (`connections`, `connection_read`, `connection_act`, from `harness_toolkit::connected`) over the engine's connections. `connection_act` waits for the person's approval. See the entries below.
+- **`Connections::operations`** lists a connection's tools with their input schema and `reads_only` from the server's `readOnlyHint` (false when it says nothing).
+
+## 2026-11-27 · Tool server connections
+
+- **A new crate, `connections`,** keeps the person's tool servers and answers `connections.list`, `add`, `sign_in`, `remove` and `tools` for the shell (`connections::wire::Wire` behind `broker::Connections`). Each change of state is a `connection` event on the shell's status subscription. See the entries below.
+- **The conformance run** now uses the real connections in place of the in-memory stand-in.
+- **Not yet:** the connected-app tools in chat sessions. They need the harness at ef14f17 (`harness_toolkit::connected`, `Connections::operations`), which comes with the SDK's repin. The code is ready for that change.
+
 ## 2026-12-06 · The connections file survives a power cut
 
 - **`connections.json`** is written to a part file of its own name, synced, renamed into place, and the folder is synced (`capsule_core::durable::write`). Before, it was renamed without a sync, so a power cut could leave an empty file and the engine without connections.

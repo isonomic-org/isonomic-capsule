@@ -1,6 +1,6 @@
 # Gateway status
 
-Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`.
+Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`. Remote model providers have their own file: [Remote model providers](providers.md).
 
 ## 2026-11-27 · Gateway: the model setup, and tools
 

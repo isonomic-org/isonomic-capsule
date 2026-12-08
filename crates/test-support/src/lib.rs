@@ -11,6 +11,7 @@
 //! descriptor out of this process altogether.
 
 pub mod model_server;
+pub mod provider;
 
 use std::io::Write;
 use std::path::Path;

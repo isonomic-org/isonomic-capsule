@@ -5,6 +5,8 @@
 //! the agents host on the SQLite log, and the model gateway, with a fake
 //! model server in place of llama.cpp and a stand-in worker program.
 
+mod support;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,6 +20,7 @@ use isonomic_model_library::Manifest;
 use isonomic_proto::manifest::AgentsAccess;
 use isonomic_proto::Capabilities;
 use registry::GrantStore;
+use support::PlainReplies;
 
 struct Open;
 
@@ -62,7 +65,7 @@ async fn a_chat_turn_streams_from_the_gateway_into_the_log() {
     let host = agents::start(Parts {
         store: Arc::new(SqliteSessionStore::open(&paths.registry_db()).unwrap()),
         scopes: Arc::new(EngineScopes::new(Arc::clone(&apps), Arc::new(SystemClock))),
-        model: Arc::new(GatewayModel::new(Arc::clone(&gateway))),
+        model: Arc::new(PlainReplies(GatewayModel::new(Arc::clone(&gateway)))),
         locale: EngineLocale {
             zone: "UTC".into(),
             offset_minutes: 0,
@@ -109,7 +112,7 @@ async fn a_chat_turn_streams_from_the_gateway_into_the_log() {
         version: "0.1.0".into(),
         icon: "sparkle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             ..Default::default()
         },
         schemas: vec![],
@@ -173,7 +176,7 @@ async fn a_stopped_reply_continues_from_its_partial_text() {
     let host = agents::start(Parts {
         store: Arc::new(SqliteSessionStore::open(&paths.registry_db()).unwrap()),
         scopes: Arc::new(EngineScopes::new(Arc::clone(&apps), Arc::new(SystemClock))),
-        model: Arc::new(GatewayModel::new(Arc::clone(&gateway))),
+        model: Arc::new(PlainReplies(GatewayModel::new(Arc::clone(&gateway)))),
         locale: EngineLocale {
             zone: "UTC".into(),
             offset_minutes: 0,
@@ -220,7 +223,7 @@ async fn a_stopped_reply_continues_from_its_partial_text() {
         version: "0.1.0".into(),
         icon: "sparkle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             ..Default::default()
         },
         schemas: vec![],

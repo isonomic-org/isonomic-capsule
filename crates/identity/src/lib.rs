@@ -16,6 +16,7 @@ mod files;
 pub mod kit;
 mod kit_calls;
 mod misses;
+pub mod permissions;
 mod person;
 pub mod recovery;
 pub mod resources;
@@ -88,6 +89,8 @@ struct Inner {
     held: Mutex<HashMap<String, Arc<Held>>>,
     /// Every revoked grant, as last read; dropped on every change.
     revoked: Mutex<Option<Arc<BTreeSet<id_grants::GrantId>>>>,
+    /// Linked folders, kit switches and remembered approvals.
+    permissions: permissions::State,
     /// What apps asked for and have no grant for (`misses`).
     misses: misses::Misses,
 }
@@ -109,6 +112,7 @@ impl IdentityService {
     pub fn new(person: Person) -> Self {
         Self(Arc::new(Inner {
             apps: apps::AppIds::new(person.root()),
+            permissions: permissions::State::new(person.root()),
             person,
             resources: Mutex::new(None),
             approved: None,
@@ -127,6 +131,19 @@ impl IdentityService {
             approved: Some(approved),
             ..inner
         }))
+    }
+
+    /// The person's home folder: it and the private places in it can never
+    /// be linked, and a linked folder inside it is shown from there.
+    pub fn with_home(self, home: &std::path::Path) -> Self {
+        self.0.permissions.set_home(self.0.person.root(), home);
+        self
+    }
+
+    /// Linked folders, kit switches and remembered approvals: the grants
+    /// trait the agents host checks, and the `permissions` calls.
+    pub fn permissions(&self) -> permissions::Permissions {
+        permissions::Permissions(Arc::clone(&self.0))
     }
 
     /// Give every approved app without grants its ID and grants. Safe to
@@ -160,6 +177,7 @@ impl Inner {
         self.held.lock().unwrap_or_else(|p| p.into_inner()).clear();
         *self.revoked.lock().unwrap_or_else(|p| p.into_inner()) = None;
         *self.resources.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        self.permissions.forget();
         self.misses.changed();
     }
 
@@ -417,6 +435,24 @@ impl broker::Identity for IdentityService {
         })
     }
 
+    fn permissions<'a>(
+        &'a self,
+        manifest: Option<&'a isonomic_proto::Manifest>,
+        call: isonomic_proto::Call,
+    ) -> BoxFuture<'a, Result<isonomic_proto::Reply, WireError>> {
+        let (permissions, manifest) = (self.permissions(), manifest.cloned());
+        Box::pin(async move {
+            // The key store may block on the system; keep it off the runtime.
+            let answered =
+                tokio::task::spawn_blocking(move || permissions.answer(manifest.as_ref(), call));
+            answered.await.unwrap_or_else(|e| {
+                Err(unavailable(format!(
+                    "Isonomic couldn't answer the call ({e})."
+                )))
+            })
+        })
+    }
+
     fn granted<'a>(
         &'a self,
         manifest: &'a isonomic_proto::Manifest,
@@ -424,15 +460,18 @@ impl broker::Identity for IdentityService {
         let inner = Arc::clone(&self.0);
         let manifest = manifest.clone();
         Box::pin(async move {
+            let permissions = self.permissions();
             // An approval: what any app was missing may be there now.
             let done = tokio::task::spawn_blocking(move || {
-                let done = inner.granted(&manifest);
+                // A manifest that names fewer kits ends what it dropped.
+                let narrowed = permissions.approved(&manifest);
+                let done = inner.granted(&manifest).map(|()| narrowed);
                 inner.misses.changed();
                 done
             })
             .await;
             match done {
-                Ok(Ok(())) => Ok(()),
+                Ok(Ok(narrowed)) => narrowed,
                 // No key store on this computer: no IDs, so no grants; the
                 // manifest's own checks still hold.
                 Ok(Err(IdentityError::Unavailable(_))) => Ok(()),

@@ -207,6 +207,15 @@ async fn run() -> Result<(), AnyError> {
     let server = (llama_status == packaging::BinaryStatus::Executable).then_some(llama);
     // Intel Macs run models on the CPU: talk to the smallest by default.
     let slow = cfg!(all(target_os = "macos", target_arch = "x86_64")) || profile == Profile::Low;
+    // The person's remote model providers, their keys beside the
+    // connections' secrets. An unreadable list serves none and is left as
+    // it is.
+    let providers = gateway::providers::Providers::open(
+        paths.root(),
+        Arc::new(ProviderKeys(connections::wire::engine_vault(
+            marker.scratch,
+        ))),
+    );
     let gateway = Arc::new(
         memory
             .gateway(
@@ -224,6 +233,23 @@ async fn run() -> Result<(), AnyError> {
             .with_idle_unload(profile.model_idle_unload())
             .with_on_worker(problems::on_worker(&reporter)),
     );
+    let gateway = match providers {
+        Ok(providers) => {
+            let gateway = Arc::new(
+                Arc::try_unwrap(gateway)
+                    .unwrap_or_else(|_| unreachable!("the gateway is not shared yet"))
+                    .with_providers(Arc::new(providers)),
+            );
+            // List each provider's models again, off the start path.
+            let listing = Arc::clone(&gateway);
+            tokio::spawn(async move { listing.refresh_providers().await });
+            gateway
+        }
+        Err(e) => {
+            log(format!("providers unavailable: {e}"));
+            gateway
+        }
+    };
     // The agents host, on the gateway's models.
     let locale = agents::deps::EngineLocale::from_system();
     log(format!(
@@ -249,48 +275,29 @@ async fn run() -> Result<(), AnyError> {
                 None
             }
         };
-    let host = agents::start(agents::Parts {
-        store: Arc::new(agents::SqliteSessionStore::on(store.clone())),
-        scopes: Arc::new(agents::EngineScopes::new(
-            Arc::clone(&apps),
-            Arc::new(capsule_core::SystemClock),
-        )),
-        // A title waits for quiet after its turn and yields to the person's
-        // next prompt, so a quick follow-up never waits behind one.
-        model: Arc::new(
-            agents::GatewayModel::new(Arc::clone(&gateway)).with_title_quiet(agents::TITLE_QUIET),
-        ),
-        locale,
-        profile,
-        engine_tools: false,
-        gateway: Some(Arc::clone(&gateway)),
-        // The connected apps' tools, over the person's connections.
-        connections: connections
-            .as_ref()
-            .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
-    })
-    .await
-    .map_err(|e| format!("the agents host did not start: {e:?}"))?;
-    let host = Arc::new(host);
     // The person's Isonomic ID, made from the computer's key store the first
     // time the window asks for it, and the directory of accepted logs.
     // A scratch Capsule (the window's self-check) may keep its keys in
     // memory, so it writes nothing to the person's keychain.
     let asked = std::env::var(identity::store_choice::ENV_KEY_STORE).ok();
-    let (store, note) = identity::store_choice::choose(asked.as_deref(), marker.scratch);
+    let (key_store, note) = identity::store_choice::choose(asked.as_deref(), marker.scratch);
     if let Some(note) = note {
         log(note);
     }
     let person = identity::Person::new(
         paths.root(),
         &marker.capsule_id,
-        identity::store_choice::backend(store),
+        identity::store_choice::backend(key_store),
         Arc::new(capsule_core::SystemClock),
     );
     for note in person.logs().notes() {
         log(note);
     }
-    let identity = identity::IdentityService::new(person).with_apps(Arc::clone(&apps));
+    let mut identity = identity::IdentityService::new(person).with_apps(Arc::clone(&apps));
+    // The home folder and the private places in it can never be linked.
+    if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
+        identity = identity.with_home(&home);
+    }
     // Apps approved before they got grants (a Capsule from an earlier
     // build) get them now, in the background, once the person has an ID.
     {
@@ -303,6 +310,35 @@ async fn run() -> Result<(), AnyError> {
             Err(e) => log(format!("could not issue grants yet: {e}")),
         });
     }
+    // What the person lets each app's sessions reach: the host asks these.
+    let grants = Arc::new(agents::EngineGrants(identity.permissions()));
+    let host = agents::start_with_grants(
+        agents::Parts {
+            store: Arc::new(agents::SqliteSessionStore::on(store.clone())),
+            scopes: Arc::new(agents::EngineScopes::new(
+                Arc::clone(&apps),
+                Arc::new(capsule_core::SystemClock),
+            )),
+            // A title waits for quiet after its turn and yields to the person's
+            // next prompt, so a quick follow-up never waits behind one.
+            model: Arc::new(
+                agents::GatewayModel::new(Arc::clone(&gateway))
+                    .with_title_quiet(agents::TITLE_QUIET),
+            ),
+            locale,
+            profile,
+            engine_tools: false,
+            gateway: Some(Arc::clone(&gateway)),
+            // The connected apps' tools, over the person's connections.
+            connections: connections
+                .as_ref()
+                .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
+        },
+        Some(grants),
+    )
+    .await
+    .map_err(|e| format!("the agents host did not start: {e:?}"))?;
+    let host = Arc::new(host);
     let services = broker::Services {
         apps,
         blobs: broker::Blobs::open(&paths.blobs_dir(), &paths.registry_db())
@@ -388,4 +424,21 @@ fn main() -> ExitCode {
     };
     lifecycle::leave(runtime, lifecycle::LEFTOVER_WORK);
     code
+}
+
+/// The gateway's provider keys, kept where the connections' secrets are.
+struct ProviderKeys(Arc<dyn connections::Vault>);
+
+impl gateway::providers::Keys for ProviderKeys {
+    fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        self.0.get(name)
+    }
+
+    fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
+        self.0.set(name, value)
+    }
+
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.0.delete(name)
+    }
 }
