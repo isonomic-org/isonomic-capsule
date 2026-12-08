@@ -414,25 +414,20 @@ impl broker::Agents for EngineAgents {
     }
 
     fn connected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
+        let app = AppId::from(app);
         Box::pin(async move {
-            let app = AppId::from(app);
-            // Counted even while stopping, so the counts stay balanced.
-            if self.clients.connect(&app) {
-                if let Some(_passage) = self.gate.enter().await {
-                    self.host.client_connected(&app).await;
-                }
-            }
+            self.clients
+                .change(&app, true, &self.host, &self.gate)
+                .await
         })
     }
 
     fn disconnected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
+        let app = AppId::from(app);
         Box::pin(async move {
-            let app = AppId::from(app);
-            if self.clients.disconnect(&app) {
-                if let Some(_passage) = self.gate.enter().await {
-                    self.host.client_disconnected(&app).await;
-                }
-            }
+            self.clients
+                .change(&app, false, &self.host, &self.gate)
+                .await
         })
     }
 }

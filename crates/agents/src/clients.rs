@@ -12,15 +12,40 @@ use std::sync::Mutex;
 
 use harness_core::future::{ready, BoxFuture};
 use harness_core::{AppId, SessionId, ToolCall};
-use harness_host::{ChannelError, ClientToolChannel};
+use harness_host::{ChannelError, ClientToolChannel, Host};
+
+use crate::stop_gate::StopGate;
 
 /// The apps with a live broker connection, and how many each has.
 #[derive(Debug, Default)]
 pub struct ConnectedApps {
     open: Mutex<HashMap<AppId, usize>>,
+    /// Held from a count's change until the host has been told, so the
+    /// host hears an app go and come back in the order it happened.
+    order: tokio::sync::Mutex<()>,
 }
 
 impl ConnectedApps {
+    /// A connection of `app` opened (`coming`) or closed; tell `host` when
+    /// that brings the app back or leaves it gone. Counted even while the
+    /// engine stops, so the counts stay balanced; only the host is spared.
+    pub(crate) async fn change(&self, app: &AppId, coming: bool, host: &Host, gate: &StopGate) {
+        let _order = self.order.lock().await;
+        let news = match coming {
+            true => self.connect(app),
+            false => self.disconnect(app),
+        };
+        if !news {
+            return;
+        }
+        if let Some(_passage) = gate.enter().await {
+            match coming {
+                true => host.client_connected(app).await,
+                false => host.client_disconnected(app).await,
+            }
+        }
+    }
+
     /// One more connection of `app`. True when it is the first, so the
     /// app has just come back.
     pub fn connect(&self, app: &AppId) -> bool {
