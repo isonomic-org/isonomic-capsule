@@ -186,6 +186,47 @@ async fn each_apps_role_is_the_real_guard() {
         "belongs to another app",
     );
 
+    // Only an app's schema can be listed for reading: the database's own
+    // are refused, and so is claiming one as the app's own.
+    for system in ["pg_catalog", "information_schema", "public"] {
+        let prying = app("prying", &["prying"], &[system]);
+        refused(
+            db.query(Runner::App(&prying), "prying", "select 1", &[])
+                .await,
+            "cannot be listed for reading",
+        );
+        let claiming = app("claiming", &[system], &[]);
+        refused(
+            db.query(Runner::App(&claiming), system, "select 1", &[])
+                .await,
+            "the database's own",
+        );
+    }
+    // A manifest that lists one no more reads only what everyone may.
+    let prying = app("prying", &["prying"], &[]);
+    db.forget(&prying.id);
+    let p = Runner::App(&prying);
+    refused(
+        db.query(
+            p,
+            "prying",
+            "select count(*) from pg_catalog.pg_statistic",
+            &[],
+        )
+        .await,
+        "permission denied",
+    );
+    refused(
+        db.query(
+            p,
+            "prying",
+            "select count(*) from pg_catalog.pg_authid",
+            &[],
+        )
+        .await,
+        "permission denied",
+    );
+
     // A re-granted manifest that no longer lists `notes` loses the read.
     let narrowed = app("reader", &["reader"], &[]);
     db.forget(&narrowed.id);
