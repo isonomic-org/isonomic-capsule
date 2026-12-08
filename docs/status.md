@@ -15,6 +15,14 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 
+## 2026-12-08 · Review and QA: stress and integration tests, findings listed
+
+- **Findings** of a review of every crate are in [qa/2026-12-08-review.md](qa/2026-12-08-review.md), each with where, how to reproduce and a suggested fix. Nothing is fixed in this change.
+- **New stress tests** (hermetic, the heavy ones ignored): a flood of connections and hostile frames on the broker's socket, many apps' blobs at once, the engine killed with SIGKILL in the middle of blob writes, app SQL under contention and cancellation, many agent sessions with streams stopped and started again, the RAM ledger under concurrent reservations, the registry killed mid-write, a full disk, and restart storms in the supervisor.
+- **New opt-in integration tests** against the real bundled programs: many apps' SQL, blobs, events and a live query at once over the socket on a real database server (`broker --test real_database`), and the vector database written to, killed and started again with its data (`supervisor --test vector_real`).
+- **The SDK conformance suite** passes in full, on the stand-in and on a real database server.
+- **Moved out of this file:** the tests on the new chat preset (4 Dec) to [Agents](status/agents.md).
+
 ## 2026-12-07 · Remote model providers: the rule at every turn, and what the wire tests hold
 
 - **A session's remote model is checked at every turn** (`agents::turn_model`). `sessions.send` and `sessions.continue` look at the manifest of the app that owns the session as it stands then, so an app whose manifest loses `remote` gets no further turn on a remote model on the sessions it already has, from the app or from the window (`unknown_model`). Its sessions on local models go on, and so do the person's own.
@@ -94,10 +102,6 @@ Ranks 1 and 2 of the [ranked changes](architecture-changes.md) to the [architect
 - **Flaky tests:** stand-in programs are written by a child process, so a fork elsewhere cannot make them "text file busy". The connected-apps test waits for the first turn's title before scripting the next turn.
 - **Review fixes:** the sign-in page reads each connection on its own, at most 16 at once, so silent clients hold neither the page nor the engine's descriptors; its tests run on the real clock with no wait to pass. A sign-in's credential is written on a blocking thread with no lock held, then deleted again if the connection was removed meanwhile. `Connections::sign_ins_done` waits for background sign-ins, and the connection tests wait on change events, not sleeps. `write_executable` lives in the new `test-support` crate.
 - **Open, ported supervisor (needs approval):** a failed spawn leaves a service at Starting; the log pump stops at the first line that is not UTF-8.
-
-## 2026-12-04 · Tests on the new chat preset
-
-- **The chat preset at the harness pin (version 8) offers display widgets** whenever the model calls tools, so a local chat session's request now carries tools even with `engine_tools` off. The inference testkit's fake model server answers any request with tools by calling tools, so the plain-reply tests (`gateway_turn`, `session_model`, `crash_recovery`, `older_capsule`, `title_yields`) ran each turn to its steps budget. Their model is now wrapped as one that calls no tools (`PlainReplies` in the agents test support); the engine itself is unchanged.
 
 ## 2026-11-27 · The model setup, and tools on local models
 
