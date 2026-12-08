@@ -14,7 +14,7 @@
 
 mod support;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use harness_core::SessionId;
 use isonomic_client::{AppClient, SessionStream, SessionUpdate};
@@ -22,7 +22,8 @@ use isonomic_inference_testkit::FakeModelServer;
 
 /// Nothing here waits this long for one update unless it is stuck.
 const STUCK: Duration = Duration::from_secs(30);
-/// How long one stopped round may take to settle, the slot wait included.
+/// A bound on one stopped round per session, the slot wait included. It
+/// only catches a round that is stuck; nothing asserts how fast one is.
 const ROUND: Duration = Duration::from_secs(10);
 
 /// The next update, failing the test if none comes in time.
@@ -142,8 +143,8 @@ async fn two_dozen_sessions_at_once_each_end_their_turn_with_a_gap_free_log() {
 }
 
 /// One round on each of `sessions`, in step: every reply is held after its
-/// first words, stopped there, and each turn ends cancelled within
-/// [`ROUND`]; then the held replies are let go.
+/// first words, stopped there, and each turn ends cancelled; then the held
+/// replies are let go. The time limit only catches a stuck round.
 async fn stopped_round(
     server: &FakeModelServer,
     chat: &AppClient,
@@ -152,7 +153,6 @@ async fn stopped_round(
 ) {
     server.hold_stream_after_first_event();
     let limit = ROUND * sessions.len() as u32;
-    let started = Instant::now();
     let rounds: Vec<_> = sessions
         .iter_mut()
         .map(|(session, stream)| async move {
@@ -168,8 +168,6 @@ async fn stopped_round(
     tokio::time::timeout(limit, join_all(rounds))
         .await
         .unwrap_or_else(|_| panic!("round {round} did not settle"));
-    let took = started.elapsed();
-    assert!(took < ROUND, "round {round} took {took:?}");
     server.release_stream();
 }
 

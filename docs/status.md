@@ -21,7 +21,8 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **New stress tests** (hermetic, the heavy ones ignored): a flood of connections and hostile frames on the broker's socket, many apps' blobs at once, the engine killed with SIGKILL in the middle of blob writes, app SQL under contention and cancellation, many agent sessions with streams stopped and started again, the RAM ledger under concurrent reservations, the registry killed mid-write, a full disk, and restart storms in the supervisor.
 - **New opt-in integration tests** against the real bundled programs: many apps' SQL, blobs, events and a live query at once over the socket on a real database server (`broker --test real_database`), and the vector database written to, killed and started again with its data (`supervisor --test vector_real`).
 - **The SDK conformance suite** passes in full, on the stand-in and on a real database server.
-- **Moved out of this file:** the tests on the new chat preset (4 Dec) to [Agents](status/agents.md).
+- **Moved out of this file:** the tests on the new chat preset (4 Dec) to [Agents](status/agents.md); the vector database (6 Dec) to [Services](status/engine-services.md), the registry's storage layer (6 Dec) to [Registry](status/engine-registry.md), and the broker, model stream and lifecycle fixes (6 Dec) to [Broker](status/engine-broker.md). The Agents entries of 15 Nov are in [their own file](status/agents-2026-11-15.md).
+- **Tests that run by default no longer hang on timing:** the stopped-rounds test bounds a round only to catch one that is stuck, the registry kill test kills after a set number of acknowledged writes per round, and the restart storm's zombie check runs on Linux only (it reads `/proc`).
 
 ## 2026-12-07 · Remote model providers: the rule at every turn, and what the wire tests hold
 
@@ -61,38 +62,6 @@ A change to ported code (rule 10). Omar approved it, and explicitly the behaviou
 - **A start that is given up cuts nothing off half way.** Quit gives up a core start that has not settled in 30 s: the launches under way stay whole and are stopped in order, and tier 1 is not started after it.
 - This closes the two supervisor items left open on 2026-12-04.
 - Older identity entries (17 and 16 Nov) moved to [Identity](status/identity.md).
-
-## 2026-12-06 · The vector database ships
-
-Omar's decision of 6 Dec. It replaces the deferral of 15 Nov, which held the vector database back until its first user in wave 3.
-
-- **Registered on the lazy tier.** The engine registers `vector` beside the database and the cache, as a tier-2 service (`supervisor::vector::register`): nothing runs until `Stack::ensure_started("vector")`, and until then it is left out of `system.status`. Its directory and key are made at engine start; its log is `logs/vector.log` and its pid file `vector.pid`. See [Services](status/engine-services.md).
-- **One left running is stopped at engine start,** not at its first use, which on this tier may never come. The engine does it once it holds its socket.
-- **A fault is not fatal.** If its directory or key cannot be made, the engine logs it and starts without the vector database; every use is refused until the next start.
-- **Bundled.** Its entry in `sidecars.json` (1.20.1, both Macs and Linux) is no longer deferred, so `fetch-sidecars` installs it and the app's bundle step ships it. Its release archive holds the program alone, so its licence text is a pinned download of its own (`licenseUrl`, `licenseSha256`); a changed licence pin installs it again. See [Packaging](status/packaging.md).
-- **Tested** hermetically. The service (`crates/supervisor/tests/vector_service.rs`, through the engine's own registration call): first use, readiness, a wrong key refused, back after a crash, started again after a stop and under the next engine, a clean stop. The engine binary (`bin/isonomic-capsule/tests/vector_engine.rs`): one left running is stopped at start, and a directory that cannot be made does not stop the engine.
-- **Not yet:** nothing in the engine calls it. No interface reaches it, and no part starts it, until its first user (Chat projects or the memory index) lands.
-- **For the orchestrator:**
-  - The spec and status in isonomic-desktop still say deferred, and the app grows by the program's size (75 MB arm64, 84 MB x86_64 unpacked).
-  - A run of the real program under the engine on the Intel Mac is still owed; see Services.
-  - **A ruling on rule 7 is needed.** The program's own name is in `sidecars.json` (the entry's name and its download addresses, now the licence's address too) and in two constants in `supervisor::vector` that locate it in the bundle. Both were on main before this work. The other bundled programs are named in the same places. This work names it nowhere else: tests and docs go through the constants. Either these places are allowed to name a bundled program, or the entry and its folder are renamed, which the window's bundle step must follow.
-
-## 2026-12-06 · One storage layer for the registry; SQLite off the runtime
-
-Ranks 1 and 2 of the [ranked changes](architecture-changes.md) to the [architecture](architecture.md). Detail in [Registry](status/engine-registry.md).
-
-- **`registry::Store` is the one way into `registry.db`.** It owns every table's definition, the schema version (`PRAGMA user_version`) and the settings: write-ahead logging, `synchronous=FULL`, foreign keys on, a five second busy timeout on every connection. The service table had no busy timeout before.
-- **SQLite runs on the store's own threads:** one writer, two readers. Sessions, approvals, service state, stored files' rows and the ID's resources all go through it. Session calls await the answer; calls that cannot await hand their worker's other tasks on before they wait.
-- **The start-up check finishes what a crash interrupted** before it judges the file: a commit cut short is rolled back, and commits in the write-ahead log are read. It used to read the main file alone, which could set a recoverable registry aside.
-- **`connections.json` survives a power cut:** part file, sync, rename, folder sync (`capsule_core::durable`). It was renamed without a sync and could come back empty.
-- **Not a format change.** A Capsule from 0.9.0 is adopted as it is, and still opens in 0.9.0 afterwards.
-
-## 2026-12-06 · Broker, model stream and lifecycle fixes
-
-- **Broker.** A reply too large to frame is answered with an error for the same request (`too_large`); it used to end the writer and leave the client waiting on an open socket. An event too large to frame closes the connection, so its subscriber sees it. `system.subscribe` listens before its snapshot and forwards only after its reply is queued. Subscriptions that ended are forgotten at the next request.
-- **Model streams.** A stream that ends with no finish reason is a transient error (`model.ended`), never a complete reply, and a failure part way is transient too, so the host tries the step again. `models.stream` ends such a reply with `stop: error`. Token counts are still chunk counts: the inference provider reports no usage.
-- **Lifecycle.** SIGTERM and SIGINT are handled from the engine's first line. Shutdown order: no new connections, the agents host, the model workers, the services by tier, the socket file. Nothing starts again on a connection that is still open, and every step has a time limit, so the socket file is always removed. Detail in [Broker](status/engine-broker.md).
-- **Tests:** one regression test per fix, and a scripted model server in `test-support`.
 
 ## 2026-12-04 · Robustness pass
 

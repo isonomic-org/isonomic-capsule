@@ -7,8 +7,9 @@
 //! The engine is this test binary run again as a child: several threads
 //! record grants and restarts through the one store as fast as they can,
 //! and after each write is acknowledged note how many were, in a side file
-//! of their own (synced). The parent kills the child at a moment that
-//! moves from round to round, then opens the registry as the engine does:
+//! of their own (synced). The parent kills the child once every writer
+//! has had a set number of writes acknowledged, a number that grows from
+//! round to round, so what is covered does not hang on timing. It then opens the registry as the engine does:
 //! the check that sets a damaged file aside first, then the store. Nothing
 //! may be set aside, every acknowledged write must be there, and writes
 //! must carry on.
@@ -146,20 +147,30 @@ fn spawn_child(root: &Path, round: usize) -> std::process::Child {
         .unwrap()
 }
 
-/// Wait until every writer of `round` has had a write acknowledged.
-fn wait_for_acks(root: &Path, round: usize, child: &mut std::process::Child) {
-    let limit = Instant::now() + Duration::from_secs(30);
+/// How many acknowledged writes each writer of `round` makes before the kill.
+fn kill_after(round: usize) -> u64 {
+    8 + 5 * round as u64
+}
+
+/// Wait until every writer of `round` has had `target` writes acknowledged.
+/// The time limit only catches a child that is stuck; the poll interval
+/// does not decide when the kill comes, the acknowledged count does.
+fn wait_for_acks(root: &Path, round: usize, target: u64, child: &mut std::process::Child) {
+    let limit = Instant::now() + Duration::from_secs(120);
     let writers: Vec<String> = (0..GRANT_THREADS)
         .map(|t| format!("t{t}"))
         .chain(["restarts".to_string()])
         .collect();
-    while !writers.iter().all(|w| read_acks(&acks(root, round, w)) > 0) {
+    while !writers
+        .iter()
+        .all(|w| read_acks(&acks(root, round, w)) >= target)
+    {
         if let Some(status) = child.try_wait().unwrap() {
-            panic!("round {round}: the child exited before writing: {status}");
+            panic!("round {round}: the child exited mid-run: {status}");
         }
         assert!(
             Instant::now() < limit,
-            "round {round}: no writes acknowledged"
+            "round {round}: fewer than {target} writes acknowledged"
         );
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -179,9 +190,8 @@ fn an_engine_killed_mid_write_keeps_every_acknowledged_write() {
     let mut restarts = 0u64;
     for round in 0..rounds {
         let mut child = spawn_child(root, round);
-        wait_for_acks(root, round, &mut child);
-        // Long enough for many commits, at a moment that moves each round.
-        std::thread::sleep(Duration::from_millis(60 + 37 * round as u64));
+        let target = kill_after(round);
+        wait_for_acks(root, round, target, &mut child);
         child.kill().unwrap(); // SIGKILL
         let status = child.wait().unwrap();
         assert!(!status.success(), "round {round}: the child was not killed");
@@ -199,6 +209,10 @@ fn an_engine_killed_mid_write_keeps_every_acknowledged_write() {
         for thread in 0..GRANT_THREADS {
             let acked = read_acks(&acks(root, round, &format!("t{thread}")));
             acked_total += acked;
+            assert!(
+                acked >= target,
+                "round {round}: thread {thread} acked {acked}"
+            );
             for n in 0..acked {
                 let app = app(round, thread, n);
                 assert!(

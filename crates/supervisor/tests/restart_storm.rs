@@ -10,6 +10,11 @@
 //! Each stand-in writes its pid to a file as it starts, so the test knows
 //! every child there was. The readiness probe goes to a Unix socket in the
 //! test's own folder that nobody listens on.
+//!
+//! The zombie check reads `/proc`, so it runs on Linux only. Elsewhere the
+//! test still checks that no child it ran is left (a zombie still answers
+//! signal 0, so an unreaped child fails that check too), but it does not
+//! look for zombies among this process's other children.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -51,12 +56,11 @@ fn alive(pid: u32) -> bool {
 }
 
 /// This process's children that have exited and not been reaped.
+#[cfg(target_os = "linux")]
 fn zombies() -> Vec<u32> {
     let me = std::process::id().to_string();
-    let Ok(entries) = std::fs::read_dir("/proc") else {
-        return Vec::new();
-    };
-    entries
+    std::fs::read_dir("/proc")
+        .expect("/proc is there on Linux")
         .flatten()
         .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
         .filter(|pid| {
@@ -137,8 +141,11 @@ async fn storm(after_pid: &str, rounds: u64) {
         gone,
         "children still there (or zombies) after a stop: {left:?}"
     );
-    let reaped = within(Duration::from_secs(10), || zombies().is_empty()).await;
-    assert!(reaped, "zombies left: {:?}", zombies());
+    #[cfg(target_os = "linux")]
+    {
+        let reaped = within(Duration::from_secs(10), || zombies().is_empty()).await;
+        assert!(reaped, "zombies left: {:?}", zombies());
+    }
     drop(sup);
     println!(
         "{} children over {TASKS} x {rounds} operations in {:?}",
