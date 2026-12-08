@@ -61,7 +61,7 @@ Newest first.
 ## 2026-11-15 · Broker: app events (SDK request R4)
 
 - `events.publish`, `events.subscribe` and `events.unsubscribe`. One broadcast channel per scope (an app's id, or the shell's), shared by every connection, so an app's tabs and windows hear each other. The shell may name an app's scope; `proto::auth` keeps apps in their own.
-- Live, at most once: nothing is stored; a subscriber more than 256 events behind misses events instead of slowing the publisher. `data` is passed through untouched and never logged. Bad topics answer `bad_request`.
+- Live, at most once: nothing is stored; a subscriber more than 256 events behind misses events instead of slowing the publisher. `data` is passed through untouched and never logged. Bad topics answer `bad_request`. An event over 64 KiB as JSON (topic, data and sender) answers `too_large`; a scope keeps one copy of each event however many listen, so it holds at most 256 × 64 KiB for subscribers that fall behind.
 - The `listening` reply goes out before the first event: the subscriber listens before the reply and forwards only after it.
 - Every subscription (system ones too) remembers the token that opened it; only that caller may end it (`unknown_subscription` otherwise). A closed connection ends its subscriptions.
 - Conformance: 21 of 22. Only `sql.schemas` (R5) remains.

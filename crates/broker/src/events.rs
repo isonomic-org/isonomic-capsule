@@ -8,9 +8,13 @@
 //! every connection. Nothing is stored or replayed. A subscriber that falls
 //! behind misses events rather than slowing the publisher. `data` is the
 //! app's own JSON: it is passed through untouched and never logged.
+//!
+//! An event is at most [`MAX_EVENT_BYTES`] as JSON, and a scope keeps one
+//! copy of each, however many listen, so what a scope holds for listeners
+//! that fall behind is at most `QUEUE` times that.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use isonomic_proto::events::{matches, valid_topic};
 use isonomic_proto::{AppEvent, ErrorCode, Event, Json, ServerMessage, WireError};
@@ -20,13 +24,56 @@ use tokio::task::JoinHandle;
 /// Events a subscriber may fall behind by before it starts missing them.
 const QUEUE: usize = 256;
 
+/// The most one event may take as JSON (its topic, data and sender).
+/// Events are live notices between an app's tabs; anything larger belongs
+/// in a blob or the app's database, with the event naming it.
+pub const MAX_EVENT_BYTES: usize = 64 * 1024;
+
 /// The scope name of the shell's own events. App ids always have dots, so
 /// it cannot collide with one.
 const SHELL_SCOPE: &str = "shell";
 
 #[derive(Default)]
 pub struct Events {
-    scopes: Mutex<HashMap<String, broadcast::Sender<AppEvent>>>,
+    scopes: Mutex<HashMap<String, broadcast::Sender<Arc<AppEvent>>>>,
+}
+
+/// A writer that only counts, and gives up past `limit`.
+struct Count {
+    bytes: usize,
+    limit: usize,
+}
+
+impl std::io::Write for Count {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.bytes += buf.len();
+        if self.bytes > self.limit {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// An event over [`MAX_EVENT_BYTES`] is refused, measured as JSON without
+/// building it.
+fn within_limit(event: &AppEvent) -> Result<(), WireError> {
+    let mut count = Count {
+        bytes: 0,
+        limit: MAX_EVENT_BYTES,
+    };
+    if serde_json::to_writer(&mut count, event).is_ok() {
+        return Ok(());
+    }
+    Err(WireError::new(
+        ErrorCode::TooLarge,
+        format!(
+            "an event is at most {MAX_EVENT_BYTES} bytes as JSON; put more in a blob or the app's database and send its name"
+        ),
+    ))
 }
 
 fn bad_topic(topic: &str) -> WireError {
@@ -43,7 +90,7 @@ fn scope(caller: Option<&str>, named: Option<String>) -> String {
 }
 
 impl Events {
-    fn channel(&self, scope: &str) -> broadcast::Sender<AppEvent> {
+    fn channel(&self, scope: &str) -> broadcast::Sender<Arc<AppEvent>> {
         let mut scopes = self.scopes.lock().unwrap_or_else(|p| p.into_inner());
         // Drop channels nobody listens on, so scopes do not pile up.
         scopes.retain(|name, sender| name == scope || sender.receiver_count() > 0);
@@ -70,8 +117,9 @@ impl Events {
             data,
             sender,
         };
+        within_limit(&event)?;
         // No receivers is not an error: events are live only.
-        let _ = self.channel(&scope(caller, named)).send(event);
+        let _ = self.channel(&scope(caller, named)).send(Arc::new(event));
         Ok(())
     }
 
@@ -94,7 +142,7 @@ impl Events {
 
 /// A subscription that is listening but not yet forwarding.
 pub struct Listener {
-    receiver: broadcast::Receiver<AppEvent>,
+    receiver: broadcast::Receiver<Arc<AppEvent>>,
     topics: Vec<String>,
 }
 
@@ -116,9 +164,10 @@ impl Listener {
                 if !matches(&topics, &event.topic) {
                     continue;
                 }
+                // Copied only now, for a listener that wants it.
                 let message = ServerMessage::Event {
                     subscription,
-                    event: Event::AppEvent(event),
+                    event: Event::AppEvent(AppEvent::clone(&event)),
                 };
                 if outbox.send(message).await.is_err() {
                     return;
@@ -162,6 +211,65 @@ mod tests {
             panic!()
         };
         assert_eq!((subscription, event.data), (7, json(serde_json::json!(2))));
+    }
+
+    #[tokio::test]
+    async fn an_event_over_the_limit_is_refused_and_one_at_it_goes_out() {
+        let events = Events::default();
+        let (tx, mut rx) = mpsc::channel(8);
+        let _task = events.subscribe(None, None, vec![]).unwrap().start(1, tx);
+        // `{"topic":"t","data":"…"}`: 23 bytes around the text.
+        let at = "x".repeat(MAX_EVENT_BYTES - 23);
+        let data = json(serde_json::json!(at));
+        assert_eq!(
+            serde_json::to_vec(&AppEvent {
+                topic: "t".into(),
+                data: data.clone(),
+                sender: None
+            })
+            .unwrap()
+            .len(),
+            MAX_EVENT_BYTES
+        );
+        events.publish(None, None, "t".into(), data, None).unwrap();
+        let over = json(serde_json::json!(format!("{at}x")));
+        let refused = events.publish(None, None, "t".into(), over, None);
+        assert_eq!(refused.unwrap_err().code, ErrorCode::TooLarge);
+        // A long sender counts too.
+        let small = json(serde_json::json!(1));
+        let sender = Some("s".repeat(MAX_EVENT_BYTES));
+        let refused = events.publish(None, None, "t".into(), small, sender);
+        assert_eq!(refused.unwrap_err().code, ErrorCode::TooLarge);
+
+        let Some(ServerMessage::Event {
+            event: Event::AppEvent(got),
+            ..
+        }) = rx.recv().await
+        else {
+            panic!()
+        };
+        assert_eq!(got.data, json(serde_json::json!(at)));
+        assert!(rx.try_recv().is_err(), "a refused event went out");
+    }
+
+    #[tokio::test]
+    async fn a_scope_keeps_one_copy_of_an_event_however_many_listen() {
+        let events = Events::default();
+        let receivers: Vec<_> = (0..4).map(|_| events.channel("s").subscribe()).collect();
+        events
+            .publish(
+                None,
+                Some("s".into()),
+                "t".into(),
+                json(serde_json::json!(1)),
+                None,
+            )
+            .unwrap();
+        let mut got = Vec::new();
+        for mut receiver in receivers {
+            got.push(receiver.recv().await.unwrap());
+        }
+        assert!(got.windows(2).all(|w| Arc::ptr_eq(&w[0], &w[1])));
     }
 
     #[test]
