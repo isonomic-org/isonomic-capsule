@@ -10,6 +10,10 @@
 //!
 //! Connections are pooled by role (`pool`) and keep the statements
 //! prepared on them (`statements`).
+//!
+//! The engine's own role sets things up and runs nothing an app or the
+//! window wrote. Its connections search `pg_catalog` alone, so no object an
+//! app names can stand in for a system one there.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -33,7 +37,8 @@ pub const APPS_DATABASE: &str = "apps";
 pub struct PgDatabase {
     socket_dir: PathBuf,
     port: u16,
-    /// The engine's own role: the cluster's bootstrap superuser.
+    /// The engine's own role: the cluster's bootstrap superuser. Only for
+    /// setup; no statement from an app or the window runs as it.
     admin: String,
     /// A database that always exists, to create the apps' one from.
     bootstrap: String,
@@ -111,6 +116,9 @@ impl PgDatabase {
             .user(role)
             .dbname(database)
             .application_name("isonomic-capsule");
+        if role == self.admin {
+            config.options("-c search_path=pg_catalog");
+        }
         let (client, connection) = config.connect(NoTls).await.map_err(unavailable)?;
         tokio::spawn(async move {
             let _ = connection.await;
@@ -151,11 +159,17 @@ impl PgDatabase {
         self.pools.lease(role, open).await
     }
 
-    /// The role a runner's statements run as, set up first if need be.
-    async fn role_for(&self, runner: Runner<'_>) -> Result<String, WireError> {
+    /// The role a runner's statements in `schema` run as, set up first if
+    /// need be. The window's run as the app's role that owns `schema`, else
+    /// as the role that owns nothing (`roles::SHELL_ROLE`).
+    async fn role_for(&self, runner: Runner<'_>, schema: &str) -> Result<String, WireError> {
         self.ensure_created().await?;
         let Runner::App(manifest) = runner else {
-            return Ok(self.admin.clone());
+            let admin = self.lease(&self.admin).await?;
+            let owner = roles::app_owner(&admin.client, schema).await;
+            return Ok(owner
+                .map_err(sql_error)?
+                .unwrap_or_else(|| roles::SHELL_ROLE.to_string()));
         };
         if !self.lock_ready().contains(&manifest.id) {
             let _one = self.provisioning.lock().await;
@@ -184,7 +198,7 @@ impl PgDatabase {
         schema: &str,
         call: Call<'_>,
     ) -> Result<Answer, WireError> {
-        let role = self.role_for(runner).await?;
+        let role = self.role_for(runner, schema).await?;
         let mut conn = self.lease(&role).await?;
         let mut done = attempt(&mut conn, schema, &call).await;
         if let Err(Refused::Kept(_)) = &done {
@@ -359,6 +373,6 @@ impl Database for PgDatabase {
     }
 
     fn prepare<'a>(&'a self, manifest: &'a Manifest) -> BoxFuture<'a, Result<(), WireError>> {
-        Box::pin(async move { self.role_for(Runner::App(manifest)).await.map(|_| ()) })
+        Box::pin(async move { self.role_for(Runner::App(manifest), "").await.map(|_| ()) })
     }
 }
