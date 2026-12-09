@@ -74,6 +74,12 @@ pub trait Sandbox: Send + Sync {
     fn holds_the_group(&self) -> bool {
         false
     }
+
+    /// What this backend holds and lacks on this machine, for the engine's
+    /// log. Its name, unless the backend says more.
+    fn summary(&self) -> String {
+        self.name().to_string()
+    }
 }
 
 /// This OS's backend, or why there is none. Whether it confines signals

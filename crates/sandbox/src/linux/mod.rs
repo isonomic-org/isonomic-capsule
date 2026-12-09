@@ -37,8 +37,18 @@ pub struct LinuxSandbox {
 impl LinuxSandbox {
     /// Probe the kernel. Without Landlock there is no file policy, so there
     /// is no sandbox.
+    /// It forks a short-lived child to try the namespaces: call it on a
+    /// blocking thread.
     pub fn probe() -> Result<Self, SandboxError> {
-        let abi = landlock::abi();
+        Self::detected(landlock::abi(), namespaces::usable)
+    }
+
+    /// The backend for a kernel that speaks Landlock `abi` and, when
+    /// `namespaces` says so, gives commands their own namespaces; asked
+    /// only when there is Landlock. [`LinuxSandbox::probe`] asks this
+    /// kernel; a test names any kernel it likes, and only a spawn reaches
+    /// the real one.
+    pub fn detected(abi: u32, namespaces: impl FnOnce() -> bool) -> Result<Self, SandboxError> {
         if abi == 0 {
             return Err(SandboxError::Unavailable(
                 "Landlock is not enabled in this kernel".into(),
@@ -46,8 +56,32 @@ impl LinuxSandbox {
         }
         Ok(Self {
             abi,
-            namespaces: namespaces::usable(),
+            namespaces: namespaces(),
         })
+    }
+
+    /// What this kernel holds and what it lacks, for the engine's log: the
+    /// line says plainly when a protection is missing and what stands in.
+    pub fn summary(&self) -> String {
+        let scope = landlock::scopes_signals(self.abi);
+        let signals = match (self.namespaces, scope) {
+            (true, true) => "signals held by the PID namespace and the Landlock scope",
+            (true, false) => {
+                "signals held by the PID namespace (no Landlock signal scope below ABI 6)"
+            }
+            (false, true) => "signals held by the Landlock scope (no namespaces)",
+            (false, false) => {
+                "signals NOT held: no namespaces and no Landlock signal scope below ABI 6"
+            }
+        };
+        let sockets = match (self.namespaces, scope) {
+            (_, true) => "abstract sockets held by the Landlock scope and the socket filter",
+            (true, false) => "abstract sockets held by the network namespace and the socket filter",
+            (false, false) => {
+                "abstract sockets held only while the network is off, by the socket filter"
+            }
+        };
+        format!("Landlock ABI {}; {signals}; {sockets}", self.abi)
     }
 
     /// The Landlock ABI in use.
@@ -74,6 +108,10 @@ impl LinuxSandbox {
 impl Sandbox for LinuxSandbox {
     fn name(&self) -> &'static str {
         "linux-landlock-seccomp"
+    }
+
+    fn summary(&self) -> String {
+        LinuxSandbox::summary(self)
     }
 
     /// Yes in a PID namespace, where the command can name only what it
@@ -154,5 +192,26 @@ mod tests {
         assert!(apart.confines_signals());
         assert!(!apart.without_namespaces().confines_signals());
         assert!(bare.holds_the_group() && scoped.holds_the_group());
+    }
+
+    /// Every kernel from the first Landlock ABI to one past the newest
+    /// known, with and without namespaces, as the engine would find it:
+    /// signals are held below ABI 6 only by the namespaces, and the summary
+    /// says what holds them or that nothing does. No real kernel is asked.
+    #[test]
+    fn each_kernel_level_says_what_holds_a_command() {
+        assert!(LinuxSandbox::detected(0, || panic!("not asked")).is_err());
+        for abi in 1..=7 {
+            for namespaces in [false, true] {
+                let sandbox = LinuxSandbox::detected(abi, || namespaces).unwrap();
+                let held = sandbox.confines_signals();
+                assert_eq!(held, namespaces || abi >= 6, "abi {abi}, {namespaces}");
+                let summary = sandbox.summary();
+                assert!(summary.starts_with(&format!("Landlock ABI {abi};")));
+                assert_eq!(summary.contains("signals NOT held"), !held, "{summary}");
+                let scoped = summary.contains("Landlock scope");
+                assert_eq!(scoped, abi >= 6, "{summary}");
+            }
+        }
     }
 }

@@ -7,9 +7,12 @@
 //! Handled: every file right the kernel knows (up to ABI 5), TCP bind and
 //! connect when the network is off (ABI 4), and the abstract Unix socket
 //! and signal scopes (ABI 6), so the command cannot reach the engine's
-//! processes by either. Below ABI 6 there are no scopes, and
-//! [`scopes_signals`] says so: only a PID namespace then keeps the command
-//! from signalling any process of the same user.
+//! processes by either. Below ABI 6 (kernels before 6.12) there are no
+//! scopes, none are asked for, and [`scopes_signals`] says so: only a PID
+//! namespace then keeps the command from signalling any process of the
+//! same user, and abstract sockets are out of reach only because the
+//! command may open no socket and, in its own network namespace, sees
+//! none of the engine's.
 //!
 //! `/proc` is not a read path; the child adds a rule for its own
 //! `/proc/<pid>` ([`allow_own_proc`]) before it enforces the ruleset.
@@ -68,10 +71,43 @@ pub fn abi() -> u32 {
     u32::try_from(rc).unwrap_or(0)
 }
 
+/// The first ABI with the signal and abstract Unix socket scopes (Linux
+/// 6.12).
+pub const SCOPES_ABI: u32 = 6;
+
 /// Whether the ruleset at `abi` keeps the command from signalling
 /// processes outside its sandbox.
 pub fn scopes_signals(abi: u32) -> bool {
-    abi >= 6
+    abi >= SCOPES_ABI
+}
+
+/// The scopes the ruleset asks for at `abi`: none below
+/// [`SCOPES_ABI`], where the kernel would refuse the field.
+pub fn scoped(abi: u32) -> u64 {
+    match scopes_signals(abi) {
+        true => SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL,
+        false => 0,
+    }
+}
+
+/// The network rights handled at `abi`: TCP bind and connect from ABI 4,
+/// when the network is off.
+pub fn handled_net(abi: u32, network: Network) -> u64 {
+    match (abi >= 4, network) {
+        (true, Network::Off) => NET_BIND_TCP | NET_CONNECT_TCP,
+        _ => 0,
+    }
+}
+
+/// How much of the ruleset's attributes the kernel at `abi` reads: each
+/// ABI that added a field reads up to it, and no older kernel is handed a
+/// field it does not know.
+pub fn attr_size(abi: u32) -> usize {
+    match abi {
+        0..=3 => 8,
+        4 | 5 => 16,
+        _ => std::mem::size_of::<RulesetAttr>(),
+    }
 }
 
 /// The file rights handled at `abi`.
@@ -123,20 +159,10 @@ impl Ruleset {
         let fs = handled_fs(abi);
         let attr = RulesetAttr {
             handled_access_fs: fs,
-            handled_access_net: match (abi >= 4, network) {
-                (true, Network::Off) => NET_BIND_TCP | NET_CONNECT_TCP,
-                _ => 0,
-            },
-            scoped: match scopes_signals(abi) {
-                true => SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL,
-                false => 0,
-            },
+            handled_access_net: handled_net(abi, network),
+            scoped: scoped(abi),
         };
-        let size = match abi {
-            1..=3 => 8usize,
-            4 | 5 => 16,
-            _ => std::mem::size_of::<RulesetAttr>(),
-        };
+        let size = attr_size(abi);
         let rc = unsafe {
             libc::syscall(
                 libc::SYS_landlock_create_ruleset,
@@ -266,5 +292,26 @@ mod tests {
         assert_eq!(std::mem::size_of::<PathBeneath>(), 12);
         assert!(!scopes_signals(5));
         assert!(scopes_signals(6));
+    }
+
+    /// What the ruleset asks of the kernel at each ABI, from the first to
+    /// one past the newest known: a field is set only where the size
+    /// handed over reaches it, so an older kernel is never asked for a
+    /// right or scope it lacks, and is not handed a field it would refuse.
+    #[test]
+    fn each_abi_is_asked_only_for_what_it_has() {
+        for abi in 1..=7 {
+            let size = attr_size(abi);
+            let net = handled_net(abi, Network::Off);
+            let scopes = scoped(abi);
+            assert_eq!(net != 0, abi >= 4, "abi {abi}");
+            assert_eq!(scopes != 0, abi >= SCOPES_ABI, "abi {abi}");
+            assert!(net == 0 || size >= 16, "abi {abi}: net past the size");
+            assert!(scopes == 0 || size >= 24, "abi {abi}: scopes past the size");
+            assert_eq!(handled_net(abi, Network::On), 0);
+        }
+        assert_eq!(scoped(6), SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL);
+        assert_eq!(attr_size(5), 16);
+        assert_eq!(attr_size(6), 24);
     }
 }
