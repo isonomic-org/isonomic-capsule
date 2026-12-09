@@ -19,7 +19,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 ## 2026-12-09 · Live queries run again only for the writes they may see
 
-- **Broker / app databases:** scoped live-query reruns are on: an app's live query runs again only after a write by its own app or in a schema it owns or reads, where reading follows each app's manifest read list and also `USAGE` on a schema granted at run time, transitively, asked in the write's own transaction; `USAGE` granted to everyone, or held by a role no placed app has, makes the write concern every live query. The window's live queries still run after every write. A behaviour change of `broker::sql` (before, every write ran every live query) (closes #215; [Broker](status/engine-broker.md)). **Supervisor:** two doc comments fixed. No wire change.
+- **Broker / app databases:** scoped live-query reruns are on: an app's live query runs again only after a write by its own app, in a schema it owns or reads, or one that reached its app as a reader: reading follows each app's manifest read list and also any right granted at run time on a schema or on anything in it, transitively, asked in the write's own transaction. A right everyone holds or a role no placed app has, a large object written, or a change to the catalogue's schemas, tables, columns, functions or default rights (a revoke, a drop) makes the write concern every live query. The window's live queries still run after every write. A behaviour change of `broker::sql` (before, every write ran every live query) (closes #215; [Broker](status/engine-broker.md)). **Supervisor:** two doc comments fixed. No wire change.
 
 ## 2026-12-09 · Supervisor: a lazy start given up before it launches frees its memory at once
 

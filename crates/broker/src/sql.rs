@@ -9,10 +9,10 @@
 //! query is run again after each committed transaction that wrote, through
 //! any method or engine path that shares the database, when that write may
 //! change what it sees (`appdb::Written::concerns`): a write by its own app,
-//! or one in a schema its app owns or lists for reading. A write's schemas
-//! count every app that reads them, through its manifest or through `USAGE`
-//! granted at run time, and so on; the window's live queries run again
-//! after every write. Its subscriber is sent the whole new result only when
+//! one in a schema its app owns or lists for reading, or one that reached
+//! its app as a reader, through its manifest or through a right granted at
+//! run time, and so on; the window's live queries run again after every
+//! write. Its subscriber is sent the whole new result only when
 //! it changed.
 //!
 //! Every run of a live query uses its app's approval as it stands then,

@@ -189,3 +189,39 @@ async fn a_write_reruns_a_live_query_over_a_view_made_through_a_run_time_grant()
 
     stack.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
+async fn taking_a_right_back_reruns_the_live_query_of_the_app_that_held_it() {
+    let (_dir, stack, sql) = start().await;
+    let source = manifest("source", &[]);
+    let reader = manifest("reader", &[]);
+    execute(&sql, &source, "create table items (id int8 primary key)").await;
+    execute(&sql, &reader, "create table own (id int8)").await;
+    let grantee = format!("\"{}\"", role_name(&reader.id));
+    execute(
+        &sql,
+        &source,
+        &format!("grant select on items to {grantee}"),
+    )
+    .await;
+    // The reader's live count of the rights it holds on the source's table,
+    // read from the system catalogue.
+    let held = "select count(*) from pg_catalog.pg_class c, pg_catalog.aclexplode(c.relacl) a \
+                where c.relname = 'items' and a.grantee = \
+                (select oid from pg_catalog.pg_roles where rolname = current_user)";
+    let (rows, mut rx) = live(&sql, &reader, held).await;
+    assert_eq!(rows, [[SqlValue::Int(1)]]);
+
+    // The source takes it back: that changes no row of an app's table, yet
+    // the reader's query runs again and sees the right gone.
+    execute(
+        &sql,
+        &source,
+        &format!("revoke select on items from {grantee}"),
+    )
+    .await;
+    assert_eq!(next(&mut rx).await, [[SqlValue::Int(0)]]);
+
+    stack.shutdown().await;
+}
