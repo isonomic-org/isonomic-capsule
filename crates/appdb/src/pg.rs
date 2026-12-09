@@ -74,9 +74,13 @@ pub(crate) fn message(error: &tokio_postgres::Error) -> String {
 }
 
 /// What an app is told when one of its limits (`APP_LIMITS`) stopped it.
-pub const STATEMENT_STOPPED: &str = "The statement ran longer than 60 s and was stopped.";
-pub const IDLE_ENDED: &str =
-    "The transaction was left idle for longer than 60 s and was ended; run the call again.";
+/// The limits are 60 s unless the call set its own: an app may lower (or
+/// raise) `statement_timeout` within a call, so the words name the default
+/// and still say plainly that the time ran out.
+pub const STATEMENT_STOPPED: &str =
+    "The statement ran past its time limit (60 s unless the call set its own) and was stopped.";
+pub const IDLE_ENDED: &str = "The transaction was left idle past its time limit (60 s unless the \
+     call set its own) and was ended; run the call again.";
 
 fn failure(error: tokio_postgres::Error) -> WireError {
     // A limit that stopped the call says so plainly. A statement the
@@ -87,6 +91,9 @@ fn failure(error: tokio_postgres::Error) -> WireError {
         if *code == SqlState::QUERY_CANCELED && db.message().contains("statement timeout") {
             return sql_error(STATEMENT_STOPPED);
         }
+        // On a real server the session ended by this limit is closed as
+        // the error is sent, so the app may instead see a closed
+        // connection ("the database is not available") below.
         if *code == SqlState::IDLE_IN_TRANSACTION_SESSION_TIMEOUT {
             return sql_error(IDLE_ENDED);
         }
