@@ -262,13 +262,8 @@ impl EngineAgents {
                 done(host.continue_reply(who, &r.session).await)?
             }
             Call::SessionsCancel(r) => {
-                let stopped = host.cancel(who, &r.session).await;
-                // The reply's own stop flag is set: wake it, so it drops
-                // its request now and frees the model server's slot.
-                if let Some(gateway) = &self.gateway {
-                    gateway.reply_stopped();
-                }
-                done(stopped)?
+                let gateway = self.gateway.as_deref();
+                done(crate::cancel::cancel(host, gateway, who, &r.session).await)?
             }
             Call::SessionsPurge(p) => {
                 // `proto::auth` refuses every app's purge; the shell must
