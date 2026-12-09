@@ -8,6 +8,7 @@
 //! Built so far: the session log and registry on SQLite, and the token
 //! resolver with user-action tokens.
 
+mod blobs;
 mod cancel;
 mod clients;
 mod convert;
@@ -27,11 +28,12 @@ mod title_text;
 mod tool_calls;
 mod turn_model;
 
+pub use blobs::EngineBlobs;
 pub use clients::ConnectedApps;
 pub use grants::EngineGrants;
 pub use model::{is_title, GatewayModel, TITLE_QUIET, YIELDED};
 pub use privacy::{MEMORY_REFUSAL, MEMORY_STAYS_LOCAL};
 pub use scopes::{EngineScopes, USER_ACTION_TTL_SECS};
 pub use service::{EngineAgents, MAX_MODEL_NAME};
-pub use start::{start, start_with_grants, Parts};
+pub use start::{start, start_with_blobs, start_with_grants, Parts};
 pub use store::SqliteSessionStore;

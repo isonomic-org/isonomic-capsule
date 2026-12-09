@@ -115,7 +115,6 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - **Same-user trust on the engine's socket.** The socket is user-only (0600, in a user-only folder), and a caller with no token is the shell. So any program running as the same user can do what the window can: read every app's data and sessions, grant apps, stop the engine. Other users on the Mac cannot. Most desktop apps share this limit. Tokens for the shell itself are planned for Milestone 4.
 - **A full disk is refused as `too_large`**, with a plain message giving the space needed and free. A code of its own waits until after version 1.
-- **Attachments are kept in memory** by the agents host and would not survive a restart. Chat's attach button is off in version 1.
 - **Until the person has an Isonomic ID, apps are held by their manifests alone.** The person's grants are checked on every data call once the ID exists (first run makes it before any app opens). Off the Mac, where no ID can be made, the manifests are all there is.
 - **The Isonomic ID's recovery key is on the same Mac** until the recovery kit exists (isonomic-id issue 14). Its seed waits in the login keychain for the kit to show it to the person, so for now it does not help if the Mac is lost. The ID never has to be made again for it.
 

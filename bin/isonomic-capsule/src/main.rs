@@ -326,7 +326,11 @@ async fn run() -> Result<(), AnyError> {
     }
     // What the person lets each app's sessions reach: the host asks these.
     let grants = Arc::new(agents::EngineGrants(identity.permissions()));
-    let host = agents::start_with_grants(
+    // One blob store for `blobs.*` and the agents host's attachments.
+    let blobs =
+        broker::Blobs::open(&paths.blobs_dir(), &paths.registry_db()).map_err(|e| e.message)?;
+    let attachments = Arc::new(agents::EngineBlobs::new(blobs.clone(), store.clone()));
+    let host = agents::start_with_blobs(
         agents::Parts {
             store: Arc::new(agents::SqliteSessionStore::on(store.clone())),
             scopes: Arc::new(agents::EngineScopes::new(
@@ -351,14 +355,14 @@ async fn run() -> Result<(), AnyError> {
                 .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
         },
         Some(grants),
+        Some(attachments),
     )
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;
     let host = Arc::new(host);
     let services = broker::Services {
         apps,
-        blobs: broker::Blobs::open(&paths.blobs_dir(), &paths.registry_db())
-            .map_err(|e| e.message)?,
+        blobs,
         events: broker::Events::default(),
         sql: broker::Sql::new(Arc::new(appdb::PgDatabase::new(
             layout.socket_dir.clone(),
