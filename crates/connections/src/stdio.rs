@@ -271,11 +271,12 @@ impl Transport for StdioServer {
 
     fn close(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            // Its output no longer read, every waiting request failed and
-            // every write told to give up, before anything else.
+            // Every write told to give up, the reader's own answer to the
+            // server included, then its output no longer read and every
+            // waiting request failed, before anything else.
+            self.stdin.closed.send_replace(true);
             self.reader.abort();
             lock(&self.pending).take();
-            self.stdin.closed.send_replace(true);
             if let Some(mut child) = self.child.lock().await.take() {
                 // The whole group, then the leader reaped.
                 self.group.kill();
