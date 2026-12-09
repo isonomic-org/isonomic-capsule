@@ -16,6 +16,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 4 Dec and before, moved out of this file.
 
+## 2026-12-09 · An app's quick answer to a client tool call is kept
+
+- **A `tools.result` that arrives before the host starts waiting for it is held, not dropped** (`agents::ConnectedApps::handed`). The host writes a client tool call to the session's log a moment before it hands the call over; an app that read the call and answered at once could land in between, and the host dropped the answer as late, so the turn never ended. The answer now waits for the handover (or goes straight on when the host already holds the call for an absent app), at most 5 s.
+
 ## 2026-12-08 · The window's SQL runs with an app's rights at most
 
 - **The window's statements no longer run as the database's superuser** (`appdb`). In a schema an app owns they run as that app's role, so a view, function or trigger the app left there runs with no more than the app's own rights; anywhere else they run as `shell`, a role that owns nothing and is granted nothing. The engine's own role only sets roles and schemas up, on connections that search `pg_catalog` alone.

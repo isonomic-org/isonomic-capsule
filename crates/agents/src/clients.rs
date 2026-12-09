@@ -6,13 +6,21 @@
 //! its subscription, and resolves it with the app's `tools.result`. What
 //! the engine adds is who is connected: an app counts as connected while
 //! at least one broker connection it has called on is open.
+//!
+//! The host writes a call to the log a moment before it starts waiting for
+//! its result, and drops a result that comes in between as late. An app
+//! that reads the call and answers at once can land in that gap, so a
+//! result is held until the host has handed the call over (`invoke`), or
+//! the host lists it as waiting for the app.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use harness_core::future::{ready, BoxFuture};
-use harness_core::{AppId, SessionId, ToolCall};
+use harness_core::{AppId, CallId, Event, SessionId, ToolCall};
 use harness_host::{ChannelError, ClientToolChannel, Host};
+use harness_log::SessionStore;
 
 use crate::stop_gate::StopGate;
 
@@ -23,7 +31,15 @@ pub struct ConnectedApps {
     /// Held from a count's change until the host has been told, so the
     /// host hears an app go and come back in the order it happened.
     order: tokio::sync::Mutex<()>,
+    /// Calls handed over and not yet answered, and a tick on each new one.
+    handed: Mutex<HashMap<(SessionId, CallId), AppId>>,
+    ticks: tokio::sync::watch::Sender<u64>,
 }
+
+/// The longest a result waits for the host to hand its call over. Only a
+/// result for a call the host never hands over (none in practice) waits
+/// it out; it then goes to the host as it would have.
+const HANDOVER: Duration = Duration::from_secs(5);
 
 impl ConnectedApps {
     /// A connection of `app` opened (`coming`) or closed; tell `host` when
@@ -44,6 +60,35 @@ impl ConnectedApps {
                 false => host.client_disconnected(app).await,
             }
         }
+    }
+
+    /// Hold an app's result for `call` until the host has handed the call
+    /// over, or lists it in `waiting` (its calls held for an absent app).
+    pub(crate) async fn handed(&self, session: &SessionId, call: &CallId, waiting: &[CallId]) {
+        let key = (session.clone(), call.clone());
+        let mut ticks = self.ticks.subscribe();
+        let taken = || self.lock_handed().remove(&key).is_some();
+        if waiting.contains(call) || taken() {
+            return;
+        }
+        let _ = tokio::time::timeout(HANDOVER, async {
+            while !taken() {
+                if ticks.changed().await.is_err() {
+                    return;
+                }
+            }
+        })
+        .await;
+    }
+
+    /// Forget the handed-over calls of `app`'s sessions, once they are
+    /// purged.
+    pub(crate) fn forget(&self, app: &AppId) {
+        self.lock_handed().retain(|_, owner| owner != app);
+    }
+
+    fn lock_handed(&self) -> std::sync::MutexGuard<'_, HashMap<(SessionId, CallId), AppId>> {
+        self.handed.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// One more connection of `app`. True when it is the first, so the
@@ -73,17 +118,42 @@ impl ConnectedApps {
     }
 }
 
+/// Whether `call` is a tool call of `session`, per its log.
+pub(crate) async fn in_log(store: &dyn SessionStore, session: &SessionId, call: &CallId) -> bool {
+    let mut after = 0;
+    loop {
+        let Ok(page) = store.read(session, after, 512).await else {
+            return false;
+        };
+        let Some(last) = page.last() else {
+            return false;
+        };
+        after = last.seq;
+        let found = page
+            .iter()
+            .any(|e| matches!(&e.event, Event::ToolCall(c) if &c.call == call));
+        if found {
+            return true;
+        }
+    }
+}
+
 impl ClientToolChannel for ConnectedApps {
     /// The call is already in the session's log, where the app reads it;
     /// handing it over only needs the app to be there.
     fn invoke(
         &self,
         app: &AppId,
-        _: &SessionId,
-        _: &ToolCall,
+        session: &SessionId,
+        call: &ToolCall,
     ) -> BoxFuture<'static, Result<(), ChannelError>> {
         match self.is_connected(app) {
-            true => ready(Ok(())),
+            true => {
+                let key = (session.clone(), call.call.clone());
+                self.lock_handed().insert(key, app.clone());
+                self.ticks.send_modify(|n| *n += 1);
+                ready(Ok(()))
+            }
             false => ready(Err(ChannelError("the app is not connected".into()))),
         }
     }
@@ -112,5 +182,73 @@ mod tests {
         assert!(!apps.is_connected(&notes));
         assert!(!apps.disconnect(&notes), "closing again changes nothing");
         assert!(!apps.is_connected(&notes));
+    }
+
+    fn call(id: &str) -> ToolCall {
+        ToolCall {
+            call: CallId::from(id),
+            tool: "book_room".into(),
+            kind: harness_core::ToolKind::Client,
+            input: harness_core::Value::Null,
+            input_raw: None,
+            effects: vec![],
+            batch: None,
+            child: None,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_result_before_the_handover_waits_for_it_and_one_after_does_not() {
+        let apps = std::sync::Arc::new(ConnectedApps::default());
+        let (app, session) = (AppId::from("com.isonomic.rooms"), SessionId::from("ses_1"));
+        apps.connect(&app);
+
+        // The result came first: it waits until the call is handed over.
+        let early = call("cal_1");
+        let waiter = {
+            let (apps, session, id) = (apps.clone(), session.clone(), early.call.clone());
+            tokio::spawn(async move { apps.handed(&session, &id, &[]).await })
+        };
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished(), "went ahead before the handover");
+        let start = tokio::time::Instant::now();
+        apps.invoke(&app, &session, &early).await.unwrap();
+        waiter.await.unwrap();
+        assert!(start.elapsed() < HANDOVER, "waited for the bound");
+        assert!(apps.lock_handed().is_empty(), "the call was not forgotten");
+
+        // Handed over first: the result goes straight on.
+        let late = call("cal_2");
+        apps.invoke(&app, &session, &late).await.unwrap();
+        let start = tokio::time::Instant::now();
+        apps.handed(&session, &late.call, &[]).await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+
+        // A call the host holds for an absent app goes straight on too.
+        let held = CallId::from("cal_3");
+        apps.handed(&session, &held, std::slice::from_ref(&held))
+            .await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+
+        // One never handed over waits out the bound, then goes on.
+        apps.handed(&session, &CallId::from("cal_4"), &[]).await;
+        assert_eq!(start.elapsed(), HANDOVER);
+    }
+
+    #[tokio::test]
+    async fn a_purge_forgets_the_apps_handed_over_calls() {
+        let apps = ConnectedApps::default();
+        let (rooms, notes) = (
+            AppId::from("com.isonomic.rooms"),
+            AppId::from("com.isonomic.notes"),
+        );
+        apps.connect(&rooms);
+        apps.connect(&notes);
+        let (one, two) = (SessionId::from("ses_1"), SessionId::from("ses_2"));
+        apps.invoke(&rooms, &one, &call("cal_1")).await.unwrap();
+        apps.invoke(&notes, &two, &call("cal_1")).await.unwrap();
+        apps.forget(&rooms);
+        let left: Vec<_> = apps.lock_handed().values().cloned().collect();
+        assert_eq!(left, [notes]);
     }
 }
