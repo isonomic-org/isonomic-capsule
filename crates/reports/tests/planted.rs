@@ -221,13 +221,7 @@ exit 1
         assert_eq!(doc["kind"], "model_server_failed");
         assert_eq!(doc["component"]["id"], "engine/llama-server");
         assert_eq!(doc["model"]["id"], "qwen3.5-4b");
-        // The model server's crash line no longer carries its exit status
-        // (isonomic-inference#128); until it does, a report has none.
-        let last_exit = &doc["model"]["last_exit"];
-        assert!(
-            last_exit.is_null() || last_exit == "exit code 1",
-            "{last_exit}"
-        );
+        assert_eq!(doc["model"]["last_exit"], "exit code 1");
         let tail = doc["log_tail"].to_string();
         assert!(tail.contains("main: server is listening"), "{tail}");
         assert!(

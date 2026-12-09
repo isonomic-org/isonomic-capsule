@@ -22,7 +22,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **A model server's error reaches the person.** When the local model server ends a reply with an error, or the reply ends before the server marks it complete, the model client now says so; the turn fails with that reason (transient, so the host may try again) instead of only "the stream ended early".
 - **A title asks for no thinking**, whatever its step's parameters say, so a small model gives the title straight away.
 - **A model worker on its way out counts as stopped**; the next request starts it again.
-- **Known gap:** a crashed model server's log line no longer carries its exit status, so its problem report has no last exit until the model library adds it back (isonomic-inference#128).
+- **A crashed model server's report names how it ended again** (`INFERENCE_REF` `6ad9678`): its log line carries the exit status once more, in the standard library's wording (`exit status: 1`, `signal: 9 (SIGKILL)`), which the engine's reports read as `exit code 1` and `signal 9`, as for every other service.
 
 ## 2026-12-09 · Continue after a stop in the reasoning
 
