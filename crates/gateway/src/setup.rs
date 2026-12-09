@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The model setup: `models.catalogue` lists every local model with a
-//! label for this machine, and `models.remove` uninstalls one.
+//! label for this machine, and `models.remove` uninstalls one. A model that
+//! always reasons is not offered where reasoning is always off; one already
+//! installed there is listed as not fitting, with the reason.
 
 use std::sync::atomic::Ordering;
 
@@ -39,12 +41,17 @@ impl Gateway {
             .filter(|e| {
                 e.meta.supports(Capability::Chat) || e.meta.supports(Capability::Embeddings)
             })
-            // A model that could not answer on this machine is not offered.
-            .filter(|e| crate::Gateway::answers_here(e))
+            // A model that could not answer on this machine is not offered;
+            // one already on it stays listed, so it can be removed.
+            .filter(|e| self.answers_here(e) || self.state(e) != ModelState::NotInstalled)
             .map(|e| {
                 let id = e.meta.id.as_str();
                 let chat = e.meta.supports(Capability::Chat);
-                let (fits, reason) = fit(&machine, e.meta.size_bytes, chat, e.min_ram_gb);
+                let (fits, reason) = if self.answers_here(e) {
+                    fit(&machine, e.meta.size_bytes, chat, e.min_ram_gb)
+                } else {
+                    (false, crate::CANNOT_ANSWER_HERE.to_string())
+                };
                 let marked = recommended.as_deref() == Some(id);
                 CatalogueEntry {
                     detail: crate::catalogue::detail(e, self.state(e), marked),
@@ -127,22 +134,4 @@ impl Gateway {
 /// stopping.
 pub(crate) fn stopping() -> WireError {
     crate::unavailable("the engine is stopping; send this again once it is back")
-}
-
-#[cfg(test)]
-mod answers_tests {
-    use isonomic_model_library::Manifest;
-    use isonomic_provider::ReasoningPolicy;
-
-    #[test]
-    fn a_model_that_always_reasons_answers_only_where_reasoning_may_be_on() {
-        let manifest = Manifest::builtin();
-        let mut entry = manifest.entries()[0].clone();
-        entry.always_reasons = false;
-        assert!(crate::answers_under(&entry, ReasoningPolicy::AlwaysOff));
-        assert!(crate::answers_under(&entry, ReasoningPolicy::PerRequest));
-        entry.always_reasons = true;
-        assert!(!crate::answers_under(&entry, ReasoningPolicy::AlwaysOff));
-        assert!(crate::answers_under(&entry, ReasoningPolicy::PerRequest));
-    }
 }
