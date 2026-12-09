@@ -2,6 +2,15 @@
 
 Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check on every app call. Moved here from `docs/status.md`.
 
+## 2026-12-09 · Used one-use approvals are kept
+
+- **A record of used approvals** (`identity::approvals::UsedApprovals`), in `registry.db` (`id_approvals_used`, schema step 4, added without a format change). `record` is one insert-if-absent: the call that inserts the approval's id may act on it, once; any other gets `Refused::Used`. The row is committed before `record` answers, so a use is on disk before anything acts on it. It implements `id_check::Approvals`, so `verify_approval` refuses an approval already used, also after a restart.
+- **Rows are kept until the approval expires**, then swept when the record opens, by the engine's injected clock.
+- **It fails closed.** When the record cannot be opened, read or written, `record` refuses (`Refused::Store`) and `is_used` answers "used": an approval is never allowed because its use could not be checked or kept.
+- **What these approvals do and do not protect.** The engine both signs and checks them. So they bind an approval exactly to its caller, action, resource and grant chain, expire, cannot be used twice and leave a record; they give no protection against a compromised engine, which holds the keys that sign them.
+- **Not used by anything yet.** Making approvals from the person's answers, and acting on them, comes next.
+- Tests: `identity/tests/approvals_used.rs` (a second use, two threads racing on one approval, a restart, the sweep with a manual clock, a record that cannot be read or written, and `verify_approval` with this record accepting a signed approval once).
+
 ## 2026-12-09 · The identity library pin moves to b16468e
 
 - **`ID_REF` is `b16468e`** (was `d39a507`), the commit R7 names. It brings signed one-use approvals (`id_grants::Approval`, `id_check::verify_approval`, the `id_check::Approvals` trait) for the "ask first" step, owner moves checked against both owners' consents (`id_core::transfer`), the recovery kit's 24 words (`id-recovery`) and chained streams with signed checkpoints (`id-stream`). The engine uses none of these yet; it builds and behaves as before, with no code change.

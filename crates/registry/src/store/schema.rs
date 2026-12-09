@@ -126,6 +126,15 @@ pub const STEPS: &[Step] = &[
         );
         CREATE INDEX IF NOT EXISTS session_blobs_by_handle ON session_blobs (handle);",
     },
+    // The one-use approvals already used, by approval id, kept until they
+    // expire so a used approval is never accepted again.
+    Step {
+        format: 1,
+        sql: "CREATE TABLE IF NOT EXISTS id_approvals_used (
+            id BLOB PRIMARY KEY,
+            expires INTEGER NOT NULL
+        ) WITHOUT ROWID;",
+    },
 ];
 
 /// The `user_version` of a database with every step applied.
