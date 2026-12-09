@@ -250,6 +250,15 @@ async fn run() -> Result<(), AnyError> {
             gateway
         }
     };
+    // Remote models off for this run: read once, here.
+    let remote = std::env::var(gateway::REMOTE_MODELS_ENV).ok();
+    if !gateway::remote_models_from(remote.as_deref()) {
+        gateway.set_remote_models(false);
+        log(format!(
+            "remote models: off ({})",
+            gateway::REMOTE_MODELS_ENV
+        ));
+    }
     // The agents host, on the gateway's models.
     let locale = agents::deps::EngineLocale::from_system();
     log(format!(

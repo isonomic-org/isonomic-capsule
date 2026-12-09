@@ -192,6 +192,13 @@ impl ModelClient for GatewayModel {
                 return Box::pin(Events(rx));
             }
         };
+        // Memory never goes to a remote provider: refused before anything
+        // is sent.
+        if let Some(refused) = crate::privacy::refusal(&gateway, model.as_deref(), &req) {
+            capsule_core::log::line("reply: memory kept from a remote model");
+            let _ = tx.try_send(Err(refused));
+            return Box::pin(Events(rx));
+        }
         let model_id = model.clone();
         let request = crate::model_request::request(model, &req);
         let titling = is_title(&req);

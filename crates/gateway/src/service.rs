@@ -274,6 +274,7 @@ impl Gateway {
         // remote models.
         if let Some(info) = self.remote_info(model) {
             self.remote_allowed(caller(manifest), &info.id)?;
+            self.remote_switch_on()?;
             return Ok(info.id);
         }
         let entry = self.choose(

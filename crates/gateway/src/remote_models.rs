@@ -14,7 +14,7 @@ use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 use isonomic_provider::ChatStream;
 
 use crate::providers::Providers;
-use crate::{failure, Gateway};
+use crate::Gateway;
 
 /// What a remote model's conversation can hold when its provider does not
 /// say: compaction works from this number.
@@ -69,6 +69,9 @@ impl Gateway {
         let Some(providers) = &self.providers else {
             return Vec::new();
         };
+        if !self.remote_models_on() {
+            return Vec::new();
+        }
         let mut models = providers.models();
         models.retain(|m| allowed(&m.id));
         models
@@ -89,6 +92,7 @@ impl Gateway {
         info: ModelInfo,
     ) -> Result<ModelDetail, WireError> {
         self.remote_allowed(caller, &info.id)?;
+        self.remote_switch_on()?;
         Ok(ModelDetail {
             info,
             size_bytes: None,
@@ -116,7 +120,8 @@ impl Gateway {
         }
     }
 
-    /// Open a chat on the remote model `model`, if it is one.
+    /// Open a chat on the remote model `model`, if it is one: refused while
+    /// remote models are off, and ended when they are turned off.
     pub(crate) async fn remote_chat(
         &self,
         caller: Caller<'_>,
@@ -127,14 +132,15 @@ impl Gateway {
         let info = providers.info(model)?;
         let open = async {
             self.remote_allowed(caller, &info.id)?;
+            self.remote_switch_on()?;
             let Some(found) = providers.find(model) else {
                 let message = "This provider's key is not in the computer's key store. \
                                Connect the provider again.";
                 return Err(crate::unavailable(message));
             };
             let chat = crate::chat_request(found.info.id.clone(), request)?;
-            let stream = found.remote.chat(&found.upstream, &chat).await;
-            Ok((found.info.id, stream.map_err(failure)?))
+            let stream = self.switched(found.remote.chat(&found.upstream, &chat));
+            Ok((found.info.id, stream.await?))
         };
         Some(open.await)
     }
