@@ -21,6 +21,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **The shell can retry a degraded service** (`system.retry`, `supervisor::Stack::retry`). The engine clears the service's restart window and starts it again in the background, a lazy one through the RAM gate, and answers `retrying {}`; the outcome (`starting`, then `healthy` or `degraded`) arrives as `service_status` events. A retry already under way answers `retrying` and starts no second one. Clearing the window stops the service first, so subscribers see `stopped` before `starting`. A name the engine does not run answers `unknown_service`, a service that is not degraded `not_degraded`. Closes #112.
 - The `system` calls that need nothing of their connection (status, logs, profile, retry) are answered in `broker::system_calls`.
 
+## 2026-12-09 · A preset's models: the manifest's rule first, for all of them
+
+- **An app's own preset is checked against the manifest for every model it names before the gateway is asked about any** (`agents::service::check_preset_model`). A reply model the manifest allows but the gateway does not know no longer hides a title model outside the manifest: the app gets `capability_denied`, not `unknown_model`, whatever else the preset names. Closes #114.
+
 ## 2026-12-09 · Model downloads: the disk check on a new Capsule, files larger than the catalogue
 
 - **The free-space check runs on a Capsule that has never held a model** (`gateway::disk::SystemDisk`). It read the `models` folder, which does not exist before the first download, and an unreadable volume was not refused; it now reads the nearest folder that exists. A first download that cannot fit is refused with `too_large` and how much to free, instead of filling the disk. Closes #113.
