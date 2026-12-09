@@ -55,10 +55,11 @@ pub(crate) fn open(paths: &CapsulePaths) -> Result<Option<Opened>, AnyError> {
     Ok(Some(Opened { listener, marker }))
 }
 
-/// The exit code of a start stopped by a set-aside that did not finish.
+/// The exit code of a start the registry check stopped.
 pub(crate) const UNFINISHED_EXIT: u8 = 75;
 
-/// A start stopped because a set-aside of the registry did not finish.
+/// A start stopped because a damaged registry could not be set aside, or
+/// its set-aside did not finish.
 #[derive(Debug)]
 pub(crate) struct Unfinished {
     /// What happened and what a person can do, for the log and the report.
@@ -76,8 +77,9 @@ impl std::fmt::Display for Unfinished {
 impl std::error::Error for Unfinished {}
 
 /// Check the registry before anything opens it: a damaged one is set aside,
-/// never deleted, so the engine still starts. One whose set-aside did not
-/// finish stops the start, counted in `failures`, reported for the window.
+/// never deleted, so the engine still starts. One whose set-aside could not
+/// begin or did not finish stops the start, counted in `failures`, reported
+/// for the window.
 pub(crate) fn check_registry(
     paths: &CapsulePaths,
     reporter: &Reporter,
@@ -127,15 +129,20 @@ pub(crate) fn check_registry(
 const FAILURES: &str = "registry-check.failures";
 
 /// What the registry check means for the start: a line to log, or the
-/// message that stops it. A set-aside that did not finish stops the engine
-/// before the store opens a registry the next start would replace.
+/// message that stops it. A registry known damaged that could not be set
+/// aside, or a set-aside that did not finish, stops the engine before the
+/// store opens a registry that is damaged or that the next start would
+/// replace.
 fn after_check(checked: Result<Option<SetAside>, CheckError>) -> Result<Option<String>, String> {
     match checked {
         Ok(None) => Ok(None),
         Ok(Some(set)) => Ok(Some(set.message())),
-        Err(e @ (CheckError::NotChecked(_) | CheckError::NotBegun { .. })) => {
-            Ok(Some(e.to_string()))
-        }
+        Err(e @ CheckError::NotChecked(_)) => Ok(Some(e.to_string())),
+        Err(e @ CheckError::NotBegun { .. }) => Err(format!(
+            "{e}. The engine stops rather than open a registry it knows is damaged; \
+             nothing in it is lost. {}",
+            e.next_step().unwrap_or_default()
+        )),
         Err(e @ CheckError::Unfinished { .. }) => Err(format!(
             "{e}. The engine stops so that its next start can finish it; nothing in the list \
              of apps and chats is lost. {}",
@@ -146,27 +153,42 @@ fn after_check(checked: Result<Option<SetAside>, CheckError>) -> Result<Option<S
 
 /// Stop a start the registry check stopped: the socket goes first, so the
 /// window is not left waiting on it; then the wait, cut short by a stop
-/// signal; then the error, for the exit code.
+/// signal. The error, for the exit code; `None` when a stop signal ended
+/// the wait, a deliberate stop the login item must not restart.
 pub(crate) async fn stop(
     unfinished: Unfinished,
     listener: broker::EngineSocket,
     paths: &CapsulePaths,
     signals: &mut StopSignals,
-) -> AnyError {
+) -> Option<AnyError> {
     drop(listener);
     let _ = std::fs::remove_file(paths.engine_socket());
     log(unfinished.message.clone());
-    if !unfinished.wait.is_zero() {
-        log(format!(
-            "waiting {} s before exiting, so restarts are paced",
-            unfinished.wait.as_secs()
-        ));
-        tokio::select! {
-            _ = tokio::time::sleep(unfinished.wait) => {}
-            why = signals.received() => log(format!("{why}; exiting now")),
+    match wait_out(unfinished.wait, signals.received()).await {
+        Some(why) => {
+            log(format!("{why} while waiting; exiting as asked"));
+            None
         }
+        None => Some(Box::new(unfinished)),
     }
-    Box::new(unfinished)
+}
+
+/// Wait `wait` out, unless `stopped` comes first: then what it said.
+async fn wait_out(
+    wait: Duration,
+    stopped: impl std::future::Future<Output = &'static str>,
+) -> Option<&'static str> {
+    if wait.is_zero() {
+        return None;
+    }
+    log(format!(
+        "waiting {} s before exiting, so restarts are paced",
+        wait.as_secs()
+    ));
+    tokio::select! {
+        _ = tokio::time::sleep(wait) => None,
+        why = stopped => Some(why),
+    }
 }
 
 #[cfg(test)]
@@ -174,19 +196,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_registry_not_checked_is_logged_and_one_not_set_aside_whole_stops_the_start() {
+    fn a_registry_not_checked_is_logged_and_one_damaged_or_not_set_aside_whole_stops_the_start() {
         let fault = || std::io::Error::other("the disk said no");
         let logged = after_check(Err(CheckError::NotChecked(fault()))).unwrap();
         assert!(logged.unwrap().contains("could not be checked"));
         let not_begun = CheckError::NotBegun {
             why: "file is not a database".into(),
+            folder: "/c/unreadable".into(),
             error: fault(),
         };
-        let logged = after_check(Err(not_begun)).unwrap().unwrap();
+        let stop = after_check(Err(not_begun)).unwrap_err();
+        assert!(stop.contains("is damaged"), "{stop}");
         assert!(
-            logged.contains("is damaged") && logged.contains("used as it is"),
-            "{logged}"
+            stop.contains("rather than open a registry it knows is damaged"),
+            "{stop}"
         );
+        assert!(
+            stop.contains("check the permissions and free space of /c/unreadable."),
+            "{stop}"
+        );
+        let full = CheckError::NotBegun {
+            why: "file is not a database".into(),
+            folder: "/c/unreadable".into(),
+            error: std::io::Error::new(std::io::ErrorKind::StorageFull, "no space"),
+        };
+        let stop = after_check(Err(full)).unwrap_err();
+        assert!(stop.contains("free some space"), "{stop}");
         let unfinished = CheckError::Unfinished {
             copy: "/c/unreadable/registry-x.db".into(),
             error: fault(),
@@ -199,5 +234,17 @@ mod tests {
         );
         assert!(stop.contains("move /c/unreadable/registry-x.db*"), "{stop}");
         assert_eq!(after_check(Ok(None)).unwrap(), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_signal_ends_the_wait_and_without_one_it_is_waited_out() {
+        let stopped = wait_out(failures::MOST_WAIT, async { "received SIGTERM" }).await;
+        assert_eq!(stopped, Some("received SIGTERM"));
+        // The paused clock moves on by itself once nothing else can run.
+        let start = tokio::time::Instant::now();
+        let waited = wait_out(failures::MOST_WAIT, std::future::pending()).await;
+        assert_eq!(waited, None);
+        assert_eq!(start.elapsed(), failures::MOST_WAIT);
+        assert_eq!(wait_out(Duration::ZERO, std::future::pending()).await, None);
     }
 }

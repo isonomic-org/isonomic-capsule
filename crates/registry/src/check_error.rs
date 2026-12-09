@@ -13,8 +13,13 @@ pub enum CheckError {
     /// was moved, and the engine may open it.
     NotChecked(std::io::Error),
     /// `registry.db` was checked and found damaged (`why`), but setting it
-    /// aside could not begin: no mark was written and nothing was moved.
-    NotBegun { why: String, error: std::io::Error },
+    /// aside into `folder` could not begin: no mark was written and nothing
+    /// was moved. The registry must not be opened: it is known damaged.
+    NotBegun {
+        why: String,
+        folder: PathBuf,
+        error: std::io::Error,
+    },
     /// A set-aside as `copy` began and did not finish; its mark is still
     /// there. The registry must not be opened until a later start finishes
     /// it.
@@ -25,25 +30,34 @@ pub enum CheckError {
 }
 
 impl CheckError {
-    /// What a person can do about it, for a set-aside that did not finish.
+    /// What a person can do about it, for a set-aside that did not begin
+    /// or did not finish.
     pub fn next_step(&self) -> Option<String> {
-        let Self::Unfinished { copy, error } = self else {
-            return None;
+        let (folder, error, copy) = match self {
+            Self::NotChecked(_) => return None,
+            Self::NotBegun { folder, error, .. } => (folder.as_path(), error, None),
+            Self::Unfinished { copy, error } => (copy.parent().unwrap_or(copy), error, Some(copy)),
         };
-        let folder = copy.parent().unwrap_or(copy);
+        let does = match copy {
+            Some(_) => "finishes",
+            None => "sets",
+        };
         if error.kind() == ErrorKind::StorageFull {
             return Some(format!(
-                "The disk is full: free some space on it, and the next start finishes \
-                 setting the registry aside in {}.",
+                "The disk is full: free some space on it, and the next start {does} \
+                 the registry aside in {}.",
                 folder.display()
             ));
         }
-        Some(format!(
-            "If this happens again, check the permissions and free space of {}, or move {}* \
-             out of the way.",
-            folder.display(),
-            copy.display()
-        ))
+        let mut text = format!(
+            "If this happens again, check the permissions and free space of {}",
+            folder.display()
+        );
+        if let Some(copy) = copy {
+            text.push_str(&format!(", or move {}* out of the way", copy.display()));
+        }
+        text.push('.');
+        Some(text)
     }
 }
 
@@ -51,10 +65,9 @@ impl std::fmt::Display for CheckError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NotChecked(e) => write!(f, "the registry could not be checked: {e}"),
-            Self::NotBegun { why, error } => write!(
+            Self::NotBegun { why, error, .. } => write!(
                 f,
-                "the registry is damaged ({why}) but could not be set aside: {error}; it is \
-                 used as it is"
+                "the registry is damaged ({why}) but setting it aside could not begin: {error}"
             ),
             Self::Unfinished { copy, error } => write!(
                 f,

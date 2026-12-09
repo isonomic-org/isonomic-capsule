@@ -65,6 +65,7 @@ pub(crate) fn begin(
         }
         (Err(error), _) => Err(CheckError::NotBegun {
             why: why.to_string(),
+            folder: unreadable.to_path_buf(),
             error,
         }),
     }

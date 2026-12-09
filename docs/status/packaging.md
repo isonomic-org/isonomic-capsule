@@ -2,19 +2,21 @@
 
 Newest first.
 
-## 2026-12-09 · What the engine's login item should set for a start that stops on the registry
-
-The login item (`~/Library/LaunchAgents/com.isonomic.engine.plist`) is written by the desktop app, not by this repository. A start whose registry set-aside cannot finish now exits with code **75** (`start::UNFINISHED_EXIT`), after waiting itself (see [Registry](engine-registry.md)): at once for the first three identical failures in a row, then 30 s, doubling up to 10 min. For that pacing to hold, the login item should set:
-
-- `KeepAlive` as a dictionary with `SuccessfulExit` set to `false`, so an exit with 0 (a second engine) is not restarted and an exit with 75 is;
-- `ThrottleInterval` left at its default of 10 s or more: the engine's own wait comes on top of it. A stop signal during that wait ends it at once.
-
-The engine does not depend on any other setting for this. A desktop app that shows the engine's state can tell this exit from a crash by its code, and finds the problem report it wrote in `reports/pending/`.
-
 ## 2026-12-10 · The notice carries the identity library
 
 - **`NOTICES.txt` now ends with the identity library** the engine is built with: its name, licence (GPL-3.0-or-later), where its source is and the commit in `ID_REF`, its copyright notice and the GPL-3.0 text in full. They are compiled into the packaging crate from the pinned checkout (`crates/packaging/src/notices.rs`), so the notice always matches the library that was built. What the licence asks is in [the notices page](../third-party-notices.md#the-identity-library).
 - **Tested:** `licence_tests` (with no program installed, the notice still carries the library's notice and whole licence text and its commit).
+
+## 2026-12-09 · What the engine's login item should set for a start that stops on the registry
+
+The login item (`~/Library/LaunchAgents/com.isonomic.engine.plist`) is written by the desktop app, not by this repository. A start that stops on the registry (a damaged registry whose set-aside cannot begin, or a set-aside that cannot finish) now exits with code **75** (`start::UNFINISHED_EXIT`), after waiting itself (see [Registry](engine-registry.md)): at once for the first three identical failures in a row, then 30 s, doubling up to 10 min. For that pacing to hold, the login item should set:
+
+- `KeepAlive` as a dictionary with `SuccessfulExit` set to `false`, so an exit with 0 (a second engine) is not restarted and an exit with 75 is;
+- `ThrottleInterval` left at its default of 10 s or more: the engine's own wait comes on top of it.
+
+A stop signal (SIGTERM or SIGINT) during that wait ends it at once and the engine exits with **0**, so a deliberate stop is not restarted.
+
+The engine does not depend on any other setting for this. A desktop app that shows the engine's state can tell this exit from a crash by its code, and finds the problem report it wrote in `reports/pending/`.
 
 ## 2026-12-09 · Every bundled service for Linux arm64 and x86_64
 

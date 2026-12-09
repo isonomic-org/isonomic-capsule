@@ -50,7 +50,10 @@ async fn run() -> Result<(), AnyError> {
     // Problem reports, from here on: the Capsule was not refused.
     let reporter = problems::install(paths, &marker, hardware.probe().total_memory_bytes);
     if let Err(unfinished) = start::check_registry(paths, &reporter, &SystemClock) {
-        return Err(start::stop(unfinished, listener, paths, &mut signals).await);
+        // A stop signal during the wait is a deliberate stop: exit 0.
+        return start::stop(unfinished, listener, paths, &mut signals)
+            .await
+            .map_or(Ok(()), Err);
     }
     if let Some(raw) = &config.profile_override_invalid {
         log(format!(

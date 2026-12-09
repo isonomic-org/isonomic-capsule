@@ -108,7 +108,12 @@ fn a_damaged_registry_that_cannot_be_set_aside_is_said_so_and_left_in_place() {
     assert!(matches!(error, CheckError::NotBegun { .. }), "{error}");
     let text = error.to_string();
     assert!(text.contains("is damaged"), "{text}");
-    assert!(text.contains("could not be set aside"), "{text}");
-    assert_eq!(error.next_step(), None);
+    assert!(text.contains("setting it aside could not begin"), "{text}");
+    let next = error.next_step().unwrap();
+    let folder = format!(
+        "check the permissions and free space of {}",
+        unreadable.display()
+    );
+    assert!(next.contains(&folder), "{next}");
     assert_eq!(std::fs::read(&db).unwrap(), damaged);
 }
