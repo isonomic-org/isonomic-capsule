@@ -41,6 +41,19 @@ async fn run() -> Result<(), AnyError> {
     let paths = &config.paths;
     paths.create_dirs()?;
     log(format!("capsule directory: {}", paths.root().display()));
+    // The socket and the lock that make this engine the only one on its
+    // Capsule, taken before anything reads or moves its files: a second
+    // engine leaves them to the first.
+    let listener = match broker::bind(&paths.engine_socket()) {
+        Ok(listener) => listener,
+        // Not a failure: the engine the user wanted is up. Exiting cleanly
+        // keeps the login agent from restarting a duplicate in a loop.
+        Err(error @ broker::BindError::AlreadyRunning(_)) => {
+            log(format!("{error}; exiting"));
+            return Ok(());
+        }
+        Err(error) => return Err(error.into()),
+    };
     // Before anything opens the data: a Capsule from a newer build, or on
     // another database major version, is refused and left as it is.
     let marker = capsule_core::format::open(paths, env!("CARGO_PKG_VERSION"))?;
@@ -68,9 +81,7 @@ async fn run() -> Result<(), AnyError> {
     ) {
         Ok(None) => {}
         Ok(Some(set)) => log(set.message()),
-        Err(e) => log(format!(
-            "the registry check could not set a damaged file aside: {e}"
-        )),
+        Err(e) => log(format!("the registry check did not finish: {e}")),
     }
     let hardware: Arc<dyn HardwareSource> = Arc::new(SystemHardware);
     // Problem reports, from here on: the Capsule was not refused.
@@ -94,8 +105,8 @@ async fn run() -> Result<(), AnyError> {
     log(format!("hardware profile: {profile} ({source})"));
     problems::set_profile(&reporter, &profile.to_string());
 
-    // Tier 0: the registry and the broker socket. Binding first refuses a
-    // second engine early and lets the window watch the services start.
+    // Tier 0: the registry and the broker socket, bound above so a second
+    // engine is refused early and the window can watch the services start.
     // One store for `registry.db`: its schema, its settings and the threads
     // SQLite runs on. Everything below that opens the file shares it.
     let store = registry::Store::open(&paths.registry_db())?;
@@ -106,16 +117,6 @@ async fn run() -> Result<(), AnyError> {
         ));
     }
     let registry = Arc::new(ServiceRegistry::on(store.clone()));
-    let listener = match broker::bind(&paths.engine_socket()) {
-        Ok(listener) => listener,
-        // Not a failure: the engine the user wanted is up. Exiting cleanly
-        // keeps the login agent from restarting a duplicate in a loop.
-        Err(error @ broker::BindError::AlreadyRunning(_)) => {
-            log(format!("{error}; exiting"));
-            return Ok(());
-        }
-        Err(error) => return Err(error.into()),
-    };
     log(format!("listening on {}", paths.engine_socket().display()));
 
     let triple = packaging::host_triple().ok_or("this platform has no bundled services")?;

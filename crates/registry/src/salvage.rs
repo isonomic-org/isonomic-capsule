@@ -15,7 +15,9 @@
 //!
 //! - **Tables with rowids** (sessions, stored files, approvals, tokens, ID
 //!   resources) are read one rowid at a time. A row that fails to read is
-//!   counted as lost, and a row that is not there was deleted.
+//!   counted as lost, and a row that is not there was deleted. A run of
+//!   deleted rows is jumped over by asking for the next rowid that is
+//!   there, so rows after a long gap are not left out.
 //! - **`session_events`** has no rowids. For each recovered chat, its events
 //!   are read one sequence number at a time, upward, until [`GAP`] numbers
 //!   in a row are absent.
@@ -24,6 +26,10 @@
 //!
 //! The rows of `services` are not copied: they are the engine's own
 //! observations, and are written again at start.
+//!
+//! The new registry is written into a work file and is whole before
+//! [`crate::check`] renames it into place, so a salvage cut short leaves
+//! nothing that looks like a registry.
 
 use std::path::Path;
 
@@ -32,8 +38,9 @@ use rusqlite::{params_from_iter, Connection, OpenFlags, OptionalExtension};
 
 /// How many absent keys in a row end a probe.
 pub const GAP: i64 = 64;
-/// How many keys in a row that fail or are absent end a probe whatever
-/// else it knows: a table whose root is damaged fails every lookup.
+/// How many keys in a row that fail, or are absent where the next present
+/// one cannot be found, end a probe whatever else it knows: a table whose
+/// root is damaged fails every lookup.
 pub const GIVE_UP: i64 = 10_000;
 
 /// Tables copied, most important first. Others are copied after them.
@@ -60,11 +67,45 @@ pub struct Salvage {
     pub readable: bool,
     /// Tables that failed to read with no way to count what was lost.
     pub uncounted: Vec<String>,
+    /// Why the copy failed, when it did: the new registry was not made.
+    pub failed: Option<String>,
+}
+
+/// A point in setting a registry aside, named for tests that stop the
+/// engine there.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The set-aside is recorded as begun.
+    Marked,
+    /// One file was moved aside: `-wal`, `-shm`, `-journal`, or `""` for
+    /// the database itself.
+    Moved(&'static str),
+    /// Every file is aside and both folders are synced.
+    Aside,
+    /// Some rows are in the work file, not yet committed.
+    Copying,
+    /// The work file is whole, not yet in place.
+    Salvaged,
+    /// The new registry is in place; the set-aside is not yet recorded as
+    /// done.
+    InPlace,
 }
 
 /// Copy what can be read from `damaged` into a new registry at `into`,
-/// working on a duplicate in `work`.
+/// working on a duplicate in `work`. An error means the copy failed, not
+/// that nothing could be read; what was written to `into` is then partial.
 pub fn salvage(damaged: &Path, into: &Path, work: &Path) -> std::io::Result<Salvage> {
+    salvage_at(damaged, into, work, &|_| {})
+}
+
+pub(crate) fn salvage_at(
+    damaged: &Path,
+    into: &Path,
+    work: &Path,
+    at: &dyn Fn(Step),
+) -> std::io::Result<Salvage> {
+    let _ = std::fs::remove_dir_all(work);
     std::fs::create_dir_all(work)?;
     let copy = work.join("registry.db");
     for suffix in crate::check::BESIDE {
@@ -73,12 +114,12 @@ pub fn salvage(damaged: &Path, into: &Path, work: &Path) -> std::io::Result<Salv
             std::fs::copy(&from, format!("{}{suffix}", copy.display()))?;
         }
     }
-    let result = salvage_from(&copy, into);
+    let result = salvage_from(&copy, into, at);
     let _ = std::fs::remove_dir_all(work);
-    Ok(result.unwrap_or_default())
+    result.map_err(std::io::Error::other)
 }
 
-fn salvage_from(copy: &Path, into: &Path) -> rusqlite::Result<Salvage> {
+fn salvage_from(copy: &Path, into: &Path, at: &dyn Fn(Step)) -> rusqlite::Result<Salvage> {
     let source = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .or_else(|_| Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_ONLY))?;
     let mut found = Salvage::default();
@@ -106,6 +147,7 @@ fn salvage_from(copy: &Path, into: &Path) -> rusqlite::Result<Salvage> {
             "blobs" => (found.files, found.files_lost) = (copied, lost),
             _ => {}
         }
+        at(Step::Copying);
     }
     if tables.iter().any(|(_, name, _)| name == "session_events") {
         found.chats_partial = copy_events(&source, &tx)?;
@@ -156,6 +198,15 @@ fn insert(target: &Connection, table: &str, values: &[Value]) -> rusqlite::Resul
     Ok(())
 }
 
+/// The next rowid after `after` that is there, if the way to it reads.
+fn next_rowid(source: &Connection, sql: &str, after: i64) -> Option<i64> {
+    let mut statement = source.prepare_cached(sql).ok()?;
+    statement
+        .query_row([after], |r| r.get::<_, Option<i64>>(0))
+        .ok()
+        .flatten()
+}
+
 /// Every row of a rowid table that still reads: (copied, unreadable). A
 /// failed row is counted only below the highest rowid known, so a table
 /// that cannot be read at all is not counted here: it goes in `uncounted`.
@@ -179,6 +230,7 @@ fn copy_by_rowid(
         .ok()
         .flatten();
     let sql = format!("SELECT * FROM \"{table}\" WHERE rowid = ?1");
+    let next = format!("SELECT min(rowid) FROM \"{table}\" WHERE rowid > ?1");
     let (mut copied, mut absent, mut since, mut rowid) = (0u64, 0i64, 0i64, 0i64);
     let (mut last_found, mut failed) = (0i64, Vec::new());
     loop {
@@ -193,7 +245,12 @@ fn copy_by_rowid(
                 copied += 1;
                 (absent, since, last_found) = (0, 0, rowid);
             }
-            Ok(None) => (absent, since) = (absent + 1, since + 1),
+            Ok(None) => match next_rowid(source, &next, rowid) {
+                // A deleted run: go on just before the next row there is.
+                Some(n) if n > rowid + 1 => (absent, since, rowid) = (0, 0, n - 1),
+                // None follows, or the way to the next one is damaged.
+                _ => (absent, since) = (absent + 1, since + 1),
+            },
             Err(_) => {
                 failed.push(rowid);
                 (absent, since) = (0, since + 1);

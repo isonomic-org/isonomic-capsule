@@ -15,6 +15,7 @@
 pub mod check;
 mod grants;
 pub mod salvage;
+mod set_aside;
 pub mod store;
 
 pub use grants::{Grant, GrantStore};

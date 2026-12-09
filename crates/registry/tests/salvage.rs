@@ -272,3 +272,36 @@ fn a_damaged_page_in_one_chats_history_costs_only_part_of_that_chat() {
         "{message}"
     );
 }
+
+#[test]
+fn chats_after_a_long_run_of_deleted_ones_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("registry.db");
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch(&format!("PRAGMA page_size = {PAGE}; {SCHEMA}"))
+        .unwrap();
+    conn.execute_batch(
+        "BEGIN;
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12000)
+         INSERT INTO sessions SELECT printf('ses_%05d', i), 'com.isonomic.chat', 'm' FROM n;
+         DELETE FROM sessions WHERE rowid <= 11000;
+         CREATE INDEX sessions_by_app ON sessions (app);
+         COMMIT;",
+    )
+    .unwrap();
+    // A page the chats do not live on: the index's root.
+    let root: i64 = conn
+        .query_row(
+            "SELECT rootpage FROM sqlite_master WHERE name = 'sessions_by_app'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    drop(conn);
+    spoil_page(&db, root as usize);
+    let set = set_aside(dir.path());
+    let got = &set.salvage;
+    assert_eq!((got.chats, got.chats_lost), (1000, 0), "{got:?}");
+    assert!(got.uncounted.is_empty(), "{got:?}");
+    assert_eq!(count(&db, "sessions"), 1000);
+}

@@ -2,6 +2,12 @@
 
 Newest first. Every deviation and deferral is recorded here.
 
+## 2026-12-09 · Engine core: `capsule.json` is written durably, and killed writes leave no part files
+
+- **`capsule.json` is written with `capsule_core::durable::write`**: the part file and the folder are synced, so a power cut on a new Capsule cannot lose the marker and with it the Capsule ID. The part file an earlier build left (`capsule.json.part`) is removed after the write.
+- **A durable write sweeps the target's old part files first**: those named for a process that is no longer running, so a write killed mid-way leaves nothing behind for ever. A part file of this process or of a running one is not touched. `durable::sync_folder` is the folder sync, for callers that rename or link on their own.
+- **Tested:** `durable.rs` (a dead writer's part file goes; a running one's, this process's and another target's stay) and `format.rs` (a killed write's part files, new and old names, are gone after open, and the Capsule ID is kept).
+
 ## 2026-12-09 · Supervisor: a lazy start holds its memory while it starts
 
 - **A gated tier-2 service reserves its memory in the RAM ledger for as long as it starts** (`Stack::ensure_started`, `crates/supervisor/src/stack.rs`). It used to ask the ledger only as a plain gate: checked against what is free less what is reserved, but reserving nothing itself, so two lazy starts, or one beside a model load, could each pass and together ask for more memory than the machine has. Admission and reservation are now one step, under the ledger's lock, as a model worker's start already was.

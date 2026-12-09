@@ -1990,6 +1990,7 @@ name = "registry"
 version = "0.9.0"
 dependencies = [
  "capsule-core",
+ "libc",
  "rusqlite",
  "tempfile",
  "tokio",

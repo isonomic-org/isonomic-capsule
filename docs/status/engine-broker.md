@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-12-09 · Broker: the token key's folder is synced
+
+- **The token key, linked into place on first start, has its folder synced after the link** (`TokenKey::load_or_create`, `crates/broker/src/apps.rs`), so a power cut cannot undo it and make every token issued under it unknown. The existing key tests cover the file left; a folder sync cannot be seen from a test.
+
 ## 2026-12-09 · Broker: replies answered in place are logged, ended streams are forgotten
 
 - **A reply too large for a frame**, already answered `too_large` with its request's id, is now logged once too, with its kind, request id and size, never its content, like an event left out.

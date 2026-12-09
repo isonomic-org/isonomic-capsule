@@ -2,6 +2,15 @@
 
 Newest first.
 
+## 2026-12-09 · Setting a damaged registry aside: only damage, only once the lock is held, and finished after a crash
+
+- **The engine takes its lock first** (`bin/isonomic-capsule/src/main.rs`): the socket and `engine.lock` are bound before the Capsule's format check, the registry check and `Store::open`. A second engine started while one runs exits as "already running" without reading, judging or moving the first one's files, and without rewriting `capsule.json`.
+- **Only damage counts** (`registry::check::inspect`): SQLite saying "corrupt" or "not a database", or a quick check other than `ok`. A registry that is busy past the busy timeout, or that cannot be opened at all, is an error the engine logs, and stays where it is. `damage` still answers `None` for those.
+- **Crash safe and resumed** (`crates/registry/src/set_aside.rs`). A mark, `unreadable/registry-<stamp>.db.salvaging`, holding why the file failed, is written first; the `-wal`, `-shm` and `-journal` files move before the database, and both folders are synced; what can be read is copied into `registry.db.salvage`, renamed into place only once whole; the mark goes last. At start, before the check, any mark left behind is finished from where it stopped: moves completed, salvage done again from the set-aside copy. Copies set aside by earlier builds have no mark and are left alone, since the engine has since run on the registry made from them.
+- **A salvage that fails says so** (`Salvage::failed`): the message says copying failed and why, not that nothing could be read; a new registry is started and the set-aside copy is kept. `salvage::salvage` returns that error instead of an empty result.
+- **Rows after a long run of deleted ones come back** (`salvage.rs`): an absent rowid asks for the next rowid that is there and goes on from it. The 10 000-key limit now applies only to reads that fail, or where the next rowid cannot be found.
+- **Tested:** `registry/tests/kill_mid_set_aside.rs` kills a child with SIGKILL at each of seven steps (marked, each file moved, both aside, mid-copy, copy whole, in place) and checks that the next start brings back every chat, keeps the damaged file and its journal byte for byte and leaves nothing half-done; a copy without a mark is left alone. `registry/tests/check_errors.rs`: a registry held in an exclusive transaction in the older journal mode is busy, not set aside; one that cannot be opened stays put; a failed salvage is reported as one. `registry/tests/salvage.rs`: 12 000 chats, the first 11 000 deleted, the index root spoiled: all 1 000 come back. `isonomic-capsule/tests/second_engine.rs`: a second engine leaves a registry it would judge damaged, its log and `capsule.json` untouched.
+
 ## 2026-12-06 · Schema step 2: linked folders, kit switches and their grants
 
 - **Three more tables are the store's:** `id_folders`, `id_kit_switches` and `id_kit_grants`, what the person lets each app's sessions reach. They are step 2 of the schema list, in Capsule format 1: the step only adds tables. A registry from a build that made them itself is adopted with its rows.

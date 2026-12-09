@@ -2,20 +2,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! A damaged `registry.db` must not stop the engine. Before anything opens
-//! it, the engine runs SQLite's `quick_check`. A file that fails is moved,
+//! it, and once this engine holds the Capsule's lock, the engine runs
+//! SQLite's `quick_check`. Only SQLite saying the file is damaged counts:
+//! a file that is busy or cannot be opened is an error, and is left where
+//! it is. A file that fails is moved,
 //! never deleted, into the Capsule's `unreadable/` folder with a timestamp
 //! (its `-wal`, `-shm` and `-journal` files beside it). What can still be read from it
 //! is copied into a new registry ([`crate::salvage`]), and the engine starts
 //! on that.
 //!
 //! [`SetAside::message`] says plainly what came back and what did not.
+//! Setting aside is resumed after a crash ([`crate::set_aside`]).
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use rusqlite::config::DbConfig;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 
-use crate::salvage::{salvage, Salvage};
+use crate::salvage::Salvage;
+pub use crate::salvage::Step;
 
 /// A registry that failed its check and was moved aside.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +43,14 @@ impl SetAside {
             self.why,
             self.to.display()
         );
+        if let Some(error) = &got.failed {
+            text.push_str(&format!(
+                ", but copying what could still be read from it failed ({error}), so a new one \
+                 was started. Apps must be approved again. Their data and files are kept; \
+                 chats from before are in the set-aside copy and are not shown."
+            ));
+            return text;
+        }
         if !got.readable {
             text.push_str(
                 ", and nothing in it could be read, so a new one was started. Apps must be \
@@ -82,11 +96,29 @@ fn count(n: u64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// Why `db` fails SQLite's quick check, or `None` when it passes or does
-/// not exist yet.
+/// Why `db` fails SQLite's quick check, or `None` when it passes, does
+/// not exist yet, or could not be checked (see [`inspect`]).
 pub fn damage(db: &Path) -> Option<String> {
+    inspect(db, crate::store::schema::BUSY_TIMEOUT)
+        .ok()
+        .flatten()
+}
+
+/// Whether an error is SQLite saying the file is damaged, rather than that
+/// it is busy, missing, or not ours to open.
+fn is_damage(error: &rusqlite::Error) -> bool {
+    matches!(
+        error.sqlite_error_code(),
+        Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+    )
+}
+
+/// Why `db` fails SQLite's quick check: `Ok(None)` when it passes or does
+/// not exist yet, an error when it could not be checked at all (busy for
+/// longer than `busy`, or not openable), which is not damage.
+pub fn inspect(db: &Path, busy: Duration) -> rusqlite::Result<Option<String>> {
     if !db.exists() {
-        return None;
+        return Ok(None);
     }
     // Opened the way the engine opens it, so SQLite first finishes what a
     // crash interrupted: a rollback journal left mid-commit is rolled back,
@@ -96,17 +128,21 @@ pub fn damage(db: &Path) -> Option<String> {
     // when the check closes, so a damaged registry is set aside as it was.
     let conn = match Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_WRITE) {
         Ok(conn) => conn,
-        Err(e) => return Some(e.to_string()),
+        Err(e) if is_damage(&e) => return Ok(Some(e.to_string())),
+        Err(e) => return Err(e),
     };
-    let _ = conn.busy_timeout(crate::store::schema::BUSY_TIMEOUT);
+    conn.busy_timeout(busy)?;
     let _ = conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true);
     let rows: Result<Vec<String>, _> = conn
         .prepare("PRAGMA quick_check")
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect());
     match rows {
-        Ok(rows) if rows.len() == 1 && rows[0] == "ok" => None,
-        Ok(rows) => Some(rows.into_iter().take(3).collect::<Vec<_>>().join("; ")),
-        Err(e) => Some(e.to_string()),
+        Ok(rows) if rows.len() == 1 && rows[0] == "ok" => Ok(None),
+        Ok(rows) => Ok(Some(
+            rows.into_iter().take(3).collect::<Vec<_>>().join("; "),
+        )),
+        Err(e) if is_damage(&e) => Ok(Some(e.to_string())),
+        Err(e) => Err(e),
     }
 }
 
@@ -115,26 +151,49 @@ pub fn damage(db: &Path) -> Option<String> {
 pub(crate) const BESIDE: [&str; 4] = ["", "-wal", "-shm", "-journal"];
 
 /// Check `db`; if it is damaged, move it (and its `-wal`, `-shm` and
-/// `-journal`) into `unreadable` as `registry-<stamp>.db`.
+/// `-journal`) into `unreadable` as `registry-<stamp>.db` and salvage it.
+/// A set-aside a crash cut short is finished first. Call it only while
+/// holding the engine's lock: it moves the files of any engine using them.
+/// An error means `db` could not be checked or moved; it is then where it
+/// was, or a set-aside is begun and is finished at the next start.
 pub fn check_or_set_aside(
     db: &Path,
     unreadable: &Path,
     stamp: &str,
 ) -> std::io::Result<Option<SetAside>> {
-    let Some(why) = damage(db) else {
-        return Ok(None);
-    };
-    std::fs::create_dir_all(unreadable)?;
-    let to = unreadable.join(format!("registry-{stamp}.db"));
-    for suffix in BESIDE {
-        let from = PathBuf::from(format!("{}{suffix}", db.display()));
-        if from.exists() {
-            std::fs::rename(&from, format!("{}{suffix}", to.display()))?;
-        }
+    check_or_set_aside_at(
+        db,
+        unreadable,
+        stamp,
+        crate::store::schema::BUSY_TIMEOUT,
+        &|_| {},
+    )
+}
+
+/// [`check_or_set_aside`], waiting `busy` for a busy file and calling `at`
+/// at each step, for tests.
+#[doc(hidden)]
+pub fn check_or_set_aside_at(
+    db: &Path,
+    unreadable: &Path,
+    stamp: &str,
+    busy: Duration,
+    at: &dyn Fn(Step),
+) -> std::io::Result<Option<SetAside>> {
+    if let Some(resumed) = crate::set_aside::resume(db, unreadable, at)? {
+        return Ok(Some(resumed));
     }
-    let work = unreadable.join(format!(".salvage-{stamp}"));
-    let salvage = salvage(&to, db, &work)?;
-    Ok(Some(SetAside { to, why, salvage }))
+    let why = match inspect(db, busy) {
+        Ok(None) => return Ok(None),
+        Ok(Some(why)) => why,
+        Err(e) => {
+            return Err(std::io::Error::other(format!(
+                "{} could not be checked: {e}",
+                db.display()
+            )))
+        }
+    };
+    crate::set_aside::begin(db, unreadable, stamp, &why, at).map(Some)
 }
 
 /// A UTC timestamp for a file name: `20261116T071508Z`.
