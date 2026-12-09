@@ -91,14 +91,18 @@ pub(crate) fn check_registry(
         &paths.root().join("unreadable"),
         &stamp,
     );
-    stopped(checked, &paths.run_dir().join(FAILURES), reporter, clock)
+    let counts = Counts {
+        file: paths.run_dir().join(FAILURES),
+        fallback: paths.root().join(LAST_STOP),
+    };
+    stopped(checked, &counts, reporter, clock)
 }
 
 /// What a check's result means for this start, counted in `counted`:
 /// logged and carried on, or a stop, reported as `failures` says.
 fn stopped(
     checked: Result<Option<SetAside>, CheckError>,
-    counted: &std::path::Path,
+    counted: &Counts,
     reporter: &Reporter,
     clock: &dyn Clock,
 ) -> Result<(), Unfinished> {
@@ -108,7 +112,7 @@ fn stopped(
     };
     let message = match after_check(checked) {
         Ok(line) => {
-            failures::clear(counted);
+            failures::clear(&counted.file, &counted.fallback);
             if let Some(line) = line {
                 log(line);
             }
@@ -116,7 +120,7 @@ fn stopped(
         }
         Err(message) => message,
     };
-    let failures::Counted { count, report } = failures::record(counted, &key, clock);
+    let failures::Counted { count, report } = failures::record(&counted.file, &counted.fallback, &key, clock);
     if report {
         let report = Report::new(
             Kind::ServiceFailed,
@@ -141,6 +145,15 @@ fn stopped(
 
 /// The file `failures` counts in, in the run folder.
 const FAILURES: &str = "registry-check.failures";
+/// Where `failures` counts by time alone when the run folder cannot be
+/// written: in the Capsule's root.
+const LAST_STOP: &str = "registry-check.last-stop";
+
+/// The files a stop is counted in.
+struct Counts {
+    file: std::path::PathBuf,
+    fallback: std::path::PathBuf,
+}
 
 /// What the registry check means for the start: a line to log, or the
 /// message that stops it. A registry known damaged that could not be set
@@ -295,8 +308,14 @@ mod tests {
         }
 
         fn stop(&self, error: CheckError) -> Unfinished {
-            let counted = self.paths.run_dir().join(FAILURES);
-            stopped(Err(error), &counted, &self.reporter, &self.clock).unwrap_err()
+            stopped(Err(error), &self.counts(), &self.reporter, &self.clock).unwrap_err()
+        }
+
+        fn counts(&self) -> Counts {
+            Counts {
+                file: self.paths.run_dir().join(FAILURES),
+                fallback: self.paths.root().join(LAST_STOP),
+            }
         }
 
         /// A mark write that could not begin, as `set_aside` says it.
@@ -361,8 +380,7 @@ mod tests {
         }
         // 1 and 2 are reported, 3 is not.
         assert_eq!(c.reports(), 2);
-        let counted = c.paths.run_dir().join(FAILURES);
-        stopped(Ok(None), &counted, &c.reporter, &c.clock).unwrap();
+        stopped(Ok(None), &c.counts(), &c.reporter, &c.clock).unwrap();
         let stop = c.stop_on(c.move_not_finished());
         assert!(stop.contains("(start 1 in a row"), "{stop}");
         assert_eq!(c.reports(), 3);
