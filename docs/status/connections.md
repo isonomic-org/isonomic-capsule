@@ -2,6 +2,11 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-09 · Developer and data servers
+
+- **Fourteen more servers** in the catalogue, in a new data file (`crates/connections/catalogue/developer-and-data.json`, listed in [the catalogue](../mcp/catalogue.md)): each over HTTP at one address, signed in to by registration. `cargo xtask connectors-check` confirmed each address, its transport and that its sign-in server takes registrations; three of them also answer without a sign-in, and their tools all say they only read.
+- **Tests:** `catalogue::tests` checks that every data file under `crates/connections/catalogue/` is compiled in, so the per-entry checks (parsing, unique keys, `https://` addresses without credentials, lookup by key and address) cover each file.
+
 ## 2026-12-09 · The event-stream transport, regional and account addresses
 
 - **The older event-stream transport** (`connections::sse`, see [the catalogue](../mcp/catalogue.md)), for catalogue entries marked `sse` only. A GET stream whose first `endpoint` event names where to POST; answers come back on the stream by id, and a server's ping is answered. The endpoint must be on the stream's own origin and is refused otherwise, before anything is sent. The HTTP transport's rules hold: no redirects, answers capped at 8 MB, the token on the stream and every POST, a refusal refreshed once or asking for a sign-in. A stream that ends fails the waiting requests and the later ones. It sits behind `rpc::Transport`, so sessions, approvals and events are unchanged.

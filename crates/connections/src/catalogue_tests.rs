@@ -39,6 +39,24 @@ fn every_built_in_file_parses_with_unique_keys() {
 }
 
 #[test]
+fn every_data_file_is_built_in() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("catalogue");
+    let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".json"))
+        .collect();
+    on_disk.sort_unstable();
+    let mut built_in: Vec<String> = FILES.iter().map(|(n, _)| n.to_string()).collect();
+    built_in.sort_unstable();
+    assert_eq!(on_disk, built_in, "a data file is not compiled in");
+    for (name, text) in FILES {
+        let same = std::fs::read_to_string(dir.join(name)).unwrap();
+        assert_eq!(same, text, "{name}");
+    }
+}
+
+#[test]
 fn every_built_in_address_is_https_without_credentials() {
     for entry in Catalogue::builtin().entries() {
         let Address::Url(url) = &entry.server else {
