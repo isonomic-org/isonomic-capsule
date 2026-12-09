@@ -23,36 +23,63 @@ use std::path::{Path, PathBuf};
 
 use capsule_core::durable;
 
-use crate::check::{SetAside, BESIDE};
-use crate::salvage::{salvage_at, Salvage, Step};
+use crate::check::{CheckError, SetAside, BESIDE};
+use crate::salvage::{salvage_at, Hook, Salvage, Step};
 
 const MARK: &str = ".salvaging";
 
-/// Begin setting `db` aside as `registry-<stamp>.db` because of `why`.
+/// Begin setting `db` aside as `registry-<stamp>.db` because of `why`,
+/// or `registry-<stamp>-<n>.db` when that name is taken.
 pub(crate) fn begin(
     db: &Path,
     unreadable: &Path,
     stamp: &str,
     why: &str,
-    at: &dyn Fn(Step),
-) -> std::io::Result<SetAside> {
-    if !unreadable.exists() {
-        std::fs::create_dir_all(unreadable)?;
-        durable::sync_folder(folder_of(unreadable))?;
+    at: Hook,
+) -> Result<SetAside, CheckError> {
+    // Until the mark is on disk nothing has moved.
+    let marked = (|| {
+        if !unreadable.exists() {
+            std::fs::create_dir_all(unreadable)?;
+            durable::sync_folder(folder_of(unreadable))?;
+        }
+        let to = free_name(unreadable, stamp)?;
+        durable::write(&mark_of(&to), why.as_bytes())?;
+        Ok(to)
+    })();
+    let to = marked.map_err(CheckError::NotChecked)?;
+    (|| {
+        at(Step::Marked)?;
+        finish(db, unreadable, to, why.to_string(), at)
+    })()
+    .map_err(CheckError::Unfinished)
+}
+
+/// The first name for a copy set aside at `stamp` that no copy or mark has:
+/// two set-asides in one second never share one.
+fn free_name(unreadable: &Path, stamp: &str) -> std::io::Result<PathBuf> {
+    for n in 0..1000u32 {
+        let name = match n {
+            0 => format!("registry-{stamp}.db"),
+            n => format!("registry-{stamp}-{n}.db"),
+        };
+        let to = unreadable.join(name);
+        let taken = BESIDE
+            .iter()
+            .chain(&[MARK])
+            .any(|suffix| with_suffix(&to, suffix).symlink_metadata().is_ok());
+        if !taken {
+            return Ok(to);
+        }
     }
-    let to = unreadable.join(format!("registry-{stamp}.db"));
-    durable::write(&mark_of(&to), why.as_bytes())?;
-    at(Step::Marked);
-    finish(db, unreadable, to, why.to_string(), at)
+    Err(std::io::Error::other(format!(
+        "no free name for a registry set aside at {stamp}"
+    )))
 }
 
 /// Finish every set-aside a crash cut short, oldest first; the last one's
 /// account, or `None` when there was none.
-pub(crate) fn resume(
-    db: &Path,
-    unreadable: &Path,
-    at: &dyn Fn(Step),
-) -> std::io::Result<Option<SetAside>> {
+pub(crate) fn resume(db: &Path, unreadable: &Path, at: Hook) -> std::io::Result<Option<SetAside>> {
     let Ok(entries) = std::fs::read_dir(unreadable) else {
         return Ok(None);
     };
@@ -78,7 +105,7 @@ fn finish(
     unreadable: &Path,
     to: PathBuf,
     why: String,
-    at: &dyn Fn(Step),
+    at: Hook,
 ) -> std::io::Result<SetAside> {
     let here = folder_of(db);
     // Once the database itself is aside, everything beside it went first.
@@ -87,13 +114,13 @@ fn finish(
             let from = with_suffix(db, suffix);
             if from.exists() {
                 std::fs::rename(&from, with_suffix(&to, suffix))?;
-                at(Step::Moved(suffix));
+                at(Step::Moved(suffix))?;
             }
         }
     }
     durable::sync_folder(unreadable)?;
     durable::sync_folder(here)?;
-    at(Step::Aside);
+    at(Step::Aside)?;
 
     let work = with_suffix(db, ".salvage");
     remove_work(&work)?;
@@ -105,7 +132,7 @@ fn finish(
         Ok(salvage) => {
             // Nothing readable makes no work file: the store starts anew.
             if work.exists() {
-                at(Step::Salvaged);
+                at(Step::Salvaged)?;
                 std::fs::rename(&work, db)?;
             }
             salvage
@@ -119,7 +146,7 @@ fn finish(
         }
     };
     durable::sync_folder(here)?;
-    at(Step::InPlace);
+    at(Step::InPlace)?;
     std::fs::remove_file(mark_of(&to))?;
     durable::sync_folder(unreadable)?;
     Ok(SetAside { to, why, salvage })

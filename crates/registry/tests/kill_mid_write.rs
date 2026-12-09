@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use registry::check::{check_or_set_aside, damage};
+use registry::check::{check_or_set_aside, inspect};
 use registry::{Grant, GrantStore, ServiceRegistry};
 
 const CHILD_ROOT: &str = "ISONOMIC_TEST_REGISTRY_KILL";
@@ -197,7 +197,8 @@ fn an_engine_killed_mid_write_keeps_every_acknowledged_write() {
         assert!(!status.success(), "round {round}: the child was not killed");
 
         // As the engine starts: the check first, nothing set aside.
-        assert_eq!(damage(&db(root)), None, "round {round}");
+        let checked = inspect(&db(root), Duration::ZERO).unwrap();
+        assert_eq!(checked, None, "round {round}");
         let set = check_or_set_aside(&db(root), &unreadable, "x").unwrap();
         assert_eq!(set, None, "round {round}: the registry was set aside");
         assert!(!unreadable.exists());

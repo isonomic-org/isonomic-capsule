@@ -25,6 +25,7 @@ mod catalogue;
 mod lifecycle;
 mod memory;
 mod problems;
+mod start;
 
 type AnyError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -41,48 +42,9 @@ async fn run() -> Result<(), AnyError> {
     let paths = &config.paths;
     paths.create_dirs()?;
     log(format!("capsule directory: {}", paths.root().display()));
-    // The socket and the lock that make this engine the only one on its
-    // Capsule, taken before anything reads or moves its files: a second
-    // engine leaves them to the first.
-    let listener = match broker::bind(&paths.engine_socket()) {
-        Ok(listener) => listener,
-        // Not a failure: the engine the user wanted is up. Exiting cleanly
-        // keeps the login agent from restarting a duplicate in a loop.
-        Err(error @ broker::BindError::AlreadyRunning(_)) => {
-            log(format!("{error}; exiting"));
-            return Ok(());
-        }
-        Err(error) => return Err(error.into()),
+    let Some(start::Opened { listener, marker }) = start::open(paths)? else {
+        return Ok(());
     };
-    // Before anything opens the data: a Capsule from a newer build, or on
-    // another database major version, is refused and left as it is.
-    let marker = capsule_core::format::open(paths, env!("CARGO_PKG_VERSION"))?;
-    log(format!(
-        "capsule format {} (made by {}, opened by {})",
-        marker.format, marker.created_by, marker.last_opened_by
-    ));
-
-    // The engine's own log, rotated, now that the Capsule is accepted.
-    if let Err(e) = capsule_core::log::install(&paths.logs_dir()) {
-        log(format!(
-            "the engine log could not be opened: {e}; logging to standard error"
-        ));
-    }
-    // A damaged registry is set aside, never deleted, before anything opens
-    // it, so the engine still starts.
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let unreadable = paths.root().join("unreadable");
-    match registry::check::check_or_set_aside(
-        &paths.registry_db(),
-        &unreadable,
-        &registry::check::stamp(now),
-    ) {
-        Ok(None) => {}
-        Ok(Some(set)) => log(set.message()),
-        Err(e) => log(format!("the registry check did not finish: {e}")),
-    }
     let hardware: Arc<dyn HardwareSource> = Arc::new(SystemHardware);
     // Problem reports, from here on: the Capsule was not refused.
     let reporter = problems::install(paths, &marker, hardware.probe().total_memory_bytes);

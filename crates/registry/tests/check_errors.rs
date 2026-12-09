@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use registry::check::{check_or_set_aside, check_or_set_aside_at, inspect};
+use registry::check::{check_or_set_aside, check_or_set_aside_at, inspect, CheckError};
 use rusqlite::Connection;
 
 fn names(dir: &Path) -> Vec<String> {
@@ -40,8 +40,9 @@ fn a_registry_another_connection_holds_is_busy_not_damaged() {
         Some(rusqlite::ErrorCode::DatabaseBusy),
         "{error}"
     );
-    let error = check_or_set_aside_at(&db, &unreadable, "x", Duration::ZERO, &|_| {})
+    let error = check_or_set_aside_at(&db, &unreadable, "x", Duration::ZERO, &|_| Ok(()))
         .expect_err("busy is not damage");
+    assert!(matches!(error, CheckError::NotChecked(_)), "{error}");
     assert!(
         error.to_string().contains("could not be checked"),
         "{error}"
@@ -60,7 +61,8 @@ fn a_registry_that_cannot_be_opened_is_left_where_it_is() {
     std::fs::create_dir(&db).unwrap();
     std::fs::write(db.join("kept"), b"kept").unwrap();
     let unreadable = dir.path().join("unreadable");
-    assert!(check_or_set_aside(&db, &unreadable, "x").is_err());
+    let error = check_or_set_aside(&db, &unreadable, "x").unwrap_err();
+    assert!(matches!(error, CheckError::NotChecked(_)), "{error}");
     assert!(!unreadable.exists());
     assert_eq!(std::fs::read(db.join("kept")).unwrap(), b"kept");
 }

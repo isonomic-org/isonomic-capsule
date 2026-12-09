@@ -21,7 +21,7 @@ use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use crate::salvage::Salvage;
-pub use crate::salvage::Step;
+pub use crate::salvage::{Hook, Step};
 
 /// A registry that failed its check and was moved aside.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,23 +150,43 @@ pub fn inspect(db: &Path, busy: Duration) -> rusqlite::Result<Option<String>> {
 /// index, and the rollback journal of a database not yet in WAL mode.
 pub(crate) const BESIDE: [&str; 4] = ["", "-wal", "-shm", "-journal"];
 
+/// Why [`check_or_set_aside`] did not finish.
+#[derive(Debug)]
+pub enum CheckError {
+    /// `registry.db` could not be checked (busy, or not openable), or the
+    /// set-aside could not begin. Nothing was moved: the engine may open it.
+    NotChecked(std::io::Error),
+    /// A set-aside began and did not finish; its mark is still there. The
+    /// registry must not be opened until a later start finishes it.
+    Unfinished(std::io::Error),
+}
+
+impl std::fmt::Display for CheckError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotChecked(e) => write!(f, "the registry could not be checked: {e}"),
+            Self::Unfinished(e) => write!(f, "setting the registry aside did not finish: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for CheckError {}
+
 /// Check `db`; if it is damaged, move it (and its `-wal`, `-shm` and
 /// `-journal`) into `unreadable` as `registry-<stamp>.db` and salvage it.
 /// A set-aside a crash cut short is finished first. Call it only while
 /// holding the engine's lock: it moves the files of any engine using them.
-/// An error means `db` could not be checked or moved; it is then where it
-/// was, or a set-aside is begun and is finished at the next start.
 pub fn check_or_set_aside(
     db: &Path,
     unreadable: &Path,
     stamp: &str,
-) -> std::io::Result<Option<SetAside>> {
+) -> Result<Option<SetAside>, CheckError> {
     check_or_set_aside_at(
         db,
         unreadable,
         stamp,
         crate::store::schema::BUSY_TIMEOUT,
-        &|_| {},
+        &|_| Ok(()),
     )
 }
 
@@ -178,20 +198,16 @@ pub fn check_or_set_aside_at(
     unreadable: &Path,
     stamp: &str,
     busy: Duration,
-    at: &dyn Fn(Step),
-) -> std::io::Result<Option<SetAside>> {
-    if let Some(resumed) = crate::set_aside::resume(db, unreadable, at)? {
+    at: Hook,
+) -> Result<Option<SetAside>, CheckError> {
+    let resumed = crate::set_aside::resume(db, unreadable, at);
+    if let Some(resumed) = resumed.map_err(CheckError::Unfinished)? {
         return Ok(Some(resumed));
     }
     let why = match inspect(db, busy) {
         Ok(None) => return Ok(None),
         Ok(Some(why)) => why,
-        Err(e) => {
-            return Err(std::io::Error::other(format!(
-                "{} could not be checked: {e}",
-                db.display()
-            )))
-        }
+        Err(e) => return Err(CheckError::NotChecked(std::io::Error::other(e))),
     };
     crate::set_aside::begin(db, unreadable, stamp, &why, at).map(Some)
 }
