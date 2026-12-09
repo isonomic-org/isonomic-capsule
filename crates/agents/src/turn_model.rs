@@ -90,3 +90,13 @@ pub(crate) async fn check(
     }
     Ok(())
 }
+
+/// The manifest's rule for one model an app names (none for the shell).
+pub(crate) fn manifest_rule(manifest: Option<&Manifest>, id: &str) -> Result<(), WireError> {
+    let Some(m) = manifest else { return Ok(()) };
+    let app = isonomic_proto::auth::Caller::App {
+        id: &m.id,
+        capabilities: &m.capabilities,
+    };
+    isonomic_proto::auth::authorize_model(app, id, false)
+}
