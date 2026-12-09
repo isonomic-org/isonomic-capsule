@@ -2,6 +2,12 @@
 
 Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check on every app call. Moved here from `docs/status.md`.
 
+## 2026-12-09 · Recovery kit: an export reads inside the lock; an unreadable registry says so
+
+- **An export takes the kit's lock before it reads the ID and its seed** (`kit::kit_export`), so a restore setting this Mac's unused ID aside either comes first or waits: a kit is never given for an ID set aside meanwhile.
+- **A registry that cannot be read** now refuses a restore with its own message, "Isonomic couldn't check this Mac's data, so nothing was changed. Try again in a moment." (`KitError::Unchecked`, `kit::app_data`), instead of saying the ID holds apps or chats. It still never lets the ID be set aside.
+- **Tested:** `tests/kit_at_once.rs` (a restore started at a fixed point of an export runs only after it; the new message; a registry with a session is in use).
+
 ## 2026-12-09 · Recovery kit restores take turns; identity files are written safely at once
 
 - **One restore at a time** (`kit::kit_restore`): a lock held from the checks on this Capsule (an ID here already, apps in use) to the last write. A second restore at once waits, then finds the ID the first restored and is refused ("This Mac already has an Isonomic ID"); before, both could append a recovery entry from the same seed, and one reply's new kit matched nothing on disk.

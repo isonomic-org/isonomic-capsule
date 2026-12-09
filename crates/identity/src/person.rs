@@ -86,7 +86,12 @@ pub struct Person {
     /// Held by a recovery kit's restore from its checks to its last write,
     /// and around each change to the kit's status: two at once take turns.
     kit: Mutex<()>,
+    /// Called at each fixed point of an export or a restore (tests only).
+    kit_steps: Option<KitHook>,
 }
+
+/// What [`Person::at_each_kit_step`] calls.
+type KitHook = Arc<dyn Fn(crate::kit::KitStep) + Send + Sync>;
 
 impl Person {
     /// The person of the Capsule whose root is `root` and whose marker names
@@ -102,7 +107,33 @@ impl Person {
             known: Mutex::new(None),
             backend: Mutex::new(None),
             kit: Mutex::new(()),
+            kit_steps: None,
         }
+    }
+
+    /// The same person, calling `hook` at each fixed point of a recovery
+    /// kit's export or restore, for tests to act at.
+    #[doc(hidden)]
+    pub fn at_each_kit_step(
+        mut self,
+        hook: impl Fn(crate::kit::KitStep) + Send + Sync + 'static,
+    ) -> Self {
+        self.kit_steps = Some(Arc::new(hook));
+        self
+    }
+
+    pub(crate) fn at(&self, step: crate::kit::KitStep) {
+        if let Some(hook) = &self.kit_steps {
+            hook(step);
+        }
+    }
+
+    /// Whether the recovery kit's lock is held now (tests only).
+    pub(crate) fn kit_busy(&self) -> bool {
+        matches!(
+            self.kit.try_lock(),
+            Err(std::sync::TryLockError::WouldBlock)
+        )
     }
 
     /// The recovery kit's lock (`kit`).

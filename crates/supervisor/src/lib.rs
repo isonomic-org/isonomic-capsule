@@ -25,6 +25,7 @@ pub mod probe;
 pub mod service;
 mod spawn;
 pub mod stack;
+mod state;
 pub mod vector;
 
 use std::time::Duration;

@@ -2,12 +2,21 @@
 
 Newest first. Every deviation and deferral is recorded here.
 
+## 2026-12-09 · Supervisor and engine core: state changes run to their end, stale pid files, a shared run folder others can only read
+
+- **A service's state change runs to its end:** its registry row is written and then its state published in a task of its own, in the order the changes were asked for, so a caller that stops waiting mid-write no longer leaves the row written and the state untold (`supervisor/src/state.rs`).
+- **A pid file dated after now is stale:** when the clock was set back, a left-behind pid file is not taken as this engine's services' (`orphan::started_by`).
+- **A new durable file counts as saved once it is linked in place:** removing its part file or syncing its folder after that is logged when it fails, never returned, so a retry cannot save it twice (`durable::create_new`).
+- **A shared run folder others can only read or enter** (0755, 0711) is set to 0700 through the handle already open; one others can write to, or with special mode bits, is still refused and left as it is, and the message names which (`private::require_user_only_dir`).
+- **Behaviour changes in modules brought over earlier:** the shared run folder above (tightened rather than refused when others can only read it); a dated-ahead pid file is not stopped as a leftover.
+- **Tested:** `state_tests.rs` (a change whose caller is dropped mid-write is published before the next is written), `orphan.rs`, `durable.rs`, `private.rs`, `paths.rs` (now inside its own temporary folder).
+
 
 ## 2026-12-09 · Supervisor and engine core: the vector database's port on macOS, the short run folder, user-only files
 
 - **On macOS too, the vector database counts as ready only once it holds its port itself.** The child's open files are listed and each socket described by the system (`proc_pidinfo`, `proc_pidfdinfo`; `crates/supervisor/src/listener_mac.rs`); one must be a TCP listener on the port. The system's socket description is declared with the layout of the system headers, checked when the crate is built on every platform. A child whose files cannot be looked at is no longer taken as ready on Linux or macOS. The readiness probe carries no key, and nothing else is sent to the port before the check passes.
 - **The short run folder in the shared temporary folder** (used when the Capsule's path is too deep for a socket path) is looked at without following a link, and one found there already must be a real folder of this user's with mode 0700; otherwise the engine refuses to start and leaves it as it is (`CapsulePaths::create_dirs`, `private::require_user_only_dir`). The run folder inside the Capsule is still made user-only, as before.
-- **The registry, logs and reports are the user's only:** `registry.db` is created with mode 0600 before it is first opened, so its journal files take the same mode; the engine's and each service's log files are created 0600 and their folders 0700; files written with `durable::write` and `durable::create_new` (reports, the Capsule marker, saved sign-ins) are 0600, with any folder they make 0700 (`capsule_core::private`).
+- **The registry, logs and reports are the user's only:** `registry.db` is created with mode 0600 before it is first opened, so its journal files take the same mode; the engine's and each service's log files are created 0600 and their folders 0700; files written with `durable::write` and `durable::create_new` (reports, the Capsule marker, saved sign-ins) are 0600, with any folder they make 0700 (`capsule_core::private`). Files from older installs keep their modes: only new files are owner-only.
 - **Behaviour changes in modules brought over earlier:** an open or linked short run folder is refused rather than tightened; new log, registry and durable files and folders are user-only; on macOS the listener check above.
 - **Tested:** `private.rs` (new folders and files are user-only, an open folder or a link is refused and left as it is), `paths.rs` (the short run folder: made user-only, then refused when opened up or replaced by a link), `log.rs`, `durable.rs`, `store_tests.rs` (the registry and its journal are 0600), `listener_mac.rs` (only a TCP listener names its port), `listener.rs` (its holder check now also runs on macOS).
 

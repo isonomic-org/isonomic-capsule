@@ -2,6 +2,10 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-09 · Local tool servers: closing tells writes to give up first
+
+- **Closing a local tool server** now tells every write to give up before it stops reading the server's output (`stdio::StdioServer::close`), so the reader's own answer to the server gives up at once too.
+
 ## 2026-12-09 · Local tool servers: closing does not wait on a stuck write
 
 - **Closing a local tool server returns promptly even while a write to it is stuck** (`stdio::StdioServer::close`): it first stops reading the server's output, fails every waiting request and tells every write to give up, then stops the group. Its input is closed at once if no write holds it, or by the write that holds it as it gives up or is dropped; a write started after the close never reaches the pipe. Before, a helper that left the server's group while holding its input, never reading, left a write on the full pipe waiting forever, and `close` with it.

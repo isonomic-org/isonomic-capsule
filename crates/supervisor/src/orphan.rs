@@ -50,11 +50,14 @@ pub(crate) async fn reap(config: &ServiceConfig) -> Option<u32> {
         named
     });
     let own = config.own_pid_file.as_deref().and_then(named_by);
+    let now = SystemTime::now();
     let pid = [ours, own]
         .into_iter()
         .flatten()
         .find(|(pid, written)| {
-            alive(*pid) && same_program(*pid, &config.binary_path) && started_by(*pid, *written)
+            alive(*pid)
+                && same_program(*pid, &config.binary_path)
+                && started_by(*pid, *written, now)
         })
         .map(|(pid, _)| pid)?;
     // Its own stop signal first (fast shutdown for the database), then the
@@ -71,9 +74,11 @@ fn named_by(path: &Path) -> Option<(u32, SystemTime)> {
 }
 
 /// The process started no later than its pid file was written. A start
-/// time that cannot be read counts as a stranger's.
-fn started_by(pid: u32, written: SystemTime) -> bool {
-    started_at(pid).is_some_and(|started| started <= written)
+/// time that cannot be read counts as a stranger's, and so does a file
+/// written later than `now` (the clock was set back since): its time says
+/// nothing about which process wrote it.
+fn started_by(pid: u32, written: SystemTime, now: SystemTime) -> bool {
+    written <= now && started_at(pid).is_some_and(|started| started <= written)
 }
 
 /// The pid on a file's first line, if it names one.
@@ -210,7 +215,18 @@ mod tests {
         let started = started_at(std::process::id()).expect("a start time");
         assert!(started <= SystemTime::now());
         assert!(started > SystemTime::UNIX_EPOCH);
-        assert!(started_by(std::process::id(), SystemTime::now()));
-        assert!(!started_by(std::process::id(), SystemTime::UNIX_EPOCH));
+        let now = SystemTime::now();
+        assert!(started_by(std::process::id(), now, now));
+        assert!(!started_by(std::process::id(), SystemTime::UNIX_EPOCH, now));
+    }
+
+    #[test]
+    fn a_pid_file_written_after_now_is_stale() {
+        let started = started_at(std::process::id()).expect("a start time");
+        let later = started + Duration::from_secs(3600);
+        assert!(started_by(std::process::id(), later, later));
+        // The clock was set back: the file seems written after now.
+        let now = started + Duration::from_secs(60);
+        assert!(!started_by(std::process::id(), later, now));
     }
 }

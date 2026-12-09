@@ -7,17 +7,21 @@
 //! that cannot be read never lets a restore set an ID aside. Hermetic: the
 //! identity library's in-memory key stores and temporary folders.
 
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Barrier, Mutex, OnceLock, Weak};
 
 use broker::{Apps, Identity, TokenKey};
 use capsule_core::ManualClock;
-use identity::kit::{in_use, Kit, KitError, RecoveryError};
+use identity::kit::{app_data, in_use, AppData, Kit, KitError, KitStep, RecoveryError};
 use identity::{memory_backend, IdentityService, Person};
 use registry::GrantStore;
 
 const CAPSULE: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 
 fn mac() -> (tempfile::TempDir, Arc<IdentityService>) {
+    mac_with(|person| person)
+}
+
+fn mac_with(with: impl FnOnce(Person) -> Person) -> (tempfile::TempDir, Arc<IdentityService>) {
     let dir = tempfile::tempdir().unwrap();
     let apps = Arc::new(Apps::new(
         GrantStore::open(&dir.path().join("registry.db")).unwrap(),
@@ -29,7 +33,7 @@ fn mac() -> (tempfile::TempDir, Arc<IdentityService>) {
         memory_backend(),
         Arc::new(ManualClock::at(1_800_000_000)),
     );
-    let service = IdentityService::new(person).with_apps(apps);
+    let service = IdentityService::new(with(person)).with_apps(apps);
     (dir, Arc::new(service))
 }
 
@@ -120,6 +124,7 @@ fn a_registry_that_cannot_be_read_counts_as_in_use() {
 
     std::fs::write(&db, b"not a database, and long enough to be read as one").unwrap();
     assert!(in_use(dir.path()), "a damaged registry");
+    assert_eq!(app_data(dir.path()), AppData::Unknown, "not known");
 
     std::fs::remove_file(&db).unwrap();
     std::fs::write(&db, b"").unwrap();
@@ -148,8 +153,12 @@ async fn a_restore_never_sets_aside_an_id_whose_registry_cannot_be_read() {
         .kit_restore(&kit.document, &kit.words, true)
         .unwrap_err();
     assert!(
-        matches!(refused, RecoveryError::Kit(KitError::InUse)),
+        matches!(refused, RecoveryError::Kit(KitError::Unchecked)),
         "{refused:?}"
+    );
+    assert_eq!(
+        refused.to_string(),
+        "Isonomic couldn't check this Mac's data, so nothing was changed. Try again in a moment."
     );
     let aside = std::fs::read_dir(dir.path().join("identity"))
         .unwrap()
@@ -157,4 +166,76 @@ async fn a_restore_never_sets_aside_an_id_whose_registry_cannot_be_read() {
         .filter(|e| e.file_name().to_string_lossy().starts_with("replaced-"))
         .count();
     assert_eq!(aside, 0, "nothing was set aside");
+}
+
+#[test]
+fn a_registry_with_app_data_is_in_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("registry.db");
+    GrantStore::open(&db).unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute(
+        "INSERT INTO sessions VALUES ('one', 'com.isonomic.chat', '{}')",
+        [],
+    )
+    .unwrap();
+    assert_eq!(app_data(dir.path()), AppData::Some);
+    assert!(in_use(dir.path()));
+}
+
+/// An export and a restore that sets this Mac's unused ID aside: the
+/// export reads the ID inside the kit's lock, so a restore that starts
+/// while the export is giving its kit waits for it, and the kit given is
+/// never of an ID set aside while it was being made.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_export_reads_the_id_inside_the_lock_a_restore_waits_for() {
+    let (_old_dir, old) = mac();
+    old.get().await.unwrap();
+    let kit = old.kit_export(true).unwrap();
+
+    let service: Arc<OnceLock<Weak<IdentityService>>> = Arc::new(OnceLock::new());
+    let steps: Arc<Mutex<Vec<(KitStep, bool)>>> = Arc::default();
+    let restore: Arc<Mutex<Option<std::thread::JoinHandle<_>>>> = Arc::default();
+    let (document, words) = (kit.document.clone(), kit.words.clone());
+    let (dir, fresh) = mac_with({
+        let (service, steps, restore) = (service.clone(), steps.clone(), restore.clone());
+        move |person| {
+            person.at_each_kit_step(move |step| {
+                let me = service.get().and_then(Weak::upgrade).unwrap();
+                steps.lock().unwrap().push((step, me.kit_busy()));
+                if step == KitStep::ExportRead && restore.lock().unwrap().is_none() {
+                    // A restore starts while this export has read its ID.
+                    let (document, words) = (document.clone(), words.clone());
+                    let started =
+                        std::thread::spawn(move || me.kit_restore(&document, &words, true));
+                    *restore.lock().unwrap() = Some(started);
+                }
+            })
+        }
+    });
+    service.set(Arc::downgrade(&fresh)).unwrap();
+    let own = fresh.get().await.unwrap().id;
+
+    let exported = fresh.kit_export(true).unwrap();
+    let started = restore.lock().unwrap().take().expect("a restore started");
+    let restored = started.join().unwrap().expect("the restore is made");
+
+    assert_eq!(exported.id, own, "the kit of the ID read");
+    assert_eq!(restored.id, kit.id);
+    let steps = steps.lock().unwrap().clone();
+    assert_eq!(
+        steps,
+        [
+            (KitStep::ExportRead, true),
+            (KitStep::RestoreLocked, true),
+            (KitStep::SetAside, true),
+        ],
+        "the export read inside the lock, and the restore came after it"
+    );
+    let aside = std::fs::read_dir(dir.path().join("identity"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("replaced-"))
+        .count();
+    assert_eq!(aside, 1, "the unused ID was set aside after the export");
 }

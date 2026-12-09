@@ -17,6 +17,12 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): entries of 8 Dec and before, moved out of this file.
 
+## 2026-12-09 · Identity, supervisor, engine core and connections: small fixes
+
+- **Identity:** an export reads the ID inside the recovery kit's lock; an unreadable registry refuses a restore with a message of its own ([Identity](status/identity.md)).
+- **Supervisor and engine core:** a state change is published even when its caller stops waiting; a pid file dated after now is stale; a new durable file counts as saved once linked; a shared run folder others can only read is made user-only ([Engine core and supervisor](status/engine-supervisor.md)).
+- **Connections:** closing a local tool server tells its writes to give up first ([Connections](status/connections.md)).
+
 ## 2026-12-09 · Agents and connections: no waits on a reader that stopped
 
 - **Agents:** a model step cancelled while the host holds its stream full and unread ends at once and frees its place on the model server ([Agents](status/agents.md)).
