@@ -242,6 +242,36 @@ fn the_pinned_manifest_passes_its_path_rules() {
     Manifest::read(&root).unwrap().validate(true).unwrap();
 }
 
+/// Every bundled service is declared for both Linux targets the engine
+/// resolves at run time, and no Linux build takes the Mac's flags.
+#[test]
+fn the_pinned_manifest_covers_linux_without_apple_flags() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sidecars.json");
+    let manifest = Manifest::read(&root).unwrap();
+    let bundled = manifest
+        .sidecars
+        .iter()
+        .filter(|s| !s.is_deferred() && !s.is_draft());
+    for sidecar in bundled {
+        for triple in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
+            let name = &sidecar.name;
+            let target = sidecar
+                .target(triple)
+                .unwrap_or_else(|| panic!("{name}: no {triple} target"));
+            let Some(build) = sidecar.build_for(&target) else {
+                continue;
+            };
+            let recipe = build.to_string();
+            for apple in ["-arch", "macosx", "MACOSX_DEPLOYMENT_TARGET", "clang"] {
+                assert!(
+                    !recipe.contains(apple),
+                    "{name}[{triple}] builds with {apple}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_target_is_one_plain_name() {
     for bad in [

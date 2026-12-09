@@ -2,6 +2,15 @@
 
 Newest first.
 
+## 2026-12-09 · Every bundled service for Linux arm64 and x86_64
+
+- **`sidecars.json` declares all four bundled services for `aarch64-unknown-linux-gnu`**, the triple the engine resolves on Linux arm64, and the two that were missing (`llama-server`, `valkey`) for `x86_64-unknown-linux-gnu`. `cargo xtask fetch-sidecars` on either now installs the database, the cache, the vector database and the model server instead of skipping them.
+- **Pins:** the database's arm64 tree `569984d4…` (equal to its release's published `.sha256`); the vector database's arm64 program `d608764d…`, the release's statically linked build, as it has no glibc one for arm64; the model server `b12387` for arm64 `cb6acd00…` and x86_64 `9c58ebcd…` (equal to the release's recorded digests); the cache from the same source archive as the Macs (`7d7232ac…`).
+- **The cache's Mac build flags apply to the Apple targets only.** Each Apple target carries its own build (the same recipe as before, so a Mac install stays current); the shared build is plain `make -j4 valkey-server`, which Linux uses with the defaults.
+- **The model server needs no library path:** its program finds the shared libraries beside it (its run path is its own folder).
+- **Checked on Linux arm64:** all four fetched, verified and installed, each program runs, and the engine started against that bundle brings the database and the cache up ready.
+- **Tested:** the pinned manifest declares every bundled service for both Linux targets, and no Linux build carries a Mac flag.
+
 ## 2026-12-09 · A target is one plain name
 
 - **Every target triple in `sidecars.json` is one plain name** (`manifest::check_triple`): letters, digits, `_`, `.` and `-`, not `.` or `..`, and its architecture part (what `{arch}` becomes) too. Install folders are named after it (`<name>-<triple>`), so a target can no longer name a folder outside `outDir`. `cargo xtask fetch-sidecars --target=` takes only such a name.

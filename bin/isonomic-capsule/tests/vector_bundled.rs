@@ -28,6 +28,7 @@ fn the_vector_database_is_bundled_for_both_macs_and_linux() {
         "aarch64-apple-darwin",
         "x86_64-apple-darwin",
         "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
     ] {
         let target = bundled.target(triple).expect(triple);
         assert_eq!(target.sha256.len(), 64, "{triple} is pinned");
