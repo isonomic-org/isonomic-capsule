@@ -81,10 +81,7 @@ async fn a_dropped_step_lets_go_of_a_reply_that_sends_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let provider = Arc::new(ScriptedProvider::start());
     let gateway = gateway(dir.path(), &provider).await;
-    provider.script(
-        "/v1/chat/completions",
-        &[Answer::Quiet(TOOL_PIECE.into())],
-    );
+    provider.script("/v1/chat/completions", &[Answer::Quiet(TOOL_PIECE.into())]);
     let stream = GatewayModel::new(gateway).stream(request(), CancelToken::default());
     let provider_wait = Arc::clone(&provider);
     // The piece has reached the engine once the connection is left open.

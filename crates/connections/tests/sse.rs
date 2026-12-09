@@ -152,7 +152,7 @@ async fn serve(mut socket: TcpStream, seen: Arc<Mutex<Seen>>, pong: Arc<Notify>)
     // only once this one is, so the record keeps the order it was sent in.
     seen.lock().unwrap().posts.push(message.clone());
     status(&mut socket, "202 Accepted").await;
-    let mut s = seen.lock().unwrap();
+    let s = seen.lock().unwrap();
     let id = message["id"].clone();
     let result = match message["method"].as_str() {
         None if id == "ping-1" => {

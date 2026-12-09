@@ -69,7 +69,11 @@ enum Line {
     TooLong,
 }
 
-async fn read_line(reader: &mut (impl AsyncBufRead + Unpin), line: &mut Vec<u8>, max: usize) -> Line {
+async fn read_line(
+    reader: &mut (impl AsyncBufRead + Unpin),
+    line: &mut Vec<u8>,
+    max: usize,
+) -> Line {
     line.clear();
     loop {
         let available = match reader.fill_buf().await {
@@ -77,7 +81,11 @@ async fn read_line(reader: &mut (impl AsyncBufRead + Unpin), line: &mut Vec<u8>,
             Err(_) => return Line::End,
         };
         if available.is_empty() {
-            return if line.is_empty() { Line::End } else { Line::Read };
+            return if line.is_empty() {
+                Line::End
+            } else {
+                Line::Read
+            };
         }
         let (taken, done) = match available.iter().position(|&b| b == b'\n') {
             Some(at) => (at, true),
@@ -141,8 +149,8 @@ impl StdioServer {
                     continue;
                 };
                 if is_response(&message) {
-                    let waiter = id_of(&message)
-                        .and_then(|id| lock(&reader_pending).as_mut()?.remove(&id));
+                    let waiter =
+                        id_of(&message).and_then(|id| lock(&reader_pending).as_mut()?.remove(&id));
                     if let Some(waiter) = waiter {
                         let _ = waiter.send(message);
                     }

@@ -251,7 +251,11 @@ fn a_schema_another_app_declared_is_refused_and_its_own_app_may_keep_it() {
     let error = apps.grant(&squatter).unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidManifest);
     assert!(error.message.contains("notes"), "{error:?}");
-    assert!(apps.manifests().unwrap().iter().all(|m| m.id != squatter.id));
+    assert!(apps
+        .manifests()
+        .unwrap()
+        .iter()
+        .all(|m| m.id != squatter.id));
 
     // Its own app may grant again with it and more; the newer one is
     // refused to others too.

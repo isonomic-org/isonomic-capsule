@@ -277,7 +277,12 @@ impl Providers {
         let (record, listed, http) = {
             let held = self.held();
             let found = held.iter().find(|h| h.record.id == provider)?;
-            let listed = found.record.models.iter().find(|m| m.id == upstream)?.clone();
+            let listed = found
+                .record
+                .models
+                .iter()
+                .find(|m| m.id == upstream)?
+                .clone();
             (found.record.clone(), listed, found.http.clone())
         };
         let key = self.keys.get(&key_name(provider)).ok().flatten()?;

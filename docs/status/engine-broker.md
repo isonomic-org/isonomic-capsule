@@ -2,6 +2,13 @@
 
 Newest first.
 
+## 2026-12-09 · Broker: approvals never hold up calls; each unsubscribe ends only its own kind
+
+- **An approval no longer holds up every app's calls** (`Apps::grant`): what tokens resolve to is dropped just before the grant is written and again just after it, and the write no longer runs under the lock every call's token lookup takes. Approvals still go one at a time (their own lock), so two cannot both take one schema. No call answers from an earlier manifest once `apps.grant` has answered.
+- **An unreadable grants store is an error, not "no apps"** (`Apps::manifests` returns a `Result`): it is logged, an approval is refused with `internal` rather than skipping its schema check, the grants catch-up at start fails with the reason instead of doing nothing, and a permissions call for an app answers the error.
+- **Each unsubscribe ends only its own kind of subscription** (`conn::subscriptions::Kind`): `system.unsubscribe`, `events.unsubscribe`, `sql.unsubscribe` and `sessions.unsubscribe` each end what their own interface opened and answer `unknown_subscription` for anything else. A model stream ends only by `models.cancel`, with its one `stop` chunk, or on its own; a download being followed is ended by no call, as before for every client.
+- **Tests:** a token lookup answers while an approval waits on its write (`apps_tests`), an unreadable store is an error to both `manifests` and `grant` (`apps_tests`), every unsubscribe naming a model stream is refused and `models.cancel` still ends it with `stop: cancelled` (`tests/unsubscribe_kinds.rs`).
+
 ## 2026-12-09 · App databases: batches stay all or nothing; calls given up free their connection
 
 - **Transaction control is refused** (`appdb::control`): a statement that would begin, end or change the call's transaction (`BEGIN`, `START TRANSACTION`, `COMMIT`, `END`, `ROLLBACK`, `ABORT`, `SAVEPOINT`, `RELEASE`, `PREPARE TRANSACTION`, `COMMIT`/`ROLLBACK PREPARED`, `SET [LOCAL|SESSION] TRANSACTION`, `SET SESSION CHARACTERISTICS`, setting or resetting the `transaction_*` settings) is refused with `sql_error` and the plain reason, in any case and after comments or empty commands, before anything of the call reaches the database. Every call is one transaction already, so a `sql.batch` stays all or nothing and every statement runs in the call's search path.

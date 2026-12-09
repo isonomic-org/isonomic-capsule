@@ -180,10 +180,22 @@ mod tests {
     fn each_unsubscribe_names_its_own_kind() {
         let ended = |call| Kind::ended_by(&call).map(|(kind, _)| kind);
         let s = 7;
-        assert_eq!(ended(Call::SystemUnsubscribe { subscription: s }), Some(Kind::System));
-        assert_eq!(ended(Call::EventsUnsubscribe { subscription: s }), Some(Kind::Events));
-        assert_eq!(ended(Call::SqlUnsubscribe { subscription: s }), Some(Kind::Live));
-        assert_eq!(ended(Call::SessionsUnsubscribe { subscription: s }), Some(Kind::Session));
+        assert_eq!(
+            ended(Call::SystemUnsubscribe { subscription: s }),
+            Some(Kind::System)
+        );
+        assert_eq!(
+            ended(Call::EventsUnsubscribe { subscription: s }),
+            Some(Kind::Events)
+        );
+        assert_eq!(
+            ended(Call::SqlUnsubscribe { subscription: s }),
+            Some(Kind::Live)
+        );
+        assert_eq!(
+            ended(Call::SessionsUnsubscribe { subscription: s }),
+            Some(Kind::Session)
+        );
         assert_eq!(ended(Call::ModelsCancel { subscription: s }), None);
     }
 

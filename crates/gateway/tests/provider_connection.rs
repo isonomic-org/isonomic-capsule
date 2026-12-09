@@ -71,6 +71,10 @@ async fn calls_to_one_provider_share_a_connection() {
         .unwrap();
     providers.refresh().await;
     providers.refresh().await;
-    assert!(providers.list()[0].error.is_none(), "{:?}", providers.list());
+    assert!(
+        providers.list()[0].error.is_none(),
+        "{:?}",
+        providers.list()
+    );
     assert_eq!(accepted.load(Ordering::SeqCst), 1);
 }

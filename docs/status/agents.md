@@ -2,6 +2,11 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host. Entries of 7 Dec and 27 Nov 2026 are in [agents-2026-12-07.md](agents-2026-12-07.md), of 16 Nov 2026 in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
 
+## 2026-12-09 · Agents: a model step given up lets go of its request at once
+
+- **A model step the host stops or drops frees its place on the model server at once** (`GatewayModel::stream`): the step now also waits on the turn's cancel token and on its own stream being dropped, while it waits for quiet before a title, waits after a stop, opens the request and reads the reply. Before, a cancel was seen only at the next chunk or a person's stop, and a dropped stream only when a send failed, so a reply sending only tool-call pieces, or a server that had not answered, kept its place. No polling: the cancel token wakes the step.
+- **Tests:** against a scripted provider that keeps its side open, a step dropped while the reply sends only a tool-call piece, and one cancelled while the server has not answered, both close their connection (`tests/dropped_streams.rs`).
+
 ## 2026-12-09 · Files: a change to a file over the kept limit asks as one that cannot be undone, and is refused
 
 - **Built on harness `2a3109c`:** the files tools ask `FileSystem::reversible_at(place)` for every place a change touches (a move: both names, so its destination folder counts too). `EngineFiles` answers no for a file over `PRE_IMAGE_MAX` (16 MiB) as it is then, walked as a read walks it; elsewhere the folder's answer. Asked per place, not per act, so a move or a move to the Trash of such a file asks as one that cannot be undone too, though the service can still undo it.

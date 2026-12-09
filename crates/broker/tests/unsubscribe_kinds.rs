@@ -110,9 +110,9 @@ async fn only_models_cancel_ends_a_model_stream() {
 
     // Still running: the cancel is honoured and its stop chunk arrives.
     let cancelled = client.call(Call::ModelsCancel { subscription }).await;
-    assert!(matches!(cancelled, Ok(Reply::Cancelled {})), "{cancelled:?}");
-    assert_eq!(
-        chunk(stream.next().await).stop,
-        Some(StopReason::Cancelled)
+    assert!(
+        matches!(cancelled, Ok(Reply::Cancelled {})),
+        "{cancelled:?}"
     );
+    assert_eq!(chunk(stream.next().await).stop, Some(StopReason::Cancelled));
 }

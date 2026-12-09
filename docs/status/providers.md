@@ -2,6 +2,11 @@
 
 Newest first. The providers a person connects with their own key (`gateway::providers`, `gateway::remote`), and sessions on their models. Moved here from `docs/status.md` and from [Gateway](gateway.md).
 
+## 2026-12-09 · One HTTP client per provider
+
+- **Calls to a provider share its connections** (`Remote::client`, kept with each provider in `Providers`): the client made to check the key on connect is kept, and every chat and model listing after it goes through it, instead of a new client, connection and handshake per call.
+- **Tests:** connecting a provider and listing its models twice more opens one connection to a provider that keeps connections open (`tests/provider_connection.rs`).
+
 ## 2026-12-09 · One switch for remote models; memory stays on this computer
 
 - **One switch turns every remote model off** (`gateway::remote_switch`): `Gateway::set_remote_models(false)`, or `ISONOMIC_REMOTE_MODELS=off` at engine start (read once by the engine binary; `0`, `false`, `no` and any unknown value count as off too, unset or `on` is on). While it is off, `models.stream` on a provider's model is refused with `model_unavailable` and a plain reason, before anything is sent; remote models are left out of `models.list`; `models.info` and `sessions.create` on one are refused the same way. A session turn on a remote model fails with that reason. Local models are not touched.
