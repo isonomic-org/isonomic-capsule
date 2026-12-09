@@ -164,7 +164,10 @@ fuzz_target!(|data: &[u8]| {
     assert_eq!(names(&s.top.join("a/b")), ["c"]);
     assert_eq!(names(&s.top.join("a/b/c")), ["beside.txt", "dest"]);
     let meta = std::fs::symlink_metadata(&s.beside).unwrap();
-    assert!(meta.is_file() && meta.nlink() == 1, "the file beside was linked to");
+    assert!(
+        meta.is_file() && meta.nlink() == 1,
+        "the file beside was linked to"
+    );
     assert_eq!(std::fs::read_to_string(&s.beside).unwrap(), KEPT);
     let dest = std::fs::symlink_metadata(&s.dest).unwrap();
     assert!(dest.is_dir(), "the destination was replaced");

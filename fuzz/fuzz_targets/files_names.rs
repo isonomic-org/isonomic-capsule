@@ -56,9 +56,10 @@ fn names(text: &str, mask: &[u8]) {
     let path_is = path_named(text);
     assert_eq!(path_is, path_named(&flipped(text, mask)), "{text:?}");
     let steps: Vec<&str> = text.split('/').filter(|s| !s.is_empty()).collect();
-    let by_steps = steps.iter().enumerate().any(|(i, step)| {
-        vcs_named(step) || (i + 1 == steps.len() && named(step))
-    });
+    let by_steps = steps
+        .iter()
+        .enumerate()
+        .any(|(i, step)| vcs_named(step) || (i + 1 == steps.len() && named(step)));
     assert_eq!(path_is, by_steps, "{text:?}");
     if place(text).protected() {
         assert!(path_is, "{text:?}");

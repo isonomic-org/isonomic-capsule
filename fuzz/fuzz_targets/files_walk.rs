@@ -193,12 +193,19 @@ fn check(tree: &Tree, at: &Place) {
             assert_eq!(gone.kind(), std::io::ErrorKind::NotFound, "{real:?}");
             let parent = there.parent().unwrap();
             let meta = std::fs::symlink_metadata(parent).unwrap();
-            assert!(meta.is_dir() && tree.inside.contains(&id(&meta)), "{real:?}");
+            assert!(
+                meta.is_dir() && tree.inside.contains(&id(&meta)),
+                "{real:?}"
+            );
             None
         }
     };
     if let Some(opened) = opened {
-        assert!(tree.inside.contains(&opened), "{:?} led out: {real:?}", at.path);
+        assert!(
+            tree.inside.contains(&opened),
+            "{:?} led out: {real:?}",
+            at.path
+        );
         assert!(!tree.vcs.contains(&opened), "{:?} opened metadata", at.path);
         let named = std::fs::symlink_metadata(&there).unwrap();
         assert_eq!(id(&named), opened, "{real:?} is not what was opened");
@@ -213,7 +220,12 @@ fuzz_target!(|input: Input| {
             continue;
         };
         let dir = LINK_DIRS[link.dir as usize % LINK_DIRS.len()];
-        let target: String = link.target.chars().filter(|c| *c != '\0').take(256).collect();
+        let target: String = link
+            .target
+            .chars()
+            .filter(|c| *c != '\0')
+            .take(256)
+            .collect();
         let target = match link.from % 3 {
             0 => PathBuf::from(target),
             1 => PathBuf::from(format!("{}/{target}", tree.root.display())),
