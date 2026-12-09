@@ -16,6 +16,11 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
 
+## 2026-12-09 · Model downloads: the disk check on a new Capsule, files larger than the catalogue
+
+- **The free-space check runs on a Capsule that has never held a model** (`gateway::disk::SystemDisk`). It read the `models` folder, which does not exist before the first download, and an unreadable volume was not refused; it now reads the nearest folder that exists. A first download that cannot fit is refused with `too_large` and how much to free, instead of filling the disk. Closes #113.
+- **A file larger than the catalogue says is never kept** (`gateway::fetch`). A server that announces a different size is refused before anything is written; one that sends more than the model's size is cut off as soon as it does, and its part file is removed, as one that fails its checksum is. Only a short part is kept for the next try. Closes #121.
+
 ## 2026-12-09 · An app's quick answer to a client tool call is kept
 
 - **A `tools.result` that arrives before the host starts waiting for it is held, not dropped** (`agents::ConnectedApps::handed`). The host writes a client tool call to the session's log a moment before it hands the call over; an app that read the call and answered at once could land in between, and the host dropped the answer as late, so the turn never ended. The answer now waits for the handover, at most 5 s. It goes straight on when the session's log shows the host holding the call for an app that was away (the host never hands those over), or the call closed already.
