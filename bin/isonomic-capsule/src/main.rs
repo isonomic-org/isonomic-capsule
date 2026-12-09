@@ -335,6 +335,8 @@ async fn run() -> Result<(), AnyError> {
             connections: connections
                 .as_ref()
                 .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
+            // Sandboxed commands, when the flag is on and the OS holds them.
+            commands: agent_commands(config.agent_sandbox, paths.agent_workspaces_dir()).await,
         },
         Some(grants),
     )
@@ -442,5 +444,36 @@ impl gateway::providers::Keys for ProviderKeys {
 
     fn delete(&self, name: &str) -> Result<(), String> {
         self.0.delete(name)
+    }
+}
+
+/// Sandboxed agent commands, when `ISONOMIC_AGENT_SANDBOX=on` and this OS
+/// has a sandbox that holds a command: one that lets it signal the engine,
+/// or leave the group its kill ends, is refused. Without one, sessions are
+/// offered no way to run anything. Finding the sandbox asks the kernel and
+/// may fork, so it runs on a blocking thread.
+async fn agent_commands(on: bool, workspaces: std::path::PathBuf) -> Option<agents::AgentCommands> {
+    if !on {
+        return None;
+    }
+    let found = tokio::task::spawn_blocking(move || {
+        let backend: Arc<dyn sandbox::Sandbox> = Arc::from(sandbox::platform()?);
+        let summary = format!("{}: {}", backend.name(), backend.summary());
+        agents::AgentCommands::contained(backend, workspaces).map(|commands| (summary, commands))
+    })
+    .await;
+    match found {
+        Ok(Ok((summary, commands))) => {
+            log(format!("agent commands run in the sandbox {summary}"));
+            Some(commands)
+        }
+        Ok(Err(e)) => {
+            log(format!("agent commands are off: {e}"));
+            None
+        }
+        Err(e) => {
+            log(format!("agent commands are off: {e}"));
+            None
+        }
     }
 }

@@ -86,6 +86,7 @@ async fn rig() -> Rig {
         },
         profile: Profile::Standard,
         engine_tools: false,
+        commands: None,
         gateway: Some(Arc::clone(&gateway)),
         connections: None,
     })

@@ -113,6 +113,7 @@ async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
         },
         profile: Profile::Standard,
         engine_tools: false,
+        commands: None,
         gateway: None,
         connections: Some(Arc::new(connections::service::Service(Arc::clone(&list)))),
     };

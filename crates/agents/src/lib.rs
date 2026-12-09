@@ -9,6 +9,7 @@
 //! resolver with user-action tokens.
 
 mod clients;
+mod command;
 mod convert;
 pub mod deps;
 mod grants;
@@ -16,14 +17,20 @@ mod model;
 mod model_request;
 mod scopes;
 mod service;
+mod session_stream;
 pub mod settle;
 mod start;
 mod stop_gate;
 mod store;
 mod tool_calls;
 mod turn_model;
+mod workspace;
 
 pub use clients::ConnectedApps;
+pub use command::{
+    AgentCommands, RunCommand, Usage, COMMAND_DEADLINE, OUTPUT_CAP, RUN_COMMAND, WORKSPACE_CAP,
+    WORKSPACE_CHECK,
+};
 pub use grants::EngineGrants;
 pub use model::{is_title, GatewayModel, TITLE_QUIET, YIELDED};
 pub use scopes::{EngineScopes, USER_ACTION_TTL_SECS};

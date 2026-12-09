@@ -12,6 +12,7 @@ members = [
     "crates/identity",
     "crates/reports",
     "crates/connections",
+    "crates/sandbox",
     "crates/test-support",
     "xtask",
     "bin/isonomic-capsule",
@@ -35,6 +36,7 @@ gateway = { path = "crates/gateway" }
 identity = { path = "crates/identity" }
 reports = { path = "crates/reports" }
 connections = { path = "crates/connections" }
+sandbox = { path = "crates/sandbox" }
 test-support = { path = "crates/test-support" }
 bytes = "1"
 # Linked folders are held open as capability handles.
@@ -63,6 +65,7 @@ harness-core = { git = "https://github.com/isonomic-org/isonomic-harness.git", r
 harness-host = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "d9511fb92ad6cba9922d3f27e4c2851ed0ef3021" }
 harness-preset = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "d9511fb92ad6cba9922d3f27e4c2851ed0ef3021" }
 harness-toolkit = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "d9511fb92ad6cba9922d3f27e4c2851ed0ef3021" }
+harness-tools = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "d9511fb92ad6cba9922d3f27e4c2851ed0ef3021" }
 harness-log = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "d9511fb92ad6cba9922d3f27e4c2851ed0ef3021" }
 # Local models, from the isonomic-inference sibling checkout at INFERENCE_REF.
 isonomic-inference-core = { path = "../isonomic-inference/crates/inference-core" }

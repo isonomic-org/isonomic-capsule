@@ -122,6 +122,7 @@ async fn engine(root: &Path) -> (Client, Permissions, tokio::task::JoinHandle<()
         engine_tools: false,
         gateway: None,
         connections: None,
+        commands: None,
     };
     let grants = Arc::new(EngineGrants(permissions.clone()));
     let host = agents::start_with_grants(parts, Some(grants))

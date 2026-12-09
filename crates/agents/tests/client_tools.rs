@@ -71,6 +71,7 @@ async fn engine(root: &Path) -> (Client, Arc<ScriptedModel>) {
         engine_tools: false,
         gateway: None,
         connections: None,
+        commands: None,
     };
     let host = agents::start(parts).await.unwrap();
     let services = Services {

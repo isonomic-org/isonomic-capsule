@@ -12,9 +12,21 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Packaging](status/packaging.md): bundled services and the app bundle.
 - [Connections](status/connections.md): the person's tool servers, their sign-ins and tools.
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
+- [Sandbox](status/sandbox.md): local agent sandboxes and `run_command`.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
+
+## 2026-12-09 · Local agent sandboxes (off by default)
+
+A new crate, `sandbox`, and an agent tool, `run_command`, behind `ISONOMIC_AGENT_SANDBOX=on`. Design: [sandbox.md](sandbox.md). Detail and history: [Sandbox](status/sandbox.md).
+
+- **One policy, a backend per OS.** A backend that cannot enforce the policy refuses to spawn.
+- **Linux:** Landlock, seccomp, and user, PID, network and IPC namespaces where the kernel allows them. Tested on the real kernel.
+- **Offered only where a command is held:** it cannot signal the engine or leave the group its kill ends. That is Linux with namespaces or Landlock ABI 6. The Mac backend is written but refused (never run on a Mac, and it cannot hold the group); Windows has none.
+- **The person approves every run.** Each session works in `<capsule>/agents/workspaces/<session>`, network off. A workspace is capped at 1 GiB or 100,000 entries (a command that grows it past that is stopped) and is removed when its session is purged.
+- **The kernel level is explicit:** below Landlock ABI 6 (kernels before 6.12) commands are offered only with namespaces, and the engine log says what holds a command on this machine.
+- **Not yet:** the built-in chat preset does not list `run_command`, so chat sessions are not offered it. That needs the tool in the harness's chat preset.
 
 ## 2026-12-09 · A preset's models: the manifest's rule first, for all of them
 

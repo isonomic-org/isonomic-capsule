@@ -7,6 +7,7 @@
 pub mod clock;
 pub mod config;
 pub mod durable;
+pub mod env;
 pub mod error;
 pub mod format;
 pub mod hardware;
@@ -19,6 +20,7 @@ pub mod state;
 
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use config::EngineConfig;
+pub use env::ChildEnv;
 pub use error::CoreError;
 pub use format::{FormatError, Marker, CAPSULE_FORMAT, DATABASE_MAJOR};
 pub use hardware::{FixedHardware, Hardware, HardwareSource, Profile, SystemHardware};

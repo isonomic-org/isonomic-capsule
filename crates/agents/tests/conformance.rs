@@ -44,6 +44,7 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
         },
         profile: Profile::Standard,
         engine_tools: false,
+        commands: None,
         gateway: None,
         connections: None,
     };

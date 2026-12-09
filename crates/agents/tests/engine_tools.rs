@@ -41,6 +41,7 @@ async fn a_chat_session_offers_the_presets_engine_tools() {
         engine_tools: true,
         gateway: None,
         connections: None,
+        commands: None,
     };
     let host = agents::start(parts).await.unwrap();
     let services = Services {

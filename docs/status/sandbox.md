@@ -1,0 +1,40 @@
+# Sandbox status
+
+Local agent sandboxes (`crates/sandbox`) and the `run_command` tool (`agents::RunCommand`). Newest first. Design: [sandbox.md](../sandbox.md).
+
+## 2026-12-09 · Workspaces capped and removed, the kernel level explicit, off the runtime
+
+- **Workspaces are capped** at 1 GiB or 100,000 entries. A command that grows its workspace past the cap is stopped with `sandbox.workspace_full`, its output kept; one that starts past it may only shrink it. Measured every second on the injected timer, so the test needs no real time.
+- **Workspaces go with their sessions.** `sessions.purge` removes the purged sessions' workspaces, including folders a command made unwritable; at start the engine removes any left by a purge cut short. Tested at the host level through the shell's purge.
+- **The Landlock level is explicit.** `LinuxSandbox::detected` takes the ABI and the namespace answer, so every level from 1 to 7 is tested without the real kernel: below ABI 6 no scope is asked for, and commands are offered only with namespaces. The engine log names the ABI and what holds signals and abstract sockets (`Sandbox::summary`); a refusal says what is missing.
+- **Off the runtime:** the probe, finding the program, the workspace and the spawn run on blocking threads.
+- **Hermetic:** the host-level `run_command` test waits only for the next event; it had a ten second timeout.
+
+## 2026-12-06 · A PID namespace, shared memory closed, an exact process limit
+
+- **Shared memory and queues.** The seccomp filter refuses System V shared memory, semaphores and message queues, and POSIX message queues, to every command. Without an IPC namespace a command could read and overwrite the person's segments; the namespace was the only barrier.
+- **A PID namespace**, with the user, network and IPC ones. The command is the first process of its own namespace: it can name, and so signal, only what it started, and the kernel kills what it leaves behind when it ends. One process of the backend waits outside the namespace and ends as the command ended, by exit code or by signal.
+- **`confines_signals()`** is true with namespaces or with Landlock ABI 6. So the engine now offers commands on a kernel older than 6.12 when it allows unprivileged namespaces, and that path is tested on such a kernel.
+- **The process limit is exact with namespaces.** Limits are now set inside the user namespace. Set before it, the kernel checked the limit against everything the person runs. The test holds more threads outside the command than the limit, and the command still fills its own count to the limit exactly.
+- **Limits, priority and scheduling of another process** are refused (`prlimit64`, `setpriority`, `ioprio_set`, `sched_setscheduler`, `sched_setparam`, `sched_setattr`, `sched_setaffinity` work on the caller alone). The kernel lets a process do these to any other of the same user, and a lowered CPU limit kills like a signal.
+- **Tests:**
+  - The seccomp program is run in the unit tests as the kernel runs it, so its decisions are checked on every machine.
+  - The kernel tests fail on a kernel without Landlock; they used to pass by doing nothing.
+  - No kernel test uses a timer or a TCP listener. `run_command`'s deadline is an injected timer (`AgentCommands::with_timer`).
+- **Changed for a command in a PID namespace:** as the namespace's first process, it is not killed by a signal it or its children send it while it has no handler for it, and a file over the size limit fails the write with `EFBIG`.
+
+## 2026-12-04 · First version
+
+- **A new crate, `sandbox`:** one `Sandbox` trait and one `Policy` (read paths, write paths, network on or off, a `ChildEnv`, resource limits; `kill` ends the command's process group). A backend that cannot enforce the policy refuses to spawn. Design: [sandbox.md](sandbox.md).
+- **Linux:** Landlock (files, TCP, and from ABI 6 the signal and abstract-socket scopes), seccomp (no sockets with the network off, no namespace, group, mount, trace, module, BPF or io_uring calls), and user, network and IPC namespaces when the kernel allows them unprivileged. Tested against the real kernel, with and without namespaces.
+- **Mac:** a Seatbelt profile generated from the policy, with paths passed as parameters, run through the system's sandbox launcher. It compiles for `aarch64-apple-darwin` and the profile is unit-tested. It has not run on a Mac yet.
+- **Then:** seccomp refuses `clone` with namespace flags and `clone3` (`ENOSYS`); `output` and `wait` end the group once the command exits, so nothing left behind holds the pipes open, and never signal that id again; `truncated` survives a timeout. Each is tested. Then: a timed-out `output` never signals a group it already reaped, `platform()` offers no Windows backend, and the deadline test needs no timer.
+- **Then:** no `setsid` or `setpgid`; of `/proc`, only system-wide files and the command's own `/proc/<pid>`; `confines_signals()` false below ABI 6 (since changed, above). Tested.
+- **Then:**
+  - The engine offers `run_command` only when the backend confines signals and holds the command in its process group (`AgentCommands::contained`). That was Linux with Landlock ABI 6 or later (since widened, above). The Mac backend is refused, and the log says why.
+  - A command keeps the name it was given as `argv[0]`; the canonical path is what runs.
+  - Each process of a command may hold 4 GiB (the data limit on Linux, so reserved address space does not count), and a command may have 4096 processes and threads. On Linux a command is what the kernel kills first when memory runs out. A limit above the engine's own hard limit is lowered to it.
+  - A host-level test: a session whose preset allows `run_command` is offered it, the call waits for the person, and nothing spawns until they allow it. It also showed that the built-in chat preset does not list the tool, so chat sessions are not offered it yet. That needs `run_command` in the harness's chat preset.
+  - The `run_command` test runs the test binary itself, not installed programs.
+- **Windows:** a stub that refuses every spawn; the AppContainer and Job Object design is in its TODOs.
+- **`run_command`**, an agent tool behind `ISONOMIC_AGENT_SANDBOX=on`. It declares `ExecutesCode`, so the person approves each run. Each session works in `<capsule>/agents/workspaces/<session>`, with the network off. Off, or without a backend that holds a command, sessions are offered nothing that runs commands.
