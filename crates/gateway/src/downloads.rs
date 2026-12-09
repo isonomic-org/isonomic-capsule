@@ -182,12 +182,10 @@ impl Downloads {
         tokio::spawn(async move {
             // After a run cancelled just before has let go of the part.
             let _part = part.lock_owned().await;
-            let mut total = known;
-            let mut report = |bytes: u64, of: Option<u64>| {
-                total = of.or(total);
-                unless_ended(&updates, progress(&id, bytes, total));
-            };
+            let mut reporter = Report::new(&id, &updates, known);
+            let mut report = |bytes: u64, of: Option<u64>| reporter.report(bytes, of);
             let result = crate::fetch::fetch(&client, &spec, &dir, &stall, &mut report).await;
+            let total = reporter.total;
             let received = updates.borrow().received_bytes;
             let last = match result {
                 Ok(_) => finished(
@@ -232,6 +230,31 @@ impl Downloads {
     }
 }
 
+/// What a download tells its followers as bytes arrive: the bytes so far,
+/// and the total once the server said it.
+struct Report<'a> {
+    id: &'a str,
+    updates: &'a watch::Sender<DownloadProgress>,
+    total: Option<u64>,
+}
+
+impl<'a> Report<'a> {
+    fn new(id: &'a str, updates: &'a watch::Sender<DownloadProgress>, known: Option<u64>) -> Self {
+        Self {
+            id,
+            updates,
+            total: known,
+        }
+    }
+
+    /// `bytes` received of `of` (or of the total known before); never
+    /// after the download's end was told.
+    fn report(&mut self, bytes: u64, of: Option<u64>) {
+        self.total = of.or(self.total);
+        unless_ended(self.updates, progress(self.id, bytes, self.total));
+    }
+}
+
 /// Tell `next` unless the download's end was told already: a write that
 /// finishes after a cancel must not take the cancel's place.
 fn unless_ended(updates: &watch::Sender<DownloadProgress>, next: DownloadProgress) -> bool {
@@ -271,5 +294,26 @@ mod tests {
         let now = rx.borrow().clone();
         assert_eq!(now.outcome, Some(DownloadOutcome::Cancelled));
         assert_eq!(now.received_bytes, 20);
+    }
+
+    #[test]
+    fn the_progress_callback_tells_bytes_and_keeps_quiet_after_a_cancel() {
+        let (tx, mut rx) = watch::channel(progress("m", 0, None));
+        let mut reporter = Report::new("m", &tx, None);
+        reporter.report(10, None);
+        assert_eq!(rx.borrow_and_update().received_bytes, 10);
+        reporter.report(20, Some(100));
+        reporter.report(30, None);
+        let now = rx.borrow_and_update().clone();
+        assert_eq!((now.received_bytes, now.total_bytes), (30, Some(100)));
+        assert_eq!(reporter.total, Some(100), "the total is remembered");
+        // The download is cancelled; bytes still arriving are not told.
+        tx.send_modify(|now| now.outcome = Some(DownloadOutcome::Cancelled));
+        rx.mark_unchanged();
+        reporter.report(40, None);
+        assert!(!rx.has_changed().unwrap());
+        let now = rx.borrow().clone();
+        assert_eq!(now.outcome, Some(DownloadOutcome::Cancelled));
+        assert_eq!(now.received_bytes, 30);
     }
 }
