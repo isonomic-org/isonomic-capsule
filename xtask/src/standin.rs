@@ -20,11 +20,11 @@ const SCRIPT: &str = "standin-reply.json";
 
 pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
     let usage = "usage: cargo xtask model-server-standin <dir> [--reply=<file>]";
-    let dir = args.iter().find(|a| !a.starts_with("--")).ok_or(usage)?;
-    let reply = args.iter().find_map(|a| a.strip_prefix("--reply="));
+    let (dir, reply) = parse(args).map_err(|e| format!("{e}\n{usage}"))?;
+    let reply = reply.as_deref();
     let triple = packaging::host_triple().ok_or("this platform has no bundled services")?;
     let program = build(root)?;
-    let dir = std::path::absolute(dir).map_err(|e| format!("{dir}: {e}"))?;
+    let dir = std::path::absolute(&dir).map_err(|e| format!("{dir}: {e}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let own = format!("llama-server-{triple}");
     let linked = link_sidecars(&root.join("sidecars"), &dir, &own)?;
@@ -103,4 +103,52 @@ fn link_sidecars(sidecars: &Path, dir: &Path, own: &str) -> Result<Vec<String>, 
     }
     linked.sort();
     Ok(linked)
+}
+
+/// The folder and the optional reply script; anything else is refused.
+fn parse(args: &[String]) -> Result<(String, Option<String>), String> {
+    let (mut dir, mut reply) = (None, None);
+    for arg in args {
+        if let Some(file) = arg.strip_prefix("--reply=") {
+            if file.is_empty() || reply.replace(file.to_string()).is_some() {
+                return Err("--reply takes one file, as --reply=<file>".into());
+            }
+        } else if arg.starts_with('-') {
+            return Err(format!("unknown argument {arg}"));
+        } else if dir.replace(arg.clone()).is_some() {
+            return Err(format!("one folder only, and {arg} is a second"));
+        }
+    }
+    Ok((dir.ok_or("no folder given")?, reply))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|a| a.to_string()).collect()
+    }
+
+    #[test]
+    fn the_folder_and_a_reply_are_read() {
+        let read = parse(&args(&["out", "--reply=r.json"])).unwrap();
+        assert_eq!(read, ("out".to_string(), Some("r.json".to_string())));
+        assert_eq!(parse(&args(&["out"])).unwrap(), ("out".to_string(), None));
+    }
+
+    #[test]
+    fn anything_else_is_refused() {
+        for list in [
+            &["out", "--reply", "r.json"][..],
+            &["out", "--rpely=r.json"],
+            &["out", "--reply="],
+            &["out", "--reply=a", "--reply=b"],
+            &["out", "more"],
+            &["--reply=r.json"],
+            &[],
+        ] {
+            assert!(parse(&args(list)).is_err(), "{list:?}");
+        }
+    }
 }

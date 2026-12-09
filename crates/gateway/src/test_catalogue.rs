@@ -7,7 +7,7 @@
 //!
 //! The file has the built-in manifest's format. Its `source_url` may also
 //! be a plain address on this computer (`http://127.0.0.1:<port>/…`,
-//! `http://[::1]:<port>/…` or `http://localhost:<port>/…`). Every other
+//! or `http://[::1]:<port>/…`, written as the address itself). Every other
 //! rule of the manifest holds, the checksum included: a download whose
 //! SHA-256 differs is discarded as always. Such an address is accepted only
 //! here: the built-in manifest, and any manifest read by
@@ -47,7 +47,10 @@ fn local_address(url: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(url) else {
         return false;
     };
+    // The address itself, never a name: what a name stands for is the
+    // system's to say.
     url.scheme() == "http"
+        && url.host_str() != Some("localhost")
         && crate::redirects::local(&url)
         && url.username().is_empty()
         && url.password().is_none()

@@ -35,8 +35,15 @@ const MODEL: &[u8] = b"a model file served by the test";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Ok(Args::Serve { host, port }) = standin_server::parse_args(&args) {
-        return serve_as_standin(&host, port);
+    match standin_server::parse_args(&args) {
+        Ok(Args::Serve { host, port }) => return serve_as_standin(&host, port),
+        // Started as the model server and asked its version: answer as
+        // the stand-in does, never run the test again.
+        Ok(Args::Version) => {
+            eprintln!("{}", standin_server::VERSION);
+            return;
+        }
+        Err(_) => {}
     }
     if args.iter().any(|a| a == "--list") {
         println!("a_turn_is_stopped_and_continued_on_a_downloaded_model: test");
