@@ -18,7 +18,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 ## 2026-12-09 · An app's quick answer to a client tool call is kept
 
-- **A `tools.result` that arrives before the host starts waiting for it is held, not dropped** (`agents::ConnectedApps::handed`). The host writes a client tool call to the session's log a moment before it hands the call over; an app that read the call and answered at once could land in between, and the host dropped the answer as late, so the turn never ended. The answer now waits for the handover (or goes straight on when the host already holds the call for an absent app), at most 5 s.
+- **A `tools.result` that arrives before the host starts waiting for it is held, not dropped** (`agents::ConnectedApps::handed`). The host writes a client tool call to the session's log a moment before it hands the call over; an app that read the call and answered at once could land in between, and the host dropped the answer as late, so the turn never ended. The answer now waits for the handover, at most 5 s. It goes straight on when the session's log shows the host holding the call for an app that was away (the host never hands those over), or the call closed already.
 
 ## 2026-12-09 · Built on SDK c40e613
 

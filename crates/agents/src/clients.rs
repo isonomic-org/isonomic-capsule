@@ -36,9 +36,9 @@ pub struct ConnectedApps {
     ticks: tokio::sync::watch::Sender<u64>,
 }
 
-/// The longest a result waits for the host to hand its call over. Only a
-/// result for a call the host never hands over (none in practice) waits
-/// it out; it then goes to the host as it would have.
+/// The longest a result waits for the host to hand its call over. A
+/// result for a call the log shows neither handed over, held nor closed
+/// waits it out, then goes to the host as it would have.
 const HANDOVER: Duration = Duration::from_secs(5);
 
 impl ConnectedApps {
@@ -63,12 +63,14 @@ impl ConnectedApps {
     }
 
     /// Hold an app's result for `call` until the host has handed the call
-    /// over, or lists it in `waiting` (its calls held for an absent app).
-    pub(crate) async fn handed(&self, session: &SessionId, call: &CallId, waiting: &[CallId]) {
+    /// over. It goes straight on when the log shows the host holding the
+    /// call for an app that was away (it then never hands it over), or the
+    /// call already closed.
+    pub(crate) async fn handed(&self, session: &SessionId, call: &CallId, log: &InLog) {
         let key = (session.clone(), call.clone());
         let mut ticks = self.ticks.subscribe();
         let taken = || self.lock_handed().remove(&key).is_some();
-        if waiting.contains(call) || taken() {
+        if taken() || log.held || log.closed {
             return;
         }
         let _ = tokio::time::timeout(HANDOVER, async {
@@ -118,22 +120,36 @@ impl ConnectedApps {
     }
 }
 
-/// Whether `call` is a tool call of `session`, per its log.
-pub(crate) async fn in_log(store: &dyn SessionStore, session: &SessionId, call: &CallId) -> bool {
+/// What a session's log says of one tool call.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct InLog {
+    /// The call is one of the session's.
+    pub made: bool,
+    /// The host held it for an app that was away (a status naming it).
+    pub held: bool,
+    /// It has a result already.
+    pub closed: bool,
+}
+
+/// Read `session`'s log for `call`.
+pub(crate) async fn in_log(store: &dyn SessionStore, session: &SessionId, call: &CallId) -> InLog {
+    let mut seen = InLog::default();
     let mut after = 0;
     loop {
         let Ok(page) = store.read(session, after, 512).await else {
-            return false;
+            return seen;
         };
         let Some(last) = page.last() else {
-            return false;
+            return seen;
         };
         after = last.seq;
-        let found = page
-            .iter()
-            .any(|e| matches!(&e.event, Event::ToolCall(c) if &c.call == call));
-        if found {
-            return true;
+        for e in &page {
+            match &e.event {
+                Event::ToolCall(c) if &c.call == call => seen.made = true,
+                Event::SessionStatus(s) if s.calls.contains(call) => seen.held = true,
+                Event::ToolResult(r) if &r.call == call => seen.closed = true,
+                _ => {}
+            }
         }
     }
 }
@@ -184,6 +200,13 @@ mod tests {
         assert!(!apps.is_connected(&notes));
     }
 
+    fn made() -> InLog {
+        InLog {
+            made: true,
+            ..InLog::default()
+        }
+    }
+
     fn call(id: &str) -> ToolCall {
         ToolCall {
             call: CallId::from(id),
@@ -207,7 +230,7 @@ mod tests {
         let early = call("cal_1");
         let waiter = {
             let (apps, session, id) = (apps.clone(), session.clone(), early.call.clone());
-            tokio::spawn(async move { apps.handed(&session, &id, &[]).await })
+            tokio::spawn(async move { apps.handed(&session, &id, &made()).await })
         };
         tokio::task::yield_now().await;
         assert!(!waiter.is_finished(), "went ahead before the handover");
@@ -221,17 +244,25 @@ mod tests {
         let late = call("cal_2");
         apps.invoke(&app, &session, &late).await.unwrap();
         let start = tokio::time::Instant::now();
-        apps.handed(&session, &late.call, &[]).await;
+        apps.handed(&session, &late.call, &made()).await;
         assert_eq!(start.elapsed(), Duration::ZERO);
 
-        // A call the host holds for an absent app goes straight on too.
-        let held = CallId::from("cal_3");
-        apps.handed(&session, &held, std::slice::from_ref(&held))
-            .await;
+        // A call the host held for an app that was away, or one closed
+        // already, goes straight on too.
+        let held = InLog {
+            held: true,
+            ..made()
+        };
+        apps.handed(&session, &CallId::from("cal_3"), &held).await;
+        let closed = InLog {
+            closed: true,
+            ..made()
+        };
+        apps.handed(&session, &CallId::from("cal_3"), &closed).await;
         assert_eq!(start.elapsed(), Duration::ZERO);
 
         // One never handed over waits out the bound, then goes on.
-        apps.handed(&session, &CallId::from("cal_4"), &[]).await;
+        apps.handed(&session, &CallId::from("cal_4"), &made()).await;
         assert_eq!(start.elapsed(), HANDOVER);
     }
 

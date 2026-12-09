@@ -331,12 +331,12 @@ impl EngineAgents {
             }
             Call::ToolsResult(r) => {
                 // The caller must reach the session, and the call must be its.
-                let open = host.open_session(who, &r.session).await.map_err(err)?;
-                if !crate::clients::in_log(&*self.store, &r.session, &r.call).await {
+                host.open_session(who, &r.session).await.map_err(err)?;
+                let log = crate::clients::in_log(&*self.store, &r.session, &r.call).await;
+                if !log.made {
                     return Err(convert::error(HostError::NotFound));
                 }
-                let waiting = &open.awaiting_client;
-                self.clients.handed(&r.session, &r.call, waiting).await;
+                self.clients.handed(&r.session, &r.call, &log).await;
                 let outcome = match r.error {
                     Some(error) => ClientOutcome::Error(error, r.content),
                     None => ClientOutcome::Ok(r.content),
