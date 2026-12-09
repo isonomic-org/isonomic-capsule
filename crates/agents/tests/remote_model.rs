@@ -411,3 +411,26 @@ async fn a_turn_the_rule_cannot_decide_is_refused() {
     assert_eq!(code(sent), ErrorCode::NotFound);
     assert!(rig.provider.seen(CHATS).is_empty());
 }
+
+/// An app's own preset whose reply model the manifest allows but the
+/// gateway does not know, and whose title model the manifest does not
+/// allow: the manifest's rule answers first, for every model it names.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_presets_title_model_outside_the_manifest_is_denied_before_the_gateway_is_asked() {
+    let rig = rig().await;
+    let mut manifest = chat_manifest(false);
+    manifest.id = "com.isonomic.titled".into();
+    manifest.capabilities.models = Some(ModelAccess {
+        ids: vec!["not-in-the-catalogue".into()],
+        ..Default::default()
+    });
+    let app = rig.shell.scoped(rig.shell.grant(manifest).await.unwrap());
+    let preset = "id = \"titled\"\nversion = 1\nname = \"Titled\"\nclass = \"interactive\"\n\n\
+         [persona]\nprompt = \"Be brief.\"\n\n\
+         [model]\nid = \"not-in-the-catalogue\"\nmax_output_tokens = 256\nreasoning = \"off\"\n\
+         title_model = \"other\"\n\n\
+         [limits]\ntokens = 20000\nsteps = 8\nwall_ms = 60000\n";
+    let stored = app.agents().put_preset(preset).await.unwrap();
+    let created = app.agents().create(&stored.id.to_string()).await;
+    assert_eq!(code(created), ErrorCode::CapabilityDenied);
+}

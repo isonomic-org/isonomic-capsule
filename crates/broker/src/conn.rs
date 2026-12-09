@@ -5,7 +5,7 @@
 //! and events out. A single writer task owns the socket's write half, so
 //! frames never interleave.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use isonomic_proto::auth::{authorize, Caller, Interface};
@@ -52,6 +52,12 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
     let mut cancels: HashMap<u64, oneshot::Sender<()>> = HashMap::new();
     let mut next_subscription: u64 = 1;
     let mut greeted = false;
+    // The apps that have called on this connection: each counts as
+    // connected for client tool calls until it closes, however it ends.
+    let mut apps = AppsHere {
+        apps: HashSet::new(),
+        services: Arc::clone(&services),
+    };
 
     loop {
         let body = tokio::select! {
@@ -125,6 +131,11 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 }
             },
         };
+        if let Some(manifest) = &manifest {
+            if apps.apps.insert(manifest.id.clone()) {
+                services.agents.connected(&manifest.id).await;
+            }
+        }
         let caller = match &manifest {
             None => Caller::Shell,
             Some(manifest) => Caller::App {
@@ -388,6 +399,39 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
     }
     drop(outbox);
     let _ = writer_task.await;
+    apps.release().await;
+}
+
+/// The apps seen on one connection. Released when the connection ends; if
+/// it ends by a panic, the release runs on its own task instead.
+struct AppsHere {
+    apps: HashSet<String>,
+    services: Arc<Services>,
+}
+
+impl AppsHere {
+    async fn release(mut self) {
+        for app in std::mem::take(&mut self.apps) {
+            self.services.agents.disconnected(&app).await;
+        }
+    }
+}
+
+impl Drop for AppsHere {
+    fn drop(&mut self) {
+        let apps = std::mem::take(&mut self.apps);
+        if apps.is_empty() {
+            return;
+        }
+        let services = Arc::clone(&self.services);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                for app in apps {
+                    services.agents.disconnected(&app).await;
+                }
+            });
+        }
+    }
 }
 
 #[cfg(test)]

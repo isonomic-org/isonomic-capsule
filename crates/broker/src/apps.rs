@@ -203,6 +203,16 @@ impl Apps {
         // before it once the approval is on disk. Dropped even if the
         // write failed, whatever it left behind.
         let mut resolved = self.resolved();
+        // A schema belongs to the first app that declared it. Every app
+        // ever approved is kept, so a revoked app's schemas stay its own.
+        // Checked under the lock, so two approvals cannot both take one.
+        let others = self.manifests();
+        if let Err(error) = manifest.check_owners(&others) {
+            return Err(WireError::new(
+                ErrorCode::InvalidManifest,
+                error.to_string(),
+            ));
+        }
         let recorded = self.store.record(&grant, &digest(&token));
         resolved.manifests.clear();
         resolved.approvals += 1;

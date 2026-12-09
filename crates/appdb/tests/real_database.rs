@@ -186,6 +186,47 @@ async fn each_apps_role_is_the_real_guard() {
         "belongs to another app",
     );
 
+    // Only an app's schema can be listed for reading: the database's own
+    // are refused, and so is claiming one as the app's own.
+    for system in ["pg_catalog", "information_schema", "public"] {
+        let prying = app("prying", &["prying"], &[system]);
+        refused(
+            db.query(Runner::App(&prying), "prying", "select 1", &[])
+                .await,
+            "cannot be listed for reading",
+        );
+        let claiming = app("claiming", &[system], &[]);
+        refused(
+            db.query(Runner::App(&claiming), system, "select 1", &[])
+                .await,
+            "the database's own",
+        );
+    }
+    // A manifest that lists one no more reads only what everyone may.
+    let prying = app("prying", &["prying"], &[]);
+    db.forget(&prying.id);
+    let p = Runner::App(&prying);
+    refused(
+        db.query(
+            p,
+            "prying",
+            "select count(*) from pg_catalog.pg_statistic",
+            &[],
+        )
+        .await,
+        "permission denied",
+    );
+    refused(
+        db.query(
+            p,
+            "prying",
+            "select count(*) from pg_catalog.pg_authid",
+            &[],
+        )
+        .await,
+        "permission denied",
+    );
+
     // A re-granted manifest that no longer lists `notes` loses the read.
     let narrowed = app("reader", &["reader"], &[]);
     db.forget(&narrowed.id);
@@ -246,12 +287,43 @@ async fn each_apps_role_is_the_real_guard() {
     assert_eq!(pins.rows[0][0], SqlValue::Text("ses_1".into()));
     assert!(matches!(&pins.rows[0][1], SqlValue::Text(t) if t.ends_with('Z')));
 
-    // The shell runs as the engine's role in the schema it names.
+    // The shell runs as the owning app's role in the schema it names.
     let all = db
         .query(Runner::Shell, "notes", "select count(*) from items", &[])
         .await
         .unwrap();
     assert_eq!(all.rows, [[SqlValue::Int(2)]]);
+    let who = "select current_user::text, session_user::text";
+    let notes_role = SqlValue::Text(appdb::role_name(&notes.id));
+    let ran = db.query(Runner::Shell, "notes", who, &[]).await.unwrap();
+    assert_eq!(ran.rows, [[notes_role.clone(), notes_role]]);
+    let shell = SqlValue::Text(appdb::SHELL_ROLE.into());
+    let ran = db.query(Runner::Shell, "public", who, &[]).await.unwrap();
+    assert_eq!(ran.rows, [[shell.clone(), shell]]);
+
+    // A view over a function that tries to raise its owner's rights: when
+    // the shell reads it, the function runs with only the app's rights.
+    let raise = "create function raise() returns int language plpgsql as $$
+        begin execute format('alter role %I superuser', session_user); return 1; end $$";
+    db.execute(s, "stranger", raise, &[]).await.unwrap();
+    let view = "create view lure as select raise() as x";
+    db.execute(s, "stranger", view, &[]).await.unwrap();
+    refused(
+        db.query(Runner::Shell, "stranger", "select x from lure", &[])
+            .await,
+        "permission denied",
+    );
+    let lure = "select x from stranger.lure";
+    refused(
+        db.query(Runner::Shell, "public", lure, &[]).await,
+        "permission denied",
+    );
+    let supers = "select count(*) from pg_roles where rolsuper";
+    let count = db
+        .query(Runner::Shell, "public", supers, &[])
+        .await
+        .unwrap();
+    assert_eq!(count.rows, [[SqlValue::Int(1)]], "only the engine's role");
 
     stack.shutdown().await;
 }

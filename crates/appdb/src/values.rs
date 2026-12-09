@@ -88,6 +88,17 @@ fn kind(value: &SqlValue) -> &'static str {
 /// A result value, decoded from its column's type.
 pub(crate) struct Cell(pub SqlValue);
 
+/// A float as the wire carries it: a number when finite, else the
+/// database's own spelling as text, since the wire has no NaN or infinity.
+fn float(value: f64) -> SqlValue {
+    match value {
+        v if v.is_finite() => SqlValue::Float(v),
+        v if v.is_nan() => SqlValue::Text("NaN".into()),
+        v if v > 0.0 => SqlValue::Text("Infinity".into()),
+        _ => SqlValue::Text("-Infinity".into()),
+    }
+}
+
 impl<'a> FromSql<'a> for Cell {
     fn from_sql(ty: &Type, raw: &'a [u8]) -> Result<Self, BoxError> {
         let value = match *ty {
@@ -96,8 +107,8 @@ impl<'a> FromSql<'a> for Cell {
             Type::INT4 => SqlValue::Int(i32::from_sql(ty, raw)?.into()),
             Type::INT8 => SqlValue::Int(i64::from_sql(ty, raw)?),
             Type::OID => SqlValue::Int(u32::from_sql(ty, raw)?.into()),
-            Type::FLOAT4 => SqlValue::Float(f32::from_sql(ty, raw)?.into()),
-            Type::FLOAT8 => SqlValue::Float(f64::from_sql(ty, raw)?),
+            Type::FLOAT4 => float(f32::from_sql(ty, raw)?.into()),
+            Type::FLOAT8 => float(f64::from_sql(ty, raw)?),
             Type::BYTEA => SqlValue::Bytes {
                 bytes: Bytes(raw.to_vec()),
             },
@@ -218,5 +229,23 @@ mod tests {
             SqlValue::Text("12121212-1212-1212-1212-121212121212".into())
         );
         assert!(Cell::from_sql(&Type::NUMERIC, &[0; 8]).is_err());
+    }
+
+    #[test]
+    fn a_float_the_wire_cannot_carry_arrives_as_the_databases_text() {
+        let decode = |ty: &Type, raw: Vec<u8>| Cell::from_sql(ty, &raw).unwrap().0;
+        let text = |t: &str| SqlValue::Text(t.into());
+        assert_eq!(
+            decode(&Type::FLOAT8, 1.5f64.to_be_bytes().into()),
+            SqlValue::Float(1.5)
+        );
+        assert_eq!(
+            decode(&Type::FLOAT8, f64::NAN.to_be_bytes().into()),
+            text("NaN")
+        );
+        let inf = f64::INFINITY.to_be_bytes().into();
+        assert_eq!(decode(&Type::FLOAT8, inf), text("Infinity"));
+        let ninf = f32::NEG_INFINITY.to_be_bytes().into();
+        assert_eq!(decode(&Type::FLOAT4, ninf), text("-Infinity"));
     }
 }

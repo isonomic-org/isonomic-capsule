@@ -14,6 +14,54 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
+- [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
+
+## 2026-12-09 · A preset's models: the manifest's rule first, for all of them
+
+- **An app's own preset is checked against the manifest for every model it names before the gateway is asked about any** (`agents::service::check_preset_model`). A reply model the manifest allows but the gateway does not know no longer hides a title model outside the manifest: the app gets `capability_denied`, not `unknown_model`, whatever else the preset names. Closes #114.
+
+## 2026-12-09 · Model downloads: the disk check on a new Capsule, files larger than the catalogue
+
+- **The free-space check runs on a Capsule that has never held a model** (`gateway::disk::SystemDisk`). It read the `models` folder, which does not exist before the first download, and an unreadable volume was not refused; it now reads the nearest folder that exists. A first download that cannot fit is refused with `too_large` and how much to free, instead of filling the disk. Closes #113.
+- **A file larger than the catalogue says is never kept** (`gateway::fetch`). A server that announces a different size is refused before anything is written; one that sends more than the model's size is cut off as soon as it does, and its part file is removed, as one that fails its checksum is. Only a short part is kept for the next try. Closes #121.
+
+## 2026-12-09 · Built on SDK 890dea8: one owner per schema, exact numbers
+
+- **`SDK_REF` moves to `890dea8`** and `UI_REF` to `07898bc`, the commit that SDK builds on.
+- **`apps.grant` refuses a manifest that declares a schema another app declared** (`Manifest::check_owners` against every app ever approved, revoked ones too, checked under the same lock as the write, so two approvals cannot both take one). Schema names are checked by the SDK's `validate`: lowercase, at most 63 bytes, none of the names the engine keeps for itself. The database's own roles still refuse a schema another app owns.
+- **A float the wire cannot carry arrives as text.** NaN and infinities read from the apps' database are answered as `"NaN"`, `"Infinity"` and `"-Infinity"` (the database's own spelling); the wire refuses them as numbers. Integers come only from integer columns of at most 64 bits; `numeric` still asks for a cast.
+
+## 2026-12-09 · An app's quick answer to a client tool call is kept
+
+- **A `tools.result` that arrives before the host starts waiting for it is held, not dropped** (`agents::ConnectedApps::handed`). The host writes a client tool call to the session's log a moment before it hands the call over; an app that read the call and answered at once could land in between, and the host dropped the answer as late, so the turn never ended. The answer now waits for the handover, at most 5 s. It goes straight on when the session's log shows the host holding the call for an app that was away (the host never hands those over), or the call closed already.
+
+## 2026-12-09 · Events have a size limit
+
+- **`events.publish` refuses an event over 64 KiB as JSON** (topic, data and sender) with `too_large`; larger content belongs in a blob or the app's database, with the event naming it. A scope keeps one shared copy of each event for all its subscribers, so what it holds for subscribers that fall behind is bounded (256 events × 64 KiB).
+
+## 2026-12-09 · The socket folder must be the user's own
+
+- **The run directory is checked through a handle that does not follow symlinks** (`capsule_core::CapsulePaths::create_dirs`). A symlink or a file in its place, or a directory that belongs to another user, is refused; a directory of the user's own is set back to user-only. This matters most for the short form under the shared temporary folder, used when the Capsule's path is too deep for a socket path.
+- **The Capsule root, `logs` and `services` are created user-only** when the engine creates them; existing ones keep their permissions.
+
+## 2026-12-09 · Built on SDK c40e613
+
+- **`SDK_REF` moves to `c40e613`**, and the harness crates come from its public HTTPS address at the same commit (`d9511fb`), as the SDK's do, so one harness is built, not two. Purging sessions is the shell's alone now: an app's `sessions.purge` answers `capability_denied` (checked by `proto::auth`); the tests and the one-turn example purge from the shell, naming the app.
+
+## 2026-12-08 · The window's SQL runs with an app's rights at most
+
+- **The window's statements no longer run as the database's superuser** (`appdb`). In a schema an app owns they run as that app's role, so a view, function or trigger the app left there runs with no more than the app's own rights; anywhere else they run as `shell`, a role that owns nothing and is granted nothing. The engine's own role only sets roles and schemas up, on connections that search `pg_catalog` alone.
+
+## 2026-12-08 · Only an app's schemas can be listed for reading
+
+- **An app's manifest can list only another app's schema under `capabilities.sql.schemas`** (`appdb`). The database's own schemas (`pg_*`, `information_schema`, `public`) and any schema no app's role owns are refused, the app's statements answer `sql_error` saying so, and read access granted to them earlier is taken back. Declaring one of the database's own schemas as the app's own is refused too.
+
+## 2026-12-08 · Client tools reach the app
+
+- **An app's client tool calls are served** (`agents::ConnectedApps`). An app counts as connected while a broker connection it has called on is open; the broker tells the host as apps come and go. A call reaches the app as `tool.call` and its `tools.result` closes it. A call open when the app drops waits for it and closes once it answers again.
+## 2026-12-08 · The chat preset's engine tools are offered
+
+- **The engine serves its own tools** (`ask_user`, `todo`, `plan`, `now`) to sessions whose preset allows them, so a chat can ask the person a question. Every model the gateway serves takes them, as it takes the connection tools.
 
 ## 2026-12-08 · Review and QA: stress and integration tests, findings listed
 
@@ -32,54 +80,6 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **A key the provider quotes in its model list is never saved or shown:** a model whose id holds the key is left out, and the key is cut out of names.
 - **Tested against a scripted provider** (`test-support`): redirects are never followed, a reply cut before its finish reason is an error, a quiet provider ends the reply, an `http` provider is not called through a proxy; and sessions on a remote model at the agents level (limits, a whole turn, tool calls). See [Remote model providers](status/providers.md).
 - **Moved out of this file:** the provider entries of 6 Dec and 29 Nov to [Remote model providers](status/providers.md); linked folders (29 Nov) and the recovery kit on the wire (25 Nov) to [Identity](status/identity.md); connected apps and tool server connections (27 Nov) to [Connections](status/connections.md).
-
-## 2026-12-06 · Memory reservations for starting models, pooled app SQL, token lookups from memory
-
-- **Gateway and engine core: a RAM reservation ledger.** The gate read free memory and kept no state, so two cold model starts at once both passed. `capsule_core::RamLedger` admits a load and reserves its running estimate (file + 20 % + 0.5 GiB, the figure `fit` shows) in one step. Each model worker's gate reserves at the moment the inference supervisor launches it, restarts included. The reservation ends when the worker next leaves Starting (ready, or failed), and never outlives the start's time limit by more than 30 s. A load must now fit the larger of model + headroom (as before) and its running estimate, so the gate is never looser than it was. The refusal says another model is still starting.
-  - **Memory a starting load has already taken is not counted twice.** The free-memory reading falls as a model loads. The ledger keeps the reading it expects once every standing start has loaded, and holds back only what the reading still has to fall to get there, never more than is reserved. A second start that fits (embeddings beside chat) is admitted halfway through the first one's load. A fall is taken for the loads'; if something else took the memory, the gate's own reading and headroom still apply.
-  - **The binary makes the gate, the ledger, the service stack and the gateway in one place** (`memory.rs`), so the stack's gated starts and the gateway's models ask the same ledger.
-- **App databases: one app's slow statement no longer blocks every app's SQL.** The map of connections was locked while waiting for a role's connection. Connections are now pooled by role, two each, and the pools are locked only to take or give back a connection. App setup stays one at a time.
-  - **At most 40 connections are open over all apps** (`appdb::MAX_OPEN`). At the limit, the connection idle longest is closed for the role that needs one; a call waits only when all 40 are out. A connection unused for five minutes is closed by the next call of any app. The server is now started with `max_connections=100` stated (it was the server's default), so the engine's limit is held to a known figure.
-  - **Statements prepared on a connection are kept** (64 per connection, by schema and text; past that the connection starts over) and run again without a parse. A call is run again, once and from its start, only when a statement kept from an earlier call is itself refused as stale while it runs. An error in a statement prepared in the same call (a syntax error, a missing table) is the caller's answer and reruns nothing.
-  - **Whether a statement wrote** is still asked every time, since any method may run a write. The question travels with the statement as a plain query and costs no round trip. Nothing is prepared for it, so an app that discards its connection's prepared statements cannot make it fail.
-- **Broker: a token resolves from memory.** `Apps::manifest` keeps each token's manifest (`Arc<Manifest>`) after the first lookup and drops everything kept on each approval, under the lock the approval is recorded under. Unknown tokens are not kept.
-- **Identity: a call no grant covers is remembered.** Once an app's grants have been issued and a call is still not covered, the same call is refused from memory; it no longer re-issues grants and rewrites resources on a blocking thread each time. Every miss is forgotten on an approval, on the catch-up of earlier approvals, on a change of the person's ID, and when the catch-up inside one app's check records a resource that was not there, since another app may have asked for that very name.
-- **Tests:** all hermetic.
-  - The ledger with a reading the test moves during a start, and two starts overlapping mid-load.
-  - The binary's wiring: a reservation made through the gateway's ledger refuses a gated service on the stack.
-  - The pooled database client against a fake server that speaks the real wire protocol (`crates/appdb/tests/support`): the connection limit over 48 apps, the 64-statement limit, a batch rerun whole after a stale statement, a syntax error and a missing table that rerun nothing, an app that discards its prepared statements.
-  - Identity: one app's remembered miss is checked again after another app's catch-up records the schema.
-  - Not run here: the real-database tests (`--ignored`, need the server binaries).
-
-## 2026-12-06 · Supervisor: the ported lifecycle, fixed
-
-A change to ported code (rule 10). Omar approved it, and explicitly the behaviour that goes beyond a straight port: the retries of a core service's first start, a second `start` that joins a restart under way, and the new `ServiceError::Stopped`. Details in [Engine core and supervisor](status/engine-supervisor.md).
-
-- A failed spawn returns to Stopped. The log pump reads past bytes that are not UTF-8, and past a read error. The backoff starts over after a run that stayed healthy for 10 minutes.
-- A start that fails cleans up after itself. A start timeout and a hang kill the whole process group. A crashed child's pid is forgotten at once.
-- **A stop never waits behind a start:** it ends the readiness wait, a probe in flight included, and the monitor's backoff, and leaves a newer start alone.
-- **A core service (tiers 0 and 1) whose first start fails is retried** under the breaker, and the engine's cold start waits for the retries. Lazy services are not retried.
-- **A start that is given up cuts nothing off half way.** Quit gives up a core start that has not settled in 30 s: the launches under way stay whole and are stopped in order, and tier 1 is not started after it.
-- This closes the two supervisor items left open on 2026-12-04.
-- Older identity entries (17 and 16 Nov) moved to [Identity](status/identity.md).
-
-## 2026-12-04 · Robustness pass
-
-- **The token key is linked into place whole.** It was written in place, so a crash mid-write left a short `secrets/token.key` that stopped every later start. Each create writes its own part file, so two at once agree on the one key on disk. The Capsule marker is now synced before its rename.
-- **A recovery restore can be retried** after one that failed having stored its seed: it takes the next key generation with no kept seed. A fork kept before a restart is no longer overwritten by the next one.
-- **Connections:** a tool server's or sign-in server's answer is refused as soon as it passes the cap, not after it is all read. Only the return carrying the sign-in's own `state` can end a sign-in, and a silent client no longer holds the page. A sign-in finishing after its connection was removed no longer keeps its credential. Tested.
-- **Flaky tests:** stand-in programs are written by a child process, so a fork elsewhere cannot make them "text file busy". The connected-apps test waits for the first turn's title before scripting the next turn.
-- **Review fixes:** the sign-in page reads each connection on its own, at most 16 at once, so silent clients hold neither the page nor the engine's descriptors; its tests run on the real clock with no wait to pass. A sign-in's credential is written on a blocking thread with no lock held, then deleted again if the connection was removed meanwhile. `Connections::sign_ins_done` waits for background sign-ins, and the connection tests wait on change events, not sleeps. `write_executable` lives in the new `test-support` crate.
-- **Open, ported supervisor (needs approval):** a failed spawn leaves a service at Starting; the log pump stops at the first line that is not UTF-8.
-
-## 2026-11-27 · The model setup, and tools on local models
-
-- **Pins:** `SDK_REF` 91c8d2a (connections, `models.catalogue`, `models.remove`), `UI_REF` 6e0c4a5, `INFERENCE_REF` 1e9c5c3 (tool calls on the local provider, and the 36-model catalogue with `publisher`, `about` and `min_ram_gb`), the harness at 077909e, as the SDK pins it.
-- **`models.catalogue`** lists every chat and embedding model of the manifest, installed or not, with its state, a publisher and a Recommended or Not recommended label for this machine (`fits`, `fit_reason`). See [Gateway](status/gateway.md).
-- **`models.remove`** deletes an installed model's file, unloading its worker first.
-- **Tools reach local models**, through `models.stream` and agent sessions alike. See [Agents](status/agents.md).
-- **The broker's connections seam:** `Services.connections` (`broker::Connections`) answers `connections.*`, and its changes go to the shell's status subscription as `connection` events, beside `service_status`. The engine passes `NoConnections` (every call `unsupported`) until the tool server connections land in the next pull request. The conformance run uses an in-memory stand-in (`agents/tests/conformance_support`), which reaches no server, for the SDK's connection checks.
-- **`NoModels`** answers `models.catalogue` with an empty list and `models.remove` with `unknown_model`.
 
 ## Known limitations of version 1
 
