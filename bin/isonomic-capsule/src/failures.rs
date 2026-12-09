@@ -20,26 +20,51 @@ pub const FIRST_WAIT: Duration = Duration::from_secs(30);
 /// The longest wait.
 pub const MOST_WAIT: Duration = Duration::from_secs(10 * 60);
 
-/// Count `message` as a failure now: how many identical failures in a row
-/// this one makes, the first being 1.
-pub fn record(path: &Path, message: &str, clock: &dyn Clock) -> u32 {
+/// Most problem reports written for one failure, however long it lasts
+/// and however many runs it spans, until a start gets past it.
+pub const MOST_REPORTS: u32 = 10;
+
+/// What [`record`] counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Counted {
+    /// How many identical failures in a row this one makes, the first
+    /// being 1.
+    pub count: u32,
+    /// Whether this one gets a problem report: the first of a run, then
+    /// ever more rarely, and no more than [`MOST_REPORTS`] in all.
+    pub report: bool,
+}
+
+/// Count the failure `key` names as happening now. `key` must stay the
+/// same each time the same failure happens again: no stamp, no time.
+pub fn record(path: &Path, key: &str, clock: &dyn Clock) -> Counted {
     let now = clock.now_unix();
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    let mut lines = text.splitn(3, '\n');
-    let count: u32 = lines.next().and_then(|n| n.parse().ok()).unwrap_or(0);
-    let last: i64 = lines
-        .next()
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(i64::MIN);
-    let same = lines.next() == Some(message) && now.saturating_sub(last) < RUN_SECS;
-    let count = if same { count.saturating_add(1) } else { 1 };
-    if let Err(e) = std::fs::write(path, format!("{count}\n{now}\n{message}")) {
+    let mut lines = text.splitn(4, '\n');
+    let mut number = || lines.next().and_then(|n| n.parse::<i64>().ok());
+    let (count, last, reports) = (number(), number(), number());
+    let (count, last, reports) = match (count, last, reports, lines.next()) {
+        (Some(count), Some(last), Some(reports), Some(was)) if was == key => (
+            u32::try_from(count).unwrap_or(0),
+            last,
+            u32::try_from(reports).unwrap_or(MOST_REPORTS),
+        ),
+        _ => (0, i64::MIN, 0),
+    };
+    let count = if now.saturating_sub(last) < RUN_SECS {
+        count.saturating_add(1)
+    } else {
+        1
+    };
+    let report = reported(count) && reports < MOST_REPORTS;
+    let reports = reports + u32::from(report);
+    if let Err(e) = std::fs::write(path, format!("{count}\n{now}\n{reports}\n{key}")) {
         crate::log(format!(
             "could not count this failure in {}: {e}",
             path.display()
         ));
     }
-    count
+    Counted { count, report }
 }
 
 /// A start got past what failed: the count begins again.
@@ -58,9 +83,9 @@ pub fn backoff(count: u32) -> Duration {
         .map_or(MOST_WAIT, |wait| wait.min(MOST_WAIT))
 }
 
-/// Whether the failure numbered `count` gets a problem report: the first
-/// of a run, then ever more rarely, so a run of them is not a pile.
-pub fn reported(count: u32) -> bool {
+/// Whether the failure numbered `count` in a run is one to report: the
+/// first, then ever more rarely, so a run of them is not a pile.
+fn reported(count: u32) -> bool {
     count.is_power_of_two()
 }
 
@@ -74,17 +99,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("failures");
         let clock = ManualClock::at(1_000_000);
-        assert_eq!(record(&path, "blocked", &clock), 1);
+        let count = |key| record(&path, key, &clock).count;
+        assert_eq!(count("blocked"), 1);
         clock.advance(10);
-        assert_eq!(record(&path, "blocked", &clock), 2);
+        assert_eq!(count("blocked"), 2);
         clock.advance(10);
-        assert_eq!(record(&path, "blocked", &clock), 3);
-        assert_eq!(record(&path, "something else", &clock), 1);
-        assert_eq!(record(&path, "something else", &clock), 2);
+        assert_eq!(count("blocked"), 3);
+        assert_eq!(count("something else"), 1);
+        assert_eq!(count("something else"), 2);
         clock.advance(RUN_SECS);
-        assert_eq!(record(&path, "something else", &clock), 1, "a new run");
+        assert_eq!(count("something else"), 1, "a new run");
         clear(&path);
-        assert_eq!(record(&path, "something else", &clock), 1);
+        assert_eq!(count("something else"), 1);
+        // A count written by an earlier build starts again.
+        std::fs::write(&path, "5\n1000000\nsomething else").unwrap();
+        assert_eq!(count("something else"), 1);
     }
 
     #[test]
@@ -98,5 +127,42 @@ mod tests {
         assert_eq!(backoff(u32::MAX), MOST_WAIT);
         let reports: Vec<u32> = (1..=20).filter(|&n| reported(n)).collect();
         assert_eq!(reports, [1, 2, 4, 8, 16]);
+    }
+
+    #[test]
+    fn one_failure_gets_at_most_a_few_reports_across_runs_until_a_start_gets_past_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("failures");
+        let clock = ManualClock::at(1_000_000);
+        let mut reported = Vec::new();
+        for _ in 0..3_000 {
+            let counted = record(&path, "blocked", &clock);
+            if counted.report {
+                reported.push(counted.count);
+            }
+            clock.advance(MOST_WAIT.as_secs() as i64);
+        }
+        assert_eq!(reported, [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]);
+        // Weeks of it, each start a new run: still no more.
+        for _ in 0..100 {
+            clock.advance(RUN_SECS);
+            let counted = record(&path, "blocked", &clock);
+            assert_eq!(
+                counted,
+                Counted {
+                    count: 1,
+                    report: false
+                }
+            );
+        }
+        // Another failure is reported again, and so is this one once a
+        // start has got past it.
+        assert!(record(&path, "something else", &clock).report);
+        let again: Vec<bool> = (0..3)
+            .map(|_| record(&path, "blocked", &clock).report)
+            .collect();
+        assert_eq!(again, [true, true, false]);
+        clear(&path);
+        assert!(record(&path, "blocked", &clock).report);
     }
 }
