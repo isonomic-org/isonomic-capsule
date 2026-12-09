@@ -42,3 +42,11 @@ pub fn set_status(root: &Path, status: KitStatus) -> std::io::Result<()> {
     }
     write_whole(&status_file(root), text.as_bytes())
 }
+
+/// Remove the kit's record, so that no status of an older kit is shown.
+pub(crate) fn forget_status(root: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(status_file(root)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}

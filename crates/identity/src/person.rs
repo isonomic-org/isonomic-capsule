@@ -33,6 +33,9 @@ use crate::secret::Seed;
 use vault::Vault;
 
 mod aside;
+mod restoring;
+
+use restoring::Finished;
 
 /// The key store and secrets a person's ID is made with.
 #[derive(Clone)]
@@ -99,7 +102,10 @@ type KitHook = Arc<dyn Fn(crate::kit::KitStep) + Send + Sync>;
 impl Person {
     /// The person of the Capsule whose root is `root` and whose marker names
     /// `capsule_id`.
+    /// A restore from a recovery kit stopped part-way is finished first,
+    /// before anything reads the ID ([`restoring`]).
     pub fn new(root: &Path, capsule_id: &str, open: OpenBackend, clock: Arc<dyn Clock>) -> Self {
+        finish_restore(root);
         Self {
             root: root.to_path_buf(),
             file: root.join("identity").join("person.log"),
@@ -207,9 +213,31 @@ impl Person {
 
     /// The person's ID, and whether this call made it.
     pub fn get(&self) -> Result<(PrincipalId, bool), IdentityError> {
+        if let Some(id) = self
+            .known
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+        {
+            return Ok((id.clone(), false));
+        }
+        // Not known: a restore from a recovery kit may have set this ID
+        // aside. Its lock is held from its checks to its last write, so
+        // this read waits for it and finds the ID it restored, rather than
+        // making one in its gap. The kit's lock comes before `known`, as
+        // in every restore.
+        self.at(crate::kit::KitStep::ReadWaits);
+        let _kit = self.kit_lock();
         let mut known = self.known.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(id) = known.as_ref() {
             return Ok((id.clone(), false));
+        }
+        // A restore's mark left now, with no restore running, is of one
+        // stopped part-way: finished before the ID is read.
+        if let Err(e) = restoring::finish(&self.root) {
+            return Err(IdentityError::Unreadable(format!(
+                "a restore from a recovery kit was stopped part-way and can't be finished: {e}"
+            )));
         }
         let (log, created) = match self.read()? {
             Some(log) => (log, false),
@@ -329,6 +357,7 @@ impl Person {
             format!("generation {generation}\n").as_bytes(),
         )
         .map_err(|e| IdentityError::Save(e.to_string()))?;
+        self.at(crate::kit::KitStep::Labelled);
         self.write(&kept)?;
         let _ = self.logs.accept(kept.entries());
         *known = Some(kept.id().clone());
@@ -379,6 +408,25 @@ impl Person {
     fn write(&self, log: &Log) -> Result<(), IdentityError> {
         crate::files::write_log(&self.file, log.entries())
             .map_err(|e| IdentityError::Save(e.to_string()))
+    }
+}
+
+/// Finish a restore stopped part-way in the Capsule at `root`, saying
+/// what was done; an error is logged, and the next read of the ID refuses
+/// until it is finished.
+fn finish_restore(root: &Path) {
+    match restoring::finish(root) {
+        Ok(Finished::Nothing) => {}
+        Ok(Finished::Restored(id)) => capsule_core::log::line(&format!(
+            "identity: a restore of {id} stopped after its ID was written; it stays"
+        )),
+        Ok(Finished::PutBack) => capsule_core::log::line(
+            "identity: a restore from a recovery kit was stopped part-way; this Mac's own ID \
+             is back",
+        ),
+        Err(e) => capsule_core::log::line(&format!(
+            "identity: a restore stopped part-way could not be finished ({e})"
+        )),
     }
 }
 

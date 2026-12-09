@@ -47,7 +47,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::files::{hex, unhex};
-pub use crate::kit_reply::{restored_note, Exported, RecoveryError, Restored};
+pub use crate::kit_reply::{restored_note, status_not_kept, Exported, RecoveryError, Restored};
+use crate::kit_status::forget_status;
 pub use crate::kit_status::{set_status, status, KitStatus};
 use crate::recovery::recovery_public_key;
 use crate::secret::{same, Seed, Words};
@@ -286,8 +287,20 @@ pub enum KitStep {
     ExportRead,
     /// A restore holds the kit's lock and is about to check this Mac.
     RestoreLocked,
+    /// A restore has written its mark, before setting this Mac's ID aside.
+    Marked,
+    /// A restore has moved the first of this Mac's ID's records aside.
+    MovedOne,
     /// A restore has set this Mac's unused ID aside.
     SetAside,
+    /// A restore has written its key labels, before the restored ID.
+    Labelled,
+    /// A restore has written the restored ID, before clearing its mark.
+    Restored,
+    /// A restore has cleared its mark, before the kit's status is written.
+    Unmarked,
+    /// A read of the ID found none known, and waits for the kit's lock.
+    ReadWaits,
 }
 
 impl crate::IdentityService {
@@ -355,10 +368,12 @@ impl crate::IdentityService {
                 AppData::Unknown => return Err(KitError::Unchecked.into()),
             }
             let stamp = registry::check::stamp(person.now());
-            let to = person.set_aside(&stamp).map_err(|e| match e.back {
-                None => RecoveryError::Save(e.cause.to_string()),
-                Some(back) => RecoveryError::not_put_back(e.cause.to_string(), back, &e.to),
-            })?;
+            let to = person
+                .set_aside(&stamp, &kit.id)
+                .map_err(|e| match e.back {
+                    None => RecoveryError::Save(e.cause.to_string()),
+                    Some(back) => RecoveryError::not_put_back(e.cause.to_string(), back, &e.to),
+                })?;
             capsule_core::log::line(&format!(
                 "identity: the unused ID {existing} was set aside in {} for a recovery kit's",
                 to.display()
@@ -368,7 +383,14 @@ impl crate::IdentityService {
         }
         // All or nothing: a restore that fails puts the ID set aside back.
         let (restored, fresh) = match (person.restore(log, &seed), aside) {
-            (Ok(done), _) => done,
+            (Ok(done), aside) => {
+                person.at(KitStep::Restored);
+                if aside.is_some() {
+                    person.unmark();
+                }
+                person.at(KitStep::Unmarked);
+                done
+            }
             (Err(e), None) => return Err(e.into()),
             (Err(e), Some(to)) => {
                 return Err(match person.put_back(&to) {
@@ -395,7 +417,17 @@ impl crate::IdentityService {
             exported_at: Some(now),
             saved_at: None,
         };
-        set_status(person.root(), reset).map_err(|e| RecoveryError::Save(e.to_string()))?;
+        // The ID is restored and the old kit spent whatever comes next, so
+        // the reply gives the new kit even if its status is not kept, and
+        // says so: no status is better than an old kit's.
+        let mut note = restored_note(kit.made);
+        if let Err(e) = set_status(person.root(), reset) {
+            capsule_core::log::line(&format!(
+                "identity: the recovery kit's status was not kept after a restore ({e})"
+            ));
+            let _ = forget_status(person.root());
+            note = format!("{note} {}", status_not_kept(&e.to_string()));
+        }
         capsule_core::log::line(
             "identity: restored from a recovery kit; that kit is now spent and should be \
              destroyed once the new one is saved",
@@ -405,7 +437,7 @@ impl crate::IdentityService {
             words,
             document: new.to_document(),
             kit_made: kit.made,
-            note: restored_note(kit.made),
+            note,
         })
     }
 
