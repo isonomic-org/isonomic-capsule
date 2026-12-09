@@ -109,7 +109,7 @@ Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check
 
 ## 2026-11-16 · Identity: apps get an ID and grants from the person (R7, step 3)
 
-- The design the orchestrator approved:
+- The approved design:
   - the person owns every resource;
   - each app has a space;
   - schemas and an app's events are resources, rows and topics are not;

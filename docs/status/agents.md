@@ -22,7 +22,7 @@ Newest first. The host for agent sessions (`crates/agents`), over the harness ho
 - **What the engine does now:** a reply sent within 3 s of a stop first asks the model server's own slot list (`GET /slots`, with the launch's key) until no slot is working. It asks every 20 ms, for at most 1 s (`gateway::slots`). The server then gives it the slot whose cache matches it best, which is the conversation's. The engine logs `reply: the model server's slots were free after N ms`.
   - If a slot is still working at 1 s, the reply goes anyway, and the log says so.
   - If the server gives no slot list, the engine waits about one token gap instead (#79's rule), and the log says why.
-- **The certain fix needs the inference repo.** That fix is to name the slot in the request (the server's `id_slot`), so a continue simply queues behind the stopped task on its own slot. But the provider builds the request body from `ChatRequest`, which is frozen and has no such field. It is a request to isonomic-inference, through the orchestrator.
+- **The certain fix needs the inference repo.** That fix is to name the slot in the request (the server's `id_slot`), so a continue simply queues behind the stopped task on its own slot. But the provider builds the request body from `ChatRequest`, which is frozen and has no such field. It is a request to the inference library.
 - **Checked:**
   - against a local stand-in for the slot list: the reply waits until the stopped task has ended, it waits no longer than the limit, and a refused or missing slot list is said so, with the launch's key checked;
   - the stop test still passes, on the fallback, since the fake model server has no slot list.
@@ -71,7 +71,7 @@ Newest first. The host for agent sessions (`crates/agents`), over the harness ho
   - **cancel a prompt evaluation already running on the model server.** A batch in progress finishes first, which is why the quiet period matters most;
   - **try the model title again after the next turn.** The harness marks a chat titled before it tries, and gives the quick title when a title step fails;
   - **reuse the conversation slot's cache for the title.** The harness builds the title with its own system prompt, so it shares no prefix with the conversation.
-  These are requests to the harness, filed through the orchestrator.
+  These are requests to the harness.
 - **Checked:**
   - on tokio's paused clock: a title that meets a turn in its quiet period yields unsent, one that meets none is sent after the period, and a reply is sent at once;
   - against the fake model server: a title being written yields the moment a turn begins.

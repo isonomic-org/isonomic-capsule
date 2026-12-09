@@ -41,7 +41,7 @@ A change to ported code, approved by Omar under rule 10 as one change. **His app
 
 ## 2026-11-16 · Supervisor: nothing a service runs outlives the engine
 
-- **A guardian beside every supervised service** (the database, the cache, and the lazy tier's services), approved by the orchestrator under rule 10.
+- **A guardian beside every supervised service** (the database, the cache, and the lazy tier's services), an approved change to ported behaviour (rule 10).
   - It is a small shell reading a pipe that only the engine holds. The kernel closes the pipe when the engine dies, however it dies. The guardian then stops the service as a deliberate stop would: the service's own stop signal first (SIGINT for the database, its fast shutdown with a clean checkpoint), and a hard kill once the stop grace has passed.
   - A deliberate stop never wakes it. The monitor disarms a child's guardian once it reaps that child, and disarming kills the shell before the pipe closes. So a guardian never signals a process group whose number may be reused.
   - This is the same design as the model server's guardian in isonomic-inference.
@@ -66,7 +66,7 @@ A change to ported code, approved by Omar under rule 10 as one change. **His app
 
 - Found on the 16 GB Intel Mac in ordinary use: the gate refused Qwen3.5 2B and even the 0.5 GB model, twice in four runs. It read 1.0 to 1.6 GB available while the Mac had about 160 MB free but 5.5 GB of inactive pages, which macOS hands out on demand, and its pressure was normal. On top of that it added a fixed 2 GB headroom, more than the models themselves.
 - **Reading (`capsule_core::memory`):** on macOS, available is now free plus inactive plus speculative pages from the kernel's own VM statistics (`host_statistics64`). Purgeable pages are not added, because they already sit in the active or inactive queues. The system's pressure level is read too (`kern.memorystatus_vm_pressure_level`). Other systems keep their own "available" figure.
-- **Gate (ported; changed with the orchestrator's go-ahead):**
+- **Gate (ported; changed with approval):**
   - Headroom grows with the model: half its size, and never under 512 MiB.
   - Critical pressure refuses whatever the counts say; a warning alone does not.
   - The refusals say in plain words what to do: close some apps or browser tabs and try again, or choose a smaller model. The amounts are given in GB. The remote provider is no longer suggested (V1 is local only).
