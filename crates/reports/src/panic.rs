@@ -74,7 +74,15 @@ mod tests {
             message.starts_with("the engine fell over at reports/src/panic.rs:"),
             "{message}"
         );
-        assert!(doc["backtrace"].as_array().is_some_and(|b| !b.is_empty()));
+        // Frames can be named only when the build keeps its debug info.
+        let frames = doc["backtrace"].as_array().expect("a backtrace list");
+        let named = std::backtrace::Backtrace::force_capture().to_string();
+        if named.contains("panic.rs") {
+            assert!(
+                !frames.is_empty(),
+                "no frames although the build names them"
+            );
+        }
         let tail = doc["log_tail"].as_array().unwrap();
         assert!(
             tail.iter().any(|l| l == "capsule directory: ~/Capsule"),
