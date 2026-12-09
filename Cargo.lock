@@ -327,6 +327,7 @@ dependencies = [
  "harness-core",
  "harness-toolkit",
  "isonomic-proto",
+ "libc",
  "reqwest",
  "ring",
  "security-framework 3.7.0",
