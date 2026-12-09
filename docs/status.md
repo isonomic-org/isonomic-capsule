@@ -17,9 +17,9 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
-## 2026-12-09 · App databases: where each schema lives, live queries rerun for their own writes, removing an app's data
+## 2026-12-09 · App databases: where each schema lives, scoped reruns built (off), removing an app's data
 
-- **App databases:** each schema is placed in the database it lives in with the role that owns it, the window's statements find their owner without a lookup once it is set up, an app's live queries run again only for writes they may see (writes through rights another app granted included), and an engine function removes an app's data, refusing while other apps' objects depend on it (nothing calls it yet) ([Broker](status/engine-broker.md)). No wire change.
+- **App databases:** each schema is placed in the database it lives in with the role that owns it, the window's statements find their owner without a lookup once it is set up, running an app's live queries again only for writes they may see is built but off (every write still runs every live query), and an engine-internal function removes an app's data, refusing while other apps' objects depend on it (nothing calls it yet) ([Broker](status/engine-broker.md)). No wire change.
 
 ## 2026-12-09 · Built on SDK 263987f and harness ffbc903: changes over the kept limit, undo conflicts
 
