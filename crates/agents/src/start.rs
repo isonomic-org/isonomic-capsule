@@ -7,12 +7,12 @@ use std::sync::Arc;
 
 use harness_core::Profile;
 use harness_host::{
-    memory_config, Deps, Host, InProcessExecutor, MemoryBlobs, ModelClient, Spawner,
+    memory_config, BlobStore, Deps, Host, InProcessExecutor, MemoryBlobs, ModelClient, Spawner,
 };
 use harness_toolkit::toolkit;
 
 use crate::deps::{EngineLocale, TokioSpawner, WallClock};
-use crate::{ConnectedApps, EngineAgents, EngineScopes, SqliteSessionStore};
+use crate::{ConnectedApps, EngineAgents, EngineBlobs, EngineScopes, SqliteSessionStore};
 
 /// What the engine supplies to the agents host.
 pub struct Parts {
@@ -45,8 +45,8 @@ fn profile(p: capsule_core::Profile) -> Profile {
 
 /// Build the host, seal turns a previous engine left open, and serve.
 /// Limits and the policy ceiling are the harness's defaults; attachments
-/// are kept in memory until the host's blob store is backed by the
-/// engine's (V1 Chat sends none).
+/// are kept in memory, for hosts without the engine's blobs
+/// ([`start_with_blobs`]).
 pub async fn start(parts: Parts) -> Result<EngineAgents, harness_host::HostError> {
     start_with_grants(parts, None).await
 }
@@ -60,6 +60,17 @@ pub async fn start_with_grants(
     parts: Parts,
     grants: Option<Arc<dyn harness_toolkit::Grants>>,
 ) -> Result<EngineAgents, harness_host::HostError> {
+    start_with_blobs(parts, grants, None).await
+}
+
+/// The same, with the blobs apps store as the attachments' store: an
+/// attachment names one of the session's app's blobs, and is read back
+/// from it after a restart. `None` keeps attachments in memory.
+pub async fn start_with_blobs(
+    parts: Parts,
+    grants: Option<Arc<dyn harness_toolkit::Grants>>,
+    blobs: Option<Arc<EngineBlobs>>,
+) -> Result<EngineAgents, harness_host::HostError> {
     let spawner: Arc<dyn Spawner> = Arc::new(TokioSpawner);
     let clients = Arc::new(ConnectedApps::default());
     let deps = Deps {
@@ -67,7 +78,10 @@ pub async fn start_with_grants(
         model: parts.model,
         clients: clients.clone(),
         scopes: parts.scopes.clone(),
-        blobs: Arc::new(MemoryBlobs::default()),
+        blobs: match &blobs {
+            Some(engine) => Arc::clone(engine) as Arc<dyn BlobStore>,
+            None => Arc::new(MemoryBlobs::default()),
+        },
         spawner: Arc::clone(&spawner),
         clock: Arc::new(WallClock),
         executor: Arc::new(InProcessExecutor::new(spawner)),
@@ -94,5 +108,6 @@ pub async fn start_with_grants(
     host.recover().await?;
     Ok(EngineAgents::new(host, parts.store, parts.gateway)
         .with_scopes(parts.scopes)
-        .with_clients(clients))
+        .with_clients(clients)
+        .with_blobs(blobs))
 }

@@ -48,6 +48,8 @@ pub struct EngineAgents {
     gate: StopGate,
     /// An app's `presets.put` and `sessions.create` take turns.
     presets: crate::preset_order::PresetOrder,
+    /// The blobs attachments name; `None` leaves them to the host's store.
+    blobs: Option<Arc<crate::EngineBlobs>>,
 }
 
 /// The longest model name `sessions.create` takes, as the SDK checks it.
@@ -79,6 +81,7 @@ impl EngineAgents {
             clients: Arc::default(),
             gate: StopGate::default(),
             presets: Default::default(),
+            blobs: None,
         }
     }
 
@@ -102,6 +105,12 @@ impl EngineAgents {
     /// with, so its client tool calls reach apps that are connected.
     pub fn with_clients(mut self, clients: Arc<ConnectedApps>) -> Self {
         self.clients = clients;
+        self
+    }
+
+    /// Check `sessions.send`'s attachments against `blobs`, the host's store.
+    pub fn with_blobs(mut self, blobs: Option<Arc<crate::EngineBlobs>>) -> Self {
+        self.blobs = blobs;
         self
     }
 
@@ -253,7 +262,8 @@ impl EngineAgents {
                     content: s.content,
                     client_ref: s.client_ref,
                 };
-                let accepted = host.send(who, &s.session, input).await.map_err(err)?;
+                let blobs = self.blobs.as_ref();
+                let accepted = crate::blobs::send(host, blobs, who, &s.session, input).await?;
                 Reply::Accepted {
                     queued: accepted.queued,
                 }

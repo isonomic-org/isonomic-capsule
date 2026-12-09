@@ -107,7 +107,7 @@ No PRAGMA is set (only `quick_check` at start-up). So the journal is the default
 | F7 | Supervisor, ported:<br>• a failed spawn leaves Starting;<br>• the log pump stops at non-UTF-8, and the child may then get SIGPIPE;<br>• the backoff counter never resets after a healthy run (60 s waits after a few crashes);<br>• the guardian is not stood down on start failure;<br>• timeout and hang kill the leader only;<br>• the control lock is held through the readiness loop, so Quit waits;<br>• a failed first start is never retried. | `supervisor/src/service.rs`, `monitor.rs`, `spawn.rs` | Confirmed; fixed with the owner's approval ([Supervisor](status/engine-supervisor.md)) |
 | F8 | A poisoned grants mutex (`expect("grants lock")`) turns one panic into a panic on every later token check. | `registry/src/grants.rs` | Confirmed; fixed |
 | F9 | Blob orphans; `connections.json` not synced; renames without a directory sync. | See write paths | Confirmed; `connections.json` fixed |
-| F10 | Attachments live in memory (`MemoryBlobs`), lost on restart; Chat's attach button is off in version 1. | `agents/src/start.rs` | Known |
+| F10 | Attachments lived in memory (`MemoryBlobs`), lost on restart. | `agents/src/start.rs` | Fixed: the app's own blobs, linked to the session ([Agents](status/agents.md)) |
 
 ### API surface
 
@@ -124,7 +124,6 @@ No PRAGMA is set (only `quick_check` at start-up). So the journal is the default
 
 - `docs/plans/agents.md` is out of date:
   - it says "the model client waits on the gateway", but that is done;
-  - `BlobStore` is `MemoryBlobs`, not the content store;
   - `ClientToolChannel` is `NoClientTools`, not the broker;
   - the Clock is the wall clock, not injected;
   - it requires `shutdown()`, which was not called (F4).

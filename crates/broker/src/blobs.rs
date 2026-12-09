@@ -15,7 +15,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use isonomic_proto::auth::too_large;
 use isonomic_proto::blobs::CHUNK_BYTES;
@@ -31,13 +31,16 @@ pub const DEFAULT_LIMIT: u64 = 64 * 1024 * 1024;
 /// The shell has no such limit.
 pub const APP_QUOTA: u64 = 2 * 1024 * 1024 * 1024;
 
+/// A clone shares the same lock, so the agents host reads blobs in the
+/// same order as the broker writes them.
+#[derive(Clone)]
 pub struct Blobs {
     dir: PathBuf,
     store: Store,
     /// Held for a whole call, so each blob's file and row change together
     /// and in order. The rows themselves are read and written on the
     /// registry store's threads.
-    order: Mutex<()>,
+    order: Arc<Mutex<()>>,
     limit: u64,
     quota: u64,
 }
@@ -67,7 +70,7 @@ impl Blobs {
         Ok(Self {
             dir: dir.to_path_buf(),
             store: Store::open(db).map_err(internal)?,
-            order: Mutex::new(()),
+            order: Arc::new(Mutex::new(())),
             limit: DEFAULT_LIMIT,
             quota: APP_QUOTA,
         })
@@ -271,6 +274,33 @@ impl Blobs {
             offset: start,
             data: Bytes(data),
         })
+    }
+
+    /// A whole blob an app owns, for the agents host: its owner, its row
+    /// and its bytes. `None` for an unknown handle, a blob the shell owns
+    /// and one not yet written to its size. Blocking.
+    pub fn whole(&self, handle: &str) -> Result<Option<(String, BlobInfo, Vec<u8>)>, WireError> {
+        let _order = self.lock();
+        let row = match self.mine(None, handle) {
+            Ok(row) => row,
+            Err(e) if e.code == ErrorCode::UnknownBlob => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let Some(owner) = row.owner else {
+            return Ok(None);
+        };
+        if !row.info.complete() {
+            return Ok(None);
+        }
+        let mut data = Vec::new();
+        let file = File::open(self.path(handle)).map_err(internal)?;
+        file.take(row.info.size)
+            .read_to_end(&mut data)
+            .map_err(internal)?;
+        if data.len() as u64 != row.info.size {
+            return Err(internal(format!("{handle} is shorter than its row")));
+        }
+        Ok(Some((owner, row.info, data)))
     }
 
     /// The caller's blob. Another app's handle answers exactly as an unknown
