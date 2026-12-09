@@ -16,19 +16,25 @@
 //!
 //! "Allow for this chat" is a session approval: held in memory for that
 //! session only, gone when the session is purged, and never a grant. It
-//! answers a standing grant's "ask first" through the check function's own
-//! `approved`, so it allows nothing once that grant is revoked, and one
-//! given after the revoke is not carried over to a grant made later.
-//! "Always" renews only a grant that is not revoked.
+//! covers the same act on the same folder or site only (the host narrows
+//! it to the same tool too), and answers a standing grant's "ask first"
+//! through the check function's own `approved`, so it allows nothing once
+//! that grant is revoked, and one given after the revoke is not carried
+//! over to a grant made later. "Always" renews only a grant that is not
+//! revoked. "Allow once" is a signed one-use approval (`once`).
 //!
 //! Everything is read from `registry.db` once, when the service is first
 //! used. A check after that is the identity check function over grants,
 //! verified chains and resources already in memory: it reads nothing from
 //! disk.
 
+mod answers;
 #[cfg(test)]
 mod at_once;
 mod folder;
+mod once;
+#[cfg(test)]
+mod once_tests;
 pub mod places;
 mod store;
 mod wire;
@@ -36,16 +42,17 @@ mod wire;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use id_check::{ChainCache, Context, Decision, Request};
+use id_check::ChainCache;
 use id_core::PrincipalId;
 use id_grants::{Action, Grant, GrantId};
 use id_resource::{ResourceId, Selector};
-use isonomic_proto::agents::kits::{Effect, GrantAnswer, HeldGrant, Remember, Scope};
-use isonomic_proto::agents::{AppId, SessionId};
+use isonomic_proto::agents::kits::{Effect, Scope};
+use isonomic_proto::agents::{CallId, SessionId};
 
+use crate::approvals::UsedApprovals;
 use crate::person::IdentityError;
-use crate::world::CapsuleWorld;
 use crate::Inner;
+pub use once::ONCE_FOR_SECS;
 pub use places::Places;
 use store::{word, Folder, Held, Store, Switches};
 
@@ -72,6 +79,10 @@ struct Open {
     principals: HashMap<String, PrincipalId>,
     approvals: Vec<SessionApproval>,
     next_approval: u64,
+    /// "Allow once" answers not yet used, by session and call.
+    minted: HashMap<(SessionId, CallId), once::Minted>,
+    /// The record of used approvals; opened when first needed.
+    used: Option<UsedApprovals>,
     /// Each linked folder, held open.
     handles: HashMap<i64, Arc<cap_std::fs::Dir>>,
 }
@@ -95,6 +106,10 @@ pub(crate) enum Point {
     Waiting,
     /// Under the lock, the kit judged against the current manifest.
     Judged,
+    /// About to take the permissions lock to act.
+    Acting,
+    /// Under the lock, an approval recorded as used, not yet acted on.
+    Spent,
 }
 
 #[cfg(test)]
@@ -253,6 +268,8 @@ impl Permissions {
                 principals: HashMap::new(),
                 approvals: Vec::new(),
                 next_approval: 0,
+                minted: HashMap::new(),
+                used: None,
                 handles: HashMap::new(),
             });
         }
@@ -359,161 +376,6 @@ impl Permissions {
         open.store.add_grant(&mut held).map_err(saved)?;
         open.grants.push(held);
         Ok(())
-    }
-
-    /// Which effects on which scopes a session can use at all: the app's
-    /// standing grants, and the session's approvals that rest on one.
-    pub fn held(&self, app: &AppId, session: &SessionId) -> Vec<HeldGrant> {
-        let listed = self.with(|open| {
-            // A grant recorded as revoked whose row could not be removed
-            // is still listed for the person, and no session holds it.
-            let revoked = &open.revoked;
-            let standing = open
-                .grants
-                .iter()
-                .filter(|g| g.app == app.as_str() && !revoked.contains(&g.grant.id()));
-            let mut out: Vec<HeldGrant> = standing
-                .clone()
-                .map(|g| HeldGrant {
-                    effect: g.effect.clone(),
-                    scope: g.scope.clone(),
-                    ask_first: g.ask_first,
-                })
-                .collect();
-            for a in &open.approvals {
-                let backed = standing
-                    .clone()
-                    .any(|g| g.effect == a.effect && covers(&g.scope, &a.scope));
-                if a.session == *session && a.app == app.as_str() && backed {
-                    out.push(HeldGrant {
-                        effect: a.effect.clone(),
-                        scope: a.scope.clone(),
-                        ask_first: false,
-                    });
-                }
-            }
-            out
-        });
-        listed.unwrap_or_default()
-    }
-
-    /// Allow, ask, or deny with a reason: the identity check function's
-    /// three answers, for `effect` on `scope`. Asked by the host to decide
-    /// whether to ask, and again by a service at the moment it acts.
-    pub fn check(
-        &self,
-        app: &AppId,
-        session: &SessionId,
-        effect: &Effect,
-        scope: &Scope,
-    ) -> GrantAnswer {
-        let deny = || GrantAnswer::Deny(format!("No permission covers {}.", scope.label));
-        let inner = &self.0;
-        let (Some(action), Ok(Some(owner))) = (action_of(effect), inner.person.peek()) else {
-            return deny();
-        };
-        let Ok(resources) = inner.resources(&owner) else {
-            return deny();
-        };
-        let now = inner.person.now();
-        let answer = self.with(|open| {
-            let Some(principal) = open.principal(inner, app.as_str()) else {
-                return deny();
-            };
-            let approved = open.approvals.iter().any(|a| {
-                a.session == *session
-                    && a.app == app.as_str()
-                    && a.effect == *effect
-                    && same(&a.scope, scope)
-            });
-            let world = CapsuleWorld {
-                logs: inner.person.logs(),
-                resources: &resources,
-                revoked: &open.revoked,
-            };
-            let mut context = Context::at(now);
-            // A person approved exactly this use, for this session.
-            context.approved = approved;
-            let mut ask = false;
-            let covering = open.grants.iter().filter(|g| {
-                g.app == app.as_str() && g.effect == *effect && covers(&g.scope, scope)
-            });
-            for held in covering {
-                let request = Request {
-                    principal: &principal,
-                    action: &action,
-                    resource: &held.resource,
-                    proof: std::slice::from_ref(&held.grant),
-                    context: context.clone(),
-                };
-                match inner.permissions.chains.check(&request, &world) {
-                    Decision::Allow(_) => return GrantAnswer::Allow,
-                    Decision::Ask(_) => ask = true,
-                    Decision::Deny(_) => {}
-                }
-            }
-            if ask {
-                GrantAnswer::Ask
-            } else {
-                deny()
-            }
-        });
-        answer.unwrap_or_else(|_| deny())
-    }
-
-    /// A person approved with "this session" or "always"; the caller has
-    /// verified the person's token. `Once` changes nothing. "Always" is
-    /// the same grant issued again without "ask first", and is kept only
-    /// where a grant on exactly that scope already stands: a scope covered
-    /// by a grant on every scope of its kind (a site) is never remembered
-    /// for longer than the session.
-    pub fn remember(
-        &self,
-        app: &AppId,
-        session: &SessionId,
-        effect: &Effect,
-        scope: &Scope,
-        how: &Remember,
-    ) {
-        let _ = self.open().map(|mut kept| {
-            let open = kept.as_mut().expect("opened above");
-            match how {
-                // One approval per session, app, effect and scope, so
-                // revoking it by id ends it.
-                Remember::Session
-                    if open.approvals.iter().any(|a| {
-                        a.session == *session
-                            && a.app == app.as_str()
-                            && a.effect == *effect
-                            && same(&a.scope, scope)
-                    }) => {}
-                Remember::Session => {
-                    open.next_approval += 1;
-                    open.approvals.push(SessionApproval {
-                        n: open.next_approval,
-                        session: session.clone(),
-                        app: app.as_str().to_string(),
-                        effect: effect.clone(),
-                        scope: scope.clone(),
-                    });
-                }
-                Remember::Always => {
-                    let standing = open.grants.iter().find(|g| {
-                        g.app == app.as_str() && g.effect == *effect && same(&g.scope, scope)
-                    });
-                    if let Some(on) = standing.map(|g| g.resource) {
-                        let how = (false, true);
-                        let _ = self.issue_in(open, app.as_str(), effect, scope, Some(on), how);
-                    }
-                }
-                _ => {}
-            }
-        });
-    }
-
-    /// These sessions were purged: their approvals go with them.
-    pub fn forget(&self, sessions: &[SessionId]) {
-        let _ = self.with(|open| open.approvals.retain(|a| !sessions.contains(&a.session)));
     }
 
     /// The linked folder `id` of `app`, held open, for the service that

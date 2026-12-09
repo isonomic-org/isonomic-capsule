@@ -124,6 +124,11 @@ impl Person {
         Ok((id, key))
     }
 
+    /// The engine's clock.
+    pub(crate) fn clock(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.clock)
+    }
+
     /// When now is, for what the person signs.
     pub(crate) fn now(&self) -> u64 {
         self.clock.now_unix().max(0) as u64

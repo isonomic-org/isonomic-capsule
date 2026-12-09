@@ -14,9 +14,10 @@ use id_core::Digest;
 use id_grants::{Action, Approval, ApprovalId, Grant};
 use id_resource::Selector;
 use id_testkit::TestWorld;
-use identity::approvals::{Refused, UsedApprovals};
+use identity::approvals::{Refused, UsedApprovals, SWEEP_EVERY, SWEEP_SLACK_SECS};
 
 const NOW: i64 = 1_800_000_000;
+const SLACK: i64 = SWEEP_SLACK_SECS as i64;
 
 fn db(dir: &tempfile::TempDir) -> PathBuf {
     dir.path().join("registry.db")
@@ -27,7 +28,7 @@ fn id(n: u8) -> ApprovalId {
 }
 
 fn open(path: &Path, now: i64) -> UsedApprovals {
-    UsedApprovals::open(path, &ManualClock::at(now)).expect("open")
+    UsedApprovals::open(path, Arc::new(ManualClock::at(now))).expect("open")
 }
 
 fn drop_table(path: &Path) {
@@ -95,7 +96,7 @@ fn a_use_is_kept_when_the_store_is_opened_again() {
 }
 
 #[test]
-fn opening_sweeps_only_expired_rows_by_the_engine_clock() {
+fn opening_sweeps_only_rows_expired_by_more_than_the_slack() {
     let dir = tempfile::tempdir().unwrap();
     let path = db(&dir);
     let used = open(&path, NOW);
@@ -105,9 +106,15 @@ fn opening_sweeps_only_expired_rows_by_the_engine_clock() {
     used.record(&id(4), u64::MAX).unwrap();
     drop(used);
 
-    // Opened again with the clock where approval 2 expires: an approval is
-    // expired from its expiry on, so 1 and 2 go, 3 and 4 stay.
+    // Expired, but within the slack: every row stays.
     let used = open(&path, NOW + 20);
+    for n in 1..=4 {
+        assert!(used.contains(&id(n)).unwrap(), "{n} swept too soon");
+    }
+    drop(used);
+
+    // A slack past approval 2's expiry: 1 and 2 go, 3 and 4 stay.
+    let used = open(&path, NOW + 20 + SLACK);
     assert!(!used.contains(&id(1)).unwrap());
     assert!(!used.contains(&id(2)).unwrap());
     assert!(used.contains(&id(3)).unwrap());
@@ -115,9 +122,57 @@ fn opening_sweeps_only_expired_rows_by_the_engine_clock() {
     drop(used);
 
     // A clock that has not moved sweeps nothing more.
-    let used = open(&path, NOW + 20);
+    let used = open(&path, NOW + 20 + SLACK);
     assert!(used.contains(&id(3)).unwrap());
     assert!(used.contains(&id(4)).unwrap());
+}
+
+/// The store is opened, and swept, after the approval expired; then the
+/// clock is stepped back to before its expiry. The row is still there, so
+/// the approval, unexpired again by that clock, is still a second use.
+#[test]
+fn a_clock_stepped_back_does_not_bring_a_used_approval_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db(&dir);
+    let clock = Arc::new(ManualClock::at(NOW));
+    let used = UsedApprovals::open(&path, clock.clone()).unwrap();
+    used.record(&id(9), NOW as u64 + 60).unwrap();
+    drop(used);
+
+    clock.set(NOW + 60 + SLACK - 1);
+    let used = UsedApprovals::open(&path, clock.clone()).unwrap();
+    assert_eq!(used.sweep().unwrap(), 0);
+    clock.set(NOW + 30);
+    assert!(used.is_used(&id(9)));
+    assert!(matches!(
+        used.record(&id(9), NOW as u64 + 60),
+        Err(Refused::Used)
+    ));
+}
+
+#[test]
+fn rows_are_swept_every_so_many_records_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db(&dir);
+    let clock = Arc::new(ManualClock::at(NOW));
+    let used = UsedApprovals::open(&path, clock.clone()).unwrap();
+    used.record(&id(0), NOW as u64 + 1).unwrap();
+    clock.set(NOW + 1 + SLACK);
+    // The first record was the first of the count: the sweep runs on the
+    // record that makes it `SWEEP_EVERY`.
+    for n in 1..SWEEP_EVERY - 1 {
+        used.record(&big(n), u64::MAX).unwrap();
+    }
+    assert!(used.contains(&id(0)).unwrap(), "swept before its turn");
+    used.record(&big(SWEEP_EVERY), u64::MAX).unwrap();
+    assert!(!used.contains(&id(0)).unwrap(), "not swept");
+    assert!(used.contains(&big(1)).unwrap());
+}
+
+fn big(n: u64) -> ApprovalId {
+    let mut bytes = [0xff; 32];
+    bytes[..8].copy_from_slice(&n.to_be_bytes());
+    Digest::from_bytes(bytes)
 }
 
 #[test]
@@ -137,7 +192,7 @@ fn a_record_that_cannot_be_read_or_written_refuses() {
     drop(used);
 
     // Opening cannot sweep a table that is not there, and says so.
-    assert!(UsedApprovals::open(&path, &ManualClock::at(NOW)).is_err());
+    assert!(UsedApprovals::open(&path, Arc::new(ManualClock::at(NOW))).is_err());
 }
 
 #[test]
@@ -145,7 +200,7 @@ fn a_registry_that_cannot_be_opened_refuses() {
     let dir = tempfile::tempdir().unwrap();
     let path = db(&dir);
     std::fs::create_dir(&path).unwrap();
-    assert!(UsedApprovals::open(&path, &ManualClock::at(NOW)).is_err());
+    assert!(UsedApprovals::open(&path, Arc::new(ManualClock::at(NOW))).is_err());
 }
 
 #[test]
