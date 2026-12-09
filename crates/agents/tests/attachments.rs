@@ -302,4 +302,14 @@ async fn only_a_whole_blob_of_the_sessions_app_as_its_block_says_is_taken() {
         Err(ClientError::Engine(e)) => assert_eq!(e.code, ErrorCode::TooLarge),
         other => panic!("not refused: {other:?}"),
     }
+
+    // A purge of the app's sessions leaves its own blob, which it still reads.
+    let purged = engine
+        .shell
+        .agents()
+        .purge(Some("com.isonomic.notes"))
+        .await;
+    assert_eq!(purged.unwrap().blobs, 0);
+    let (_, bytes) = notes.blobs().get(&mine).await.unwrap();
+    assert_eq!(bytes, NOTES);
 }

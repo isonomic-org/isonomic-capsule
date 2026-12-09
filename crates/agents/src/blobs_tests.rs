@@ -135,31 +135,47 @@ async fn a_blob_the_host_puts_is_the_apps_and_counts_in_its_quota() {
 }
 
 #[tokio::test]
-async fn a_purge_deletes_no_blob_another_session_is_sent() {
+async fn a_purge_deletes_only_blobs_the_host_stored_that_no_other_session_links() {
     let f = fixture(u64::MAX);
-    let (only, shared) = (
-        put(&f.blobs, Some(APP), b"a"),
-        put(&f.blobs, Some(APP), b"b"),
-    );
-    let alone = put(&f.blobs, Some(APP), b"c");
-    f.engine
-        .link("s1", vec![only.clone(), shared.clone()])
-        .await
-        .unwrap();
-    f.engine.link("s2", vec![only.clone()]).await.unwrap();
+    let app = AppId::new(APP);
+    let host_put = |s: &'static str, bytes: &'static [u8]| {
+        let engine = f.engine.clone();
+        let app = app.clone();
+        async move {
+            let made = engine.put(&app, &SessionId::new(s), "text/plain", bytes.to_vec());
+            made.await.unwrap().as_str().to_string()
+        }
+    };
+    // The app's own blob, attached to a purged session.
+    let own = put(&f.blobs, Some(APP), b"the app's");
+    f.engine.link("s1", vec![own.clone()]).await.unwrap();
+    // Blobs the host stored for purged sessions; one is also sent in s3.
+    let (only, also_s2) = (host_put("s1", b"a").await, host_put("s2", b"b").await);
+    let shared = host_put("s1", b"c").await;
     f.engine.link("s3", vec![shared.clone()]).await.unwrap();
 
     let ids = [SessionId::new("s1"), SessionId::new("s2")];
-    assert_eq!(f.engine.delete_for(&ids).await.unwrap(), 1);
+    assert_eq!(f.engine.delete_for(&ids).await.unwrap(), 2);
     assert_eq!(links(&f.engine), vec![("s3".into(), shared.clone())]);
+
     let info = |handle: &str| {
-        f.blobs.answer(
-            Some(APP),
-            Call::BlobsInfo {
-                handle: handle.into(),
-            },
-        )
+        let handle = handle.to_string();
+        f.blobs.answer(Some(APP), Call::BlobsInfo { handle })
     };
-    assert_eq!(info(&only).unwrap_err().code, ErrorCode::UnknownBlob);
-    assert!(info(&shared).is_ok() && info(&alone).is_ok());
+    let file = |handle: &str| f._dir.path().join("blobs").join(handle);
+    for gone in [&only, &also_s2] {
+        assert_eq!(info(gone).unwrap_err().code, ErrorCode::UnknownBlob);
+        assert!(!file(gone).exists(), "{gone}'s file is deleted");
+    }
+    assert!(info(&shared).is_ok() && file(&shared).exists());
+    // The app still reads its own blob.
+    let read = Call::BlobsGet {
+        handle: own.clone(),
+        offset: 0,
+        length: None,
+    };
+    match f.blobs.answer(Some(APP), read) {
+        Ok(Reply::BlobData { data, .. }) => assert_eq!(data.0, b"the app's"),
+        other => panic!("{other:?}"),
+    }
 }

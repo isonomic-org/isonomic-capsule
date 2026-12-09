@@ -11,6 +11,11 @@
 //! a session that was sent an attachment can read it back after a
 //! restart, and removed again if the host refuses the message. A crash in
 //! between leaves at worst a link to a message that was never taken.
+//!
+//! A purge removes the purged sessions' links and leaves the app's own
+//! blobs alone: the app may use them elsewhere. It deletes only the blobs
+//! the host stored itself (`put`, marked `made` on their link) for those
+//! sessions, once no other session links them.
 
 use std::sync::Arc;
 
@@ -70,6 +75,16 @@ impl EngineBlobs {
 
     /// Link `handles` to `session`; returns the links that are new.
     pub async fn link(&self, session: &str, handles: Vec<String>) -> rusqlite::Result<Vec<String>> {
+        self.link_as(session, handles, false).await
+    }
+
+    /// The same; `made` marks blobs the host stored itself for `session`.
+    async fn link_as(
+        &self,
+        session: &str,
+        handles: Vec<String>,
+        made: bool,
+    ) -> rusqlite::Result<Vec<String>> {
         let session = session.to_string();
         self.store
             .write(move |conn| {
@@ -77,8 +92,9 @@ impl EngineBlobs {
                 let mut new = Vec::new();
                 for handle in handles {
                     let added = tx.execute(
-                        "INSERT OR IGNORE INTO session_blobs (session, handle) VALUES (?1, ?2)",
-                        params![session, handle],
+                        "INSERT OR IGNORE INTO session_blobs (session, handle, made)
+                         VALUES (?1, ?2, ?3)",
+                        params![session, handle, made],
                     )?;
                     if added == 1 {
                         new.push(handle);
@@ -181,7 +197,8 @@ impl BlobStore for EngineBlobs {
                     .map_err(|e| backend(e.message))
             })
             .await?;
-            me.link(&s, vec![handle.clone()]).await.map_err(backend)?;
+            let linked = me.link_as(&s, vec![handle.clone()], true).await;
+            linked.map_err(backend)?;
             Ok(BlobId::new(handle))
         })
     }
@@ -207,9 +224,10 @@ impl BlobStore for EngineBlobs {
         })
     }
 
-    /// Delete the blobs attached to these sessions and to no other, then
-    /// the sessions' links. A crash in between leaves only links to blobs
-    /// that are gone.
+    /// Delete the blobs the host stored for these sessions that no other
+    /// session links, then the sessions' links. An app's own blob is never
+    /// deleted here. A crash in between leaves only links to blobs that
+    /// are gone.
     fn delete_for(&self, sessions: &[SessionId]) -> BoxFuture<'static, Result<u64, StoreError>> {
         let me = self.clone();
         let ids: Vec<String> = sessions.iter().map(|s| s.as_str().to_string()).collect();
@@ -248,12 +266,14 @@ impl BlobStore for EngineBlobs {
     }
 }
 
-/// The blobs linked to one of `sessions` and to no session outside them.
+/// The blobs the host stored for one of `sessions`, linked to no session
+/// outside them.
 fn only_linked_by(
     conn: &rusqlite::Connection,
     sessions: &[String],
 ) -> rusqlite::Result<Vec<String>> {
-    let mut linked = conn.prepare_cached("SELECT handle FROM session_blobs WHERE session = ?1")?;
+    let mut linked =
+        conn.prepare_cached("SELECT handle FROM session_blobs WHERE session = ?1 AND made = 1")?;
     let mut all = conn.prepare_cached("SELECT session FROM session_blobs WHERE handle = ?1")?;
     let mut found = Vec::new();
     for s in sessions {

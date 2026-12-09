@@ -114,12 +114,14 @@ pub const STEPS: &[Step] = &[
         );",
     },
     // Which sessions an app's blob is attached to, so the agents host
-    // reads it back after a restart and a purge knows what it may delete.
+    // reads it back after a restart. `made` marks a blob the host stored
+    // itself for the session: the only kind a purge deletes.
     Step {
         format: 1,
         sql: "CREATE TABLE IF NOT EXISTS session_blobs (
             session TEXT NOT NULL,
             handle TEXT NOT NULL,
+            made INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (session, handle)
         );
         CREATE INDEX IF NOT EXISTS session_blobs_by_handle ON session_blobs (handle);",
