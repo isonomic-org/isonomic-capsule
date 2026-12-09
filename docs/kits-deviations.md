@@ -39,9 +39,10 @@ the SDK records them.
    approved exactly this use", so one answers a grant's "ask first" and
    allows nothing once that grant is gone. "Allow for this chat" is not a
    signed one-use approval: it covers the same act on the same folder or
-   site (the scope's kind and id), in that session only, and the host narrows it to the same tool. The
-   identity library's approvals are for exactly one use, and a session
-   answer covers every later use in the session, so none is signed for it.
+   site (the scope's kind and id), in that session only, and the host
+   narrows it to the same tool. The identity library's approvals are for
+   exactly one use, and a session answer covers every later use in the
+   session, so none is signed for it.
 4. **"Always" is kept only where a grant on exactly that scope stands.**
    For a scope covered only by a grant on every scope of its kind (a
    site, under the web grant), "always" records nothing: the design's
@@ -111,13 +112,17 @@ the SDK records them.
     resolved against the engine's working directory; it is refused before
     it is resolved.
 17. **"Allow once" is a signed one-use approval, held in memory.** When the
-    person allows a kit call once, with a verified user-action token, the
-    engine signs an approval of that one use (`id_grants::Approval`) with
-    the person's key and holds it by session and call, for five minutes.
-    It is signed before the host takes the decision, so it is there when
-    the call runs, and withdrawn when the host refuses the decision. A
-    restart forgets it, and the person is asked again. A kit's service
-    calls `Permissions::act` as it acts, which verifies the approval and
-    records it as used before the check allows the call. No kit service
-    in the engine acts on a folder or site yet, so nothing calls `act`
-    outside its tests.
+    person allows a kit call once, the engine signs an approval of that
+    one use (`id_grants::Approval`) with the person's key and holds it by
+    session and call, for five minutes. It is signed before the host
+    takes the decision, so it is there when the call runs; it is kept
+    once the host has verified the person's user-action token, and else
+    withdrawn. Each answer is its own hold: a refused one withdraws only
+    its own, and the call spends the first that verifies. For a site
+    under the web grant, the signed resource is the web grant's, which
+    covers every site; the one site is bound by the hold, which is taken
+    only for the call's own scope. A restart forgets the hold, and the
+    person is asked again. A kit's service calls `Permissions::act` as it
+    acts, which verifies the approval and records it as used before the
+    check allows the call. No kit service in the engine acts on a folder
+    or site yet, so nothing calls `act` outside its tests.

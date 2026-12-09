@@ -19,4 +19,6 @@
 
 mod used;
 
+/// An approval's id, as the record keeps it.
+pub use id_grants::ApprovalId;
 pub use used::{Refused, UsedApprovals, SWEEP_EVERY, SWEEP_SLACK_SECS};

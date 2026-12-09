@@ -79,8 +79,9 @@ struct Open {
     principals: HashMap<String, PrincipalId>,
     approvals: Vec<SessionApproval>,
     next_approval: u64,
-    /// "Allow once" answers not yet used, by session and call.
-    minted: HashMap<(SessionId, CallId), once::Minted>,
+    /// "Allow once" answers not yet used, by session and call: each
+    /// answer to the call its own hold.
+    minted: HashMap<(SessionId, CallId), Vec<once::Minted>>,
     /// The record of used approvals; opened when first needed.
     used: Option<UsedApprovals>,
     /// Each linked folder, held open.

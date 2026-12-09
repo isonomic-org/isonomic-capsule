@@ -4,13 +4,22 @@
 //! "Allow once": the person's answer to an "ask first" grant as a signed
 //! approval of exactly one use (`id_grants::Approval`).
 //!
-//! When the person allows a call once, with a verified user-action token,
-//! [`Permissions::approve_once`] signs an approval with the person's key:
-//! the person, the app, the act, the resource of the grant that asks
-//! first, that grant as the chain's last link, valid for
-//! [`ONCE_FOR_SECS`] by the engine's clock. It is held in memory by
-//! session and call, so a restart forgets it and the person is asked
-//! again.
+//! When the person allows a call once, [`Permissions::approve_once`]
+//! signs an approval with the person's key: the person, the app, the act,
+//! the resource of the grant that asks first, that grant as the chain's
+//! last link, valid for [`ONCE_FOR_SECS`] by the engine's clock. It is
+//! held in memory by session and call, kept once the host has verified
+//! the person's user-action token and withdrawn otherwise
+//! ([`Permissions::withdraw_once`]). A restart forgets it and the person
+//! is asked again.
+//!
+//! For a site under the web grant, the signed resource is the web grant's
+//! (every site); the one site is bound by the hold, which names the
+//! call's scope and is taken only for that scope.
+//!
+//! Two answers to one call (a double click) are two holds: a refused one
+//! withdraws only its own, by its approval's id, and the call's one use
+//! spends the first that verifies and drops the rest.
 //!
 //! A kit's service calls [`Permissions::act`] at the moment it acts. A
 //! check that allows needs no approval; a deny is never rescued by one.
@@ -60,15 +69,15 @@ impl Minted {
     }
 }
 
-/// One approval verified and recorded as used. Only [`spend`] makes one.
+/// One approval verified and recorded as used. Only [`spend`] makes one:
+/// its field is private to this module.
 pub(super) struct Spent {
-    id: ApprovalId,
+    _sealed: (),
 }
 
 impl Spent {
     /// A spent approval approves its one use.
     pub(super) fn approves(&self) -> bool {
-        let _ = self.id;
         true
     }
 }
@@ -107,7 +116,7 @@ pub(super) fn spend(
         }
     }
     used.record(&id, until).map_err(NotSpent::Record)?;
-    Ok(Spent { id })
+    Ok(Spent { _sealed: () })
 }
 
 impl Open {
@@ -129,9 +138,10 @@ impl Open {
 
 impl Permissions {
     /// The person allowed `call` of `session` once, for `effect` on
-    /// `scope`; the caller verifies the person's token. Signs the approval
-    /// of that one use and holds it for the call. `Ok(false)` when no
-    /// grant asks first for this use, so there is nothing to approve.
+    /// `scope`. Signs the approval of that one use and holds it for the
+    /// call, beside any other answer to it; the caller withdraws it by
+    /// the id returned unless the host takes the answer. `Ok(None)` when
+    /// no grant asks first for this use, so there is nothing to approve.
     pub fn approve_once(
         &self,
         app: &AppId,
@@ -139,16 +149,16 @@ impl Permissions {
         effect: &Effect,
         scope: &Scope,
         call: &CallId,
-    ) -> Result<bool, IdentityError> {
+    ) -> Result<Option<ApprovalId>, IdentityError> {
         let Some(before) = self.before(effect) else {
-            return Ok(false);
+            return Ok(None);
         };
         let inner = &self.0;
         let (person, signer) = inner.person.signer()?;
         let mut kept = self.open()?;
         let open = kept.as_mut().expect("opened above");
         let Some(principal) = open.principal(inner, app.as_str()) else {
-            return Ok(false);
+            return Ok(None);
         };
         let world = CapsuleWorld {
             logs: inner.person.logs(),
@@ -173,7 +183,7 @@ impl Permissions {
                 )
         });
         let Some(held) = asking else {
-            return Ok(false);
+            return Ok(None);
         };
         let approval = Approval::new(
             person,
@@ -186,21 +196,42 @@ impl Permissions {
         let approval = approval
             .sign(&signer)
             .map_err(|e| IdentityError::KeyStore(format!("{e:?}")))?;
+        let id = approval.id();
         let minted = Minted {
             app: app.as_str().to_string(),
             effect: effect.clone(),
             scope: scope.clone(),
             approval,
         };
-        open.minted
-            .retain(|_, m| m.approval.approval().expires > before.now);
-        open.minted.insert((session.clone(), call.clone()), minted);
-        Ok(true)
+        // Holds whose approval has expired can never be used: drop them.
+        for holds in open.minted.values_mut() {
+            holds.retain(|m| m.approval.approval().expires > before.now);
+        }
+        open.minted.retain(|_, holds| !holds.is_empty());
+        let key = (session.clone(), call.clone());
+        open.minted.entry(key).or_default().push(minted);
+        Ok(Some(id))
     }
 
-    /// The answer to `call` was not taken: its approval goes unused.
-    pub fn withdraw_once(&self, session: &SessionId, call: &CallId) {
-        let _ = self.with(|open| open.minted.remove(&(session.clone(), call.clone())));
+    /// The answer that signed `id` for `call` was not taken: that
+    /// approval goes unused. Any other answer to the call is kept.
+    pub fn withdraw_once(&self, session: &SessionId, call: &CallId, id: &ApprovalId) {
+        let _ = self.with(|open| {
+            let key = (session.clone(), call.clone());
+            if let Some(holds) = open.minted.get_mut(&key) {
+                holds.retain(|m| m.approval.id() != *id);
+                if holds.is_empty() {
+                    open.minted.remove(&key);
+                }
+            }
+        });
+    }
+
+    /// Whether an "allow once" approval is held for `call`.
+    pub fn holds_once(&self, session: &SessionId, call: &CallId) -> bool {
+        let key = (session.clone(), call.clone());
+        self.with(|open| open.minted.contains_key(&key))
+            .unwrap_or(false)
     }
 
     /// Allow, ask or deny, at the moment a kit's service acts on `call`:
@@ -215,14 +246,15 @@ impl Permissions {
         call: &CallId,
     ) -> GrantAnswer {
         self.at(Point::Acting);
+        let key = (session.clone(), call.clone());
         let Some(before) = self.before(effect) else {
-            self.withdraw_once(session, call);
+            let _ = self.with(|open| open.minted.remove(&key));
             return deny(scope);
         };
         let inner = &self.0;
         let answer = self.with(|open| {
             // For this one use, whatever the answer.
-            let minted = open.minted.remove(&(session.clone(), call.clone()));
+            let holds = open.minted.remove(&key).unwrap_or_default();
             let Some(principal) = open.principal(inner, app.as_str()) else {
                 return deny(scope);
             };
@@ -231,18 +263,23 @@ impl Permissions {
                 GrantAnswer::Ask => {}
                 answer => return answer,
             }
-            let minted = minted
+            let holds = holds
+                .into_iter()
                 .filter(|m| m.app == app.as_str() && m.effect == *effect && same(&m.scope, scope));
-            match minted {
-                Some(m) => self.once(open, &before, &principal, (app, effect, scope), &m.approval),
-                None => GrantAnswer::Ask,
+            // The first that is spent answers; the rest go unused.
+            for m in holds {
+                let on = (app, effect, scope);
+                if let Some(answer) = self.once(open, &before, &principal, on, &m.approval) {
+                    return answer;
+                }
             }
+            GrantAnswer::Ask
         });
         answer.unwrap_or_else(|_| deny(scope))
     }
 
     /// `approval` for one use of `effect` on `scope`: spent, then the
-    /// check again with it. Any approval that cannot be spent asks again.
+    /// check again with it. `None` when it cannot be spent.
     pub(super) fn once(
         &self,
         open: &mut Open,
@@ -250,11 +287,9 @@ impl Permissions {
         principal: &PrincipalId,
         (app, effect, scope): (&AppId, &Effect, &Scope),
         approval: &SignedApproval,
-    ) -> GrantAnswer {
+    ) -> Option<GrantAnswer> {
         let inner = &self.0;
-        let Some(used) = open.used(inner) else {
-            return GrantAnswer::Ask;
-        };
+        let used = open.used(inner)?;
         let leaf = approval.approval().leaf;
         let held = open.grants.iter().find(|g| {
             g.grant.id() == leaf
@@ -262,9 +297,7 @@ impl Permissions {
                 && g.effect == *effect
                 && covers(&g.scope, scope)
         });
-        let Some(held) = held else {
-            return GrantAnswer::Ask;
-        };
+        let held = held?;
         let world = CapsuleWorld {
             logs: inner.person.logs(),
             resources: &before.resources,
@@ -281,18 +314,15 @@ impl Permissions {
             Ok(spent) => spent,
             Err(why) => {
                 capsule_core::log::line(&format!("identity: an approval was not used: {why}"));
-                return GrantAnswer::Ask;
+                return None;
             }
         };
         self.at(Point::Spent);
-        match inner
-            .permissions
-            .chains
-            .check(&request(Approved::Once(spent)), &world)
-        {
+        let again = request(Approved::Once(spent));
+        Some(match inner.permissions.chains.check(&again, &world) {
             Decision::Allow(_) => GrantAnswer::Allow,
             Decision::Ask(_) => GrantAnswer::Ask,
             Decision::Deny(_) => deny(scope),
-        }
+        })
     }
 }

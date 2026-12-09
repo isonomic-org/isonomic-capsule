@@ -15,7 +15,7 @@ use broker::agents::AgentsAnswer;
 use broker::{Agents, Apps, TokenKey};
 use capsule_core::ManualClock;
 use harness_core::access::{GrantAnswer, Scope};
-use harness_core::{AppId, Block, Effect, PresetId, ScopeKind, SessionId};
+use harness_core::{AppId, Block, Effect, PresetId, Remember, ScopeKind, SessionId};
 use harness_host::{
     memory_config, AppKind, Caller, CreateOptions, Deps, FixedLocale, Host, InProcessExecutor,
     Input, MemoryBlobs, MemoryClients, MemorySpawner, PendingApproval, ScriptedModel,
@@ -84,16 +84,38 @@ impl World {
     }
 
     fn decide(&self, pending: &PendingApproval, token: Option<String>) -> bool {
+        self.decide_for(pending, token, None)
+    }
+
+    fn decide_for(
+        &self,
+        pending: &PendingApproval,
+        token: Option<String>,
+        remember: Option<Remember>,
+    ) -> bool {
         let call = Call::ApprovalsDecide(DecideApproval {
             session: self.session.clone(),
             approval: pending.request.approval.clone(),
             decision: DecisionInput::Allow,
             user_action: token,
-            remember: None,
+            remember,
         });
         let m = manifest();
         let answer = self.block_on(self.agents.answer(Some(&m), call));
         matches!(answer, Ok(AgentsAnswer::Reply(_)))
+    }
+
+    fn held(&self, pending: &PendingApproval) -> bool {
+        let call = pending.request.call.clone().expect("a kit call");
+        self.permissions.holds_once(&self.session, &call)
+    }
+
+    fn token(&self, pending: &PendingApproval) -> String {
+        let approval = &pending.request.approval;
+        self.scopes
+            .mint(&self.chat, &self.session, approval)
+            .unwrap()
+            .0
     }
 
     fn act(&self, pending: &PendingApproval) -> GrantAnswer {
@@ -173,11 +195,8 @@ fn an_allow_once_is_a_signed_approval_of_that_one_call() {
     // Asked, and not answered yet: nothing allows the call.
     assert_eq!(w.act(&pending), GrantAnswer::Ask);
 
-    let token = w
-        .scopes
-        .mint(&w.chat, &w.session, &pending.request.approval)
-        .unwrap();
-    assert!(w.decide(&pending, Some(token.0)));
+    assert!(w.decide(&pending, Some(w.token(&pending))));
+    assert!(w.held(&pending));
     // The call acts once on the person's answer, and only once.
     assert_eq!(w.act(&pending), GrantAnswer::Allow);
     assert_eq!(w.act(&pending), GrantAnswer::Ask);
@@ -189,10 +208,26 @@ fn a_decision_the_host_refuses_leaves_no_approval() {
     let pending = w.write("b.md");
     // No user-action token: the host refuses the decision.
     assert!(!w.decide(&pending, None));
+    assert!(!w.held(&pending));
     assert_eq!(w.act(&pending), GrantAnswer::Ask);
     // A token for another approval does not verify either.
     let other = harness_core::ApprovalId::from("elsewhere");
     let token = w.scopes.mint(&w.chat, &w.session, &other).unwrap();
     assert!(!w.decide(&pending, Some(token.0)));
     assert_eq!(w.act(&pending), GrantAnswer::Ask);
+}
+
+/// "Allow for this chat" goes to the grants as a session approval and
+/// signs nothing.
+#[test]
+fn an_allow_for_this_chat_signs_nothing() {
+    let w = world();
+    let pending = w.write("c.md");
+    let offered = pending.request.remember.clone();
+    assert!(offered.is_some_and(|r| r.rank() >= Remember::Session.rank()));
+    let token = Some(w.token(&pending));
+    assert!(w.decide_for(&pending, token, Some(Remember::Session)));
+    assert!(!w.held(&pending), "a session answer was signed");
+    // The session approval allows the use, with no approval to spend.
+    assert_eq!(w.act(&pending), GrantAnswer::Allow);
 }

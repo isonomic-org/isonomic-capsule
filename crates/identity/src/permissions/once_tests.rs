@@ -101,12 +101,12 @@ fn grant(p: &Permissions, app: &str, effect: &Effect, scope: &Scope) -> Held {
 
 /// The approval held for `call` of session `s1`, minted by allowing once.
 fn minted(p: &Permissions, on: &Scope, id: &str) -> SignedApproval {
-    assert!(p
-        .approve_once(&chat(), &s("s1"), &WRITE, on, &call(id))
-        .unwrap());
+    let signed = p.approve_once(&chat(), &s("s1"), &WRITE, on, &call(id));
+    let signed = signed.unwrap().expect("signed");
     let kept = p.with(|open| {
-        let m = open.minted.get(&(s("s1"), call(id))).expect("held");
-        m.approval_for_tests().clone()
+        let holds = open.minted.get(&(s("s1"), call(id))).expect("held");
+        let m = holds.iter().find(|m| m.approval_for_tests().id() == signed);
+        m.expect("held by its id").approval_for_tests().clone()
     });
     kept.unwrap()
 }
@@ -167,7 +167,8 @@ fn allow_once_allows_one_use_and_leaves_nothing() {
     assert!(w
         .p
         .approve_once(&chat, &s1, &WRITE, &folder(1), &call("c1"))
-        .unwrap());
+        .unwrap()
+        .is_some());
     // The answer is for that call alone.
     assert_eq!(
         w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c2")),
@@ -201,7 +202,8 @@ fn allow_once_allows_one_use_and_leaves_nothing() {
     assert!(!w
         .p
         .approve_once(&chat, &s1, &read, &folder(1), &call("c4"))
-        .unwrap());
+        .unwrap()
+        .is_some());
     assert_eq!(used_rows(&w), 1);
 }
 
@@ -267,7 +269,8 @@ fn an_approval_never_rescues_a_deny() {
     assert!(w
         .p
         .approve_once(&chat, &s1, &WRITE, &folder(1), &call("c0"))
-        .unwrap());
+        .unwrap()
+        .is_some());
     assert_eq!(
         w.p.act(&notes, &s1, &WRITE, &folder(1), &call("c0")),
         GrantAnswer::Ask
@@ -275,7 +278,8 @@ fn an_approval_never_rescues_a_deny() {
     assert!(w
         .p
         .approve_once(&chat, &s1, &WRITE, &folder(1), &call("c1"))
-        .unwrap());
+        .unwrap()
+        .is_some());
     w.p.revoke_on(CHAT, &folder(1)).unwrap();
     assert!(denied(w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c1"))));
 
@@ -284,7 +288,8 @@ fn an_approval_never_rescues_a_deny() {
     assert!(w
         .p
         .approve_once(&chat, &s1, &WRITE, &folder(2), &call("c2"))
-        .unwrap());
+        .unwrap()
+        .is_some());
     assert!(denied(w.p.act(&chat, &s1, &WRITE, &folder(3), &call("c2"))));
     assert_eq!(
         w.p.act(&chat, &s1, &WRITE, &folder(2), &call("c2")),
@@ -345,7 +350,8 @@ fn allow_for_this_chat_covers_the_same_folder_or_site_only() {
     assert!(w
         .p
         .approve_once(&chat, &s2, &ACT, &there, &call("c2"))
-        .unwrap());
+        .unwrap()
+        .is_some());
     assert_eq!(
         w.p.act(&chat, &s2, &ACT, &here, &call("c2")),
         GrantAnswer::Ask
@@ -381,7 +387,8 @@ fn a_call_waiting_on_a_revoke_is_denied() {
     assert!(w
         .p
         .approve_once(&chat(), &s("s1"), &WRITE, &folder(1), &call("c1"))
-        .unwrap());
+        .unwrap()
+        .is_some());
     let (here, go) = stop_at(&w.p, Point::Acting);
     let answer = thread::scope(|scope| {
         let kept = w.p.open().unwrap();
@@ -409,7 +416,8 @@ fn a_revoke_waiting_on_a_spent_call_ends_the_grant_after_it() {
     assert!(w
         .p
         .approve_once(&chat(), &s("s1"), &WRITE, &folder(1), &call("c1"))
-        .unwrap());
+        .unwrap()
+        .is_some());
     let (here, go) = stop_at(&w.p, Point::Spent);
     let answer = thread::scope(|scope| {
         let acting = scope.spawn(|| w.p.act(&chat(), &s("s1"), &WRITE, &folder(1), &call("c1")));
@@ -426,7 +434,7 @@ fn a_revoke_waiting_on_a_spent_call_ends_the_grant_after_it() {
     *w.p.0.permissions.hook.lock().unwrap() = None;
     let later =
         w.p.approve_once(&chat(), &s("s1"), &WRITE, &folder(1), &call("c2"));
-    assert!(!later.unwrap(), "approved under a revoked grant");
+    assert!(later.unwrap().is_none(), "approved under a revoked grant");
     assert!(denied(w.p.act(
         &chat(),
         &s("s1"),
@@ -434,4 +442,47 @@ fn a_revoke_waiting_on_a_spent_call_ends_the_grant_after_it() {
         &folder(1),
         &call("c2")
     )));
+}
+
+/// Two answers to one call: the host refuses the first after the second
+/// was signed. Withdrawing the first leaves the second, which the call
+/// then uses, once; the first, still held, is never used with it.
+#[test]
+fn a_withdrawn_answer_leaves_another_answer_to_the_call() {
+    let w = world();
+    let (chat, s1, c1) = (chat(), s("s1"), call("c1"));
+    let first = w.p.approve_once(&chat, &s1, &WRITE, &folder(1), &c1);
+    let first = first.unwrap().expect("signed");
+    let second = w.p.approve_once(&chat, &s1, &WRITE, &folder(1), &c1);
+    let second = second.unwrap().expect("signed");
+    assert_ne!(first, second);
+    w.p.withdraw_once(&s1, &c1, &first);
+    assert!(
+        w.p.holds_once(&s1, &c1),
+        "the second answer was withdrawn too"
+    );
+    // Withdrawing an id that is not held changes nothing.
+    w.p.withdraw_once(&s1, &c1, &first);
+    assert!(w.p.holds_once(&s1, &c1));
+    assert_eq!(
+        w.p.act(&chat, &s1, &WRITE, &folder(1), &c1),
+        GrantAnswer::Allow
+    );
+    assert!(!w.p.holds_once(&s1, &c1));
+    assert_eq!(used_rows(&w), 1);
+
+    // Both held: the call spends one and drops the other.
+    w.p.approve_once(&chat, &s1, &WRITE, &folder(1), &call("c2"))
+        .unwrap();
+    w.p.approve_once(&chat, &s1, &WRITE, &folder(1), &call("c2"))
+        .unwrap();
+    assert_eq!(
+        w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c2")),
+        GrantAnswer::Allow
+    );
+    assert_eq!(
+        w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c2")),
+        GrantAnswer::Ask
+    );
+    assert_eq!(used_rows(&w), 2);
 }
