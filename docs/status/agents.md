@@ -9,10 +9,6 @@ Newest first. The host for agent sessions (`crates/agents`), over the harness ho
 - **Why there:** the model client calls the gateway as the engine, because a model request does not say which session it is for.
 - **Tests:** `tests/remote_model.rs`, against a scripted provider: a remote id resolves, reports the provider's context length (or 128 000) and no prefill, tool calls come back whole, `local:` never names a remote model; a session runs a whole turn on the provider, is refused once its app loses `remote` (from the app and from the window), and goes on when it is allowed again.
 
-## 2026-12-04 · Agents: tests on the new chat preset
-
-- **The chat preset at the harness pin (version 8) offers display widgets** whenever the model calls tools, so a local chat session's request now carries tools even with `engine_tools` off. The inference testkit's fake model server answers any request with tools by calling tools, so the plain-reply tests (`gateway_turn`, `session_model`, `crash_recovery`, `older_capsule`, `title_yields`) ran each turn to its steps budget. Their model is now wrapped as one that calls no tools (`PlainReplies` in the agents test support); the engine itself is unchanged.
-
 ## 2026-11-27 · Agents: tool calls on local models
 
 - **`GatewayModel`** now says `tools: true`. The harness's tools go to the model as tool definitions (their input schema as JSON text). Earlier calls go back on the assistant message under the harness's call id, and each result is a tool message answering that id; structured results are sent as JSON text.

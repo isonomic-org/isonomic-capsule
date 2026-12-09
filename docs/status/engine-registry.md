@@ -2,16 +2,6 @@
 
 Newest first.
 
-## 2026-12-06 · One storage layer for the registry; SQLite off the runtime
-
-Ranks 1 and 2 of the [ranked changes](architecture-changes.md) to the [architecture](architecture.md). Detail in [Registry](status/engine-registry.md).
-
-- **`registry::Store` is the one way into `registry.db`.** It owns every table's definition, the schema version (`PRAGMA user_version`) and the settings: write-ahead logging, `synchronous=FULL`, foreign keys on, a five second busy timeout on every connection. The service table had no busy timeout before.
-- **SQLite runs on the store's own threads:** one writer, two readers. Sessions, approvals, service state, stored files' rows and the ID's resources all go through it. Session calls await the answer; calls that cannot await hand their worker's other tasks on before they wait.
-- **The start-up check finishes what a crash interrupted** before it judges the file: a commit cut short is rolled back, and commits in the write-ahead log are read. It used to read the main file alone, which could set a recoverable registry aside.
-- **`connections.json` survives a power cut:** part file, sync, rename, folder sync (`capsule_core::durable`). It was renamed without a sync and could come back empty.
-- **Not a format change.** A Capsule from 0.9.0 is adopted as it is, and still opens in 0.9.0 afterwards.
-
 ## 2026-12-06 · Schema step 2: linked folders, kit switches and their grants
 
 - **Three more tables are the store's:** `id_folders`, `id_kit_switches` and `id_kit_grants`, what the person lets each app's sessions reach. They are step 2 of the schema list, in Capsule format 1: the step only adds tables. A registry from a build that made them itself is adopted with its rows.
