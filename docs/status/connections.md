@@ -2,6 +2,14 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-09 · The connector catalogue
+
+- **`connections::catalogue`** knows tool servers by key, from data files compiled in from `crates/connections/catalogue/` (see [the catalogue](../mcp/catalogue.md)). An entry gives the key, name, vendor, address (or an address template, kept but not yet matched), transport, auth profile (`register`, `token` with its header and where to get one, or `open`), the scopes to ask for, and tools to take as acting.
+- **Lookup.** A connection whose key is an entry's and whose server is the entry's address (same scheme, host, port and path) is signed in to as the entry says: its scopes, a pasted token in its header, a browser sign-in refused in plain words for a token or open entry. Any other server, a known key at another host included, is a plain custom connection as before. The wire and `connections.json` do not change.
+- **Read-only stays the server's word.** An entry can mark a tool as acting when its server says it only reads, never the reverse.
+- **The first entries:** ten servers, each signed in to by registration over HTTP (listed in [the catalogue](../mcp/catalogue.md)). `cargo xtask connectors-check` (by hand, over the network; never in tests or CI) found each server asking for a sign-in and each sign-in server taking registrations.
+- **Tests:** `catalogue::tests` (the data files parse, keys are unique, addresses are `https://` without credentials, the checks on an entry, lookup, re-basing to loopback only, acting marks) and `tests/catalogue.rs` (fake servers on loopback: a token entry's header and acting marks, the same key at another host left custom, an entry's scopes).
+
 ## 2026-12-09 · A refused pasted token says so
 
 - **A connection whose pasted access token the server refuses fails in words** (`connections`). A 401, or a 400 or 403 whose challenge says `invalid_token`, to a pasted token is `failed` with "The server did not accept this access token. Paste a new one.", not `needs_sign_in` with no error, and the token is not kept. Any other 403 (the token may not do that one thing) fails that call and keeps the token. A connection added without a token keeps asking for a sign-in, and a signed-in one still refreshes first. Closes #115.

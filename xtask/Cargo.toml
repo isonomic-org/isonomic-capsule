@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "Build tasks for the engine repo: cargo xtask fetch-sidecars"
+description = "Build tasks for the engine repo: cargo xtask fetch-sidecars, connectors-check"
 version.workspace = true
 edition.workspace = true
 license = "AGPL-3.0-or-later"
@@ -8,4 +8,5 @@ publish.workspace = true
 
 [dependencies]
 packaging.workspace = true
+serde_json.workspace = true
 ureq.workspace = true

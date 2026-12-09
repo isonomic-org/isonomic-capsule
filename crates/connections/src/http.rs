@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use reqwest::header::{
-    HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE,
+    HeaderMap, HeaderName, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE,
 };
 use reqwest::StatusCode;
 use serde_json::Value;
@@ -31,6 +31,11 @@ pub trait Bearer: Send + Sync {
     fn token(&self) -> Option<String>;
     /// Try to get a fresh token after a refusal; true if there is one.
     fn refresh(&self) -> BoxFuture<'_, bool>;
+    /// The header the token goes in as given. None: `Authorization`, as
+    /// `Bearer <token>`.
+    fn header(&self) -> Option<&HeaderName> {
+        None
+    }
     /// Whether the person pasted this token, rather than signing in.
     fn pasted(&self) -> bool {
         false
@@ -56,6 +61,28 @@ impl Bearer for Pasted {
 fn invalid_token(headers: &HeaderMap) -> bool {
     let challenge = headers.get(WWW_AUTHENTICATE).and_then(|v| v.to_str().ok());
     challenge.is_some_and(|c| c.contains("invalid_token"))
+}
+
+/// A pasted token sent as given in a header of its own, as a catalogue
+/// entry says. It never refreshes.
+pub struct InHeader {
+    pub header: HeaderName,
+    pub token: String,
+}
+
+impl Bearer for InHeader {
+    fn token(&self) -> Option<String> {
+        Some(self.token.clone())
+    }
+    fn refresh(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+    fn header(&self) -> Option<&HeaderName> {
+        Some(&self.header)
+    }
+    fn pasted(&self) -> bool {
+        true
+    }
 }
 
 pub struct Http {
@@ -132,11 +159,17 @@ impl Http {
             if let Some(version) = lock(&self.version).clone() {
                 request = request.header(VERSION, version);
             }
-            if let Some(token) = self.bearer.as_ref().and_then(|b| b.token()) {
-                let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
-                    .map_err(|_| Failure::failed("The connection's token is not valid."))?;
-                value.set_sensitive(true);
-                request = request.header(AUTHORIZATION, value);
+            if let Some(bearer) = &self.bearer {
+                if let Some(token) = bearer.token() {
+                    let (name, value) = match bearer.header() {
+                        Some(name) => (name.clone(), token),
+                        None => (AUTHORIZATION, format!("Bearer {token}")),
+                    };
+                    let mut value = HeaderValue::from_str(&value)
+                        .map_err(|_| Failure::failed("The connection's token is not valid."))?;
+                    value.set_sensitive(true);
+                    request = request.header(name, value);
+                }
             }
             let response = request
                 .send()
