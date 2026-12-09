@@ -240,6 +240,9 @@ mod tests {
             // SAFETY: plain integers.
             let tcp = unsafe { &mut info.psi.soi_proto.pri_tcp };
             tcp.tcpsi_state = state;
+            // The port's network-order bytes in the field's first two, as
+            // the system leaves them: so on little-endian hosts, which is
+            // every Mac this runs on.
             tcp.tcpsi_ini.insi_lport = i32::from(port.to_be());
         };
         set(&mut info, SOCKINFO_TCP, TSI_S_LISTEN, 6333);
@@ -254,7 +257,10 @@ mod tests {
     /// the socket description starts 24 bytes in, its kind is 232 bytes
     /// into it and its protocol part 240; in that part the local port is 4
     /// bytes in (network order) and the TCP state 80. Read through the
-    /// declared types, those bytes name the listener's port.
+    /// declared types, those bytes name the listener's port. The integers
+    /// are written in the host's order, which is how the system writes
+    /// them; the layout is the one of little-endian hosts, every Mac this
+    /// runs on.
     #[test]
     fn the_declared_layout_reads_the_systems_bytes() {
         let mut bytes = [0u8; 792];
