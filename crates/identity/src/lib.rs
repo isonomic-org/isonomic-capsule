@@ -306,7 +306,10 @@ impl Inner {
         }
         self.misses.changed();
         let mut given = 0;
-        for manifest in approved.manifests() {
+        let manifests = approved
+            .manifests()
+            .map_err(|e| IdentityError::Unavailable(e.message))?;
+        for manifest in manifests {
             if self.apps.grants(&manifest.id).is_empty() {
                 self.granted(&manifest)?;
                 given += 1;

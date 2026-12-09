@@ -370,7 +370,7 @@ impl Permissions {
 
     /// The newest manifest the shell approved for `app`.
     fn manifest_of(&self, app: &str) -> Result<Manifest, WireError> {
-        let approved = self.0.approved.as_ref().map(|a| a.manifests());
+        let approved = self.0.approved.as_ref().map(|a| a.manifests()).transpose()?;
         let found = approved.and_then(|all| all.into_iter().find(|m| m.id == app));
         found.ok_or_else(|| error(ErrorCode::NotFound, "no such app"))
     }

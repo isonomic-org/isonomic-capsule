@@ -11,8 +11,9 @@
 //!
 //! Every call an app makes names its token, so what a token resolves to is
 //! kept in memory after its first lookup. Whatever is kept is dropped on
-//! every approval, under the same lock the approval is recorded under:
-//! no call sees an earlier manifest once `grant` has answered. Approvals
+//! every approval, before its write and again after it: no call sees an
+//! earlier manifest once `grant` has answered, and no call waits on the
+//! write. Approvals
 //! are the only writes to the grants there are; a revocation, when the
 //! store gets one, must come through here the same way.
 
@@ -161,6 +162,8 @@ pub struct Apps {
     store: GrantStore,
     key: TokenKey,
     resolved: Mutex<Resolved>,
+    /// Held by one approval at a time, from its owner check to its write.
+    granting: Mutex<()>,
 }
 
 impl Apps {
@@ -169,6 +172,7 @@ impl Apps {
             store,
             key,
             resolved: Mutex::new(Resolved::default()),
+            granting: Mutex::new(()),
         }
     }
 
@@ -206,37 +210,50 @@ impl Apps {
             app: manifest.id.clone(),
             manifest: serde_json::to_string(manifest).map_err(|e| internal("manifest", e))?,
         };
-        // Lookups wait out the write: none answers from what was kept
-        // before it once the approval is on disk. Dropped even if the
-        // write failed, whatever it left behind.
-        let mut resolved = self.resolved();
+        // Approvals one at a time: the owner check and the write go
+        // together, so two approvals cannot both take one schema. Lookups
+        // never wait on this lock or on the write.
+        let _granting = self.granting.lock().unwrap_or_else(|p| p.into_inner());
         // A schema belongs to the first app that declared it. Every app
         // ever approved is kept, so a revoked app's schemas stay its own.
-        // Checked under the lock, so two approvals cannot both take one.
-        let others = self.manifests();
+        let others = self.manifests()?;
         if let Err(error) = manifest.check_owners(&others) {
             return Err(WireError::new(
                 ErrorCode::InvalidManifest,
                 error.to_string(),
             ));
         }
+        // What was kept is dropped before the write and again after it:
+        // a lookup that read the grants during the write keeps nothing,
+        // so none answers from an earlier manifest once this answers.
+        // Dropped even if the write failed, whatever it left behind.
+        self.forget();
         let recorded = self.store.record(&grant, &digest(&token));
-        resolved.manifests.clear();
-        resolved.approvals += 1;
-        drop(resolved);
+        self.forget();
         recorded.map_err(|e| internal("could not record the grant", e))?;
         Ok(token)
     }
 
+    /// Drop every kept lookup, and stop any lookup under way from keeping
+    /// what it read.
+    fn forget(&self) {
+        let mut resolved = self.resolved();
+        resolved.manifests.clear();
+        resolved.approvals += 1;
+    }
+
     /// Every approved app's manifest, for work that follows each approval
-    /// (the apps' Isonomic IDs and grants).
-    pub fn manifests(&self) -> Vec<Manifest> {
-        self.store
-            .all()
-            .unwrap_or_default()
+    /// (the apps' Isonomic IDs and grants). A grants store that cannot be
+    /// read is logged and an error, never "no apps".
+    pub fn manifests(&self) -> Result<Vec<Manifest>, WireError> {
+        let grants = self.store.all().map_err(|e| {
+            capsule_core::log::line(&format!("broker: the approved apps can't be read ({e})"));
+            internal("could not read the grants", e)
+        })?;
+        Ok(grants
             .into_iter()
             .filter_map(|g| serde_json::from_str(&g.manifest).ok())
-            .collect()
+            .collect())
     }
 
     /// The approved manifest a token was issued for, as it stands now.

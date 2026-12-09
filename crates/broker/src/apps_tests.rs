@@ -251,7 +251,7 @@ fn a_schema_another_app_declared_is_refused_and_its_own_app_may_keep_it() {
     let error = apps.grant(&squatter).unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidManifest);
     assert!(error.message.contains("notes"), "{error:?}");
-    assert!(apps.manifests().iter().all(|m| m.id != squatter.id));
+    assert!(apps.manifests().unwrap().iter().all(|m| m.id != squatter.id));
 
     // Its own app may grant again with it and more; the newer one is
     // refused to others too.
@@ -261,4 +261,61 @@ fn a_schema_another_app_declared_is_refused_and_its_own_app_may_keep_it() {
         .grant(&with("com.isonomic.squat", &["more"]))
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidManifest);
+}
+
+#[test]
+fn a_lookup_does_not_wait_on_an_approval_being_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("registry.db");
+    let apps = Arc::new(Apps::new(
+        GrantStore::open(&path).unwrap(),
+        TokenKey::fixed([7; 32]),
+    ));
+    let token = apps.grant(&manifest()).unwrap();
+    // The writer is busy with another write until told to go on.
+    let store = registry::Store::open(&path).unwrap();
+    let (held, holding) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let holder = std::thread::spawn(move || {
+        store.write_blocking(move |_| {
+            held.send(()).unwrap();
+            let _ = released.recv();
+            Ok(())
+        })
+    });
+    holding.recv().unwrap();
+    let before = apps.resolved().approvals;
+    let granting = {
+        let apps = Arc::clone(&apps);
+        std::thread::spawn(move || {
+            let mut next = manifest();
+            next.version = "0.2.0".into();
+            apps.grant(&next)
+        })
+    };
+    // The approval has dropped what was kept and waits on its write.
+    while apps.resolved().approvals == before {
+        std::thread::yield_now();
+    }
+    assert_eq!(apps.manifest(&token).unwrap().version, "0.1.0");
+    release.send(()).unwrap();
+    holder.join().unwrap().unwrap();
+    granting.join().unwrap().unwrap();
+    assert_eq!(apps.manifest(&token).unwrap().version, "0.2.0");
+}
+
+#[test]
+fn grants_that_cannot_be_read_are_an_error_not_no_apps() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("registry.db");
+    let apps = Apps::new(GrantStore::open(&path).unwrap(), TokenKey::fixed([7; 32]));
+    apps.grant(&manifest()).unwrap();
+    registry::Store::open(&path)
+        .unwrap()
+        .write_blocking(|conn| conn.execute_batch("ALTER TABLE grants RENAME TO set_aside"))
+        .unwrap();
+    assert_eq!(apps.manifests().unwrap_err().code, ErrorCode::Internal);
+    let mut other = manifest();
+    other.id = "com.isonomic.other".into();
+    assert_eq!(apps.grant(&other).unwrap_err().code, ErrorCode::Internal);
 }
