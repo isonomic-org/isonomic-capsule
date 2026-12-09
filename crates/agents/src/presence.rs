@@ -49,12 +49,7 @@ impl Presence {
 
     /// Count one more stream of `app`, telling the host when that brings
     /// the app back.
-    async fn arrive(
-        apps: Arc<ConnectedApps>,
-        host: Host,
-        gate: Arc<StopGate>,
-        app: AppId,
-    ) -> Self {
+    async fn arrive(apps: Arc<ConnectedApps>, host: Host, gate: Arc<StopGate>, app: AppId) -> Self {
         apps.change(&app, true, &host, &gate).await;
         Self {
             apps,

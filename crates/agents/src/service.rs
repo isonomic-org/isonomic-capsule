@@ -420,7 +420,6 @@ impl broker::Agents for EngineAgents {
             answer
         })
     }
-
 }
 
 /// Every refused agents call goes to the engine's log with its code, so a

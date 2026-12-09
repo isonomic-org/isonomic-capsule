@@ -32,7 +32,6 @@ pub trait Agents: Send + Sync + 'static {
         manifest: Option<&'a Manifest>,
         call: Call,
     ) -> BoxFuture<'a, Result<AgentsAnswer, WireError>>;
-
 }
 
 /// No agents host: every call is answered `unknown_method`.
