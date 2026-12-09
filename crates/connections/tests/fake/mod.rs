@@ -28,6 +28,9 @@ pub struct State {
     /// The arguments of each tool call.
     pub calls: Vec<Value>,
     pub refreshed: u32,
+    /// When set, tokens are taken only as given in this header (lower
+    /// case), never as a bearer.
+    pub key_header: Option<String>,
 }
 
 pub struct Fake {
@@ -203,11 +206,15 @@ async fn serve(mut socket: TcpStream, port: u16, state: Arc<Mutex<State>>) {
 }
 
 async fn tool_server(socket: &mut TcpStream, base: &str, req: Request, state: &Mutex<State>) {
-    let token = req
-        .headers
-        .get("authorization")
-        .and_then(|a| a.strip_prefix("Bearer "))
-        .map(str::to_string);
+    let key_header = state.lock().unwrap().key_header.clone();
+    let token = match key_header {
+        Some(header) => req.headers.get(&header).cloned(),
+        None => req
+            .headers
+            .get("authorization")
+            .and_then(|a| a.strip_prefix("Bearer "))
+            .map(str::to_string),
+    };
     let allowed = token.is_some_and(|t| state.lock().unwrap().accepted.contains(&t));
     if !allowed {
         let challenge = format!(

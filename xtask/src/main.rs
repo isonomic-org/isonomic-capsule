@@ -10,6 +10,12 @@
 //!   --record    download every declared target, write the hashes, and
 //!               un-draft entries once all their targets are pinned
 //!   --target=T  operate on one target triple only
+//!
+//! `cargo xtask connectors-check` asks each connector catalogue entry's
+//! server what it takes, over the network: by hand only, never in tests or
+//! CI (see `connectors.rs`).
+
+mod connectors;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -128,10 +134,12 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("fetch-sidecars") => fetch_sidecars(&args[1..]),
-        _ => Err(
-            "usage: cargo xtask fetch-sidecars [--check] [--record] [--target=<triple>]"
-                .to_string(),
-        ),
+        Some("connectors-check") => connectors::check(&repo_root()),
+        _ => Err(concat!(
+            "usage: cargo xtask fetch-sidecars [--check] [--record] [--target=<triple>]\n",
+            "       cargo xtask connectors-check"
+        )
+        .to_string()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -3214,6 +3214,7 @@ name = "xtask"
 version = "0.9.0"
 dependencies = [
  "packaging",
+ "serde_json",
  "ureq",
 ]
 

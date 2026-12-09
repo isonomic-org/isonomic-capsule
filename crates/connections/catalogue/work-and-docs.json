@@ -1,0 +1,127 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "notion",
+      "name": "Notion",
+      "vendor": "Notion",
+      "server": {
+        "url": "https://mcp.notion.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "linear",
+      "name": "Linear",
+      "vendor": "Linear",
+      "server": {
+        "url": "https://mcp.linear.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "atlassian",
+      "name": "Jira and Confluence",
+      "vendor": "Atlassian",
+      "server": {
+        "url": "https://mcp.atlassian.com/v2/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "canva",
+      "name": "Canva",
+      "vendor": "Canva",
+      "server": {
+        "url": "https://mcp.canva.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "intercom",
+      "name": "Intercom",
+      "vendor": "Intercom",
+      "server": {
+        "url": "https://mcp.intercom.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "airtable",
+      "name": "Airtable",
+      "vendor": "Airtable",
+      "server": {
+        "url": "https://mcp.airtable.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "gitlab",
+      "name": "GitLab",
+      "vendor": "GitLab",
+      "server": {
+        "url": "https://gitlab.com/api/v4/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "todoist",
+      "name": "Todoist",
+      "vendor": "Doist",
+      "server": {
+        "url": "https://ai.todoist.net/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "miro",
+      "name": "Miro",
+      "vendor": "Miro",
+      "server": {
+        "url": "https://mcp.miro.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "attio",
+      "name": "Attio",
+      "vendor": "Attio",
+      "server": {
+        "url": "https://mcp.attio.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

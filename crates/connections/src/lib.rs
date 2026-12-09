@@ -10,8 +10,10 @@
 //! person's browser and a loopback page, and calls tools. Every change of
 //! state is persisted first, then published. [`wire::Wire`] answers the
 //! broker's `connections.*` calls; [`service::Service`] gives the harness
-//! the connected apps.
+//! the connected apps. A connection to a server the [`catalogue`] knows is
+//! signed in to as its entry says.
 
+pub mod catalogue;
 pub mod http;
 mod loopback;
 pub mod oauth;
@@ -43,6 +45,8 @@ pub struct Options {
     pub child_env: Vec<(String, String)>,
     /// The HTTP client for remote servers and sign-ins.
     pub client: reqwest::Client,
+    /// The known servers (by default, the built-in ones).
+    pub catalogue: catalogue::Catalogue,
 }
 
 impl Default for Options {
@@ -50,6 +54,7 @@ impl Default for Options {
         Self {
             child_env: Vec::new(),
             client: http::client(),
+            catalogue: catalogue::Catalogue::builtin(),
         }
     }
 }
@@ -326,21 +331,27 @@ impl Connections {
     /// Start a remote server's sign-in: the page to open in the person's
     /// browser. The outcome arrives as a change to the connection.
     pub async fn sign_in(self: &Arc<Self>, id: &str) -> Result<String, String> {
-        let (url, hint) = {
+        let (url, hint, entry) = {
             let live = lock(&self.live);
             let l = live
                 .iter()
                 .find(|l| l.record.id == id)
                 .ok_or_else(|| format!("There is no connection {id}."))?;
             match &l.record.server {
-                Server::Remote { url } => (url.clone(), l.hint.clone()),
+                Server::Remote { url } => (url.clone(), l.hint.clone(), self.entry(&l.record)),
                 Server::Local { .. } => {
                     return Err("A local tool server has no browser sign-in.".into())
                 }
             }
         };
+        if let Some(entry) = &entry {
+            entry.may_sign_in()?;
+        }
         let client = &self.options.client;
-        let endpoints = oauth::discover(client, &url, hint.as_deref()).await?;
+        let mut endpoints = oauth::discover(client, &url, hint.as_deref()).await?;
+        if let Some(entry) = &entry {
+            entry.scope(&mut endpoints);
+        }
         let page = loopback::Loopback::bind().await?;
         let redirect = page.redirect();
         let (client_id, secret) = oauth::register(client, &endpoints, &redirect).await?;
@@ -390,6 +401,15 @@ impl Connections {
         Err(format!("There is no connection {id}."))
     }
 
+    /// The catalogue entry `record` is signed in to as, if any.
+    fn entry(&self, record: &Record) -> Option<catalogue::Entry> {
+        let server = &record.server;
+        self.options
+            .catalogue
+            .lookup(record.key.as_deref(), server)
+            .cloned()
+    }
+
     fn mint(&self) -> String {
         let n = self.next.fetch_add(1, Ordering::Relaxed);
         let now = std::time::SystemTime::now()
@@ -421,10 +441,17 @@ impl Connections {
 
     /// How a remote connection authenticates: a pasted token, a sign-in,
     /// or nothing.
-    fn bearer(&self, id: &str) -> Result<Option<Arc<dyn http::Bearer>>, String> {
+    fn bearer(
+        &self,
+        id: &str,
+        entry: Option<&catalogue::Entry>,
+    ) -> Result<Option<Arc<dyn http::Bearer>>, String> {
         if let Some(token) = self.vault.get(&vault::token_name(id))? {
             let token = String::from_utf8(token).map_err(|_| "a token that is not text")?;
-            return Ok(Some(Arc::new(http::Pasted(token))));
+            return Ok(Some(match entry {
+                Some(entry) => entry.pasted(token),
+                None => Arc::new(http::Pasted(token)),
+            }));
         }
         let name = vault::sign_in_name(id);
         let Some(bytes) = self.vault.get(&name)? else {
@@ -441,15 +468,17 @@ impl Connections {
         })))
     }
 
-    async fn open_session(&self, id: &str, server: &Server) -> Result<Session, Failure> {
-        let transport: Box<dyn rpc::Transport> = match server {
+    async fn open_session(&self, record: &Record) -> Result<Session, Failure> {
+        let id = &record.id;
+        let transport: Box<dyn rpc::Transport> = match &record.server {
             Server::Local { command, args } => Box::new(stdio::StdioServer::start(
                 command,
                 args,
                 &self.options.child_env,
             )?),
             Server::Remote { url } => {
-                let bearer = self.bearer(id).map_err(Failure::Failed)?;
+                let entry = self.entry(record);
+                let bearer = self.bearer(id, entry.as_ref()).map_err(Failure::Failed)?;
                 let client = self.options.client.clone();
                 Box::new(http::Http::new(client, url.clone(), bearer))
             }
@@ -459,7 +488,7 @@ impl Connections {
 
     /// (Re)connect in the background.
     fn connect(self: Arc<Self>, id: String) {
-        let (server, attempt, view) = {
+        let (record, attempt, view) = {
             let mut live = lock(&self.live);
             let Some(l) = live.iter_mut().find(|l| l.record.id == id) else {
                 return;
@@ -467,13 +496,18 @@ impl Connections {
             l.attempt += 1;
             l.state = State::Connecting;
             l.error = None;
-            (l.record.server.clone(), l.attempt, l.view())
+            (l.record.clone(), l.attempt, l.view())
         };
         let _ = self.events.send(view);
         tokio::spawn(async move {
-            let result = match self.open_session(&id, &server).await {
+            let result = match self.open_session(&record).await {
                 Ok(session) => match session.tools().await {
-                    Ok(tools) => Ok((session, tools)),
+                    Ok(mut tools) => {
+                        if let Some(entry) = self.entry(&record) {
+                            entry.mark(&mut tools);
+                        }
+                        Ok((session, tools))
+                    }
                     Err(e) => {
                         session.close().await;
                         Err(e)

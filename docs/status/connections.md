@@ -2,6 +2,14 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-09 · The connector catalogue
+
+- **`connections::catalogue`** knows tool servers by key, from data files compiled in from `crates/connections/catalogue/` (see [the catalogue](../mcp/catalogue.md)). An entry gives the key, name, vendor, address (or an address template, kept but not yet matched), transport, auth profile (`register`, `token` with its header and where to get one, or `open`), the scopes to ask for, and tools to take as acting.
+- **Lookup.** A connection whose key is an entry's and whose server is the entry's address (same scheme, host, port and path) is signed in to as the entry says: its scopes, a pasted token in its header, a browser sign-in refused in plain words for a token or open entry. Any other server, a known key at another host included, is a plain custom connection as before. The wire and `connections.json` do not change.
+- **Read-only stays the server's word.** An entry can mark a tool as acting when its server says it only reads, never the reverse.
+- **The first entries:** Notion, Linear, Jira and Confluence, Canva, Intercom, Airtable, GitLab, Todoist, Miro and Attio, each signed in to by registration over HTTP. `cargo xtask connectors-check` (by hand, over the network; never in tests or CI) found each server asking for a sign-in and each sign-in server taking registrations.
+- **Tests:** `catalogue::tests` (the data files parse, keys are unique, addresses are `https://` without credentials, the checks on an entry, lookup, re-basing to loopback only, acting marks) and `tests/catalogue.rs` (fake servers on loopback: a token entry's header and acting marks, the same key at another host left custom, an entry's scopes).
+
 ## 2026-11-27 · Connected apps in chat sessions
 
 - **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it (d7d8ab6 since; see the later entries). `UI_REF` stays 6e0c4a5.
