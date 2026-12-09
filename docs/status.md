@@ -15,7 +15,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Identity, 16 Nov and earlier](status/identity-earlier.md): its older entries.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
-- [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
+- [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): entries of 8 Dec and before, moved out of this file.
 
 ## 2026-12-09 · The engine binary in a test of the whole engine
 
@@ -84,39 +84,6 @@ Newest first. This file is the engine's status from now on. The history of each 
 ## 2026-12-09 · Built on SDK c40e613
 
 - **`SDK_REF` moves to `c40e613`**, and the harness crates come from its public HTTPS address at the same commit (`d9511fb`), as the SDK's do, so one harness is built, not two. Purging sessions is the shell's alone now: an app's `sessions.purge` answers `capability_denied` (checked by `proto::auth`); the tests and the one-turn example purge from the shell, naming the app.
-
-## 2026-12-08 · The window's SQL runs with an app's rights at most
-
-- **The window's statements no longer run as the database's superuser** (`appdb`). In a schema an app owns they run as that app's role, so a view, function or trigger the app left there runs with no more than the app's own rights; anywhere else they run as `shell`, a role that owns nothing and is granted nothing. The engine's own role only sets roles and schemas up, on connections that search `pg_catalog` alone.
-
-## 2026-12-08 · Only an app's schemas can be listed for reading
-
-- **An app's manifest can list only another app's schema under `capabilities.sql.schemas`** (`appdb`). The database's own schemas (`pg_*`, `information_schema`, `public`) and any schema no app's role owns are refused, the app's statements answer `sql_error` saying so, and read access granted to them earlier is taken back. Declaring one of the database's own schemas as the app's own is refused too.
-
-## 2026-12-08 · Client tools reach the app
-
-- **An app's client tool calls are served** (`agents::ConnectedApps`). An app counts as connected while a broker connection it has called on is open; the broker tells the host as apps come and go. A call reaches the app as `tool.call` and its `tools.result` closes it. A call open when the app drops waits for it and closes once it answers again.
-## 2026-12-08 · The chat preset's engine tools are offered
-
-- **The engine serves its own tools** (`ask_user`, `todo`, `plan`, `now`) to sessions whose preset allows them, so a chat can ask the person a question. Every model the gateway serves takes them, as it takes the connection tools.
-
-## 2026-12-08 · Review and QA: stress and integration tests, findings listed
-
-- **Findings** of a review of every crate are in [qa/2026-12-08-review.md](qa/2026-12-08-review.md), each with where, how to reproduce and a suggested fix. Nothing is fixed in this change.
-- **New stress tests** (hermetic, the heavy ones ignored): a flood of connections and hostile frames on the broker's socket, many apps' blobs at once, the engine killed with SIGKILL in the middle of blob writes, app SQL under contention and cancellation, many agent sessions with streams stopped and started again, the RAM ledger under concurrent reservations, the registry killed mid-write, a full disk, and restart storms in the supervisor.
-- **New opt-in integration tests** against the real bundled programs: many apps' SQL, blobs, events and a live query at once over the socket on a real database server (`broker --test real_database`), and the vector database written to, killed and started again with its data (`supervisor --test vector_real`).
-- **The SDK conformance suite** passes in full, on the stand-in and on a real database server.
-- **Moved out of this file:** the Agents entries of 15 Nov are in [their own file](status/agents-2026-11-15.md).
-- **Tests that run by default no longer hang on timing:** the stopped-rounds test bounds a round only to catch one that is stuck, the registry kill test kills after a set number of acknowledged writes per round, and the restart storm's zombie check runs on Linux only (it reads `/proc`).
-
-## 2026-12-07 · Remote model providers: the rule at every turn, and what the wire tests hold
-
-- **A session's remote model is checked at every turn** (`agents::turn_model`). `sessions.send` and `sessions.continue` look at the manifest of the app that owns the session as it stands then, so an app whose manifest loses `remote` gets no further turn on a remote model on the sessions it already has, from the app or from the window (`unknown_model`). Its sessions on local models go on, and so do the person's own.
-- **The turn check refuses when it cannot decide.** A session that cannot be opened, a preset that cannot be read, and an app's session reached from the window when the app's manifest cannot be looked up are all refused. A model name of a provider model's shape (`<provider>/<id>`) that no local model has counts as remote whether or not a provider lists it at that moment, so a provider that is disconnected and connected again, or lists its models again, opens no gap.
-- **A grant recorded as revoked allows nothing at once,** also when its row could not be removed from `registry.db`. It used to answer Allow until the next start. It stays listed, so revoking it again removes it.
-- **A key the provider quotes in its model list is never saved or shown:** a model whose id holds the key is left out, and the key is cut out of names.
-- **Tested against a scripted provider** (`test-support`): redirects are never followed, a reply cut before its finish reason is an error, a quiet provider ends the reply, an `http` provider is not called through a proxy; and sessions on a remote model at the agents level (limits, a whole turn, tool calls). See [Remote model providers](status/providers.md).
-- **Moved out of this file:** the provider entries of 6 Dec and 29 Nov to [Remote model providers](status/providers.md); linked folders (29 Nov) and the recovery kit on the wire (25 Nov) to [Identity](status/identity.md); connected apps and tool server connections (27 Nov) to [Connections](status/connections.md).
 
 ## Known limitations of version 1
 

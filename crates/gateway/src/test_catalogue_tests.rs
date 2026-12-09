@@ -21,7 +21,6 @@ fn url_of(catalogue: &TestCatalogue) -> String {
 fn a_model_on_this_computer_is_fetched_from_its_own_address() {
     for url in [
         "http://127.0.0.1:4321/tiny.gguf",
-        "http://localhost:4321/tiny.gguf",
         "http://[::1]:4321/tiny.gguf",
     ] {
         let read = TestCatalogue::parse(&catalogue(url)).unwrap();
@@ -42,6 +41,8 @@ fn only_this_computer_may_be_reached_in_the_clear() {
         "http://example.invalid/tiny.gguf",
         "http://10.0.0.2/tiny.gguf",
         "http://user:secret@127.0.0.1:4321/tiny.gguf",
+        // A name is the system's to resolve: only the address itself.
+        "http://localhost:4321/tiny.gguf",
         "file:///tmp/tiny.gguf",
         "ftp://127.0.0.1/tiny.gguf",
     ] {
