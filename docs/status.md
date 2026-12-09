@@ -17,6 +17,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-09 · Live queries run again only for the writes they may see
+
+- **Broker / app databases:** scoped live-query reruns are on: an app's live query runs again only after a write by its own app or in a schema it owns or reads, where reading follows each app's manifest read list and also `USAGE` on a schema granted at run time, transitively, asked in the write's own transaction; `USAGE` granted to everyone, or held by a role no placed app has, makes the write concern every live query. The window's live queries still run after every write. A behaviour change of `broker::sql` (before, every write ran every live query) (closes #215; [Broker](status/engine-broker.md)). **Supervisor:** two doc comments fixed. No wire change.
+
 ## 2026-12-09 · Supervisor: a lazy start given up before it launches frees its memory at once
 
 - **Supervisor:** a gated lazy start whose caller stops waiting while nothing is starting the service (it waited its turn, the control lock, or its data folder) started nothing; its RAM reservation now ends at once. Before, the service's state never moved, so the reservation stood until its time limit and could refuse other starts. A caller that leaves while a launch is in flight (counted from before its task is spawned until the task ends) or while the service is Starting keeps the reservation, which ends as that start settles. The launch task moves to `launch.rs`.
