@@ -14,18 +14,22 @@ permissions:
 
 jobs:
   rust:
-    uses: ./.github/workflows/rust-ci.yml
-    secrets: inherit
+    # A full commit of isonomic-sdk main. Move it by hand after reading what
+    # changed in the shared workflow.
+    uses: isonomic-org/isonomic-sdk/.github/workflows/rust-ci-shared.yml@7ad4e89271e2970a9102a940b06709bdefb96603
+    secrets:
+      SDK_DEPLOY_KEY: ${{ secrets.SDK_DEPLOY_KEY }}
+      UI_DEPLOY_KEY: ${{ secrets.UI_DEPLOY_KEY }}
+      INFERENCE_DEPLOY_KEY: ${{ secrets.INFERENCE_DEPLOY_KEY }}
+      ID_DEPLOY_KEY: ${{ secrets.ID_DEPLOY_KEY }}
     with:
       toolchain: "1.97"
       sdk: true
       # The SDK workspace names isonomic-ui; cargo needs it to read the
       # manifests. Nothing here builds it.
       ui: true
-      # The agents adapter depends on harness-core and harness-host.
-      harness: true
       # The model gateway runs local models through isonomic-inference.
       inference: true
-      # The identity crate builds on the Isonomic ID library at ID_REF
-      # (read-only, through ID_DEPLOY_KEY).
-      id: true
+      # The identity crate builds on the Isonomic ID library at ID_REF,
+      # checked out in ../isonomic-id.
+      account: true
