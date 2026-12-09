@@ -80,6 +80,7 @@ id-eth = { path = "../isonomic-id/crates/id-eth" }
 id-grants = { path = "../isonomic-id/crates/id-grants" }
 id-keys = { path = "../isonomic-id/crates/id-keys" }
 id-resource = { path = "../isonomic-id/crates/id-resource" }
+id-testkit = { path = "../isonomic-id/crates/id-testkit" }
 # The same key library the identity crates use, for the recovery key.
 ring = "0.17"
 # The Mac keychain, as the identity crates reach it (macOS only).

@@ -9,6 +9,7 @@
 //! (Linux, in CI and development) it is unavailable, in plain words; tests
 //! give it the identity library's in-memory store instead.
 
+pub mod approvals;
 pub mod apps;
 pub mod check;
 pub mod directory;

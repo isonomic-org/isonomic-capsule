@@ -1226,6 +1226,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "id-testkit"
+version = "0.0.0"
+dependencies = [
+ "id-check",
+ "id-core",
+ "id-grants",
+ "id-keys",
+ "id-resource",
+]
+
+[[package]]
 name = "identity"
 version = "0.9.0"
 dependencies = [
@@ -1238,6 +1249,7 @@ dependencies = [
  "id-grants",
  "id-keys",
  "id-resource",
+ "id-testkit",
  "isonomic-proto",
  "libc",
  "proptest",
