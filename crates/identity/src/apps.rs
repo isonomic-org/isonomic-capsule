@@ -31,7 +31,7 @@ use isonomic_proto::Manifest;
 
 use crate::files::{hex, unhex, write_whole};
 use crate::person::{key, IdentityError, Person};
-use crate::resources::{kind, Resources};
+use crate::resources::{kind, RecordError, Resources};
 
 fn action(name: &str) -> Action {
     Action::new(name).expect("a valid action name")
@@ -105,14 +105,28 @@ impl AppIds {
             .collect()
     }
 
-    /// Every grant ever revoked.
-    pub fn revoked(&self) -> BTreeSet<GrantId> {
-        let text = std::fs::read_to_string(self.root.join("revoked")).unwrap_or_default();
-        text.lines()
-            .filter_map(|l| unhex(l.trim()))
-            .filter_map(|b| <[u8; 32]>::try_from(b).ok())
-            .map(id_core::Digest::from_bytes)
-            .collect()
+    /// The revoked list as kept, empty when no grant was ever revoked.
+    /// Any other failure to read it is an error: never an empty list.
+    fn revoked_text(&self) -> std::io::Result<String> {
+        match std::fs::read_to_string(self.root.join("revoked")) {
+            Ok(text) => Ok(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The revoked list as kept, to be added to: only a whole one.
+    fn whole_revoked_text(&self) -> std::io::Result<String> {
+        let text = self.revoked_text()?;
+        parse_revoked(&text)?;
+        Ok(text)
+    }
+
+    /// Every grant ever revoked. A list that cannot be read, or has a line
+    /// that is not a grant id, is an error, so a caller allows nothing
+    /// rather than taking a revoked grant for a live one.
+    pub fn revoked(&self) -> std::io::Result<BTreeSet<GrantId>> {
+        parse_revoked(&self.revoked_text()?)
     }
 
     /// Give `manifest`'s app its ID, resources and grants, as R7 says.
@@ -134,15 +148,27 @@ impl AppIds {
         let now_ms = person.now() * 1000;
         let saved = |e: rusqlite::Error| IdentityError::Save(e.to_string());
 
+        // A schema another app holds is refused before anything is
+        // recorded: it stays that app's, and this app gets nothing.
+        if let Some(taken) = manifest
+            .schemas
+            .iter()
+            .find(|s| !resources.schema_free_for(app, &s.name))
+        {
+            return Err(IdentityError::SchemaTaken(taken.name.clone()));
+        }
         let space = resources.space(app, now_ms).map_err(saved)?;
         for schema in &manifest.schemas {
             resources
                 .within(app, kind::SCHEMA, &schema.name, now_ms)
-                .map_err(saved)?;
+                .map_err(|e| match e {
+                    RecordError::Taken(name) => IdentityError::SchemaTaken(name),
+                    RecordError::Db(e) => saved(e),
+                })?;
         }
         resources
             .within(app, kind::EVENTS, kind::EVENTS, now_ms)
-            .map_err(saved)?;
+            .map_err(|e| IdentityError::Save(e.to_string()))?;
         let mut wanted: Vec<Wanted> = vec![(Selector::Collection(space), [read(), write()].into())];
         for listed in manifest.capabilities.sql.iter().flat_map(|s| &s.schemas) {
             let schema = resources.schema(listed, now_ms).map_err(saved)?;
@@ -172,8 +198,11 @@ impl AppIds {
         // Revoke the old grants before the new ones are kept, so a crash
         // between the two leaves the app with none rather than both.
         if !held.is_empty() {
-            let mut revoked =
-                std::fs::read_to_string(self.root.join("revoked")).unwrap_or_default();
+            // Added to the list as kept; one that cannot be read is never
+            // replaced, which would forget what it holds.
+            let mut revoked = self
+                .whole_revoked_text()
+                .map_err(|e| IdentityError::Save(e.to_string()))?;
             for grant in &held {
                 revoked.push_str(&grant.id().to_hex());
                 revoked.push('\n');
@@ -201,7 +230,7 @@ impl AppIds {
         }
         let _one = self.lock.lock().unwrap_or_else(|p| p.into_inner());
         let file = self.root.join("revoked");
-        let mut revoked = std::fs::read_to_string(&file).unwrap_or_default();
+        let mut revoked = self.whole_revoked_text()?;
         for id in ids {
             revoked.push_str(&id.to_hex());
             revoked.push('\n');
@@ -244,6 +273,25 @@ impl AppIds {
         .map_err(|e| IdentityError::Save(e.to_string()))?;
         Ok(log.id().clone())
     }
+}
+
+/// The revoked list's grant ids; a line that is not one is an error.
+fn parse_revoked(text: &str) -> std::io::Result<BTreeSet<GrantId>> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            unhex(l)
+                .and_then(|b| <[u8; 32]>::try_from(b).ok())
+                .map(id_core::Digest::from_bytes)
+                .ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "the revoked grants list has a line that is not a grant id",
+                    )
+                })
+        })
+        .collect()
 }
 
 /// Grant ids in hex, for tests and logs.
