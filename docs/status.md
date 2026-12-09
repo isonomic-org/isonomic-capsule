@@ -17,6 +17,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-09 · Supervisor tests: every wait has an upper limit
+
+- **Tests:** every wait in the supervisor's tests for a start, a shutdown, a caller or a held protocol answer is bounded by one shared limit, so a hang fails its test instead of holding the run. The limit is a safety net only: no outcome depends on it. The poll for a stand-in's signal handler no longer sleeps.
+
 ## 2026-12-09 · Vault v0: one store for the engine's secrets
 
 - **Vault:** a new `vault` crate holds the engine's small secrets by name: connections' tokens and sign-ins, remote model providers' keys and the ID's recovery seed, through one trait (`get`, `set`, `delete`, `put_once`). The Mac keychain back end moved over unchanged, with the same service and account names, so an existing install reads what it kept; a test pins them. Elsewhere secrets stay in memory and do not survive a restart, as before. A typed helper keeps remote host keys under the Capsule's id and refuses a missing one in plain words; nothing calls it yet. No change for apps or the window. See [Vault and later modules](status/engine-later.md), which now also lists which reserved crates exist.
