@@ -16,21 +16,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::watch;
 
 use super::*;
+use crate::bound::within as bounded;
 use crate::probe::Readiness;
 
 const GIB: u64 = 1 << 30;
 const START: Duration = Duration::from_secs(3600);
-/// An upper bound only, so a wait that would never end fails the test
-/// instead of holding the run: nothing here waits on it to decide.
-const BOUND: Duration = Duration::from_secs(60);
-
-/// `wait`, or a failure naming `what` once `BOUND` has passed.
-async fn bounded<T>(what: &str, wait: impl std::future::Future<Output = T>) -> T {
-    tokio::time::timeout(BOUND, wait)
-        .await
-        .unwrap_or_else(|_| panic!("{what} did not happen within {BOUND:?}"))
-}
-
 /// A ledger over a machine with `free` bytes to give and no headroom, on a
 /// clock the test moves.
 fn ledger(free: u64) -> (Arc<RamLedger>, Arc<ManualClock>) {
@@ -283,5 +273,49 @@ async fn a_start_its_caller_gave_up_keeps_its_reservation_until_it_settles() {
         "settled: the reservation is over"
     );
     stack.ensure_started("a").await.unwrap();
+    bounded("shutdown", stack.shutdown()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_given_up_before_its_launch_began_ends_its_reservation_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ledger, _clock) = ledger(8 * GIB);
+    let mut stack = Stack::new(None).with_ledger(Arc::clone(&ledger));
+    let open = gated(&mut stack, dir.path(), "a", 5 * GIB, false).await;
+    let stack = Arc::new(stack);
+    let svc = Arc::clone(stack.get("a").unwrap());
+
+    // With the control lock held, the start cannot get past it: it is
+    // admitted and reserved, and its launch has not begun.
+    let control = svc.hold_control().await;
+    let task = tokio::spawn({
+        let stack = Arc::clone(&stack);
+        async move { stack.ensure_started("a").await }
+    });
+    bounded("the reservation", async {
+        while ledger.reserved_bytes() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    task.abort();
+    assert!(bounded("the caller gone", task)
+        .await
+        .unwrap_err()
+        .is_cancelled());
+    drop(control);
+
+    // The clock has not moved: nothing started, and nothing is promised.
+    assert_eq!(svc.state(), ServiceState::Stopped);
+    assert_eq!(svc.launches_begun(), 0);
+    assert_eq!(ledger.reserved_bytes(), 0);
+    ledger.check("next", 5 * GIB, 5 * GIB).unwrap();
+
+    // The next start is admitted and launches as usual.
+    open.send_replace(true);
+    bounded("a started", stack.ensure_started("a"))
+        .await
+        .unwrap();
+    assert_eq!(svc.launches_begun(), 1);
     bounded("shutdown", stack.shutdown()).await;
 }

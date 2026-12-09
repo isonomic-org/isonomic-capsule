@@ -58,8 +58,11 @@ impl Gate {
                 tokio::spawn(async move {
                     let mut buf = [0u8; 64];
                     let _ = sock.read(&mut buf).await;
-                    let decided = answer.wait_for(|a| *a != Answer::Hold).await;
-                    if decided.is_ok_and(|a| *a == Answer::Pong) {
+                    // Bounded, so a server task outlives no hung test: a
+                    // probe held past it goes unanswered.
+                    let decided = answer.wait_for(|a| *a != Answer::Hold);
+                    let decided = tokio::time::timeout(crate::bound::BOUND, decided).await;
+                    if decided.is_ok_and(|d| d.is_ok_and(|a| *a == Answer::Pong)) {
                         let _ = sock.write_all(b"+PONG\r\n").await;
                     }
                 });
