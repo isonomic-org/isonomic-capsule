@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use broker::agents::{AgentsAnswer, BoxFuture, Starter};
-use harness_core::{AppId, SessionId};
+use harness_core::SessionId;
 use harness_host::{
     AnswerInput, AppKind, Caller, ClientOutcome, CreateOptions, Host, HostError, Input,
     Subscription, Update,
@@ -27,6 +27,7 @@ use isonomic_proto::{Call, ErrorCode, Event, Manifest, Reply, ServerMessage, Wir
 use gateway::Gateway;
 use identity::permissions::Permissions;
 
+use crate::presence::Presence;
 use crate::stop_gate::StopGate;
 use crate::{convert, ConnectedApps, EngineScopes};
 
@@ -39,14 +40,14 @@ pub struct EngineAgents {
     /// Mints the tokens `approvals.user_action` hands the window; `None`
     /// answers that call `unsupported`.
     scopes: Option<Arc<EngineScopes>>,
-    /// The apps with a live connection: the host's client tool channel,
-    /// told of each connection the broker opens and closes.
+    /// The apps with a live session stream: the host's client tool
+    /// channel, told of each stream an app opens and ends.
     clients: Arc<ConnectedApps>,
     /// Closed when the engine stops. Every call passes it and holds it
     /// open until the host has answered, so the host's shutdown starts
     /// with no call in flight and none arrives after: nothing is accepted
     /// that the shutdown would not write down.
-    gate: StopGate,
+    gate: Arc<StopGate>,
     /// An app's `presets.put` and `sessions.create` take turns.
     presets: crate::preset_order::PresetOrder,
     /// The blobs attachments name; `None` leaves them to the host's store.
@@ -82,7 +83,7 @@ impl EngineAgents {
             gateway,
             scopes: None,
             clients: Arc::default(),
-            gate: StopGate::default(),
+            gate: Arc::default(),
             presets: Default::default(),
             blobs: None,
             approvals: None,
@@ -410,6 +411,9 @@ impl broker::Agents for EngineAgents {
                 // The passage is held until the host has answered.
                 Some(_passage) => self.reply(manifest, call).await,
             };
+            // An app's stream counts it as connected while it runs.
+            let (apps, gate) = (&self.clients, &self.gate);
+            let answer = Presence::count(answer, manifest, apps, &self.host, gate).await;
             if let Err(e) = &answer {
                 refused(app, method, e);
             }
@@ -417,23 +421,6 @@ impl broker::Agents for EngineAgents {
         })
     }
 
-    fn connected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
-        let app = AppId::from(app);
-        Box::pin(async move {
-            self.clients
-                .change(&app, true, &self.host, &self.gate)
-                .await
-        })
-    }
-
-    fn disconnected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
-        let app = AppId::from(app);
-        Box::pin(async move {
-            self.clients
-                .change(&app, false, &self.host, &self.gate)
-                .await
-        })
-    }
 }
 
 /// Every refused agents call goes to the engine's log with its code, so a

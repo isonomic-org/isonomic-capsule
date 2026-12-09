@@ -5,7 +5,7 @@
 //! The host writes each call to the session's log, which the app reads on
 //! its subscription, and resolves it with the app's `tools.result`. What
 //! the engine adds is who is connected: an app counts as connected while
-//! at least one broker connection it has called on is open.
+//! at least one session stream of its own is live (`crate::presence`).
 //!
 //! The host writes a call to the log a moment before it starts waiting for
 //! its result, and drops a result that comes in between as late. An app
@@ -24,7 +24,7 @@ use harness_log::SessionStore;
 
 use crate::stop_gate::StopGate;
 
-/// The apps with a live broker connection, and how many each has.
+/// The apps with a live session stream, and how many each has.
 #[derive(Debug, Default)]
 pub struct ConnectedApps {
     open: Mutex<HashMap<AppId, usize>>,
@@ -42,7 +42,7 @@ pub struct ConnectedApps {
 const HANDOVER: Duration = Duration::from_secs(5);
 
 impl ConnectedApps {
-    /// A connection of `app` opened (`coming`) or closed; tell `host` when
+    /// A stream of `app` opened (`coming`) or ended; tell `host` when
     /// that brings the app back or leaves it gone. Counted even while the
     /// engine stops, so the counts stay balanced; only the host is spared.
     pub(crate) async fn change(&self, app: &AppId, coming: bool, host: &Host, gate: &StopGate) {
@@ -93,7 +93,7 @@ impl ConnectedApps {
         self.handed.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// One more connection of `app`. True when it is the first, so the
+    /// One more stream of `app`. True when it is the first, so the
     /// app has just come back.
     pub fn connect(&self, app: &AppId) -> bool {
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
@@ -102,8 +102,8 @@ impl ConnectedApps {
         *count == 1
     }
 
-    /// One connection of `app` closed. True when it was the last, so the
-    /// app is gone. A close with no open connection changes nothing.
+    /// One stream of `app` ended. True when it was the last, so the
+    /// app is gone. An end with no open stream changes nothing.
     pub fn disconnect(&self, app: &AppId) -> bool {
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         match open.get_mut(app) {
@@ -185,18 +185,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_app_is_connected_until_its_last_connection_closes() {
+    fn an_app_is_connected_until_its_last_stream_ends() {
         let apps = ConnectedApps::default();
         let notes = AppId::from("com.isonomic.notes");
         assert!(!apps.is_connected(&notes));
-        assert!(apps.connect(&notes), "the first connection brings it back");
+        assert!(apps.connect(&notes), "the first stream brings it back");
         assert!(!apps.connect(&notes), "a second one is not news");
         assert!(apps.is_connected(&notes));
-        assert!(!apps.disconnect(&notes), "one connection is still open");
+        assert!(!apps.disconnect(&notes), "one stream is still open");
         assert!(apps.is_connected(&notes));
-        assert!(apps.disconnect(&notes), "the last one closed");
+        assert!(apps.disconnect(&notes), "the last one ended");
         assert!(!apps.is_connected(&notes));
-        assert!(!apps.disconnect(&notes), "closing again changes nothing");
+        assert!(!apps.disconnect(&notes), "ending again changes nothing");
         assert!(!apps.is_connected(&notes));
     }
 
