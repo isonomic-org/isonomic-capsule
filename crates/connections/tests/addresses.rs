@@ -14,8 +14,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use connections::catalogue::Catalogue;
-use connections::{Connections, MemoryVault, NewConnection, Options, Server, State};
+use connections::{Connections, NewConnection, Options, Server, State};
 use serde_json::json;
+use vault::MemoryVault;
 
 async fn until(connections: &Connections, id: &str, state: State) {
     let mut changes = connections.subscribe();

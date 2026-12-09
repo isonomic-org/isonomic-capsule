@@ -10,9 +10,10 @@ use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use gateway::providers::{MemoryKeys, Providers};
+use gateway::providers::Providers;
 use isonomic_proto::connections::ConnectionSecret;
 use isonomic_proto::providers::{AddProvider, ProviderFormat};
+use vault::MemoryVault;
 
 const MODELS: &str = r#"{"object":"list","data":[{"id":"small"}]}"#;
 
@@ -58,7 +59,7 @@ fn provider() -> (u16, Arc<AtomicUsize>) {
 async fn calls_to_one_provider_share_a_connection() {
     let (port, accepted) = provider();
     let dir = tempfile::tempdir().unwrap();
-    let providers = Providers::open(dir.path(), Arc::new(MemoryKeys::default())).unwrap();
+    let providers = Providers::open(dir.path(), Arc::new(MemoryVault::default())).unwrap();
     providers
         .add(AddProvider {
             name: "Example Models".into(),

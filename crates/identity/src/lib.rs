@@ -24,7 +24,6 @@ mod person;
 pub mod recovery;
 pub mod resources;
 pub mod secret;
-mod secrets;
 pub mod store_choice;
 pub mod words;
 pub mod world;
@@ -37,9 +36,6 @@ use isonomic_proto::identity::Identity;
 use isonomic_proto::{ErrorCode, WireError};
 
 pub use person::{Backend, IdentityError, OpenBackend, Person};
-#[cfg(target_os = "macos")]
-pub use secrets::MacSecrets;
-pub use secrets::{MemorySecrets, Secrets};
 
 /// What a person reads when this computer cannot make an ID.
 pub const NO_KEY_STORE: &str =
@@ -52,7 +48,7 @@ pub fn system_backend() -> OpenBackend {
         Box::new(|| {
             Ok(Backend {
                 keys: Arc::new(id_keys::MacKeyStore::new()),
-                secrets: Arc::new(MacSecrets),
+                secrets: Arc::new(vault::Keychain::IDENTITY),
             })
         })
     }
@@ -66,7 +62,7 @@ pub fn system_backend() -> OpenBackend {
 /// lasts only while the process does, though its log stays in the Capsule.
 pub fn memory_backend() -> OpenBackend {
     let keys: Arc<dyn id_keys::KeyStore> = Arc::new(id_keys::MemoryKeyStore::new());
-    let secrets: Arc<dyn Secrets> = Arc::new(MemorySecrets::default());
+    let secrets: Arc<dyn vault::Vault> = Arc::new(vault::MemoryVault::default());
     Box::new(move || {
         Ok(Backend {
             keys: Arc::clone(&keys),

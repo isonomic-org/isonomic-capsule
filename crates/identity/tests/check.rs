@@ -52,7 +52,7 @@ fn service(root: &std::path::Path, backend: OpenBackend, approved: &Arc<Apps>) -
 /// One backend shared by every service made from it, as one Mac's.
 fn shared() -> impl Fn() -> OpenBackend {
     let keys: Arc<dyn id_keys::KeyStore> = Arc::new(id_keys::MemoryKeyStore::new());
-    let secrets: Arc<dyn identity::Secrets> = Arc::new(identity::MemorySecrets::default());
+    let secrets: Arc<dyn vault::Vault> = Arc::new(vault::MemoryVault::default());
     move || {
         let (k, s) = (Arc::clone(&keys), Arc::clone(&secrets));
         Box::new(move || {

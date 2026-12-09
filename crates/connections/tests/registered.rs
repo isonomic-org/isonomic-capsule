@@ -17,9 +17,8 @@ use std::time::Duration;
 
 use connections::catalogue::Catalogue;
 use connections::clients::Clients;
-use connections::{
-    Connection, Connections, MemoryVault, NewConnection, Options, Server, SignInListener, State,
-};
+use connections::{Connection, Connections, NewConnection, Options, Server, SignInListener, State};
+use vault::MemoryVault;
 
 const CLIENT_ID: &str = "notes-desktop.apps.notes.example";
 const SECRET: &str = "installed-app-s3cret";

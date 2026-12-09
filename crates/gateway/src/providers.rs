@@ -6,7 +6,7 @@
 //! - **The list** is `providers.json` in the engine's own folder: each
 //!   provider's id, name, format and address, and the models it listed
 //!   last. Written whole to a temporary file and renamed into place.
-//! - **The keys** are in a [`Keys`] store (the computer's key store),
+//! - **The keys** are in a [`Vault`] (the computer's key store),
 //!   under `provider:<id>`. A key is never written to the file, a log, a
 //!   reply or an event.
 //! - **A provider's models** have the id `<provider id>/<its own id>`.
@@ -20,38 +20,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::remote::{Listed, Refusal, Remote};
 
-/// A small secret store, by name: the shape of the connections' vault, so
-/// the engine keeps both in the same place.
-pub trait Keys: Send + Sync {
-    fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String>;
-    fn set(&self, name: &str, value: &[u8]) -> Result<(), String>;
-    /// Forget what is kept under `name`; nothing kept is fine.
-    fn delete(&self, name: &str) -> Result<(), String>;
-}
-
-/// Keys in memory, for tests and for a computer with no key store.
-#[derive(Default)]
-pub struct MemoryKeys(Mutex<std::collections::HashMap<String, Vec<u8>>>);
-
-impl Keys for MemoryKeys {
-    fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
-        Ok(self.0.lock().unwrap().get(name).cloned())
-    }
-
-    fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
-        self.0.lock().unwrap().insert(name.into(), value.to_vec());
-        Ok(())
-    }
-
-    fn delete(&self, name: &str) -> Result<(), String> {
-        self.0.lock().unwrap().remove(name);
-        Ok(())
-    }
-}
-
-fn key_name(id: &str) -> String {
-    format!("provider:{id}")
-}
+use vault::names::provider_key as key_name;
+use vault::Vault;
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Record {
@@ -107,7 +77,7 @@ pub(crate) struct Found {
 
 pub struct Providers {
     path: PathBuf,
-    keys: Arc<dyn Keys>,
+    keys: Arc<dyn Vault>,
     held: Mutex<Vec<Held>>,
     /// How long a provider may go quiet before a call to it ends.
     quiet: std::time::Duration,
@@ -188,7 +158,7 @@ fn info(provider: &str, model: &Listed) -> ModelInfo {
 
 impl Providers {
     /// The providers kept in `dir`, their keys in `keys`.
-    pub fn open(dir: &Path, keys: Arc<dyn Keys>) -> Result<Self, String> {
+    pub fn open(dir: &Path, keys: Arc<dyn Vault>) -> Result<Self, String> {
         let path = dir.join("providers.json");
         let unreadable = |e: String| format!("the providers file could not be read: {e}");
         let records = match std::fs::read(&path) {

@@ -13,7 +13,14 @@ tokio.workspace = true
 tokio-postgres.workspace = true
 bytes.workspace = true
 
+[features]
+# For this crate's own tests only: makes `PgDatabase::remove_app` reachable
+# from them. The engine does not turn it on.
+test-removal = []
+
 [dev-dependencies]
+# The crate itself, with the removal reachable for its tests.
+appdb = { path = ".", features = ["test-removal"] }
 tempfile.workspace = true
 supervisor.workspace = true
 capsule-core.workspace = true

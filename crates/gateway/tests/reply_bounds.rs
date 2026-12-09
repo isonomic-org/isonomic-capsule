@@ -15,7 +15,7 @@ use std::sync::Arc;
 use broker::Models;
 use capsule_core::{RamDenial, RamGate};
 use futures_util::StreamExt;
-use gateway::providers::{MemoryKeys, Providers};
+use gateway::providers::Providers;
 use gateway::reply_bounds::{
     is_over, ARGUMENT_BYTES, EVENT_BYTES, LINE_BYTES, REPLY_BYTES, TOOL_CALLS, TOOL_NAME_BYTES,
 };
@@ -28,6 +28,7 @@ use isonomic_proto::providers::{AddProvider, ProviderFormat};
 use isonomic_proto::Call;
 use test_support::model_server::ScriptedModelServer;
 use test_support::provider::{Answer, ScriptedProvider, CHAT_MODELS};
+use vault::MemoryVault;
 
 struct Admit;
 
@@ -40,7 +41,7 @@ impl RamGate for Admit {
 /// A gateway with the scripted provider connected as `example`, its
 /// chat answered with `reply` and the connection then closed.
 async fn remote(dir: &Path, provider: &ScriptedProvider, reply: String) -> Gateway {
-    let providers = Providers::open(dir, Arc::new(MemoryKeys::default())).unwrap();
+    let providers = Providers::open(dir, Arc::new(MemoryVault::default())).unwrap();
     let gateway = Gateway::new(
         Library::builtin(),
         dir.join("models"),
