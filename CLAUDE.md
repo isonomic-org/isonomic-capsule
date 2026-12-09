@@ -31,8 +31,8 @@ Headless engine for Isonomic Desktop. A Rust workspace. The spec is `isonomic-de
 - This repository is public and licensed AGPL-3.0-or-later: keep LICENSE at the root unmodified, keep `license = "AGPL-3.0-or-later"` in every Cargo.toml, and start every new source file with `Copyright 2026 Anud Inc.` and `SPDX-License-Identifier: AGPL-3.0-or-later`. Never remove an existing copyright or licence notice. Never rename or delete a repository. Never commit secrets, keys or tokens.
 - In code, comments, commits, branches, issues and pull requests, never name a third-party product or company, another AI system, or an older product name.
 - No attribution lines in commit messages or pull request descriptions: no assistant or tool credits, session links or "generated with" lines.
-- Branch from main and open a pull request. Required checks: "rust / fmt, clippy, test (ubuntu-latest)", "rust / file sizes and names" and "rust / dependency licences". macOS runs after merge.
-- A pull request merges once every required check is green and it has been reviewed. Changes to the session event schema (harness-core), the SDK wire interface (isonomic-sdk proto) or isonomic-org/.github get the label `needs-master` and are not merged with the rest.
+- Branch from main and open a pull request. Required checks: "rust / fmt, clippy, test (ubuntu-latest)" and "rust / file sizes and names"; the dependency licence check must pass too. macOS runs after merge.
+- A pull request merges once every required check is green and it has been reviewed. Changes to the session event schema (harness-core), the SDK wire interface (isonomic-sdk proto) or isonomic-org/.github get the label `needs-master` and wait for maintainer approval before merging.
 - CI time is limited: run fmt, clippy and the tests locally first, push each pull request once, batch related changes, and don't trigger extra macOS runs.
 - If something needed is missing (a repository, a secret, a tool, access), say exactly what and stop. Don't mock or guess around it.
-- Performance targets are measured on a 2020 13-inch Intel Mac, the slowest machine Isonomic supports.
+- Performance targets are measured on a 2020 13-inch x86-64 laptop running macOS.
