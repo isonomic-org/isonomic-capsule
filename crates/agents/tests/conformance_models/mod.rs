@@ -13,12 +13,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use capsule_core::{RamDenial, RamGate};
-use gateway::providers::{MemoryKeys, Providers};
+use gateway::providers::Providers;
 use gateway::Gateway;
 use isonomic_inference_testkit::write_script;
 use isonomic_model_library::Manifest;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use vault::MemoryVault;
 
 /// The length of every vector the server answers.
 pub const WIDTH: usize = 64;
@@ -62,7 +63,7 @@ pub async fn gateway(dir: &Path) -> Arc<Gateway> {
     });
     let program = write_script(dir, "stand-in", "#!/bin/sh\nexec /bin/sleep 3600\n");
     // Providers as the engine keeps them, keys in memory; none is added.
-    let providers = Providers::open(dir, Arc::new(MemoryKeys::default())).unwrap();
+    let providers = Providers::open(dir, Arc::new(MemoryVault::default())).unwrap();
     let gateway = Gateway::new(catalogue(), models, Some(program), Arc::new(Open), false)
         .with_providers(Arc::new(providers));
     Arc::new(gateway.with_configure(Box::new(move |config| {

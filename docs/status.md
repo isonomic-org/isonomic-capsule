@@ -2,7 +2,7 @@
 
 Newest first. This file is the engine's status from now on. The history of each area, moved here from `isonomic-desktop/docs/architecture/<area>/status.md` at that repo's commit `eb30c136`, is in `docs/status/`:
 
-- [Broker](status/engine-broker.md): the socket server and the wire interfaces (tokens, blobs, events, sql); older entries in [its earlier file](status/engine-broker-earlier.md).
+- [Broker](status/engine-broker.md): the socket server and the wire interfaces (tokens, blobs, events, sql); older entries in [earlier 9 December](status/engine-broker-2026-12-09.md), [16 November to 6 December](status/engine-broker-2026-11.md) and [its earliest file](status/engine-broker-earlier.md).
 - [Agents](status/agents.md): agent sessions over the harness host.
 - [Gateway](status/gateway.md): local models, the catalogue, downloads and the chat workers; older entries in [its earlier file](status/gateway-earlier.md).
 - [Remote model providers](status/providers.md): providers connected with the person's own key.
@@ -14,12 +14,24 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
 - [Identity, 17 to 29 Nov](status/identity-2026-11.md) and [16 Nov and earlier](status/identity-earlier.md): its older entries.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
-- [Later modules](status/engine-later.md): reserved crates.
+- [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
 ## 2026-12-09 · Supervisor: a lazy start given up before it launches frees its memory at once
 
 - **Supervisor:** a gated lazy start whose caller stops waiting while nothing is starting the service (it waited its turn, the control lock, or its data folder) started nothing; its RAM reservation now ends at once. Before, the service's state never moved, so the reservation stood until its time limit and could refuse other starts. A caller that leaves while a launch is in flight (counted from before its task is spawned until the task ends) or while the service is Starting keeps the reservation, which ends as that start settles. The launch task moves to `launch.rs`.
+
+## 2026-12-09 · Supervisor tests: every wait has an upper limit
+
+- **Tests:** every wait in the supervisor's tests for a start, a shutdown, a caller or a held protocol answer is bounded by one shared limit, so a hang fails its test instead of holding the run. The limit is a safety net only: no outcome depends on it. The poll for a stand-in's signal handler no longer sleeps.
+
+## 2026-12-09 · Vault v0: one store for the engine's secrets
+
+- **Vault:** a new `vault` crate holds the engine's small secrets by name: connections' tokens and sign-ins, remote model providers' keys and the ID's recovery seed, through one trait (`get`, `set`, `delete`, `put_once`). The Mac keychain back end moved over unchanged, with the same service and account names, so an existing install reads what it kept; a test pins them. Elsewhere secrets stay in memory and do not survive a restart, as before. A typed helper keeps remote host keys under the Capsule's id and refuses a missing one in plain words; nothing calls it yet. No change for apps or the window. See [Vault and later modules](status/engine-later.md), which now also lists which reserved crates exist.
+
+## 2026-12-09 · App databases: where each schema lives, scoped reruns built (off), removing an app's data
+
+- **App databases:** each schema is placed in the database it lives in with the role that owns it, the window's statements find their owner without a lookup once it is set up, running an app's live queries again only for writes they may see is built but off (every write still runs every live query), and an engine-internal function removes an app's data, refusing while other apps' objects depend on it (nothing calls it yet) ([Broker](status/engine-broker.md)). No wire change.
 
 ## 2026-12-09 · Recovery kit: words compared in constant time and cleared after use; a failed restore puts the ID back
 

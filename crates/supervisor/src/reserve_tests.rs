@@ -16,21 +16,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::watch;
 
 use super::*;
+use crate::bound::within;
 use crate::probe::Readiness;
 
 pub(super) const GIB: u64 = 1 << 30;
 pub(super) const START: Duration = Duration::from_secs(3600);
-/// An upper bound only, so a wait that would never end fails the test
-/// instead of holding the run: nothing here waits on it to decide.
-const BOUND: Duration = Duration::from_secs(60);
-
-/// `wait`, or a failure naming `what` once `BOUND` has passed.
-pub(super) async fn bounded<T>(what: &str, wait: impl std::future::Future<Output = T>) -> T {
-    tokio::time::timeout(BOUND, wait)
-        .await
-        .unwrap_or_else(|_| panic!("{what} did not happen within {BOUND:?}"))
-}
-
 /// A ledger over a machine with `free` bytes to give and no headroom, on a
 /// clock the test moves.
 pub(super) fn ledger(free: u64) -> (Arc<RamLedger>, Arc<ManualClock>) {
@@ -123,7 +113,7 @@ pub(super) async fn begin(
         let (stack, name) = (Arc::clone(stack), name.to_string());
         async move { stack.ensure_started(&name).await }
     });
-    bounded("Starting", state.wait_for(|s| *s == ServiceState::Starting))
+    within("Starting", state.wait_for(|s| *s == ServiceState::Starting))
         .await
         .unwrap();
     task
@@ -131,7 +121,7 @@ pub(super) async fn begin(
 
 pub(super) async fn healthy(stack: &Stack, name: &str) {
     let mut state = stack.get(name).unwrap().subscribe();
-    bounded("Healthy", state.wait_for(|s| *s == ServiceState::Healthy))
+    within("Healthy", state.wait_for(|s| *s == ServiceState::Healthy))
         .await
         .unwrap();
 }
@@ -166,9 +156,9 @@ async fn two_gated_services_that_each_fit_alone_do_not_both_start() {
 
     // Healthy ends a's reservation: the system's own reading has it now.
     open_a.send_replace(true);
-    bounded("a settled", a).await.unwrap().unwrap();
+    within("a settled", a).await.unwrap().unwrap();
     assert_eq!(ledger.reserved_bytes(), 0);
-    bounded("shutdown", stack.shutdown()).await;
+    within("shutdown", stack.shutdown()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -197,11 +187,11 @@ async fn a_gated_start_and_a_model_load_are_counted_against_each_other() {
     assert_eq!(denial.available_bytes, 3 * GIB);
 
     open.send_replace(true);
-    bounded("a settled", a).await.unwrap().unwrap();
+    within("a settled", a).await.unwrap().unwrap();
     ledger
         .reserve("chat", 5 * GIB, 5 * GIB, START, Box::new(|| true))
         .expect("the service is up and its reservation over");
-    bounded("shutdown", stack.shutdown()).await;
+    within("shutdown", stack.shutdown()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -212,7 +202,7 @@ async fn a_failed_start_ends_its_reservation() {
     // Exits before it ever answers.
     let _open = gated(&mut stack, dir.path(), "broken", 5 * GIB, true).await;
 
-    let outcome = stack.ensure_started("broken").await;
+    let outcome = within("the failed start", stack.ensure_started("broken")).await;
     assert!(
         matches!(outcome, Err(LazyError::Failed { .. })),
         "{outcome:?}"
@@ -266,8 +256,8 @@ async fn a_reservation_ends_at_the_start_time_limit() {
     assert_eq!(ledger.reserved_bytes(), 0, "past the limit");
     assert_eq!(stack.get("slow").unwrap().state(), ServiceState::Starting);
 
-    bounded("shutdown", stack.shutdown()).await;
-    let outcome = bounded("slow settled", slow).await.unwrap();
+    within("shutdown", stack.shutdown()).await;
+    let outcome = within("slow settled", slow).await.unwrap();
     assert!(outcome.is_err(), "stopped before it answered: {outcome:?}");
 }
 
@@ -282,7 +272,10 @@ async fn a_start_its_caller_gave_up_keeps_its_reservation_until_it_settles() {
 
     let a = begin(&stack, "a").await;
     a.abort();
-    assert!(a.await.unwrap_err().is_cancelled());
+    assert!(within("the caller gone", a)
+        .await
+        .unwrap_err()
+        .is_cancelled());
     // The start goes on in its own task, and so does its reservation.
     assert_eq!(stack.get("a").unwrap().state(), ServiceState::Starting);
     assert_eq!(ledger.reserved_bytes(), 5 * GIB);
@@ -295,6 +288,8 @@ async fn a_start_its_caller_gave_up_keeps_its_reservation_until_it_settles() {
         0,
         "settled: the reservation is over"
     );
-    stack.ensure_started("a").await.unwrap();
-    bounded("shutdown", stack.shutdown()).await;
+    within("a running", stack.ensure_started("a"))
+        .await
+        .unwrap();
+    within("shutdown", stack.shutdown()).await;
 }

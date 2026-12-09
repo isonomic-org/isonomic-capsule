@@ -20,8 +20,9 @@ use std::time::Duration;
 
 use capsule_core::clock::ManualClock;
 use connections::catalogue::Catalogue;
-use connections::{Connections, MemoryVault, NewConnection, Options, Server, State, Vault};
+use connections::{Connections, NewConnection, Options, Server, State};
 use serde_json::json;
+use vault::{MemoryVault, Vault};
 
 const START: i64 = 1_800_000_000;
 

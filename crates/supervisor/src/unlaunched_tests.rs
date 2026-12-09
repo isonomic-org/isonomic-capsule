@@ -14,13 +14,14 @@ use std::sync::Mutex as StdMutex;
 
 use registry::ServiceRegistry;
 
-use super::reserve_tests::{begin, bounded, gated, gated_config, healthy, ledger, GIB, START};
+use super::reserve_tests::{begin, gated, gated_config, healthy, ledger, GIB, START};
 use super::*;
+use crate::bound::within;
 
 /// Wait, giving way to the tasks that bring it about, until the ledger
 /// holds `bytes`.
 async fn reserved(ledger: &RamLedger, bytes: u64) {
-    bounded("the reservation", async {
+    within("the reservation", async {
         while ledger.reserved_bytes() != bytes {
             tokio::task::yield_now().await;
         }
@@ -37,7 +38,7 @@ fn caller(stack: &Arc<Stack>, name: &str) -> tokio::task::JoinHandle<Result<(), 
 /// Abort `task` and see it gone.
 async fn leave(what: &str, task: tokio::task::JoinHandle<Result<(), LazyError>>) {
     task.abort();
-    let gone = bounded(what, task).await;
+    let gone = within(what, task).await;
     assert!(gone.unwrap_err().is_cancelled(), "{what}");
 }
 
@@ -66,11 +67,11 @@ async fn a_start_given_up_before_its_launch_began_ends_its_reservation_at_once()
 
     // The next start is admitted and launches as usual.
     open.send_replace(true);
-    bounded("a started", stack.ensure_started("a"))
+    within("a started", stack.ensure_started("a"))
         .await
         .unwrap();
     assert_eq!(ledger.reserved_bytes(), 0);
-    bounded("shutdown", stack.shutdown()).await;
+    within("shutdown", stack.shutdown()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -98,7 +99,7 @@ async fn a_second_caller_given_up_leaves_a_running_launch_its_reservation() {
     open.send_replace(true);
     healthy(&stack, "a").await;
     assert_eq!(ledger.reserved_bytes(), 0, "settled");
-    bounded("shutdown", stack.shutdown()).await;
+    within("shutdown", stack.shutdown()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -124,7 +125,7 @@ async fn a_second_caller_given_up_while_the_first_launch_writes_starting_keeps_i
     }));
 
     let first = caller(&stack, "a");
-    bounded(
+    within(
         "the held write",
         tokio::task::spawn_blocking(move || at.recv()),
     )
@@ -146,7 +147,7 @@ async fn a_second_caller_given_up_while_the_first_launch_writes_starting_keeps_i
     open.send_replace(true);
     healthy(&stack, "a").await;
     assert_eq!(ledger.reserved_bytes(), 0, "settled");
-    bounded("shutdown", stack.shutdown()).await;
+    within("shutdown", stack.shutdown()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -161,14 +162,14 @@ async fn a_caller_given_up_while_the_monitor_restarts_leaves_the_reservation() {
     let svc = Arc::clone(stack.get("a").unwrap());
 
     open.send_replace(true);
-    bounded("a started", stack.ensure_started("a"))
+    within("a started", stack.ensure_started("a"))
         .await
         .unwrap();
     assert_eq!(ledger.reserved_bytes(), 0);
     let mut state = svc.subscribe();
     let pid = svc.pid().await.unwrap();
     unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
-    bounded(
+    within(
         "the restart",
         state.wait_for(|s| *s == ServiceState::Starting),
     )
@@ -185,6 +186,6 @@ async fn a_caller_given_up_while_the_monitor_restarts_leaves_the_reservation() {
     assert_eq!(ledger.reserved_bytes(), 5 * GIB, "the restart goes on");
 
     // A stop ends the restart, and with it the reservation.
-    bounded("shutdown", stack.shutdown()).await;
+    within("shutdown", stack.shutdown()).await;
     assert_eq!(ledger.reserved_bytes(), 0);
 }

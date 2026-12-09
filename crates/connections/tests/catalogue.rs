@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use connections::catalogue::Catalogue;
-use connections::{Connections, MemoryVault, NewConnection, Options, Server, State};
+use connections::{Connections, NewConnection, Options, Server, State};
+use vault::MemoryVault;
 
 async fn until(connections: &Connections, id: &str, state: State) {
     // Woken by the list's own changes; the timeout only bounds a failing

@@ -185,12 +185,8 @@ async fn run() -> Result<(), AnyError> {
     // The person's remote model providers, their keys beside the
     // connections' secrets. An unreadable list serves none and is left as
     // it is.
-    let providers = gateway::providers::Providers::open(
-        paths.root(),
-        Arc::new(ProviderKeys(connections::wire::engine_vault(
-            marker.scratch,
-        ))),
-    );
+    let providers =
+        gateway::providers::Providers::open(paths.root(), vault::engine(marker.scratch));
     // The built-in model catalogue, or a test's (`catalogue`).
     let chosen = catalogue::choose(|name| std::env::var(name).ok())?;
     for note in &chosen.notes {
@@ -354,16 +350,23 @@ async fn run() -> Result<(), AnyError> {
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;
     let host = Arc::new(host);
+    // Each approved app's schemas are placed from the grants before any
+    // app runs; a store that cannot be read places nothing yet, and each
+    // app is placed as it is set up.
+    let approved = apps.manifests().unwrap_or_default();
     let services = broker::Services {
         apps,
         blobs,
         events: broker::Events::default(),
-        sql: broker::Sql::new(Arc::new(appdb::PgDatabase::new(
-            layout.socket_dir.clone(),
-            postgres::SOCKET_PORT,
-            postgres::SUPERUSER,
-            postgres::DATABASE,
-        ))),
+        sql: broker::Sql::new(Arc::new(
+            appdb::PgDatabase::new(
+                layout.socket_dir.clone(),
+                postgres::SOCKET_PORT,
+                postgres::SUPERUSER,
+                postgres::DATABASE,
+            )
+            .placed(&approved),
+        )),
         agents: host.clone(),
         models: gateway.clone(),
         identity: Arc::new(identity),
@@ -440,21 +443,4 @@ fn main() -> ExitCode {
     };
     lifecycle::leave(runtime, lifecycle::LEFTOVER_WORK);
     code
-}
-
-/// The gateway's provider keys, kept where the connections' secrets are.
-struct ProviderKeys(Arc<dyn connections::Vault>);
-
-impl gateway::providers::Keys for ProviderKeys {
-    fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
-        self.0.get(name)
-    }
-
-    fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
-        self.0.set(name, value)
-    }
-
-    fn delete(&self, name: &str) -> Result<(), String> {
-        self.0.delete(name)
-    }
 }

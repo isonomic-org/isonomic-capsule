@@ -14,6 +14,7 @@ appdb.workspace = true
 broker.workspace = true
 capsule-core.workspace = true
 connections.workspace = true
+vault.workspace = true
 identity.workspace = true
 packaging.workspace = true
 registry.workspace = true

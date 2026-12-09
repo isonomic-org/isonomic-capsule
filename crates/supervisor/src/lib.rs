@@ -8,6 +8,8 @@
 //! is built from an allow-list, a service can listen on a Unix socket, and
 //! PostgreSQL gets first-time setup.
 
+#[cfg(test)]
+mod bound;
 pub mod cache;
 pub mod endpoint;
 pub mod env;

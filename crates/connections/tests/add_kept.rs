@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use connections::catalogue::Catalogue;
-use connections::{Connections, NewConnection, Options, Server, Vault};
+use connections::{Connections, NewConnection, Options, Server};
+use vault::Vault;
 
 #[derive(Default)]
 struct Kept(Mutex<HashMap<String, Vec<u8>>>);

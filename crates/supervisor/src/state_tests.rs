@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use capsule_core::ServiceState;
 use registry::ServiceRegistry;
 
+use crate::bound::within;
 use crate::service::{ServiceConfig, ServiceSupervisor};
 
 /// A hook that tells the test the write is held, then waits for leave.
@@ -43,12 +44,19 @@ async fn a_change_whose_caller_is_dropped_mid_write_is_still_published_in_order(
         let shared = Arc::clone(&shared);
         async move { shared.set_state(ServiceState::Healthy).await }
     });
-    tokio::task::spawn_blocking(move || at.recv().unwrap())
-        .await
-        .unwrap();
+    within(
+        "the held write",
+        tokio::task::spawn_blocking(move || at.recv()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     // The caller goes away while its row is being written.
     first.abort();
-    assert!(first.await.unwrap_err().is_cancelled());
+    assert!(within("the dropped caller", first)
+        .await
+        .unwrap_err()
+        .is_cancelled());
     assert_eq!(sup.state(), ServiceState::Stopped, "not published yet");
 
     // A later change waits its turn behind the held one: when its own row
@@ -67,7 +75,7 @@ async fn a_change_whose_caller_is_dropped_mid_write_is_still_published_in_order(
         async move { shared.set_state(ServiceState::Degraded).await }
     });
     go.send(()).unwrap();
-    second.await.unwrap();
+    within("the later change", second).await.unwrap();
     assert_eq!(
         *found.lock().unwrap(),
         Some((ServiceState::Healthy, "healthy".to_string())),

@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use isonomic_proto::sql::Statement;
 use isonomic_proto::{Manifest, Rows, SqlValue, WireError};
 
-use crate::{BoxFuture, Database, Runner};
+use crate::{BoxFuture, Database, Runner, Written};
 
 /// One statement as the stand-in received it: the app (`None` for the
 /// shell), the schema and the text.
@@ -22,7 +22,7 @@ pub struct StandIn {
     ran: Mutex<Vec<Ran>>,
     approvals: Mutex<Vec<Option<Manifest>>>,
     prepared: Mutex<Vec<String>>,
-    written: tokio::sync::broadcast::Sender<()>,
+    written: tokio::sync::broadcast::Sender<Written>,
 }
 
 impl Default for StandIn {
@@ -70,6 +70,13 @@ impl StandIn {
     }
 }
 
+fn written_by(runner: Runner<'_>) -> Written {
+    match runner {
+        Runner::App(manifest) => Written::by(manifest, &[]),
+        Runner::Shell => Written::Any,
+    }
+}
+
 impl Database for StandIn {
     fn query<'a>(
         &'a self,
@@ -91,7 +98,7 @@ impl Database for StandIn {
         _: &'a [SqlValue],
     ) -> BoxFuture<'a, Result<u64, WireError>> {
         self.record(runner, schema, sql);
-        let _ = self.written.send(());
+        let _ = self.written.send(written_by(runner));
         Box::pin(async { Ok(0) })
     }
 
@@ -105,7 +112,7 @@ impl Database for StandIn {
             self.record(runner, schema, &one.sql);
         }
         let counts = vec![0; statements.len()];
-        let _ = self.written.send(());
+        let _ = self.written.send(written_by(runner));
         Box::pin(async move { Ok(counts) })
     }
 
@@ -116,8 +123,10 @@ impl Database for StandIn {
         Box::pin(async { Ok(()) })
     }
 
-    /// Ticks after every `execute` and `batch` (reads change nothing here).
-    fn written(&self) -> tokio::sync::broadcast::Receiver<()> {
+    /// Ticks after every `execute` and `batch` (reads change nothing here):
+    /// an app's write is in the schemas it declares; the window's could be
+    /// anywhere.
+    fn written(&self) -> tokio::sync::broadcast::Receiver<Written> {
         self.written.subscribe()
     }
 }
