@@ -7,12 +7,15 @@
 //! only after a short wait on the clock, not before every request. A
 //! refreshed grant (a refresh token the server rotated included) is
 //! written to the vault before its new access token is sent; if it cannot
-//! be written, the new token is not used.
+//! be written, the new token is not used. Nor is it written or used once
+//! the connection is removed or signed in to again meanwhile (see
+//! [`crate::kept`]).
 
 use std::sync::{Arc, Mutex};
 
 use capsule_core::clock::Clock;
 
+use crate::kept::Kept;
 use crate::rpc::BoxFuture;
 use crate::{http, oauth, Vault};
 
@@ -27,6 +30,10 @@ pub(crate) struct Granted {
     pub vault: Arc<dyn Vault>,
     pub client: reqwest::Client,
     pub clock: Arc<dyn Clock>,
+    pub kept: Arc<Kept>,
+    /// The connection, and the generation of its sign-in the grant is.
+    pub id: String,
+    pub generation: Option<u64>,
     /// The vault name the grant is kept under.
     pub name: String,
     pub grant: tokio::sync::Mutex<oauth::Grant>,
@@ -41,16 +48,19 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Granted {
     pub fn new(
-        vault: Arc<dyn Vault>,
+        (vault, kept): (Arc<dyn Vault>, Arc<Kept>),
         client: reqwest::Client,
         clock: Arc<dyn Clock>,
-        name: String,
+        (id, generation, name): (String, Option<u64>, String),
         grant: oauth::Grant,
     ) -> Self {
         Self {
             vault,
             client,
             clock,
+            kept,
+            id,
+            generation,
             name,
             token: Mutex::new(grant.access_token.clone()),
             ahead_failed: Mutex::new(None),
@@ -76,7 +86,8 @@ impl Granted {
         let Ok(bytes) = serde_json::to_vec(&fresh) else {
             return false;
         };
-        if self.vault.set(&self.name, &bytes).is_err() {
+        let write = || self.vault.set(&self.name, &bytes);
+        if self.kept.refresh(&self.id, self.generation, write) != Ok(true) {
             return false;
         }
         *lock(&self.token) = fresh.access_token.clone();

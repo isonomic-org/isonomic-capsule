@@ -5,7 +5,8 @@
 //! here: a token is refreshed shortly before it ends, not only after a
 //! refusal; a rotated refresh token is in the vault before the new access
 //! token is sent; a refreshed grant that cannot be kept is not used; a
-//! refresh ahead that keeps failing is not tried before every request;
+//! refresh ahead that keeps failing is not tried before every request; a
+//! refresh that finishes after its connection is removed keeps nothing;
 //! and a new connection's id is read on the clock.
 //! Against the fake tool server and its sign-in server on loopback.
 //! Hermetic: no network, no real timers.
@@ -222,6 +223,31 @@ async fn a_refresh_ahead_that_fails_waits_before_it_is_tried_again() {
     s.search().await;
     assert_eq!(s.server.state().token_forms.len(), 3);
     assert_eq!(s.last_token(), "tok-3");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_that_finishes_after_a_remove_keeps_nothing() {
+    let s = signed_in(true).await;
+    let arrived = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    s.server.state().hold_refresh = Some((arrived.clone(), release.clone()));
+    s.clock.advance(3590);
+    // A call refreshes ahead; the token endpoint holds it.
+    let list = Arc::clone(&s.list);
+    let id = s.id.clone();
+    let call = tokio::spawn(async move { list.call(&id, "search", json!({"q": "x"})).await });
+    arrived.notified().await;
+
+    s.list.remove(&s.id).await.unwrap();
+    assert!(s.vault.get(&format!("{}:sign-in", s.id)).unwrap().is_none());
+    // The refresh answers only now, after the connection is gone.
+    release.notify_one();
+    let _ = call.await.unwrap();
+    assert_eq!(s.server.state().refreshed, 1, "the server did refresh");
+    assert!(s.vault.get(&format!("{}:sign-in", s.id)).unwrap().is_none());
+    let log = s.server.state().log.clone();
+    assert!(!log.contains(&"kept ref-2".to_string()), "{log:?}");
+    assert!(!s.server.state().tokens_seen.contains(&"tok-2".into()));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -2,6 +2,12 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-09 · Sign-in addresses and refreshes after a remove
+
+- **Addresses a server names** for a sign-in (the resource metadata named in a refusal, the sign-in server, its sign-in page, token and registration endpoints) are checked before anything is sent there or opened (`connections::discovered`): `https://` only, no name or password in the address, and no loopback, private, shared (100.64/10), link-local, unique-local, unspecified, broadcast or multicast IP literal (an IPv4 address inside an IPv6 one included) and no `localhost` name. A tool server on this computer may name this computer, over plain `http` too; a tool server on the local network may name its own host. Names other than `localhost` are not looked up, so the check is on the address as written. A kept sign-in whose token endpoint fails the check is not refreshed. Redirects were never followed, and still are not.
+- **A refresh that finishes after its connection is removed** writes nothing to the vault and its token is not used (`connections::kept`): each connection's sign-in has a generation, from one count that never repeats; a refresh writes only while its generation is current, under the lock that removing a connection and keeping a new sign-in take. A refresh that finishes after the person signed in again does not overwrite the new sign-in either. A sign-in that finishes after a remove still keeps nothing, now checked before the write instead of deleted after it.
+- **Tests:** `tests/addresses.rs` (a sign-in server or endpoint named at plain http, private, link-local, unique-local and unspecified addresses, or with a password, refused before anything is sent; a server on loopback still signs in on loopback), `discovered::tests`, `kept::tests`, and in `tests/refresh.rs` a remove while the fake token endpoint holds a refresh. All on loopback; no network, no real timers.
+
 ## 2026-12-09 · Developer and data servers
 
 - **Fourteen more servers** in the catalogue, in a new data file (`crates/connections/catalogue/developer-and-data.json`, listed in [the catalogue](../mcp/catalogue.md)): each over HTTP at one address, signed in to by registration. `cargo xtask connectors-check` confirmed each address, its transport and that its sign-in server takes registrations; three of them also answer without a sign-in, and their tools all say they only read.

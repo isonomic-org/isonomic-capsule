@@ -18,8 +18,10 @@
 mod address;
 pub mod catalogue;
 pub mod clients;
+mod discovered;
 mod granted;
 pub mod http;
+mod kept;
 mod loopback;
 pub mod oauth;
 mod options;
@@ -86,6 +88,8 @@ pub struct Connections {
     next: AtomicU64,
     /// How many sign-ins are still finishing in the background.
     sign_ins: tokio::sync::watch::Sender<usize>,
+    /// The current sign-in of each connection.
+    kept: Arc<kept::Kept>,
 }
 
 /// Counts one background sign-in until it is dropped.
@@ -112,7 +116,7 @@ impl Connections {
     /// Load the list from `dir` and start connecting each one.
     pub fn open(dir: &Path, vault: Arc<dyn Vault>, options: Options) -> Result<Arc<Self>, String> {
         let store = Store::new(dir);
-        let live = store
+        let live: Vec<Live> = store
             .load()?
             .into_iter()
             .map(|record| Live {
@@ -126,6 +130,10 @@ impl Connections {
             })
             .collect();
         let (events, _) = broadcast::channel(64);
+        let kept = Arc::new(kept::Kept::default());
+        for l in &live {
+            kept.add(&l.record.id);
+        }
         let this = Arc::new(Self {
             store,
             vault,
@@ -134,6 +142,7 @@ impl Connections {
             events,
             next: AtomicU64::new(1),
             sign_ins: tokio::sync::watch::channel(0).0,
+            kept,
         });
         let ids: Vec<String> = lock(&this.live)
             .iter()
@@ -199,6 +208,7 @@ impl Connections {
             records.push(record.clone());
             // Persist, then publish.
             self.store.save(&records)?;
+            self.kept.add(&id);
             live.push(Live {
                 record,
                 state: State::Connecting,
@@ -230,8 +240,10 @@ impl Connections {
             self.store.save(&records)?;
             live.remove(at).session
         };
-        let _ = self.vault.delete(&vault::token_name(id));
-        let _ = self.vault.delete(&vault::sign_in_name(id));
+        self.kept.remove(id, || {
+            let _ = self.vault.delete(&vault::token_name(id));
+            let _ = self.vault.delete(&vault::sign_in_name(id));
+        });
         if let Some(session) = session {
             session.close().await;
         }
@@ -349,21 +361,17 @@ impl Connections {
         Ok(browser)
     }
 
-    /// Keep a finished sign-in's grant. Run on a blocking thread, with no
-    /// lock held across the vault write. The connection is looked up after
-    /// the write: if `remove` took it meanwhile, the grant is deleted again,
-    /// so a sign-in that finishes after a remove keeps no credential.
-    /// `remove` drops the connection from the list before it clears the
-    /// vault, so either it or this check sees the write.
+    /// Keep a finished sign-in's grant, on a blocking thread, as the
+    /// connection's new sign-in. Written only while the connection is
+    /// still there, under the lock `remove` clears the vault under, so a
+    /// sign-in that finishes after a remove keeps no credential.
     fn keep_sign_in(&self, id: &str, grant: &oauth::Grant) -> Result<(), String> {
         let bytes = serde_json::to_vec(grant).map_err(|e| e.to_string())?;
         let name = vault::sign_in_name(id);
-        self.vault.set(&name, &bytes)?;
-        if lock(&self.live).iter().any(|l| l.record.id == id) {
-            return Ok(());
+        match self.kept.sign_in(id, || self.vault.set(&name, &bytes))? {
+            true => Ok(()),
+            false => Err(format!("There is no connection {id}.")),
         }
-        let _ = self.vault.delete(&name);
-        Err(format!("There is no connection {id}."))
     }
 
     /// The catalogue entry `record` is signed in to as, if any.
@@ -423,16 +431,17 @@ impl Connections {
             }));
         }
         let name = vault::sign_in_name(id);
-        let Some(bytes) = self.vault.get(&name)? else {
+        let (generation, read) = self.kept.read(id, || self.vault.get(&name));
+        let Some(bytes) = read? else {
             return Ok(None);
         };
         let grant: oauth::Grant = serde_json::from_slice(&bytes)
             .map_err(|_| "The saved sign-in could not be read; sign in again.".to_string())?;
         Ok(Some(Arc::new(granted::Granted::new(
-            Arc::clone(&self.vault),
+            (Arc::clone(&self.vault), Arc::clone(&self.kept)),
             self.options.client.clone(),
             Arc::clone(&self.options.clock),
-            name,
+            (id.to_string(), generation, name),
             grant,
         ))))
     }
