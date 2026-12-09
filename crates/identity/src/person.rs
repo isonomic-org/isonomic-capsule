@@ -112,8 +112,8 @@ impl Person {
     /// before anything reads the ID ([`restoring`]). One `Person` is made
     /// per Capsule root, at engine start, so no restore runs meanwhile.
     pub fn new(root: &Path, capsule_id: &str, open: OpenBackend, clock: Arc<dyn Clock>) -> Self {
-        finish_restore(root);
-        Self {
+        let finished = finish_restore(root);
+        let person = Self {
             root: root.to_path_buf(),
             file: root.join("identity").join("person.log"),
             capsule_id: capsule_id.to_string(),
@@ -124,6 +124,26 @@ impl Person {
             backend: Mutex::new(None),
             kit: Mutex::new(()),
             kit_steps: None,
+        };
+        if matches!(finished, Some(restoring::Finished::Restored(_))) {
+            person.accept_restored();
+        }
+        person
+    }
+
+    /// A restore stopped after the restored ID was written whole keeps
+    /// that ID; its log goes into the directory as the restore would have
+    /// put it, before anything looks an ID up there.
+    pub(crate) fn accept_restored(&self) {
+        match self.read() {
+            Ok(Some(log)) => {
+                let _ = self.logs.accept(log.entries());
+            }
+            Ok(None) => {}
+            Err(e) => capsule_core::log::line(&format!(
+                "identity: the restored ID's log was not taken into the directory ({e}); the \
+                 next read of the ID does"
+            )),
         }
     }
 
@@ -365,6 +385,7 @@ impl Person {
         .map_err(|e| IdentityError::Save(e.to_string()))?;
         self.at(crate::kit::KitStep::Labelled);
         self.write(&kept)?;
+        self.at(crate::kit::KitStep::Written);
         let _ = self.logs.accept(kept.entries());
         *known = Some(kept.id().clone());
         Ok((kept, fresh))
@@ -420,13 +441,19 @@ impl Person {
 /// Finish a restore stopped part-way in the Capsule at `root`, saying
 /// what was done; an error is logged, and the next read of the ID, export
 /// or restore tries again, refusing while it can't be finished.
-fn finish_restore(root: &Path) {
+fn finish_restore(root: &Path) -> Option<restoring::Finished> {
     match restoring::finish(root) {
-        Ok(done) => aside::log_finished(&done),
-        Err(e) => capsule_core::log::line(&format!(
-            "identity: a restore stopped part-way could not be finished ({})",
-            e.cause
-        )),
+        Ok(done) => {
+            aside::log_finished(&done);
+            Some(done)
+        }
+        Err(e) => {
+            capsule_core::log::line(&format!(
+                "identity: a restore stopped part-way could not be finished ({})",
+                e.cause
+            ));
+            None
+        }
     }
 }
 

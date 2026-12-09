@@ -17,6 +17,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-09 · Identity: finishing a stopped restore handles more of what it finds
+
+- A restored log that is not text or not a plain file now puts this Mac's ID back instead of refusing at every start; a stop just after the restored ID is written still leaves its log in the directory; two set-asides in the same second each get a folder of their own. Details in [Identity](status/identity.md).
+
 ## 2026-12-09 · Identity: a recovery kit restore stopped part-way is finished at the next start
 
 - A restore marks its set-aside of this Mac's unused ID, and the next start finishes a stopped one: the restored ID stays if it was written whole, otherwise this Mac's own ID comes back. A read of the ID waits for a restore in progress instead of making one in its gap. A restore whose kit status cannot be written still gives the new kit and says so. Details in [Identity](status/identity.md) (#210).

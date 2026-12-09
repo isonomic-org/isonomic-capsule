@@ -237,6 +237,7 @@ async fn an_export_reads_the_id_inside_the_lock_a_restore_waits_for() {
             (KitStep::MovedOne, true),
             (KitStep::SetAside, true),
             (KitStep::Labelled, true),
+            (KitStep::Written, true),
             (KitStep::Restored, true),
             (KitStep::Unmarked, true),
         ],
