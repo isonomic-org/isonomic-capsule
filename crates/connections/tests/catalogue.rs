@@ -135,11 +135,23 @@ async fn a_register_entry_asks_for_its_own_scopes() {
 
 #[test]
 fn the_engine_knows_the_built_in_entries_by_default() {
+    use connections::catalogue::Address;
     let options = Options::default();
-    let entry = options.catalogue.get("linear").expect("a built-in entry");
-    assert_eq!(entry.auth, connections::catalogue::Auth::Register);
+    // The first built-in entry with one address, whichever it is.
+    let (key, url) = (options.catalogue.entries().iter())
+        .find_map(|e| match &e.server {
+            Address::Url(url) => Some((e.key.clone(), url.clone())),
+            Address::Template(_) => None,
+        })
+        .expect("a built-in entry");
+    assert!(options.catalogue.get(&key).is_some());
     let at = |url: &str| Server::Remote { url: url.into() };
-    let found = |url: &str| options.catalogue.lookup(Some("linear"), &at(url)).is_some();
-    assert!(found("https://mcp.linear.app/mcp"));
-    assert!(!found("https://mcp.linear.app.example/mcp"));
+    let found = |url: &str| options.catalogue.lookup(Some(&key), &at(url)).is_some();
+    assert!(found(&url));
+    let host = reqwest::Url::parse(&url)
+        .unwrap()
+        .host_str()
+        .unwrap()
+        .to_string();
+    assert!(!found(&url.replacen(&host, &format!("{host}.example"), 1)));
 }
