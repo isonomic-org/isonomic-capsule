@@ -76,6 +76,15 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - **The engine serves its own tools** (`ask_user`, `todo`, `plan`, `now`) to sessions whose preset allows them, so a chat can ask the person a question. Every model the gateway serves takes them, as it takes the connection tools.
 
+## 2026-12-08 · Review and QA: stress and integration tests, findings listed
+
+- **Findings** of a review of every crate are in [qa/2026-12-08-review.md](qa/2026-12-08-review.md), each with where, how to reproduce and a suggested fix. Nothing is fixed in this change.
+- **New stress tests** (hermetic, the heavy ones ignored): a flood of connections and hostile frames on the broker's socket, many apps' blobs at once, the engine killed with SIGKILL in the middle of blob writes, app SQL under contention and cancellation, many agent sessions with streams stopped and started again, the RAM ledger under concurrent reservations, the registry killed mid-write, a full disk, and restart storms in the supervisor.
+- **New opt-in integration tests** against the real bundled programs: many apps' SQL, blobs, events and a live query at once over the socket on a real database server (`broker --test real_database`), and the vector database written to, killed and started again with its data (`supervisor --test vector_real`).
+- **The SDK conformance suite** passes in full, on the stand-in and on a real database server.
+- **Moved out of this file:** the Agents entries of 15 Nov are in [their own file](status/agents-2026-11-15.md).
+- **Tests that run by default no longer hang on timing:** the stopped-rounds test bounds a round only to catch one that is stuck, the registry kill test kills after a set number of acknowledged writes per round, and the restart storm's zombie check runs on Linux only (it reads `/proc`).
+
 ## 2026-12-07 · Remote model providers: the rule at every turn, and what the wire tests hold
 
 - **A session's remote model is checked at every turn** (`agents::turn_model`). `sessions.send` and `sessions.continue` look at the manifest of the app that owns the session as it stands then, so an app whose manifest loses `remote` gets no further turn on a remote model on the sessions it already has, from the app or from the window (`unknown_model`). Its sessions on local models go on, and so do the person's own.
