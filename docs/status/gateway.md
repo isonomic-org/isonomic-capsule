@@ -2,6 +2,10 @@
 
 Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`. Remote model providers have their own file: [Remote model providers](providers.md).
 
+## 2026-12-09 · Downloads: the progress callback tested on its own
+
+- The callback a download reports its bytes through is `downloads::Report`; a unit test shows it tells bytes and the total, and tells nothing once the download was cancelled. No behaviour changed.
+
 ## 2026-12-09 · Gateway: downloads that stall early, removal during a call, and memory given back
 
 - **A download whose server never answers** now fails as stalled: the stall limit covers sending the request and waiting for the answer's headers too, and opening the connection has a 30 s limit (`fetch`, `redirects::download_client`).
