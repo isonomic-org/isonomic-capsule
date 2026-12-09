@@ -44,16 +44,32 @@ pub struct Resources {
     store: Store,
     owner: PrincipalId,
     /// What has been looked up, so a warm check reads no database. Any
-    /// write clears it: resources change rarely (an approval, a schema).
+    /// write clears it, before and after: resources change rarely (an
+    /// approval, a schema).
     cache: Mutex<Cache>,
     /// Resources recorded through this handle (`recorded`).
     recorded: AtomicU64,
+    /// Run between a read and keeping what it found, in tests only.
+    #[cfg(test)]
+    after_read: Mutex<Option<Box<dyn FnOnce(&Resources) + Send>>>,
 }
 
 #[derive(Default)]
 struct Cache {
     found: HashMap<(String, String, String), ResourceId>,
     metas: HashMap<ResourceId, ResourceMeta>,
+    /// Moves on each clearing. A read keeps what it found only if no
+    /// write began or ended while it read, so a row read before a write
+    /// committed is never kept after it.
+    generation: u64,
+}
+
+impl Cache {
+    fn clear(&mut self) {
+        self.found.clear();
+        self.metas.clear();
+        self.generation += 1;
+    }
 }
 
 /// Why a resource could not be recorded.
@@ -97,6 +113,8 @@ impl Resources {
             owner,
             cache: Mutex::new(Cache::default()),
             recorded: AtomicU64::new(0),
+            #[cfg(test)]
+            after_read: Mutex::new(None),
         })
     }
 
@@ -107,10 +125,33 @@ impl Resources {
         sql: &'static str,
         params: impl rusqlite::Params + Send + 'static,
     ) -> rusqlite::Result<()> {
-        *self.cached() = Cache::default();
-        self.store
+        self.cached().clear();
+        let written = self
+            .store
             .write_blocking(move |conn| conn.prepare_cached(sql)?.execute(params))
-            .map(|_| ())
+            .map(|_| ());
+        // A read made while the write was under way may have kept the row
+        // as it was: forget that too.
+        self.cached().clear();
+        written
+    }
+
+    /// The cache's generation, taken before a read.
+    fn generation(&self) -> u64 {
+        self.cached().generation
+    }
+
+    /// The cache, once a read is done: what it found is kept only if the
+    /// generation is still the one taken before it.
+    fn read_done(&self) -> std::sync::MutexGuard<'_, Cache> {
+        #[cfg(test)]
+        {
+            let hook = self.after_read.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook(self);
+            }
+        }
+        self.cached()
     }
 
     fn cached(&self) -> std::sync::MutexGuard<'_, Cache> {
@@ -147,6 +188,7 @@ impl Resources {
             return Some(*id);
         }
         let (kind_, app_, name_) = key.clone();
+        let generation = self.generation();
         let id = self
             .store
             .read_blocking(move |conn| {
@@ -159,7 +201,10 @@ impl Resources {
             .ok()
             .flatten()
             .and_then(id_from)?;
-        self.cached().found.insert(key, id);
+        let mut cache = self.read_done();
+        if cache.generation == generation {
+            cache.found.insert(key, id);
+        }
         Some(id)
     }
 
@@ -287,6 +332,7 @@ impl ResourceLookup for Resources {
             return Some(meta.clone());
         }
         let key = id.as_bytes().to_vec();
+        let generation = self.generation();
         let row = self
             .store
             .read_blocking(move |conn| {
@@ -312,7 +358,14 @@ impl ResourceLookup for Resources {
             collection: id_from(collection)?,
             derived_from: Vec::new(),
         };
-        self.cached().metas.insert(*id, meta.clone());
+        let mut cache = self.read_done();
+        if cache.generation == generation {
+            cache.metas.insert(*id, meta.clone());
+        }
         Some(meta)
     }
 }
+
+#[cfg(test)]
+#[path = "resources_tests.rs"]
+mod tests;
