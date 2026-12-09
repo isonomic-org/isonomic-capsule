@@ -139,7 +139,7 @@ Recovery is now mostly the 1 s restart backoff plus PostgreSQL's own crash recov
 **Deviations**
 
 - `service.rs` is split into `service.rs`, `spawn.rs` and `monitor.rs` to keep every file under 20 KB. No behaviour change.
-- Hardware profiles live in `capsule-core::hardware`, not under `supervisor` as section 4.1 lists. The brief puts the hardware trait in `capsule-core` and the two belong together.
+- Hardware profiles live in `capsule-core::hardware`, not under `supervisor` as section 4.1 lists. The hardware trait lives in `capsule-core`, and the two belong together.
 - `ServiceSupervisor::addr()` is now `endpoint()`, and `start()` returns an `Endpoint` instead of a socket address.
 - Not ported: the service definitions for the cache, object storage and proxy, the model supervisor, the model downloader, the RAM gate and the routing module. They are out of scope for Milestone 0 or dropped by the design.
 
