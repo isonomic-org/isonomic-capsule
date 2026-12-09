@@ -12,8 +12,15 @@
 //! download stands at once, then every change, and the event with an
 //! `outcome` is the last. Cancel takes the model, since several windows may
 //! follow one download.
+//!
+//! A cancelled download stops at its next safe point, between two writes,
+//! never in the middle of one. Each model's part file is held by one run at
+//! a time: a download started again at once waits for the cancelled run to
+//! let go of the part, and so does `models.remove` deleting it. Each run has
+//! a number, so a run that ends late never takes a newer run's place.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use broker::agents::Starter;
@@ -21,15 +28,23 @@ use isonomic_model_library::ModelEntry;
 use isonomic_proto::models::{DownloadOutcome, DownloadProgress};
 use isonomic_proto::{ErrorCode, Event, ServerMessage, WireError};
 use tokio::sync::watch;
-use tokio::task::JoinHandle;
+
+use crate::fetch::Stall;
 
 struct Running {
     progress: watch::Sender<DownloadProgress>,
-    task: JoinHandle<()>,
+    /// Set to stop the run at its next safe point.
+    cancel: watch::Sender<bool>,
+    run: u64,
 }
+
+/// One model's part file, held by whoever writes or deletes it.
+type PartLock = Arc<tokio::sync::Mutex<()>>;
 
 pub struct Downloads {
     running: Arc<Mutex<HashMap<String, Running>>>,
+    parts: Mutex<HashMap<String, PartLock>>,
+    runs: AtomicU64,
     client: reqwest::Client,
 }
 
@@ -37,9 +52,25 @@ impl Default for Downloads {
     fn default() -> Self {
         Self {
             running: Arc::default(),
+            parts: Mutex::default(),
+            runs: AtomicU64::new(0),
             client: crate::redirects::download_client(),
         }
     }
+}
+
+/// `stall`, ended early too once `cancel` is set: a fetch stops where it
+/// would stop for a stall, between writes.
+fn or_cancelled(stall: Stall, cancel: watch::Receiver<bool>) -> Stall {
+    Arc::new(move || {
+        let (stalled, mut cancel) = (stall(), cancel.clone());
+        Box::pin(async move {
+            tokio::select! {
+                () = stalled => {}
+                _ = cancel.wait_for(|set| *set) => {}
+            }
+        })
+    })
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -99,6 +130,26 @@ impl Downloads {
             .map(|r| r.progress.borrow().clone())
     }
 
+    /// Bytes the running downloads, `except`'s aside, still have to
+    /// write: room on the disk they will take.
+    pub fn still_needed(&self, except: &str) -> u64 {
+        lock(&self.running)
+            .iter()
+            .filter(|(model, _)| model.as_str() != except)
+            .map(|(_, r)| {
+                let now = r.progress.borrow();
+                let total = now.total_bytes.unwrap_or(0);
+                total.saturating_sub(now.received_bytes)
+            })
+            .fold(0, u64::saturating_add)
+    }
+
+    /// `model`'s part file, to hold while writing or deleting it.
+    pub fn part(&self, model: &str) -> PartLock {
+        let mut parts = lock(&self.parts);
+        Arc::clone(parts.entry(model.to_string()).or_default())
+    }
+
     /// `models.download` for an entry not yet installed: attach to the
     /// running download, or start one into `dir`.
     pub fn start(
@@ -106,7 +157,7 @@ impl Downloads {
         entry: &ModelEntry,
         spec: isonomic_model_library::ModelSpec,
         dir: std::path::PathBuf,
-        stall: crate::fetch::Stall,
+        stall: Stall,
     ) -> (Option<u64>, Starter) {
         let model = entry.meta.id.as_str().to_string();
         let known = Some(entry.meta.size_bytes).filter(|s| *s > 0);
@@ -120,15 +171,21 @@ impl Downloads {
         }
         let already = crate::fetch::part_len(&dir, &spec);
         let (tx, rx) = watch::channel(progress(&model, already, known));
+        let (cancel, cancelled) = watch::channel(false);
+        let stall = or_cancelled(stall, cancelled);
+        let run = self.runs.fetch_add(1, Ordering::SeqCst);
+        let part = self.part(&model);
         let client = self.client.clone();
         let all = Arc::clone(&self.running);
         let updates = tx.clone();
         let id = model.clone();
-        let task = tokio::spawn(async move {
+        tokio::spawn(async move {
+            // After a run cancelled just before has let go of the part.
+            let _part = part.lock_owned().await;
             let mut total = known;
             let mut report = |bytes: u64, of: Option<u64>| {
                 total = of.or(total);
-                updates.send_replace(progress(&id, bytes, total));
+                unless_ended(&updates, progress(&id, bytes, total));
             };
             let result = crate::fetch::fetch(&client, &spec, &dir, &stall, &mut report).await;
             let received = updates.borrow().received_bytes;
@@ -143,11 +200,22 @@ impl Downloads {
                     p
                 }
             };
-            // Finished: no longer running, then tell every follower.
-            lock(&all).remove(&id);
-            updates.send_replace(last);
+            // Finished: no longer running, then tell every follower. A run
+            // cancelled meanwhile was told its end already, and its place
+            // may be a newer run's.
+            let mut running = lock(&all);
+            if running.get(&id).is_some_and(|r| r.run == run) {
+                running.remove(&id);
+                drop(running);
+                updates.send_replace(last);
+            }
         });
-        running.insert(model, Running { progress: tx, task });
+        let started = Running {
+            progress: tx,
+            cancel,
+            run,
+        };
+        running.insert(model, started);
         (known, follow(None, Some(rx)))
     }
 
@@ -157,12 +225,23 @@ impl Downloads {
             let message = format!("{model} is not downloading");
             return Err(WireError::new(ErrorCode::NotDownloading, message));
         };
-        r.task.abort();
-        let now = r.progress.borrow().clone();
+        r.cancel.send_replace(true);
         r.progress
-            .send_replace(finished(now, DownloadOutcome::Cancelled));
+            .send_modify(|now| now.outcome = Some(DownloadOutcome::Cancelled));
         Ok(())
     }
+}
+
+/// Tell `next` unless the download's end was told already: a write that
+/// finishes after a cancel must not take the cancel's place.
+fn unless_ended(updates: &watch::Sender<DownloadProgress>, next: DownloadProgress) -> bool {
+    updates.send_if_modified(|now| match now.outcome {
+        Some(_) => false,
+        None => {
+            *now = next;
+            true
+        }
+    })
 }
 
 /// The single event an installed model's `models.download` gets.
@@ -174,4 +253,23 @@ pub fn already_installed(entry: &ModelEntry) -> (Option<u64>, Starter) {
         DownloadOutcome::Installed,
     );
     (size, follow(Some(done), None))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_after_the_end_is_not_told() {
+        let (tx, mut rx) = watch::channel(progress("m", 10, Some(100)));
+        assert!(unless_ended(&tx, progress("m", 20, Some(100))));
+        tx.send_modify(|now| now.outcome = Some(DownloadOutcome::Cancelled));
+        rx.mark_unchanged();
+        // A write that lands after the cancel.
+        assert!(!unless_ended(&tx, progress("m", 30, Some(100))));
+        assert!(!rx.has_changed().unwrap());
+        let now = rx.borrow().clone();
+        assert_eq!(now.outcome, Some(DownloadOutcome::Cancelled));
+        assert_eq!(now.received_bytes, 20);
+    }
 }

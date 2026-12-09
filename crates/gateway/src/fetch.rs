@@ -7,7 +7,8 @@
 //! The file arrives as `<name>.part` beside its final place. A later attempt
 //! continues the part with a range request, re-hashing what is already on
 //! disk, and starts over only if the server ignores the range. A transfer
-//! that stops sending for the stall limit fails and keeps its part. The file
+//! that stops sending for the stall limit fails and keeps its part, and so
+//! does one whose server takes the request and never answers it. The file
 //! is renamed into place only once its SHA-256 matches the manifest, so a
 //! half file is never installed: a model counts as installed only under its
 //! final name (see `Catalogue::installed`).
@@ -105,7 +106,12 @@ pub async fn fetch(
     if offset > 0 {
         request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
     }
-    let response = request.send().await.map_err(|e| {
+    // A server that takes the request and never answers stalls it too.
+    let sent = tokio::select! {
+        sent = request.send() => sent,
+        () = stall() => return Err(FetchError::Stalled),
+    };
+    let response = sent.map_err(|e| {
         crate::redirects::refusal(&e).map_or(FetchError::Network(e), FetchError::Redirect)
     })?;
     let resumed = offset > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;

@@ -176,8 +176,8 @@ async fn sixty_apps_at_once_stay_under_the_limit_and_all_answer() {
         }
     })
     .await;
-    // Closes overlap opens a little under churn (see the test below), but
-    // stay well inside the room the server is started with.
+    // Never past the limit (see the test below), and well inside the room
+    // the server is started with.
     let most = rig.most_open();
     let room = supervisor::postgres::MAX_CONNECTIONS as usize;
     assert!(
@@ -186,10 +186,9 @@ async fn sixty_apps_at_once_stay_under_the_limit_and_all_answer() {
     );
 }
 
-/// The pools count a connection closed when they drop it, not when the
-/// server sees it go: under churn the server sees more than the limit.
+/// The pools count a connection until the server has seen it go, so even
+/// under churn the server never sees more than the limit.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "fails today: an evicted connection is dropped without waiting for its close, so the server briefly sees more than MAX_OPEN"]
 async fn sixty_apps_at_once_never_reach_the_server_past_the_limit() {
     let rig = rig();
     sixty_apps_at_once(&rig).await;
@@ -202,9 +201,9 @@ async fn sixty_apps_at_once_never_reach_the_server_past_the_limit() {
 const ROUNDS: usize = 25;
 
 /// A call abandoned while its statement is still running on the server
-/// must not hand that busy connection to the role's next call.
+/// must not hand that busy connection to the role's next call: the
+/// connection is let go and the server asked to stop the statement.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "fails today: an abandoned call's connection goes back to the pool mid-statement and the next call waits behind it"]
 async fn a_call_abandoned_mid_statement_does_not_hold_up_the_next() {
     let rig = rig();
     let notes = app("notes");
@@ -216,33 +215,48 @@ async fn a_call_abandoned_mid_statement_does_not_hold_up_the_next() {
     .await
     .unwrap();
     let baseline = rig.open();
+    let seen = &rig.server.seen;
 
     for round in 0..ROUNDS {
         let slow = rig.spawn(&notes, "select slow, 1");
-        rig.waiting(round + 1).await;
+        in_time("the slow statement to start", async {
+            while seen.started.load(Ordering::SeqCst) != round + 1 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
         slow.abort();
         assert!(slow.await.unwrap_err().is_cancelled());
 
-        // The statement still runs on the server; the next call answers.
+        // The next call answers, whether or not the old statement has
+        // stopped yet.
         let next = rig.db.query(n, "main", "select 1", &[]);
         let next = tokio::time::timeout(Duration::from_secs(5), next).await;
         let rows = next.unwrap_or_else(|_| panic!("round {round}: the next call waited"));
         assert_eq!(rows.unwrap().rows, [[SqlValue::Text("ok".into())]]);
     }
 
-    // No lease was lost: both of the role's turns are free, and the
-    // connections abandoned mid-statement were not kept.
+    // Every abandoned statement was stopped, and its connection closed.
+    in_time("the abandoned statements to stop", async {
+        while seen.cancelled.load(Ordering::SeqCst) != ROUNDS || rig.open() > baseline {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    assert_eq!(seen.waiting.load(Ordering::SeqCst), 0);
+
+    // No lease was lost: both of the role's turns are free.
     let (a, b) = (
         rig.spawn(&notes, "select slow, a"),
         rig.spawn(&notes, "select slow, b"),
     );
-    rig.waiting(ROUNDS + 2).await;
+    rig.waiting(2).await;
     rig.server.release();
     assert!(in_time("the role's two turns", a).await.unwrap());
     assert!(in_time("the role's two turns", b).await.unwrap());
     let open = rig.open();
     assert!(
-        open <= baseline + 2,
+        open <= baseline + 1,
         "{open} connections open, {baseline} before"
     );
 }

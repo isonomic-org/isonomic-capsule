@@ -417,3 +417,99 @@ async fn remove_deletes_an_installed_file_and_refuses_a_running_download() {
         Some(DownloadOutcome::Installed)
     );
 }
+
+/// Half of `big` arrived and the transfer is held there.
+async fn halfway(stream: &mut DownloadStream) {
+    let mut now = next(stream).await.unwrap();
+    while now.received_bytes < (BODY / 2) as u64 {
+        now = next(stream).await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_started_again_at_once_after_a_cancel_keeps_its_place() {
+    let rig = rig(16 << 30).await;
+    rig.hold.send_replace(true);
+    let models = rig.shell.models();
+    let mut first = models.download("big").await.unwrap();
+    halfway(&mut first).await;
+    models.cancel_download("big").await.unwrap();
+    let mut again = models.download("big").await.unwrap();
+    // The new run is under way, so the cancelled one has ended: it did
+    // not take the new run's place as it went.
+    next(&mut again).await.unwrap();
+    assert_eq!(
+        models.info("big").await.unwrap().state,
+        ModelState::Downloading
+    );
+    rig.hold.send_replace(false);
+    let done = last(&mut again).await;
+    assert_eq!(done.outcome, Some(DownloadOutcome::Installed), "{done:?}");
+    assert_eq!(
+        last(&mut first).await.outcome,
+        Some(DownloadOutcome::Cancelled)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remove_deletes_what_a_cancelled_download_left() {
+    let rig = rig(16 << 30).await;
+    rig.hold.send_replace(true);
+    let models = rig.shell.models();
+    let part = rig._dir.path().join("models").join("big.gguf.part");
+    let mut stream = models.download("big").await.unwrap();
+    halfway(&mut stream).await;
+    models.cancel_download("big").await.unwrap();
+    assert!(part.exists(), "the part is kept for a later try");
+
+    models.remove("big").await.unwrap();
+    assert!(!part.exists());
+    assert_eq!(code(models.remove("big").await), ErrorCode::NotInstalled);
+    rig.hold.send_replace(false);
+    let mut again = models.download("big").await.unwrap();
+    let done = last(&mut again).await;
+    assert_eq!(done.outcome, Some(DownloadOutcome::Installed), "{done:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_room_a_running_download_still_needs_is_not_offered_to_another() {
+    // Room for one whole model and the headroom, and half of another: the
+    // second does not fit beside what the first still has to write.
+    let free = BODY as u64 + gateway::DISK_HEADROOM + (BODY / 2) as u64 - 1;
+    let rig = rig_on(16 << 30, free, |_| {}).await;
+    rig.hold.send_replace(true);
+    let models = rig.shell.models();
+    let mut big = models.download("big").await.unwrap();
+    halfway(&mut big).await;
+    assert_eq!(code(models.download("corrupt").await), ErrorCode::TooLarge);
+    rig.hold.send_replace(false);
+    assert_eq!(
+        last(&mut big).await.outcome,
+        Some(DownloadOutcome::Installed)
+    );
+}
+
+/// Rounds of the test below: whether a chunk lands after the cancel is
+/// up to the scheduler, so it runs several times.
+const LATE_ROUNDS: usize = 8;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chunk_that_lands_after_a_cancel_never_hides_it() {
+    let rig = rig(16 << 30).await;
+    let models = rig.shell.models();
+    for round in 0..LATE_ROUNDS {
+        rig.hold.send_replace(true);
+        let mut stream = models.download("big").await.unwrap();
+        halfway(&mut stream).await;
+        // The rest is sent as the download is cancelled.
+        models.cancel_download("big").await.unwrap();
+        rig.hold.send_replace(false);
+        let end = last(&mut stream).await;
+        assert_eq!(
+            end.outcome,
+            Some(DownloadOutcome::Cancelled),
+            "round {round}"
+        );
+        models.remove("big").await.unwrap();
+    }
+}

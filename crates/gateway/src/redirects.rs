@@ -71,10 +71,15 @@ fn policy() -> Policy {
     )
 }
 
+/// How long a download's connection may take to open. Longer silences,
+/// before and during the transfer, are the stall limit's (`fetch`).
+const CONNECT_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// The client model downloads go through.
 pub fn download_client() -> reqwest::Client {
     reqwest::Client::builder()
         .redirect(policy())
+        .connect_timeout(CONNECT_LIMIT)
         .build()
         .expect("a client with these settings always builds")
 }

@@ -70,7 +70,8 @@ pub fn local_gateway(root: &Path, port: u16) -> Gateway {
     ))
 }
 
-fn serve(paths: &CapsulePaths, gateway: Arc<Gateway>) -> (Client, Arc<Gateway>) {
+/// `gateway` behind an engine socket in `paths`, and the shell's client.
+pub fn serve(paths: &CapsulePaths, gateway: Arc<Gateway>) -> (Client, Arc<Gateway>) {
     let services = Services {
         apps: Arc::new(Apps::new(
             GrantStore::in_memory().unwrap(),
