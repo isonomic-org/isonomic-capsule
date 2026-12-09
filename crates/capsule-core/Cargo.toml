@@ -10,6 +10,7 @@ publish.workspace = true
 isonomic-proto.workspace = true
 sysinfo.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

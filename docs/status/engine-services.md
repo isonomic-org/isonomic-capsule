@@ -14,7 +14,7 @@ Omar's decision of 6 Dec, replacing the deferral of 15 Nov recorded below ("ship
   - `services/vector/` is made user-only and the key is read, or made once, into `services/vector/api.key` (0600);
   - `logs/vector.log` is opened. The program is not started.
 - If the directory or the key cannot be made, the engine logs why and starts without the vector database: nothing is registered, so each use is refused (`no service named vector`) until the next engine start. The engine and the other services carry on.
-- On first use (`Stack::ensure_started("vector")`): the config is written, the program starts, and the caller waits for `/readyz`. It declares no memory footprint, so the RAM gate is not asked. A crash restarts it on the usual backoff, at the same address with the same key; Quit stops it before the cache and the database.
+- On first use (`Stack::ensure_started("vector")`): the config is written, the program starts, and the caller waits for `/readyz`. It declares no memory footprint, so the RAM ledger is not asked. A crash restarts it on the usual backoff, at the same address with the same key; Quit stops it before the cache and the database.
 - Until first use it is idle, not down: `system.status` leaves it out.
 - The program is found like the cache's: in its folder for this architecture under `sidecars/`, or fused for both Macs in the app (`Bundle::binary` with `vector::SIDECAR` and `vector::PROGRAM`). The engine logs where it resolved, and whether it is there, at start. A missing program fails each use until it is there; the engine and the other services carry on.
 - Problem reports name its pinned version.

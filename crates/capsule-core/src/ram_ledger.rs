@@ -38,11 +38,31 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use tokio::sync::watch;
+
 use crate::clock::{Clock, SystemClock};
 use crate::ram_gate::{Load, RamDenial, RamGate};
 
 /// Answers whether a reserved load is still starting.
 pub type Starting = Box<dyn FnMut() -> bool + Send>;
+
+/// A [`Starting`] probe over a state watch: still starting while the state
+/// has not moved since this call, or has moved and stands at `starting`.
+/// It is judged by the moves since the reservation was made, not by where
+/// the state stood then: a first start is admitted while it is still
+/// stopped. Once the state moves anywhere else, or its sender is gone, the
+/// start is over.
+pub fn while_starting<S>(mut state: watch::Receiver<S>, starting: S) -> Starting
+where
+    S: PartialEq + Send + Sync + 'static,
+{
+    state.mark_unchanged();
+    Box::new(move || match state.has_changed() {
+        Ok(false) => true,
+        Ok(true) => *state.borrow_and_update() == starting,
+        Err(_) => false,
+    })
+}
 
 struct Held {
     key: String,

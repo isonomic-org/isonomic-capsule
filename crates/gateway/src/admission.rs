@@ -69,19 +69,6 @@ impl WorkerGate {
     }
 }
 
-/// Whether the worker is still starting, judged by its moves since the
-/// reservation was made, not by where it stood then: a first start is
-/// admitted while the worker is still stopped.
-fn starting(mut state: watch::Receiver<ServiceState>) -> capsule_core::Starting {
-    state.mark_unchanged();
-    Box::new(move || match state.has_changed() {
-        Ok(false) => true,
-        Ok(true) => *state.borrow_and_update() == ServiceState::Starting,
-        // The worker is gone.
-        Err(_) => false,
-    })
-}
-
 impl isonomic_inference_core::RamGate for WorkerGate {
     fn admit(&self, bytes: u64) -> Result<(), isonomic_inference_core::RamDenial> {
         let running = crate::fit::running_bytes(bytes);
@@ -91,7 +78,7 @@ impl isonomic_inference_core::RamGate for WorkerGate {
                 bytes,
                 running,
                 worker.limit,
-                starting(worker.state.clone()),
+                capsule_core::while_starting(worker.state.clone(), ServiceState::Starting),
             ),
             // No worker to watch: nothing could end a reservation.
             None => self.ledger.check(&self.model, bytes, running),
