@@ -143,7 +143,9 @@ impl Gateway {
     /// Stop every model worker, for the engine's shutdown: each gets its
     /// stop signal and its grace, as when a model is removed. From here on
     /// the gateway starts none: a `models` call on a connection that is
-    /// still open is answered `model_unavailable`.
+    /// still open is answered `model_unavailable`. Last, the remote usage
+    /// book is written as it is, so a count whose write was still queued
+    /// is not lost.
     pub async fn shutdown(&self) {
         let workers: Vec<_> = {
             let mut workers = self.workers.lock().unwrap_or_else(|p| p.into_inner());
@@ -153,6 +155,9 @@ impl Gateway {
         for (id, worker) in workers {
             worker.supervisor().stop().await;
             capsule_core::log::line(&format!("models: stopped the worker of {id}"));
+        }
+        if let Some(book) = self.remote_usage() {
+            book.flush();
         }
     }
 

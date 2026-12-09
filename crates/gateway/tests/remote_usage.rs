@@ -8,18 +8,21 @@
 //! - a messages-format reply's figures, reported in two events, are taken
 //!   together, and a project of an app is kept apart from the app;
 //! - a reply the switch ends counts what was reported up to then;
-//! - the book is still there after a restart, and never holds the key.
+//! - the book is still there after a restart, and never holds the key;
+//! - a count recorded just before the shutdown is on disk after it;
+//! - a messages-format reply's finish is handed on at once, never held.
 
 mod support;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use broker::models::ModelsAnswer;
 use broker::{Models, Outbox};
 use futures_util::StreamExt;
 use gateway::providers::Providers;
-use gateway::remote_usage::USAGE_FILE;
-use gateway::{Gateway, UsageKey, REMOTE_ENDED};
+use gateway::remote_usage::{Spent, USAGE_FILE};
+use gateway::{Gateway, UsageBook, UsageKey, REMOTE_ENDED};
 use isonomic_proto::auth::Caller;
 use isonomic_proto::connections::ConnectionSecret;
 use isonomic_proto::manifest::ModelAccess;
@@ -50,8 +53,21 @@ async fn gateway(
     provider: &ScriptedProvider,
     format: ProviderFormat,
 ) -> Gateway {
+    gateway_held(root, provider, format, None).await
+}
+
+/// As [`gateway`], with a finish held for `hold` where the format needs it.
+async fn gateway_held(
+    root: &std::path::Path,
+    provider: &ScriptedProvider,
+    format: ProviderFormat,
+    hold: Option<Duration>,
+) -> Gateway {
     let server = ScriptedModelServer::start(&[HELLO]);
-    let providers = Providers::open(root, Arc::new(MemoryVault::default())).unwrap();
+    let mut providers = Providers::open(root, Arc::new(MemoryVault::default())).unwrap();
+    if let Some(hold) = hold {
+        providers = providers.with_hold(hold);
+    }
     let gateway = support::local_gateway(root, server.port()).with_providers(Arc::new(providers));
     let models = match format {
         ProviderFormat::Messages => MESSAGES_MODELS,
@@ -237,4 +253,48 @@ async fn a_chat_reply_cut_after_its_finish_reason_is_still_whole() {
     assert_eq!(tap.spent().unwrap().input_tokens, 11);
     // Counted to no one: the caller asked for no key.
     assert!(gateway.remote_usage().unwrap().entries().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_count_recorded_just_before_the_shutdown_is_on_disk_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = ScriptedProvider::start();
+    let gateway = gateway(dir.path(), &provider, ProviderFormat::Chat).await;
+    let book = gateway.remote_usage().unwrap();
+    let spent = Spent {
+        input_tokens: 5,
+        output_tokens: 1,
+        ..Spent::default()
+    };
+    // Its write is queued on a blocking thread; the shutdown writes it too.
+    UsageBook::record(book, &UsageKey::app(APP), "example/small", spent);
+    gateway.shutdown().await;
+
+    let again = Providers::open(dir.path(), Arc::new(MemoryVault::default())).unwrap();
+    let kept = again.usage().total(&UsageKey::app(APP));
+    assert_eq!((kept.input_tokens, kept.output_tokens), (5, 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_messages_replys_finish_is_handed_on_at_once_never_held() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = ScriptedProvider::start();
+    // Its stop, then nothing more: the connection is left open, so a held
+    // finish would wait out the whole hour.
+    let stop = MESSAGES_END.split("event: message_stop").next().unwrap();
+    let open = format!("{MESSAGES_START}{stop}");
+    provider.script("/v1/messages", &[Answer::Quiet(open)]);
+    let hour = Some(Duration::from_secs(3600));
+    let gateway = gateway_held(dir.path(), &provider, ProviderFormat::Messages, hour).await;
+
+    let (_, mut stream) = gateway
+        .chat(Caller::Shell, hello("example/m-large"))
+        .await
+        .unwrap();
+    let first = test_support::bound::within("the first piece", stream.next()).await;
+    assert_eq!(first.unwrap().unwrap().delta, "Hello");
+    // An upper bound only: a held finish would come after an hour.
+    let finish = test_support::bound::within("the finish", stream.next()).await;
+    let finish = finish.expect("a finish").unwrap();
+    assert_eq!(finish.finish_reason.as_deref(), Some("stop"));
 }

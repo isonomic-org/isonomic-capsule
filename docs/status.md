@@ -17,6 +17,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-09 · Remote models: the usage book at shutdown, and set-aside books kept apart
+
+- **Gateway:** the engine's shutdown writes the remote usage book last, so a count whose write was still queued is not lost; a second unparsable book moved aside in the same second gets a name of its own (`-2`, `-3`, ...) instead of replacing the first. No wire change. See [Remote model providers](status/providers.md).
+
 ## 2026-12-09 · Remote models: what they used, per app and project
 
 - **Gateway:** a remote reply's token usage, as its provider reports it, is kept in a usage book per app, project and model (`remote-usage.json`), reaches the last chunk of `models.stream`, and a session step's own usage. A reply the remote switch ends counts what was reported up to then. The per-app and per-session meters now count a remote model's real input and output tokens, not chunks. Nothing on the wire names a project yet. See [Remote model providers](status/providers.md).

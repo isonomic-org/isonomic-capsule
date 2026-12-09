@@ -102,11 +102,15 @@ async fn keep_alives_after_the_finish_never_move_the_deadline() {
         UsageTap::default(),
     );
     let started = tokio::time::Instant::now();
-    let read = read(held(stream, Some(HOLD))).await;
+    // A deadline the keep-alives moved would never come: fail, not hang.
+    let read = tokio::time::timeout(Duration::from_secs(10), read(held(stream, Some(HOLD))))
+        .await
+        .expect("the hold ended at its deadline");
     assert_eq!(read, ("Hello".into(), true, vec![]));
     assert_eq!(started.elapsed(), HOLD);
-    // One a second, for the two seconds of the hold.
-    assert!(sent.load(Ordering::SeqCst) <= 2, "{sent:?}");
+    // One a second, for the two seconds of the hold: some came.
+    let sent = sent.load(Ordering::SeqCst);
+    assert!((1..=2).contains(&sent), "{sent} keep-alives were sent");
 }
 
 #[tokio::test(start_paused = true)]
