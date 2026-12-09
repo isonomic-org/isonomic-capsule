@@ -52,19 +52,23 @@ fn unpack_and_walk(payload: &[u8], dest: &Path) -> Result<(), String> {
     result
 }
 
-/// Remove everything inside `dir`, without following a link.
+/// Remove everything inside `dir`, without following a link. A folder the
+/// archive made unreadable or unchangeable is opened up to its owner
+/// first, so it can be emptied and removed too.
 fn empty(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
-        let _ = if is_dir {
-            std::fs::remove_dir_all(&path)
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
+            empty(&path);
+            let _ = std::fs::remove_dir(&path);
         } else {
-            std::fs::remove_file(&path)
-        };
+            let _ = std::fs::remove_file(&path);
+        }
     }
 }
 
