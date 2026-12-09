@@ -16,3 +16,9 @@ How it is kept:
 - After installing, `fetch-sidecars` writes `sidecars/NOTICES.txt`: each program's name, version, licence and source address, followed by its licence text in full.
 - The app bundle ships `NOTICES.txt` in `Contents/Resources/` (the window's release step).
 - We change none of the programs' sources; our builds differ only in build options (the macOS they target and the features left out).
+
+## The identity library
+
+The engine is built with the Isonomic ID library (`id-core`, `id-check`, `id-grants`, `id-keys`, `id-eth`, `id-resource`), at the commit in `ID_REF`. It is licensed GPL-3.0-or-later. The engine is AGPL-3.0-or-later, and section 13 of each licence allows a work under one to be combined with a work under the other into one program: the library keeps the GPL's terms, and the AGPL's network clause applies to the combination as a whole. Its source is public, at the same commit.
+
+The dependency licence check in CI does not list either licence: it skips crates marked `publish = false`, which the engine's own crates and the library's all are.
