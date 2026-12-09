@@ -313,3 +313,30 @@ async fn only_a_whole_blob_of_the_sessions_app_as_its_block_says_is_taken() {
     let (_, bytes) = notes.blobs().get(&mine).await.unwrap();
     assert_eq!(bytes, NOTES);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_owner_check_on_an_attachment_reads_no_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), 1 << 20).await;
+    let notes = engine
+        .shell
+        .scoped(engine.shell.grant(manifest("notes")).await.unwrap());
+    let session = notes.agents().create("chat").await.unwrap();
+    let handle = notes
+        .blobs()
+        .put("text/markdown", NOTES)
+        .await
+        .unwrap()
+        .handle;
+    // The blob's row is fine but its bytes cannot be read: the send is
+    // still taken, since checking its owner needs only the row.
+    let file = CapsulePaths::new(dir.path()).blobs_dir().join(&handle);
+    std::fs::remove_file(file).unwrap();
+    engine.model.model.text("Noted.");
+    let size = NOTES.len() as u64;
+    let sent = notes
+        .agents()
+        .send(&session, vec![attachment(&handle, "text/markdown", size)])
+        .await;
+    assert!(sent.is_ok(), "{sent:?}");
+}

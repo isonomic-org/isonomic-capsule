@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use harness_core::future::BoxFuture;
 use harness_core::{AppId, BlobId, Block, SessionId};
-use harness_host::{Accepted, Blob, BlobStore, Caller, Host, HostError, Input};
+use harness_host::{Accepted, Blob, BlobMeta, BlobStore, Caller, Host, HostError, Input};
 use harness_log::StoreError;
 use isonomic_proto::blobs::CHUNK_BYTES;
 use isonomic_proto::{BlobInfo, Bytes, Call, ErrorCode, Reply, WireError};
@@ -75,6 +75,18 @@ impl EngineBlobs {
             Err(e) if e.code == ErrorCode::UnknownBlob => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    /// Before the host starts: forget the sends a crash left unanswered
+    /// (their records only; the links they hold stay, as for a send the
+    /// host took) and delete the blob files that have no row.
+    pub async fn at_start(&self) -> Result<u64, StoreError> {
+        self.store
+            .write(|conn| conn.execute("DELETE FROM session_blob_sends", []))
+            .await
+            .map_err(backend)?;
+        let blobs = self.blobs.clone();
+        blocking(move || blobs.sweep_unlisted().map_err(|e| backend(e.message))).await
     }
 
     /// Link `handles` to `session`, as a message the host took would.
@@ -285,6 +297,27 @@ impl BlobStore for EngineBlobs {
         })
     }
 
+    /// What [`get`](Self::get) answers, from the blob's row alone: the
+    /// host's owner check on an attachment reads no bytes.
+    fn meta(&self, id: &BlobId) -> BoxFuture<'static, Result<BlobMeta, StoreError>> {
+        let (me, handle) = (self.clone(), id.as_str().to_string());
+        Box::pin(async move {
+            let blobs = me.blobs.clone();
+            let key = handle.clone();
+            let row = blocking(move || blobs.whole_row(&key).map_err(|e| backend(e.message)));
+            let Some((owner, info)) = row.await? else {
+                return Err(StoreError::NotFound);
+            };
+            let linked = me.sessions_of(&handle).await.map_err(backend)?;
+            Ok(BlobMeta {
+                owner: AppId::new(owner),
+                session: SessionId::new(linked.into_iter().next().unwrap_or_default()),
+                media_type: info.content_type,
+                size: info.size,
+            })
+        })
+    }
+
     /// Remove the sessions' links and delete the blobs the host stored for
     /// them that no other session links, rows in the same transaction,
     /// files after. An app's own blob is never deleted here. A rerun after
@@ -391,8 +424,13 @@ pub(crate) async fn linked<T>(
             Ok(sent)
         }
         Err(refused) => {
-            let lost = blobs.refused(session, held).await;
-            lost.map_err(|e| WireError::new(ErrorCode::Internal, e.to_string()))?;
+            // The host's answer is the one to give; links left by a failed
+            // cleanup are only kept longer.
+            if let Err(e) = blobs.refused(session, held).await {
+                capsule_core::log::line(&format!(
+                    "agents: could not let go of a refused send's attachments: {e}"
+                ));
+            }
             Err(convert::error(refused))
         }
     }
