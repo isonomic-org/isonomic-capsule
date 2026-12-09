@@ -192,7 +192,7 @@ fn an_undo_removes_only_the_file_it_checked() {
     let new = at(CHAT, &id, "Design", "new.md");
     wait(fs.write(&new, "mine", false, &call(1))).unwrap();
     let refused = wait(fs.undo(&AppId::from(CHAT), &call(1)));
-    assert_eq!(refused.unwrap_err().code, code::CHANGED_SINCE);
+    assert_eq!(refused.unwrap_err().code, code::UNDO_CONFLICT);
     assert_eq!(std::fs::read(root.join("new.md")).unwrap(), b"theirs");
     let names: Vec<String> = b.snapshot("Design").into_iter().map(|e| e.0).collect();
     assert_eq!(names, ["new.md", "notes.md", "sub", "sub/inner.md"]);

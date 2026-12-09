@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Whether a place is a file over what a change keeps for its undo, for
-//! `reversible_at`: such a change is refused when it is made, and its
-//! approval says it cannot be undone.
+//! `reversible_at`: its approval says it cannot be undone, and the change
+//! is then made with nothing kept (`write_with`).
 
 use harness_core::access::{GrantAnswer, Scope};
 use harness_core::{Effect, ScopeKind};

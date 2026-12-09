@@ -46,6 +46,49 @@ pub(super) fn holds_none(dir: &Dir, name: &str, id: &Id, at: &Place) -> FsResult
     }
 }
 
+/// What the folder `dir` holds, at every depth, as one digest: each
+/// entry's path, kind and file numbers, and for all but folders its time
+/// of writing and size. Links are not followed. `None` past
+/// [`guard::MAX_HELD`] entries or when a folder cannot be read.
+pub(super) fn contents(dir: &Dir) -> Option<[u8; 32]> {
+    use cap_std::fs::MetadataExt as _;
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    let mut todo = vec![(String::new(), dir.try_clone().ok()?)];
+    let mut seen = 0usize;
+    while let Some((path, here)) = todo.pop() {
+        let mut names: Vec<_> = here
+            .entries()
+            .ok()?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<Result<_, _>>()
+            .ok()?;
+        names.sort();
+        for name in names {
+            seen += 1;
+            if seen > guard::MAX_HELD {
+                return None;
+            }
+            let shown = super::walk::shown(&name);
+            let m = here.symlink_metadata(&name).ok()?;
+            let full = format!("{path}/{shown}");
+            let dir = m.is_dir();
+            hash.update(full.as_bytes());
+            hash.update([0, u8::from(dir), u8::from(m.file_type().is_symlink())]);
+            hash.update(m.dev().to_le_bytes());
+            hash.update(m.ino().to_le_bytes());
+            if dir {
+                todo.push((full, open_dir(&here, &shown).ok()?));
+            } else {
+                hash.update(m.mtime().to_le_bytes());
+                hash.update(m.mtime_nsec().to_le_bytes());
+                hash.update(m.size().to_le_bytes());
+            }
+        }
+    }
+    Some(hash.finalize().into())
+}
+
 impl EngineFiles {
     /// What is at `real` now, to be moved: its folder, name and id. A link
     /// is moved as itself. A folder holding a protected place, or too much
@@ -121,10 +164,16 @@ impl EngineFiles {
             Ok(Some(now)) if now.same(&id) => now,
             _ => id,
         };
+        // A folder's contents as it left them: its undo needs them so.
+        let held = match id.dir && !id.link {
+            true => open_dir(&ddir, &dname).ok().as_ref().and_then(contents),
+            false => None,
+        };
         let did = Did::Moved {
             from: src.clone(),
             to: dst.clone(),
             id,
+            held,
         };
         let change = Change::new(from, by, vec![src, dst], did, made);
         self.record(&mut journal, change);

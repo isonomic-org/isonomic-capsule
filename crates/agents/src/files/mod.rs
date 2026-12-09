@@ -31,6 +31,7 @@ pub mod trash;
 pub mod walk;
 #[cfg(test)]
 mod walk_tests;
+mod write;
 
 use std::io::Read;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -42,7 +43,7 @@ use harness_core::{AppId, Effect, ScopeKind, SessionId};
 use harness_toolkit::files::{ChangeId, Entry, FileSystem, FsError, FsResult, Hit, Linked, Place};
 use identity::permissions::Permissions;
 
-pub use journal::MAX_CHANGES;
+pub use journal::{Listed, MAX_CHANGES};
 pub use search::{MAX_DEPTH, MAX_ENTRIES, MAX_HITS, MAX_TEXT};
 pub use trash::Trash;
 use walk::{walk, Spot, Walked};
@@ -50,9 +51,10 @@ use walk::{walk, Spot, Walked};
 /// The most entries one listing gives: the first by name.
 pub const MAX_LISTED: usize = 100_000;
 
-/// The largest file a change keeps for its undo. A change to a larger
-/// one is refused (`reversible_at` answers no for it, so its approval
-/// already says it cannot be undone).
+/// The largest file a change keeps for its undo. `reversible_at` answers
+/// no for a larger one, so its approval says it cannot be undone, and the
+/// change is made with nothing kept (`write_with`); a change told it can
+/// be undone is refused if the file is larger by then.
 pub const PRE_IMAGE_MAX: u64 = 16 * 1024 * 1024;
 
 /// What a change is answered when the service has nowhere to keep what it
@@ -485,7 +487,34 @@ impl FileSystem for EngineFiles {
         by: &'a ChangeId,
     ) -> BoxFuture<'a, FsResult<()>> {
         let (me, at, text, by) = (self.clone(), at.clone(), text.to_owned(), by.clone());
-        blocking(move || me.write_now(&at, &text, append, &by))
+        blocking(move || me.write_now(&at, &text, append, &by, true))
+    }
+
+    /// A write told its call's answer: with `keep` false, a file over
+    /// [`PRE_IMAGE_MAX`] is changed with nothing kept, and the change
+    /// cannot be undone.
+    fn write_with<'a>(
+        &'a self,
+        at: &'a Place,
+        text: &'a str,
+        append: bool,
+        by: &'a ChangeId,
+        keep: bool,
+    ) -> BoxFuture<'a, FsResult<()>> {
+        let (me, at, text, by) = (self.clone(), at.clone(), text.to_owned(), by.clone());
+        blocking(move || me.write_now(&at, &text, append, &by, keep))
+    }
+
+    /// A move keeps no content: made and undone the same whatever the
+    /// call was told.
+    fn rename_with<'a>(
+        &'a self,
+        from: &'a Place,
+        to: &'a Place,
+        by: &'a ChangeId,
+        _keep: bool,
+    ) -> BoxFuture<'a, FsResult<()>> {
+        self.rename(from, to, by)
     }
 
     fn rename<'a>(
@@ -503,13 +532,23 @@ impl FileSystem for EngineFiles {
         blocking(move || me.trash_now(&at, &by))
     }
 
+    /// A move to the Trash keeps no content either, as `rename_with`.
+    fn trash_with<'a>(
+        &'a self,
+        at: &'a Place,
+        by: &'a ChangeId,
+        _keep: bool,
+    ) -> BoxFuture<'a, FsResult<()>> {
+        self.trash(at, by)
+    }
+
     fn undo<'a>(&'a self, app: &'a AppId, by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {
         let (me, app, by) = (self.clone(), app.clone(), by.clone());
         blocking(move || me.undo_now(&app, &by))
     }
 
-    /// Every change the service makes can be undone: one whose earlier
-    /// content is too large to keep is refused.
+    /// Changes can be undone where the folder is linked for changes; see
+    /// `reversible_at` for a file too large to keep.
     fn reversible(&self, _folder: &str) -> bool {
         self.changes.is_some()
     }

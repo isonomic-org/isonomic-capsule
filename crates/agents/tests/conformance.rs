@@ -4,7 +4,10 @@
 //! The SDK's conformance checks against a test engine in a temporary
 //! Capsule directory: the real broker, a real registry, token key and blob
 //! store on disk, and the agents host over the engine's session log with a
-//! scripted model (no check needs a model's words). Never a user's Capsule.
+//! scripted model (no check needs a model's words). The `models` calls go
+//! to the engine's model gateway, with a stand-in worker and a model
+//! server on a loopback port that serves the default embeddings model the
+//! embeddings checks call. Never a user's Capsule.
 //!
 //! The hermetic run puts the apps' database behind a stand-in that runs no
 //! SQL; the schema rules the `sql.schemas` check probes are decided above
@@ -14,6 +17,8 @@
 //!     ISONOMIC_TEST_POSTGRES_BIN=<bin dir> cargo test -p agents --test conformance -- --ignored
 //!
 //! (The server refuses to run as root.) Every check must pass.
+
+mod conformance_models;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -62,13 +67,14 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
     let host = agents::start_with_grants(parts, Some(grants))
         .await
         .unwrap();
+    let gateway = conformance_models::gateway(paths.root()).await;
     let services = Services {
         apps,
         blobs: Blobs::open(&paths.blobs_dir(), &paths.registry_db()).unwrap(),
         events: Events::default(),
         sql: Sql::new(db),
         agents: Arc::new(host),
-        models: Arc::new(broker::NoModels),
+        models: Arc::clone(&gateway) as Arc<dyn broker::Models>,
         identity: Arc::new(identity),
         // The engine's own connections, in this Capsule's folder, with
         // secrets in memory. The checks add a server at a closed port only.
@@ -88,6 +94,7 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
     let report = isonomic_conformance::run(isonomic_client::unix_connector(&socket)).await;
     println!("{report}");
     server.abort();
+    gateway.shutdown().await;
     report.assert_passed();
 }
 

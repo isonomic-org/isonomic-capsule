@@ -18,10 +18,10 @@ use harness_toolkit::files::{FsError, FsResult, Place};
 
 use super::change::{failed, protected, sha, Folder};
 use super::guard;
-use super::journal::{since, Change, Did};
-use super::moves::holds_none;
+use super::journal::{conflict, Change, Did};
+use super::moves::{contents, holds_none};
 use super::sys::{self, id_at, Id};
-use super::walk::open_file;
+use super::walk::{open_dir, open_file};
 use super::{EngineFiles, Step};
 
 impl EngineFiles {
@@ -34,7 +34,7 @@ impl EngineFiles {
                 after,
             } => {
                 let at = change.place(path);
-                let (dir, name) = self.parent(f, &at, path, None).map_err(|_| since(&at))?;
+                let (dir, name) = self.parent(f, &at, path, None).map_err(|_| conflict(&at))?;
                 let now = self.as_written(&at, (&dir, &name), after)?;
                 let Some(before) = before else {
                     return self.remove(&at, (&dir, &name), &now);
@@ -52,7 +52,7 @@ impl EngineFiles {
                 let placed = if same {
                     sys::rename_at(&dir, &temp, &dir, &name, true).map_err(|e| failed(&at, &e))
                 } else {
-                    Err(since(&at))
+                    Err(conflict(&at))
                 };
                 if placed.is_err() {
                     let _ = sys::unlink_at(&dir, &temp, false);
@@ -60,18 +60,22 @@ impl EngineFiles {
                 let _ = sys::sync_dir(&dir);
                 placed
             }
-            Did::Moved { from, to, id } => self.move_back(f, change, (from, to), id),
+            // Never reached: `undo_now` answers such a change first.
+            Did::Unkept { path } => Err(conflict(&change.place(path))),
+            Did::Moved { from, to, id, held } => {
+                self.move_back(f, change, (from, to), (id, held.as_ref()))
+            }
             Did::Trashed { path, item } => {
                 let at = change.place(path);
-                let trash = &self.changes.as_ref().ok_or_else(|| since(&at))?.trash;
-                let (dir, name) = self.parent(f, &at, path, None).map_err(|_| since(&at))?;
+                let trash = &self.changes.as_ref().ok_or_else(|| conflict(&at))?.trash;
+                let (dir, name) = self.parent(f, &at, path, None).map_err(|_| conflict(&at))?;
                 if !trash.holds(item) {
-                    return Err(since(&at));
+                    return Err(conflict(&at));
                 }
                 trash
                     .take_back(item, (&dir, &name))
                     .map_err(|e| match e.kind() {
-                        std::io::ErrorKind::AlreadyExists => since(&at),
+                        std::io::ErrorKind::AlreadyExists => conflict(&at),
                         _ => failed(&at, &e),
                     })
             }
@@ -85,9 +89,9 @@ impl EngineFiles {
         let now = id_at(dir, name).map_err(|e| failed(at, &e))?;
         let now = now
             .filter(|id| !id.dir && !id.link)
-            .ok_or_else(|| since(at))?;
-        let file = open_file(dir, name).map_err(|_| since(at))?;
-        let file = file.ok_or_else(|| since(at))?;
+            .ok_or_else(|| conflict(at))?;
+        let file = open_file(dir, name).map_err(|_| conflict(at))?;
+        let file = file.ok_or_else(|| conflict(at))?;
         let meta = file.metadata().map_err(|e| failed(at, &e))?;
         let opened = Id {
             dev: meta.dev(),
@@ -97,7 +101,7 @@ impl EngineFiles {
             changed: (meta.mtime(), meta.mtime_nsec(), meta.len()),
         };
         if !opened.unchanged(&now) {
-            return Err(since(at));
+            return Err(conflict(at));
         }
         let mut bytes = Vec::new();
         let limit = self.pre_image_max.max(1 << 20).saturating_mul(2);
@@ -105,7 +109,7 @@ impl EngineFiles {
             .read_to_end(&mut bytes)
             .map_err(|e| failed(at, &e))?;
         if sha(&bytes) != *after {
-            return Err(since(at));
+            return Err(conflict(at));
         }
         Ok(now)
     }
@@ -117,7 +121,7 @@ impl EngineFiles {
         self.step(Step::Removing);
         let aside = sys::temp_name(name);
         sys::rename_at(dir, name, dir, &aside, false).map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => since(at),
+            std::io::ErrorKind::NotFound => conflict(at),
             _ => failed(at, &e),
         })?;
         let moved = id_at(dir, &aside).map_err(|e| failed(at, &e))?;
@@ -129,7 +133,7 @@ impl EngineFiles {
         // Not the file the change made: back where it was, replacing
         // nothing. Should a new one be there by now, it stays aside.
         sys::rename_at(dir, &aside, dir, name, false).map_err(|e| failed(at, &e))?;
-        Err(since(at))
+        Err(conflict(at))
     }
 
     /// Move an item back from `to` to `from`, if it is untouched since and
@@ -139,24 +143,31 @@ impl EngineFiles {
         f: &Folder,
         change: &Change,
         (from, to): (&str, &str),
-        id: &Id,
+        (id, held): (&Id, Option<&[u8; 32]>),
     ) -> FsResult<()> {
         let (back, at) = (change.place(from), change.place(to));
         if back.protected() || guard::path_named(from) {
             return Err(protected(&back));
         }
-        let (tdir, tname) = self.parent(f, &at, to, None).map_err(|_| since(&at))?;
+        let (tdir, tname) = self.parent(f, &at, to, None).map_err(|_| conflict(&at))?;
         let now = id_at(&tdir, &tname).map_err(|e| failed(&at, &e))?;
         let now = now
             .filter(|now| now.unchanged(id))
-            .ok_or_else(|| since(&at))?;
+            .ok_or_else(|| conflict(&at))?;
         // A folder that came to hold a protected place since stays.
         holds_none(&tdir, &tname, &now, &at)?;
+        // A folder whose contents changed since stays too.
+        if let Some(held) = held {
+            let now = open_dir(&tdir, &tname).ok().as_ref().and_then(contents);
+            if now.as_ref() != Some(held) {
+                return Err(conflict(&at));
+            }
+        }
         let (fdir, fname) = self
             .parent(f, &back, from, None)
-            .map_err(|_| since(&back))?;
+            .map_err(|_| conflict(&back))?;
         sys::rename_at(&tdir, &tname, &fdir, &fname, false).map_err(|e| match e.kind() {
-            std::io::ErrorKind::AlreadyExists => since(&back),
+            std::io::ErrorKind::AlreadyExists => conflict(&back),
             _ => failed(&back, &e),
         })?;
         // The name it is back at, taken by the file system for a protected
