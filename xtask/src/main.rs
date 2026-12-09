@@ -72,6 +72,9 @@ fn fetch_sidecars(args: &[String]) -> Result<(), String> {
     let check = args.iter().any(|a| a == "--check");
     let record = args.iter().any(|a| a == "--record");
     let only = args.iter().find_map(|a| a.strip_prefix("--target="));
+    if let Some(triple) = only {
+        packaging::manifest::check_triple(triple)?;
+    }
     let root = repo_root();
     let path = root.join("sidecars.json");
     let mut manifest = Manifest::read(&path).map_err(|e| e.to_string())?;
