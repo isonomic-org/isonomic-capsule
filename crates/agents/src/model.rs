@@ -262,7 +262,8 @@ impl ModelClient for GatewayModel {
                 }
             }
             let opened = tokio::select! {
-                opened = gateway.chat(Caller::Shell, request) => opened,
+                // A session's usage is kept in its own log, by its app.
+                opened = gateway.chat_metered(Caller::Shell, request, None) => opened,
                 // Dropping the request frees its place on the server.
                 _ = cancel.cancelled() => return,
                 _ = tx.closed() => return,
@@ -272,8 +273,8 @@ impl ModelClient for GatewayModel {
                     return;
                 }
             };
-            let mut stream = match opened {
-                Ok((_, stream)) => stream,
+            let (mut stream, tap) = match opened {
+                Ok((_, stream, tap)) => (stream, tap),
                 Err(e) => {
                     let _ = send(&tx, &cancel, Err(error(e.message))).await;
                     return;
@@ -285,8 +286,8 @@ impl ModelClient for GatewayModel {
             // one, the end of the stream is not the end of the reply.
             let mut finished = false;
             let mut calls = ToolCalls::default();
-            // The server streams about one token per chunk and reports no
-            // usage through the provider, so chunks stand in for tokens.
+            // A local server streams about one token per chunk and reports
+            // no usage through the provider, so chunks stand in for tokens.
             let mut chunks: u64 = 0;
             // How far apart the last two chunks came, for `settle`.
             let (mut last, mut gap): (Option<Instant>, Option<Duration>) = (None, None);
@@ -391,9 +392,19 @@ impl ModelClient for GatewayModel {
             if !title.is_empty() && !send(&tx, &cancel, Ok(ModelEvent::Text(title))).await {
                 return;
             }
-            let usage = Usage {
-                output_tokens: chunks,
-                ..Usage::default()
+            // A remote provider's own figures, when it gave them.
+            let usage = match tap.spent() {
+                Some(s) => Usage {
+                    input_tokens: s.input_tokens,
+                    output_tokens: s.output_tokens,
+                    reasoning_tokens: s.reasoning_tokens,
+                    cached_tokens: s.cached_input_tokens,
+                    cost_micros: None,
+                },
+                None => Usage {
+                    output_tokens: chunks,
+                    ..Usage::default()
+                },
             };
             let _ = send(&tx, &cancel, Ok(ModelEvent::Done { stop, usage })).await;
         });

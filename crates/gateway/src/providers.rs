@@ -13,6 +13,8 @@
 //!   the vault would not delete is kept as an orphaned handle and deleted
 //!   again later.
 //! - **A provider's models** have the id `<provider id>/<its own id>`.
+//! - **What they used** is in `remote-usage.json` beside the list
+//!   ([`crate::remote_usage`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -24,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::provider_keys::{KeyHandle, Keys};
 use crate::provider_rules::{address, invalid, numbered, slug};
 use crate::remote::{Listed, Refusal, Remote};
+use crate::remote_usage::UsageBook;
 
 use vault::Vault;
 
@@ -92,6 +95,9 @@ pub(crate) struct Found {
     pub(crate) remote: Remote,
     /// The provider's own id for the model.
     pub(crate) upstream: String,
+    /// How long a reply's finish waits for the usage that follows it, in a
+    /// format that sends it after; `None` in one that sends it before.
+    pub(crate) hold: Option<std::time::Duration>,
 }
 
 pub struct Providers {
@@ -100,6 +106,10 @@ pub struct Providers {
     held: Mutex<Vec<Held>>,
     /// How long a provider may go quiet before a call to it ends.
     quiet: std::time::Duration,
+    /// How long a finish waits for the usage after it ([`crate::remote_hold`]).
+    hold: std::time::Duration,
+    /// What their models used, kept beside the list.
+    usage: Arc<UsageBook>,
 }
 
 fn refused(message: impl Into<String>) -> WireError {
@@ -156,12 +166,18 @@ impl Providers {
                     error: None,
                 }
             })
-            .collect();
+            .collect::<Vec<Held>>();
+        // A handle a kept provider still uses is never to delete: an
+        // edited file cannot get a live key deleted at the next start.
+        let mut orphaned = orphaned;
+        orphaned.retain(|h| !held.iter().any(|kept| kept.record.handle() == *h));
         Ok(Self {
             path,
             keys: Keys::new(keys, orphaned),
             held: Mutex::new(held),
             quiet: crate::remote::QUIET,
+            hold: crate::remote_hold::HOLD,
+            usage: Arc::new(UsageBook::open(dir)),
         })
     }
 
@@ -172,6 +188,18 @@ impl Providers {
         for held in self.held.get_mut().unwrap_or_else(|p| p.into_inner()) {
             held.http = Remote::client(&held.record.url, quiet);
         }
+        self
+    }
+
+    /// What the providers' models used, per app, project and model.
+    pub fn usage(&self) -> &Arc<UsageBook> {
+        &self.usage
+    }
+
+    /// Hold a reply's finish for the usage after it for `hold`, not the
+    /// engine's two seconds.
+    pub fn with_hold(mut self, hold: std::time::Duration) -> Self {
+        self.hold = hold;
         self
     }
 
@@ -226,9 +254,11 @@ impl Providers {
         };
         // The key is read by its handle now, for this request alone.
         let key = self.keys.resolve(&record.handle())?;
+        let remote = Remote::on(record.format, &record.url, key, http);
         Some(Found {
             info: info(provider, &listed),
-            remote: Remote::on(record.format, &record.url, key, http),
+            hold: remote.usage_after_finish().then_some(self.hold),
+            remote,
             upstream: listed.id,
         })
     }

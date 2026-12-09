@@ -19,6 +19,7 @@
 
 mod admission;
 mod catalogue;
+mod chat;
 mod chat_worker;
 mod disk;
 mod downloads;
@@ -30,26 +31,29 @@ pub mod providers;
 mod reasons;
 pub mod redirects;
 mod remote;
+mod remote_hold;
 mod remote_models;
 mod remote_switch;
+pub mod remote_usage;
 pub mod reply_bounds;
 mod service;
 mod setup;
 pub mod slots;
 pub mod test_catalogue;
 mod tools;
+mod usage_book;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use isonomic_inference_core::{Capability, ChatMessage, ChatRequest, ReasoningChoice};
+use isonomic_inference_core::Capability;
 use isonomic_llama::{LlamaConfig, LlamaSupervisor, ServerMode};
 use isonomic_model_library::{Manifest, ModelEntry};
 use isonomic_proto::auth::{authorize_model, Caller};
-use isonomic_proto::models::{ModelState, Role, StreamRequest};
+use isonomic_proto::models::ModelState;
 use isonomic_proto::{ErrorCode, WireError};
-use isonomic_provider::{ChatStream, GatewayError, InferenceProvider, LocalLlama};
+use isonomic_provider::{GatewayError, LocalLlama};
 
 pub use catalogue::{Catalogue, SLOW_CHAT_MODEL};
 pub use chat_worker::{CHAT_SAMPLING, CHAT_SLOTS, SLOT_CONTEXT};
@@ -59,6 +63,7 @@ pub(crate) use reasons::cannot_answer_here;
 pub use reasons::{answers_under, CANNOT_ANSWER_HERE};
 pub use remote_models::REMOTE_CONTEXT;
 pub use remote_switch::{remote_models_from, REMOTE_ENDED, REMOTE_MODELS_ENV, REMOTE_OFF};
+pub use remote_usage::{UsageBook, UsageKey, UsageTap};
 
 /// No local model runs on less memory than this: 16 GiB.
 pub const MEMORY_FLOOR: u64 = 16 << 30;
@@ -420,81 +425,5 @@ impl Gateway {
             isonomic_llama::ServiceState::Healthy => ModelState::Ready,
             isonomic_llama::ServiceState::Degraded => ModelState::Degraded,
         }
-    }
-
-    /// Open a chat stream: choose, check memory, start the worker if need
-    /// be, send the request. The model's id comes back with the stream.
-    pub async fn chat(
-        &self,
-        caller: Caller<'_>,
-        request: StreamRequest,
-    ) -> Result<(String, ChatStream), WireError> {
-        if let Some(model) = request.model.clone() {
-            if let Some(opened) = self.remote_chat(caller, &model, request.clone()).await {
-                return opened.map(|(id, stream)| (id, reply_bounds::bounded(stream)));
-            }
-        }
-        let entry = self.choose(caller, request.model.as_deref(), Capability::Chat)?;
-        self.admit(entry)?;
-        let worker = self.worker(entry, ServerMode::Chat)?;
-        let id = entry.meta.id.as_str().to_string();
-        let chat = chat_request(id.clone(), request)?;
-        let stream = worker.chat(chat).await;
-        self.unless_gone(&id, &worker).await?;
-        Ok((id, reply_bounds::bounded(stream.map_err(failure)?)))
-    }
-
-    /// Embed every input, in order.
-    pub async fn embed(
-        &self,
-        caller: Caller<'_>,
-        named: Option<&str>,
-        input: Vec<String>,
-    ) -> Result<(String, Vec<Vec<f32>>), WireError> {
-        if let Some(model) = named {
-            self.local_only(caller, model, "it does not make embeddings")?;
-        }
-        let entry = self.choose(caller, named, Capability::Embeddings)?;
-        self.admit(entry)?;
-        let worker = self.worker(entry, ServerMode::Embedding)?;
-        let id = entry.meta.id.as_str().to_string();
-        let request = isonomic_inference_core::EmbedRequest {
-            model: Some(id.clone()),
-            input,
-        };
-        let embeddings = worker.embeddings(request).await;
-        self.unless_gone(&id, &worker).await?;
-        Ok((id, embeddings.map_err(failure)?.vectors))
-    }
-}
-
-/// A stream request as the inference layer takes it, for the model `id`.
-pub(crate) fn chat_request(id: String, request: StreamRequest) -> Result<ChatRequest, WireError> {
-    Ok(ChatRequest {
-        model: Some(id),
-        messages: request.messages.into_iter().map(message).collect(),
-        temperature: request.temperature,
-        max_tokens: request.max_tokens,
-        reasoning: request.reasoning.map(|on| match on {
-            true => ReasoningChoice::On,
-            false => ReasoningChoice::Off,
-        }),
-        tools: tools::offered(request.tools)?,
-        ..ChatRequest::default()
-    })
-}
-
-fn message(m: isonomic_proto::models::Message) -> ChatMessage {
-    let role = match m.role {
-        Role::System => "system",
-        Role::User => "user",
-        Role::Assistant => "assistant",
-        Role::Tool => "tool",
-    };
-    ChatMessage {
-        role: role.to_string(),
-        content: m.content,
-        tool_calls: m.tool_calls.into_iter().map(tools::call).collect(),
-        tool_call_id: m.tool_call_id,
     }
 }

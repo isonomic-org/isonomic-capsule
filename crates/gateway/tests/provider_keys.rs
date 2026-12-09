@@ -11,7 +11,9 @@
 //!   is kept as an orphaned handle, its id is not given out again, and it
 //!   is deleted once the vault lets it;
 //! - a refused change names the field and the rule, never what was typed;
-//! - an edited file cannot point a provider at another secret.
+//! - an edited file cannot point a provider at another secret, nor get a
+//!   kept provider's key deleted as orphaned;
+//! - a record from before handles finds its key under its id.
 
 mod support;
 
@@ -241,4 +243,44 @@ fn an_edited_file_cannot_point_a_provider_at_another_secret() {
     assert_eq!(ids, ["kept"]);
     assert!(providers.orphaned().is_empty());
     assert!(vault.get("c1:token").unwrap().is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_orphaned_handle_a_kept_provider_uses_is_never_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let record = r#"{"id":"example","name":"example","format":"chat","url":"https://models.example.com/v1","secret":"provider:example","models":[{"id":"m","name":"m"}]}"#;
+    let file = format!(r#"{{"version":1,"providers":[{record}],"orphaned":["{HANDLE}"]}}"#);
+    std::fs::write(dir.path().join("providers.json"), file).unwrap();
+    let vault = Arc::new(MemoryVault::default());
+    vault.set(HANDLE, KEY.as_bytes()).unwrap();
+
+    let providers = Providers::open(dir.path(), vault.clone()).unwrap();
+    assert!(providers.orphaned().is_empty());
+    providers.retry_orphans();
+    assert_eq!(vault.get(HANDLE).unwrap().unwrap(), KEY.as_bytes());
+    assert_eq!(providers.list().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_from_before_handles_finds_its_key_under_its_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = ScriptedProvider::start();
+    provider.route("/v1/models", 200, CHAT_MODELS);
+    // No `secret`: the file as engines before handles wrote it.
+    let record = format!(
+        r#"{{"id":"example","name":"Example Models","format":"chat","url":"{}","models":[{{"id":"small","name":"small"}}]}}"#,
+        provider.url()
+    );
+    let old = format!(r#"{{"version":1,"providers":[{record}]}}"#);
+    std::fs::write(dir.path().join("providers.json"), old).unwrap();
+    let vault = Arc::new(MemoryVault::default());
+    vault.set(HANDLE, KEY.as_bytes()).unwrap();
+
+    let providers = Providers::open(dir.path(), vault.clone()).unwrap();
+    let tested = providers.test("example").await.unwrap();
+    assert_eq!((tested.state, tested.error), (ProviderState::Ready, None));
+    let listed = provider.seen("GET /v1/models");
+    assert!(listed[0].headers.contains(&format!("bearer {KEY}")));
+    // Saved again, it now names its handle.
+    assert!(file(dir.path()).contains(&format!(r#""secret": "{HANDLE}""#)));
 }

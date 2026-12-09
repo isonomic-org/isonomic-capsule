@@ -27,6 +27,7 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 test-support.workspace = true
 sha2.workspace = true
 isonomic-client.workspace = true
