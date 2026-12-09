@@ -169,7 +169,10 @@ pub async fn serve_until(
 }
 
 /// [`serve_until`] under the given `limits`. A connection past
-/// `limits.connections` is sent one `too_large` error and closed.
+/// `limits.connections` is sent one `too_large` error and closed, unless
+/// it takes one of `limits.shell_reserve` places kept for the shell: then
+/// it is served if its first request is the shell's, and otherwise
+/// answered `too_large` and closed.
 pub async fn serve_limited(
     socket: EngineSocket,
     system: Arc<dyn System>,
@@ -187,8 +190,8 @@ pub async fn serve_limited(
         };
         match accepted {
             Ok((stream, _)) => {
-                let Ok(slot) = Arc::clone(&shared.connections).try_acquire_owned() else {
-                    refuse(&stream, shared.limits.connections);
+                let Some(slot) = shared.admit() else {
+                    refuse(&stream, shared.full());
                     continue;
                 };
                 tokio::spawn(conn::handle(
@@ -208,8 +211,7 @@ pub async fn serve_limited(
 
 /// Tell a connection past the limit why it is closed, in one frame, without
 /// waiting on its peer; then drop it.
-fn refuse(stream: &tokio::net::UnixStream, most: usize) {
-    let text = format!("the engine serves at most {most} connections at once; close one first");
+fn refuse(stream: &tokio::net::UnixStream, text: String) {
     let message = writer::error(0, isonomic_proto::ErrorCode::TooLarge, text);
     if let Ok(frame) = isonomic_proto::frame::encode(&message) {
         let _ = stream.try_write(&frame);

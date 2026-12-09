@@ -1,8 +1,8 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A connection's open subscriptions, and the limits on how many it may
-//! hold at once.
+//! A connection's open subscriptions, and the limits on how many each
+//! caller on it may hold at once.
 
 use std::collections::HashMap;
 
@@ -46,29 +46,39 @@ fn opens_subscription(call: &Call) -> bool {
     )
 }
 
-/// The refusal for `call` when the connection already holds its most
-/// subscriptions, or its most live queries; checked before any work.
+/// The refusal for `call` from `caller` (no token is the shell) when that
+/// caller already holds its most subscriptions, or its most live queries,
+/// on this connection; checked before any work. Each caller counts only
+/// what it opened itself, so an app at its limit leaves the shell and
+/// every other app on the same connection their own room.
 pub(super) fn over_limit(
     call: &Call,
+    caller: &Option<Token>,
     subscriptions: &Subscriptions,
     limits: &Limits,
 ) -> Option<WireError> {
     if !opens_subscription(call) {
         return None;
     }
-    if subscriptions.len() >= limits.subscriptions_per_connection {
-        let most = limits.subscriptions_per_connection;
+    let who = if caller.is_some() {
+        "an app"
+    } else {
+        "the shell"
+    };
+    let own = || subscriptions.values().filter(|open| open.owner == *caller);
+    if own().count() >= limits.subscriptions_per_caller {
+        let most = limits.subscriptions_per_caller;
         return Some(WireError::new(
             ErrorCode::TooLarge,
-            format!("a connection may hold at most {most} subscriptions; end one first"),
+            format!("{who} may hold at most {most} subscriptions on a connection; end one first"),
         ));
     }
-    let live = subscriptions.values().filter(|open| open.live).count();
-    if matches!(call, Call::SqlSubscribe { .. }) && live >= limits.live_queries_per_connection {
-        let most = limits.live_queries_per_connection;
+    let live = own().filter(|open| open.live).count();
+    if matches!(call, Call::SqlSubscribe { .. }) && live >= limits.live_queries_per_caller {
+        let most = limits.live_queries_per_caller;
         return Some(WireError::new(
             ErrorCode::TooLarge,
-            format!("a connection may hold at most {most} live queries; end one first"),
+            format!("{who} may hold at most {most} live queries on a connection; end one first"),
         ));
     }
     None
@@ -79,11 +89,11 @@ mod tests {
     use super::*;
 
     fn open(task: JoinHandle<()>, live: bool) -> Open {
-        Open {
-            task,
-            owner: None,
-            live,
-        }
+        owned(task, None, live)
+    }
+
+    fn owned(task: JoinHandle<()>, owner: Option<Token>, live: bool) -> Open {
+        Open { task, owner, live }
     }
 
     #[tokio::test]
@@ -110,8 +120,8 @@ mod tests {
     #[tokio::test]
     async fn the_limits_count_subscriptions_and_live_queries_apart() {
         let limits = Limits {
-            subscriptions_per_connection: 3,
-            live_queries_per_connection: 1,
+            subscriptions_per_caller: 3,
+            live_queries_per_caller: 1,
             ..Limits::default()
         };
         let live = Call::SqlSubscribe {
@@ -120,10 +130,10 @@ mod tests {
             schema: None,
         };
         let mut subscriptions = Subscriptions::new();
-        assert!(over_limit(&live, &subscriptions, &limits).is_none());
+        assert!(over_limit(&live, &None, &subscriptions, &limits).is_none());
         let pending = || tokio::spawn(std::future::pending::<()>());
         subscriptions.insert(1, open(pending(), true));
-        let refused = over_limit(&live, &subscriptions, &limits).unwrap();
+        let refused = over_limit(&live, &None, &subscriptions, &limits).unwrap();
         assert_eq!(refused.code, ErrorCode::TooLarge);
         assert!(
             refused.message.contains("live queries"),
@@ -131,17 +141,53 @@ mod tests {
             refused.message
         );
         // Other subscriptions still fit, up to the total.
-        assert!(over_limit(&Call::SystemSubscribe, &subscriptions, &limits).is_none());
+        assert!(over_limit(&Call::SystemSubscribe, &None, &subscriptions, &limits).is_none());
         subscriptions.insert(2, open(pending(), false));
         subscriptions.insert(3, open(pending(), false));
-        let refused = over_limit(&Call::SystemSubscribe, &subscriptions, &limits).unwrap();
+        let refused = over_limit(&Call::SystemSubscribe, &None, &subscriptions, &limits).unwrap();
         assert!(
             refused.message.contains("3 subscriptions"),
             "{}",
             refused.message
         );
         // A call that opens nothing is never refused here.
-        assert!(over_limit(&Call::SystemStatus, &subscriptions, &limits).is_none());
+        assert!(over_limit(&Call::SystemStatus, &None, &subscriptions, &limits).is_none());
+        for open in subscriptions.values() {
+            open.task.abort();
+        }
+    }
+
+    #[tokio::test]
+    async fn each_caller_counts_only_its_own_subscriptions() {
+        let limits = Limits {
+            subscriptions_per_caller: 2,
+            live_queries_per_caller: 1,
+            ..Limits::default()
+        };
+        let busy = Some(Token::new("busy"));
+        let quiet = Some(Token::new("quiet"));
+        let live = Call::SqlSubscribe {
+            sql: "select 1".into(),
+            params: vec![],
+            schema: None,
+        };
+        let listen = Call::EventsSubscribe {
+            topics: vec![],
+            app: None,
+        };
+        let pending = || tokio::spawn(std::future::pending::<()>());
+        let mut subscriptions = Subscriptions::new();
+        subscriptions.insert(1, owned(pending(), busy.clone(), true));
+        subscriptions.insert(2, owned(pending(), busy.clone(), false));
+        // The busy app is at both of its limits.
+        let refused = over_limit(&listen, &busy, &subscriptions, &limits).unwrap();
+        assert!(refused.message.starts_with("an app"), "{}", refused.message);
+        assert!(over_limit(&live, &busy, &subscriptions, &limits).is_some());
+        // The shell and another app on the same connection are not.
+        for caller in [&None, &quiet] {
+            assert!(over_limit(&Call::SystemSubscribe, caller, &subscriptions, &limits).is_none());
+            assert!(over_limit(&live, caller, &subscriptions, &limits).is_none());
+        }
         for open in subscriptions.values() {
             open.task.abort();
         }

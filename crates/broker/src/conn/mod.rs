@@ -19,10 +19,10 @@ use isonomic_proto::{
     negotiate, Call, ClientMessage, ErrorCode, Outcome, Reply, ServerMessage, WireError,
 };
 use tokio::net::UnixStream;
-use tokio::sync::{oneshot, OwnedSemaphorePermit};
+use tokio::sync::oneshot;
 
 use crate::agents::{AgentsAnswer, Starter};
-use crate::limits::Shared;
+use crate::limits::{Shared, Slot};
 use crate::models::{ModelsAnswer, StreamStarter};
 use crate::outbox::Outbox;
 use crate::read::read_frame;
@@ -35,14 +35,14 @@ use crate::{Services, System, ENGINE_VERSIONS};
 use apps_here::AppsHere;
 use subscriptions::{forget_finished, over_limit, Open, Subscriptions};
 
-/// Serve one connection. `_slot` is its place in the socket's connection
+/// Serve one connection. `slot` is its place in the socket's connection
 /// limit, given back when the connection ends.
 pub(crate) async fn handle(
     stream: UnixStream,
     system: Arc<dyn System>,
     services: Arc<Services>,
     shared: Arc<Shared>,
-    _slot: OwnedSemaphorePermit,
+    slot: Slot,
 ) {
     let (mut reader, writer) = stream.into_split();
     let (outbox, inbox) = Outbox::new(shared.limits.outbox_bytes);
@@ -54,6 +54,8 @@ pub(crate) async fn handle(
     let mut greeted = false;
     let mut apps = AppsHere::new(Arc::clone(&services), Arc::clone(&shared));
     let within = shared.limits.frame_read_timeout;
+    // On a place kept for the shell, the first request must be the shell's.
+    let mut shell_only = slot.shell_only;
 
     loop {
         let body = tokio::select! {
@@ -106,6 +108,15 @@ pub(crate) async fn handle(
             }
             ClientMessage::Request { id, token, call } => (id, token, call),
         };
+        if shell_only {
+            if token.is_some() {
+                let _ = outbox
+                    .send(error(id, ErrorCode::TooLarge, shared.full()))
+                    .await;
+                break;
+            }
+            shell_only = false;
+        }
         if !greeted {
             let _ = outbox
                 .send(error(id, ErrorCode::HelloRequired, "send hello first"))
@@ -156,7 +167,7 @@ pub(crate) async fn handle(
         }
 
         // Then the connection's own limits, before any work is started.
-        if let Some(error) = over_limit(&call, &subscriptions, &shared.limits) {
+        if let Some(error) = over_limit(&call, &token, &subscriptions, &shared.limits) {
             let outcome = Outcome::Error(error);
             let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
             continue;
@@ -369,4 +380,5 @@ pub(crate) async fn handle(
     drop(outbox);
     let _ = writer_task.await;
     apps.release().await;
+    drop(slot);
 }

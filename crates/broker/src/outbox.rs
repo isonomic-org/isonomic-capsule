@@ -7,6 +7,13 @@
 //! [`OUTBOX_BYTES`](crate::limits::OUTBOX_BYTES), so a connection never
 //! holds more than that many bytes of unsent messages, however many
 //! subscriptions feed it.
+//!
+//! The budget has two parts. Replies (and the welcome) have a quarter of
+//! it to themselves; events from every subscription on the connection
+//! share the rest, and wait their turn for it in the order they came. So
+//! however busy an app's subscriptions keep the event part, the read loop
+//! is never held up queueing a reply, the shell's or anyone's: a reply
+//! waits only for the frames already ahead of it to be written.
 
 use std::sync::Arc;
 
@@ -16,8 +23,9 @@ use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 
 use crate::writer::error;
 
-/// The queue behind the byte budget: frames, not messages.
-const QUEUED_FRAMES: usize = 256;
+/// What each queued frame costs beyond its bytes, so that even tiny
+/// frames keep the queue's memory within the budget.
+const PER_FRAME: usize = 64;
 
 /// The connection is gone: nothing more can be sent on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -36,27 +44,46 @@ pub(crate) enum Queued {
 /// subscription it runs.
 #[derive(Clone)]
 pub struct Outbox {
-    queue: mpsc::Sender<Queued>,
-    budget: Arc<Semaphore>,
-    /// The budget in bytes; a frame larger than it takes all of it.
+    queue: mpsc::UnboundedSender<Queued>,
+    replies: Budget,
+    events: Budget,
+}
+
+/// One part of the byte budget; a frame larger than it takes all of it.
+#[derive(Clone)]
+struct Budget {
+    permits: Arc<Semaphore>,
     bytes: usize,
+}
+
+impl Budget {
+    fn new(bytes: usize) -> Self {
+        let bytes = bytes.max(1);
+        let permits = Arc::new(Semaphore::new(bytes));
+        Self { permits, bytes }
+    }
+
+    fn used(&self) -> usize {
+        self.bytes - self.permits.available_permits()
+    }
 }
 
 /// The receiving side: the connection's writer task.
 pub struct OutboxReceiver {
-    queue: mpsc::Receiver<Queued>,
+    queue: mpsc::UnboundedReceiver<Queued>,
 }
 
 impl Outbox {
-    /// An outbox that holds at most `bytes` bytes of unsent frames.
+    /// An outbox that holds at most `bytes` bytes of unsent frames: a
+    /// quarter for replies, the rest for events.
     pub fn new(bytes: usize) -> (Self, OutboxReceiver) {
-        let bytes = bytes.max(1);
-        let (queue, receiver) = mpsc::channel(QUEUED_FRAMES);
-        let budget = Arc::new(Semaphore::new(bytes));
+        let replies = bytes / 4;
+        let events = bytes.saturating_sub(replies);
+        let (queue, receiver) = mpsc::unbounded_channel();
         let outbox = Self {
             queue,
-            budget,
-            bytes,
+            replies: Budget::new(replies),
+            events: Budget::new(events),
         };
         (outbox, OutboxReceiver { queue: receiver })
     }
@@ -65,18 +92,22 @@ impl Outbox {
     /// cannot be framed is sent as an error for the same request, so its
     /// caller is always answered.
     pub async fn send(&self, message: ServerMessage) -> Result<(), Closed> {
-        let Some(frame) = frame_for(&message) else {
-            return self.queue.send(Queued::Close).await.map_err(|_| Closed);
+        let budget = match message {
+            ServerMessage::Event { .. } => &self.events,
+            _ => &self.replies,
         };
-        let share = frame.len().clamp(1, self.bytes);
+        let Some(frame) = frame_for(&message) else {
+            return self.queue.send(Queued::Close).map_err(|_| Closed);
+        };
+        let share = (frame.len() + PER_FRAME).min(budget.bytes);
         let share = u32::try_from(share).unwrap_or(u32::MAX);
-        let budget = Arc::clone(&self.budget);
+        let permits = Arc::clone(&budget.permits);
         let permit = tokio::select! {
-            permit = budget.acquire_many_owned(share) => permit.map_err(|_| Closed)?,
+            permit = permits.acquire_many_owned(share) => permit.map_err(|_| Closed)?,
             _ = self.queue.closed() => return Err(Closed),
         };
         let queued = Queued::Frame(frame, permit);
-        self.queue.send(queued).await.map_err(|_| Closed)
+        self.queue.send(queued).map_err(|_| Closed)
     }
 
     /// Resolves once the writer has stopped: the peer went away, or a
@@ -85,9 +116,10 @@ impl Outbox {
         self.queue.closed().await
     }
 
-    /// The bytes queued and not yet written.
+    /// The bytes queued and not yet written, each frame counted with its
+    /// share of the queue's own memory.
     pub fn queued_bytes(&self) -> usize {
-        self.bytes - self.budget.available_permits()
+        self.replies.used() + self.events.used()
     }
 }
 
@@ -140,6 +172,8 @@ fn frame_for(message: &ServerMessage) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use isonomic_proto::{Event, ServiceState, ServiceStatus};
+    use std::future::Future;
+    use std::task::{Context, Waker};
 
     fn event(name_bytes: usize) -> ServerMessage {
         ServerMessage::Event {
@@ -178,8 +212,52 @@ mod tests {
     async fn a_frame_larger_than_the_budget_still_goes_alone() {
         let (outbox, mut receiver) = Outbox::new(1024);
         outbox.send(event(5000)).await.unwrap();
-        assert_eq!(outbox.queued_bytes(), 1024);
+        // The whole event part, and no more.
+        assert_eq!(outbox.queued_bytes(), 768);
         assert!(receiver.recv().await.is_some());
+    }
+
+    fn reply(id: u64) -> ServerMessage {
+        ServerMessage::Response {
+            id,
+            outcome: isonomic_proto::Outcome::Result(isonomic_proto::Reply::Unsubscribed {}),
+        }
+    }
+
+    #[tokio::test]
+    async fn events_that_fill_their_part_never_hold_up_a_reply() {
+        let (outbox, mut receiver) = Outbox::new(4096);
+        outbox.send(event(2900)).await.unwrap();
+        // Events past their part wait...
+        let more = outbox.clone();
+        let waiting = tokio::spawn(async move { more.send(event(2900)).await });
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished());
+        // ...but a reply is queued at once, behind the frame already in.
+        outbox.send(reply(7)).await.unwrap();
+        assert!(matches!(
+            receiver.recv().await,
+            Some(ServerMessage::Event { .. })
+        ));
+        assert_eq!(receiver.recv().await, Some(reply(7)));
+        waiting.await.unwrap().unwrap();
+        assert!(receiver.recv().await.is_some());
+    }
+
+    #[tokio::test]
+    async fn many_tiny_frames_are_held_to_the_budget_too() {
+        let (outbox, _receiver) = Outbox::new(4096);
+        // Send until a send has to wait, without any clock.
+        let mut queued = 0;
+        let mut context = Context::from_waker(Waker::noop());
+        loop {
+            let send = std::pin::pin!(outbox.send(event(1)));
+            if send.poll(&mut context).is_pending() {
+                break;
+            }
+            queued += 1;
+        }
+        assert!(queued > 0 && queued * PER_FRAME <= 3072, "{queued}");
     }
 
     #[tokio::test]

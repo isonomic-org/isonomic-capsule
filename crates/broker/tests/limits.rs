@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The engine socket keeps to its limits over a real Unix socket: how many
-//! connections it serves, per app and in all, how many subscriptions one
-//! connection holds, how long a started message may take to arrive, and
+//! connections it serves, per app and in all (with places kept for the
+//! shell), how many subscriptions each caller on a connection holds, how long a started message may take to arrive, and
 //! blob work from many callers at once. Small limits, so each is reached
 //! quickly; the engine's own are the constants in `broker::limits`.
 
@@ -127,8 +127,10 @@ fn too_large(outcome: Outcome) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_flood_of_connections_past_the_limit_is_told_and_closed() {
+    // No places kept for the shell here; those are checked below.
     let (_dir, socket) = serve(Limits {
         connections: 4,
+        shell_reserve: 0,
         ..Limits::default()
     });
     let mut open = Vec::new();
@@ -215,7 +217,7 @@ async fn one_app_may_hold_only_its_share_of_connections() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_flood_of_subscriptions_stops_at_the_limit_and_ending_one_makes_room() {
     let (_dir, socket) = serve(Limits {
-        subscriptions_per_connection: 3,
+        subscriptions_per_caller: 3,
         ..Limits::default()
     });
     let mut conn = Conn::greeted(&socket).await;
@@ -247,6 +249,115 @@ async fn a_flood_of_subscriptions_stops_at_the_limit_and_ending_one_makes_room()
     let Outcome::Result(Reply::Subscribed { .. }) = conn.call(Call::SystemSubscribe).await else {
         panic!("ending a subscription made no room")
     };
+}
+
+fn listen() -> Call {
+    Call::EventsSubscribe {
+        topics: vec![],
+        app: None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_at_its_limit_leaves_the_shell_and_other_apps_their_room() {
+    let (_dir, socket) = serve(Limits {
+        subscriptions_per_caller: 2,
+        ..Limits::default()
+    });
+    // The window's one connection, shared by the shell and its apps.
+    let mut window = Conn::greeted(&socket).await;
+    let busy = window.grant("busy").await;
+    let quiet = window.grant("quiet").await;
+    for _ in 0..2 {
+        let Outcome::Result(Reply::Listening { .. }) =
+            window.call_as(Some(busy.clone()), listen()).await
+        else {
+            panic!()
+        };
+    }
+    for _ in 0..5 {
+        let refused = too_large(window.call_as(Some(busy.clone()), listen()).await);
+        assert!(
+            refused.contains("an app may hold at most 2 subscriptions"),
+            "{refused}"
+        );
+    }
+    // The shell and the other app on the same connection still subscribe,
+    // each up to its own limit.
+    for _ in 0..2 {
+        let Outcome::Result(Reply::Subscribed { .. }) = window.call(Call::SystemSubscribe).await
+        else {
+            panic!("the busy app used up the shell's subscriptions")
+        };
+        let Outcome::Result(Reply::Listening { .. }) =
+            window.call_as(Some(quiet.clone()), listen()).await
+        else {
+            panic!("the busy app used up another app's subscriptions")
+        };
+    }
+    let refused = too_large(window.call(Call::SystemSubscribe).await);
+    assert!(
+        refused.contains("the shell may hold at most 2"),
+        "{refused}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn places_kept_for_the_shell_serve_only_the_shell() {
+    let (_dir, socket) = serve(Limits {
+        connections: 2,
+        shell_reserve: 1,
+        ..Limits::default()
+    });
+    let mut first = Conn::greeted(&socket).await;
+    let token = first.grant("app").await;
+    let _second = Conn::greeted(&socket).await;
+    let blob = || Call::BlobsPut {
+        content_type: "text/plain".into(),
+        data: Bytes(b"hi".to_vec()),
+    };
+
+    // Every ordinary place is taken: the window still connects, and once
+    // it has spoken as the shell its apps call on it as before.
+    let mut window = Conn::greeted(&socket).await;
+    let Outcome::Result(Reply::Status(_)) = window.call(Call::SystemStatus).await else {
+        panic!()
+    };
+    let Outcome::Result(Reply::Blob(_)) = window.call_as(Some(token.clone()), blob()).await else {
+        panic!()
+    };
+    // With the reserve taken too, the next connection is refused at once.
+    let mut over = Conn::open(&socket).await;
+    let Some(ServerMessage::Response { id: 0, outcome }) = over.next().await else {
+        panic!()
+    };
+    assert!(too_large(outcome).contains("at most 2 connections"));
+
+    // A connection on the reserve whose first request is an app's is
+    // refused and closed. The engine sees the window close on its own
+    // task, so the new connection may take a few tries.
+    drop(window);
+    let mut reserved = None;
+    for _ in 0..200 {
+        let mut again = Conn::open(&socket).await;
+        let hello = ClientMessage::Hello {
+            versions: vec![0],
+            client: "limits".into(),
+        };
+        write_message(&mut again.0, &hello).await.unwrap();
+        if matches!(again.next().await, Some(ServerMessage::Welcome { .. })) {
+            reserved = Some(again);
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    let mut reserved = reserved.expect("the shell's place was never given back");
+    let refused = too_large(reserved.call_as(Some(token), blob()).await);
+    assert!(refused.contains("at most 2 connections"), "{refused}");
+    assert!(
+        reserved.next().await.is_none(),
+        "an app kept the shell's place"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
