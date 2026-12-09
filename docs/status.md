@@ -16,6 +16,11 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
 
+## 2026-12-09 · `system.retry`
+
+- **The window can retry a degraded service** (`system.retry`, `supervisor::Stack::retry`). The engine clears the service's restart window and starts it again in the background, a lazy one through the RAM gate, and answers `retrying {}`; the outcome (`starting`, then `healthy` or `degraded`) arrives as `service_status` events. A name the engine does not run answers `unknown_service`, a service that is not degraded `not_degraded`. Closes #112.
+- The `system` calls that need nothing of their connection (status, logs, profile, retry) are answered in `broker::system_calls`.
+
 ## 2026-12-09 · Built on SDK 890dea8: one owner per schema, exact numbers
 
 - **`SDK_REF` moves to `890dea8`** and `UI_REF` to `07898bc`, the commit that SDK builds on.

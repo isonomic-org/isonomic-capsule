@@ -20,6 +20,7 @@ pub mod models;
 mod random;
 pub mod sql;
 mod status_feed;
+pub mod system_calls;
 mod writer;
 
 use std::path::{Path, PathBuf};
@@ -51,6 +52,16 @@ pub trait System: Send + Sync + 'static {
     /// Recent log lines of one service; `None` if there is no such service.
     fn logs(&self, service: &str, limit: usize) -> Option<Vec<String>>;
     fn profile(&self) -> HardwareProfile;
+    /// `system.retry`: start a degraded service again, in the background;
+    /// its outcome arrives as status changes. Refused for a service that
+    /// does not exist (`unknown_service`) or is not degraded
+    /// (`not_degraded`).
+    fn retry(&self, service: &str) -> Result<(), isonomic_proto::WireError> {
+        Err(isonomic_proto::WireError::new(
+            isonomic_proto::ErrorCode::UnknownMethod,
+            format!("this engine cannot retry {service}"),
+        ))
+    }
     /// Ask the engine to stop everything in order.
     fn request_shutdown(&self);
 }

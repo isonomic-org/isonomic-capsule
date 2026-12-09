@@ -157,6 +157,25 @@ impl System for StackSystem {
         }
     }
 
+    fn retry(&self, service: &str) -> Result<(), proto::WireError> {
+        let Some(supervisor) = self.stack.get(service) else {
+            return Err(crate::system_calls::unknown_service(service));
+        };
+        if supervisor.state() != ServiceState::Degraded {
+            return Err(proto::WireError::new(
+                proto::ErrorCode::NotDegraded,
+                format!("{service} is not degraded"),
+            ));
+        }
+        let stack = Arc::clone(&self.stack);
+        let name = service.to_string();
+        // The answer is `retrying`; how it ends shows in the service's state.
+        tokio::spawn(async move {
+            let _ = stack.retry(&name).await;
+        });
+        Ok(())
+    }
+
     fn request_shutdown(&self) {
         self.shutdown.notify_one();
     }

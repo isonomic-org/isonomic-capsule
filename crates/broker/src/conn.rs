@@ -25,8 +25,6 @@ use crate::status_feed::StatusFeed;
 use crate::writer::{error, write_loop};
 use crate::{Services, System, ENGINE_VERSIONS};
 
-const DEFAULT_LOG_LINES: usize = 50;
-
 /// A connection's open subscriptions: each one's forwarding task and the
 /// token that opened it.
 type Subscriptions = HashMap<u64, (JoinHandle<()>, Option<Token>)>;
@@ -162,8 +160,14 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
         // A subscription that starts forwarding once its reply is out.
         let mut then_listen: Option<(u64, Starter)> = None;
         let mut then_stream: Option<(u64, StreamStarter)> = None;
+        let call = match crate::system_calls::answer(&*system, call) {
+            Ok(outcome) => {
+                let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
+                continue;
+            }
+            Err(call) => call,
+        };
         let outcome = match call {
-            Call::SystemStatus => Outcome::Result(Reply::Status(system.status())),
             Call::SystemSubscribe => {
                 // Listen first, snapshot second: no change can fall between.
                 let subscription = next_subscription;
@@ -192,17 +196,6 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                     )),
                 }
             }
-            Call::SystemLogs { service, limit } => {
-                let limit = limit.map(|n| n as usize).unwrap_or(DEFAULT_LOG_LINES);
-                match system.logs(&service, limit) {
-                    Some(lines) => Outcome::Result(Reply::Logs { service, lines }),
-                    None => Outcome::Error(WireError::new(
-                        ErrorCode::UnknownService,
-                        format!("no service named {service}"),
-                    )),
-                }
-            }
-            Call::SystemProfile => Outcome::Result(Reply::Profile(system.profile())),
             Call::SystemShutdown => {
                 then_shut_down = true;
                 Outcome::Result(Reply::ShuttingDown {})
