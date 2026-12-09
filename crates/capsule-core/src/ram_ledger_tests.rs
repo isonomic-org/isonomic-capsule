@@ -331,3 +331,77 @@ fn a_state_watch_says_starting_until_its_state_moves_on() {
     drop(tx);
     assert!(!probe());
 }
+
+#[test]
+fn a_limit_under_a_second_still_holds_until_it_has_passed() {
+    let (ledger, clock) = ledger(8 * GIB);
+    let half_a_second = Duration::from_millis(500);
+    ledger
+        .reserve("a", 4 * GIB, 5 * GIB, half_a_second, forever())
+        .unwrap();
+    assert_eq!(ledger.reserved_bytes(), 5 * GIB);
+    clock.advance(1);
+    assert_eq!(ledger.reserved_bytes(), 0);
+}
+
+/// A clock whose wall time a test sets while its monotonic time stands.
+struct Stepped(AtomicU64);
+
+impl Clock for Stepped {
+    fn now_unix(&self) -> i64 {
+        self.0.load(Ordering::SeqCst) as i64
+    }
+
+    fn monotonic(&self) -> Duration {
+        Duration::from_secs(1_000)
+    }
+}
+
+#[test]
+fn setting_the_wall_clock_forward_drops_no_reservation() {
+    let hardware = FixedHardware(Hardware {
+        total_memory_bytes: 64 * GIB,
+        available_memory_bytes: 8 * GIB,
+        pressure: Pressure::Normal,
+    });
+    let gate = ProfileRamGate::new(Profile::High, Arc::new(hardware));
+    let clock = Arc::new(Stepped(AtomicU64::new(1_000)));
+    let ledger = RamLedger::with_clock(Arc::new(gate), clock.clone());
+    ledger
+        .reserve("a", 4 * GIB, 5 * GIB, START, forever())
+        .unwrap();
+    clock.0.store(1_000 + 86_400, Ordering::SeqCst);
+    assert_eq!(ledger.reserved_bytes(), 5 * GIB);
+}
+
+/// A probe may read the ledger itself: probes are not asked under its lock.
+#[test]
+fn a_probe_that_reads_the_ledger_does_not_hold_it_up() {
+    let (ledger, _) = ledger(32 * GIB);
+    let ledger = Arc::new(ledger);
+    let reading = Arc::new(Mutex::new(std::sync::Weak::<RamLedger>::new()));
+    let seen = Arc::new(AtomicU64::new(u64::MAX));
+    let probe: Starting = Box::new({
+        let (reading, seen) = (Arc::clone(&reading), Arc::clone(&seen));
+        move || {
+            let ledger = reading.lock().unwrap().upgrade();
+            if let Some(ledger) = ledger {
+                seen.store(ledger.reserved_bytes(), Ordering::SeqCst);
+            }
+            true
+        }
+    });
+    *reading.lock().unwrap() = Arc::downgrade(&ledger);
+    ledger.reserve("a", 4 * GIB, 5 * GIB, START, probe).unwrap();
+
+    // On a thread of its own: a probe that waited on the lock would hold
+    // it for ever, and the limit only ends a test that has already failed.
+    let (done, answered) = std::sync::mpsc::channel();
+    let asking = Arc::clone(&ledger);
+    std::thread::spawn(move || {
+        let _ = done.send(asking.reserved_bytes());
+    });
+    let read = answered.recv_timeout(Duration::from_secs(60));
+    assert_eq!(read.expect("the ledger was held up"), 5 * GIB);
+    assert_eq!(seen.load(Ordering::SeqCst), 5 * GIB);
+}
