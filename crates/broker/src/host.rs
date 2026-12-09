@@ -4,7 +4,8 @@
 //! The real `System`: the supervisor's stack, the registry and the hardware
 //! profile, presented in wire types.
 
-use std::sync::{Arc, OnceLock};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use capsule_core::{HardwareSource, Profile, ServiceState, Tier};
@@ -23,6 +24,12 @@ pub struct StackSystem {
     cold_start_ms: OnceLock<u64>,
     changes: broadcast::Sender<proto::ServiceStatus>,
     shutdown: Notify,
+    /// Services a `system.retry` is starting again now.
+    retrying: Arc<Mutex<HashSet<String>>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 fn wire_state(state: ServiceState) -> proto::ServiceState {
@@ -61,6 +68,7 @@ impl StackSystem {
             cold_start_ms: OnceLock::new(),
             changes,
             shutdown: Notify::new(),
+            retrying: Arc::default(),
         });
         for (name, tier, supervisor) in system.stack.services() {
             let weak = Arc::downgrade(&system);
@@ -167,11 +175,17 @@ impl System for StackSystem {
                 format!("{service} is not degraded"),
             ));
         }
-        let stack = Arc::clone(&self.stack);
+        // A retry already under way answers `retrying` too and starts no
+        // second one, which would stop the first part way.
+        if !lock(&self.retrying).insert(service.to_string()) {
+            return Ok(());
+        }
+        let (stack, retrying) = (Arc::clone(&self.stack), Arc::clone(&self.retrying));
         let name = service.to_string();
         // The answer is `retrying`; how it ends shows in the service's state.
         tokio::spawn(async move {
             let _ = stack.retry(&name).await;
+            lock(&retrying).remove(&name);
         });
         Ok(())
     }

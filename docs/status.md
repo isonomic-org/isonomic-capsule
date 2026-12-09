@@ -18,7 +18,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 ## 2026-12-09 · `system.retry`
 
-- **The window can retry a degraded service** (`system.retry`, `supervisor::Stack::retry`). The engine clears the service's restart window and starts it again in the background, a lazy one through the RAM gate, and answers `retrying {}`; the outcome (`starting`, then `healthy` or `degraded`) arrives as `service_status` events. A name the engine does not run answers `unknown_service`, a service that is not degraded `not_degraded`. Closes #112.
+- **The shell can retry a degraded service** (`system.retry`, `supervisor::Stack::retry`). The engine clears the service's restart window and starts it again in the background, a lazy one through the RAM gate, and answers `retrying {}`; the outcome (`starting`, then `healthy` or `degraded`) arrives as `service_status` events. A retry already under way answers `retrying` and starts no second one. Clearing the window stops the service first, so subscribers see `stopped` before `starting`. A name the engine does not run answers `unknown_service`, a service that is not degraded `not_degraded`. Closes #112.
 - The `system` calls that need nothing of their connection (status, logs, profile, retry) are answered in `broker::system_calls`.
 
 ## 2026-12-09 · Built on SDK 890dea8: one owner per schema, exact numbers
