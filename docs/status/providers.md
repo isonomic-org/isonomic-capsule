@@ -2,6 +2,13 @@
 
 Newest first. The providers a person connects with their own key (`gateway::providers`, `gateway::remote`), and sessions on their models. Moved here from `docs/status.md` and from [Gateway](gateway.md).
 
+## 2026-12-09 · One switch for remote models; memory stays on this computer
+
+- **One switch turns every remote model off** (`gateway::remote_switch`): `Gateway::set_remote_models(false)`, or `ISONOMIC_REMOTE_MODELS=off` at engine start (read once by the engine binary; `0`, `false`, `no` and any unknown value count as off too, unset or `on` is on). While it is off, `models.stream` on a provider's model is refused with `model_unavailable` and a plain reason, before anything is sent; remote models are left out of `models.list`; `models.info` and `sessions.create` on one are refused the same way. A session turn on a remote model fails with that reason. Local models are not touched.
+- **Turning it off ends every remote reply still being written,** at once: each remote stream watches the switch, drops its request to the provider and ends with "Remote models were turned off, so this reply was stopped." A chat still being opened when it goes off is refused. Turned on again, remote models work as before. There is no wire call for the switch yet.
+- **A request that carries the person's memories never goes to a remote provider.** The harness tags such a model request `contains_memory`; on a connected provider's model (or a name of that shape) the agents host's model client refuses it before anything is sent, and the turn fails with `memory.stays_local` and a reason a person can read (`agents::privacy`). The same request runs on a local model.
+- **Tests:** `gateway/tests/remote_switch.rs` (off refuses a chat and the provider gets nothing, remote models leave the list, details and sessions are refused, on again works; off ends a reply part way on a provider that has gone quiet; a local model streams with the switch off); the variable's reading is a unit test in `remote_switch.rs`; `agents/tests/remote_memory.rs` (memory on a remote model is refused and the provider gets nothing, the same request without memory goes through; memory on a local model runs).
+
 ## 2026-12-07 · Gateway: what a misbehaving provider cannot do
 
 - **A key quoted in the model list** is not saved in `providers.json` and not shown: a model whose id holds the key is left out, and the key is cut out of a name.

@@ -14,7 +14,8 @@
 //! (`admission`).
 //!
 //! Remote models are served from the providers the person connected with
-//! their own key ([`providers`]); with none connected there is none.
+//! their own key ([`providers`]); with none connected there is none. One
+//! switch turns every remote model off at once ([`remote_switch`]).
 
 mod admission;
 mod catalogue;
@@ -26,6 +27,7 @@ mod fit;
 pub mod providers;
 mod remote;
 mod remote_models;
+mod remote_switch;
 mod service;
 mod setup;
 pub mod slots;
@@ -47,6 +49,7 @@ pub use catalogue::{Catalogue, SLOW_CHAT_MODEL};
 pub use chat_worker::{CHAT_SAMPLING, CHAT_SLOTS, SLOT_CONTEXT};
 pub use disk::{DiskSpace, FixedDisk, SystemDisk, DISK_HEADROOM};
 pub use remote_models::REMOTE_CONTEXT;
+pub use remote_switch::{remote_models_from, REMOTE_ENDED, REMOTE_MODELS_ENV, REMOTE_OFF};
 
 /// No local model runs on less memory than this: 16 GiB.
 pub const MEMORY_FLOOR: u64 = 16 << 30;
@@ -107,6 +110,8 @@ pub struct Gateway {
     idle_unload: Option<Option<std::time::Duration>>,
     /// The person's remote model providers; `None` serves none.
     providers: Option<Arc<providers::Providers>>,
+    /// Whether remote models may be used ([`remote_switch`]).
+    remote_on: tokio::sync::watch::Sender<bool>,
     /// Set by `shutdown`, with `workers` locked: no worker is made or
     /// left running after it.
     stopping: std::sync::atomic::AtomicBool,
@@ -156,6 +161,7 @@ impl Gateway {
             stall: fetch::stall_limit(),
             idle_unload: None,
             providers: None,
+            remote_on: remote_switch::new_switch(),
             stopping: std::sync::atomic::AtomicBool::new(false),
         }
     }
