@@ -14,9 +14,11 @@
 //! twice and leave a record; they give no protection against a compromised
 //! engine, which holds the keys that sign them.
 //!
-//! Nothing calls this yet: making approvals from the person's answers comes
-//! next.
+//! The person's "allow once" answers are made into approvals and acted on
+//! in `permissions::once`.
 
 mod used;
 
-pub use used::{Refused, UsedApprovals};
+/// An approval's id, as the record keeps it.
+pub use id_grants::ApprovalId;
+pub use used::{Refused, UsedApprovals, SWEEP_EVERY, SWEEP_SLACK_SECS};

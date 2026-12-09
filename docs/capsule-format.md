@@ -45,8 +45,8 @@ On macOS it is `~/Library/Application Support/Isonomic/Capsule` (`ISONOMIC_CAPSU
 | `identity/grants/<app>.grants` | The grants the person gave the app, one per line, each the signed grant's bytes in hexadecimal. Replaced whole on a changed approval. | The identity library's frozen grant format. |
 | `identity/revoked` | Every grant revoked, by its ID in hexadecimal, one per line. Only grows. | The same. |
 | `registry.db`, table `id_resources` | What the person owns, for the check: each app's space, schemas and events (blobs and sessions from step 4). New in 0.9 without a format change: older builds ignore it, and grants are filled in for apps approved before it. | The Capsule format. |
-| `registry.db`, tables `id_folders`, `id_kit_switches`, `id_kit_grants` | What the person lets each app's sessions reach: the folders linked to an app, each kit's switch, and the signed grants that stand for them. New in 0.9 without a format change: schema step 2 adds the tables, and older builds ignore them. | The Capsule format. |
-| `registry.db`, table `id_approvals_used` | The one-use approvals already used, by approval id, each with the time it expires; a row is swept once its approval has expired. New in 0.9 without a format change: schema step 5 adds the table; builds before it refuse a registry at schema 5. | The Capsule format. |
+| `registry.db`, tables `id_folders`, `id_kit_switches`, `id_kit_grants` | What the person lets each app's sessions reach: the folders linked to an app, each kit's switch, and the signed grants that stand for them. New in 0.9 without a format change: schema step 2 adds the tables; builds before it refuse a registry at schema 2. | The Capsule format. |
+| `registry.db`, table `id_approvals_used` | The one-use approvals already used, by approval id, each with the time it expires; a row is swept once its approval has been expired for a day, when the store opens and after every 256 records. New in 0.9 without a format change: schema step 5 adds the table; builds before it refuse a registry at schema 5. | The Capsule format. |
 | `identity/keys` | `generation N`: which set of key-store items is the person's. Absent means 1, the labels as first made. A restore from a recovery kit makes the next generation, labelled `isonomic-id:capsule/<capsule_id>/person/<N>/…`. | The Capsule format; absent in older Capsules, which keep the first labels. |
 | `identity/kit` | When the recovery kit was last exported (`exported_at`) and when the person said they saved it (`saved_at`), in Unix seconds. A restore clears `saved_at`, since the kit it used is spent. | The Capsule format. |
 | `identity/replaced-<UTC stamp>/` | An unused ID set aside, whole, when a recovery kit was restored over it (`replace_unused`). Never deleted; its key-store items are left. | The same. |
@@ -66,7 +66,7 @@ On macOS it is `~/Library/Application Support/Isonomic/Capsule` (`ISONOMIC_CAPSU
 `registry.db` is opened in one place, `registry::Store`, which owns every table's definition (`crates/registry/src/store/schema.rs`).
 
 - **Steps.** The schema is an ordered list of steps that is only ever added to. `PRAGMA user_version` is the number of steps applied. Step 1 is format 1's tables, made where missing, so a registry from a build before the steps (version 0) is adopted with its rows.
-- **A step and the format.** Each step names the Capsule format it belongs to. A step that adds a table, or a column with a default that older builds ignore, stays in the current format. A step that changes a shape comes with a format bump, as below.
+- **A step and the format.** Each step names the Capsule format it belongs to. A step that adds a table, or a column with a default, stays in the current format: a build from before the step refuses a registry at that schema (below), so no build reads it without knowing it. A step that changes a shape comes with a format bump, as below.
 - **A later registry.** A `user_version` above this build's is refused and nothing is changed, the same rule as the marker's.
 - **Settings.** Write-ahead logging (`-wal` and `-shm` files beside the database while it is open), a full sync on every commit, foreign keys enforced. The mode is kept in the file; a build from before it opens the file as it is.
 - **Reading it from outside the engine** is not supported. A tool that must should open it read-write, which the write-ahead log needs, and should not copy the file while the engine runs.
@@ -79,7 +79,7 @@ A change to any table's shape, to where something lives, or to what a file holds
 2. Add the migration from the previous format, run by `format::open` before anything opens the data, and make it safe to run again after a crash part-way through. A change inside `registry.db` is a new schema step naming the new format; the store runs it in one transaction.
 3. Write a new fixture beside the old one (`crates/agents/tests/fixtures/capsule-format-<n>/`) with the build that writes the new format, and keep the old fixture's test passing: every earlier format must still open.
 
-A new table, or a new column that older builds ignore and that has a default, is not a change of format; the older fixture's test says whether that holds.
+A new table, or a new column with a default, is a new schema step and not a change of format (builds before the step refuse the registry); the older fixture's test says whether that holds.
 
 ## The test
 

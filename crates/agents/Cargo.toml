@@ -21,6 +21,7 @@ libc.workspace = true
 isonomic-proto.workspace = true
 harness-core.workspace = true
 harness-log.workspace = true
+harness-policy.workspace = true
 registry.workspace = true
 rusqlite.workspace = true
 serde.workspace = true

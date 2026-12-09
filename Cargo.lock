@@ -21,6 +21,7 @@ dependencies = [
  "harness-core",
  "harness-host",
  "harness-log",
+ "harness-policy",
  "harness-preset",
  "harness-toolkit",
  "identity",
