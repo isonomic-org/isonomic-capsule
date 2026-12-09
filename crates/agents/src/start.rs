@@ -77,6 +77,9 @@ pub async fn start_with_grants(
         grants,
         files: None,
         skills: None,
+        // Neither the web kits nor the shell kit are served yet.
+        web: Default::default(),
+        exec: None,
     };
     let mut config = memory_config();
     config.tools = match parts.engine_tools {
