@@ -6,8 +6,9 @@
 //! reply waits about one token gap for the model server to free the slot
 //! that holds the conversation. A reply with no stop before it never waits.
 //! Against the fake model server and a stand-in worker program. The time
-//! since the stop is read from a manual clock the test moves, so how long
-//! the next reply waits does not depend on how fast the machine is.
+//! since the stop is read from a manual clock the test moves, both by the
+//! gateway (whether a stop was recent) and by the reply (how long it
+//! waits), so neither depends on how fast the machine is.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -89,16 +90,16 @@ async fn a_stop_drops_the_reply_at_once_and_the_next_reply_waits_for_its_slot() 
     let server = FakeModelServer::start().await;
     let port = server.port();
     let program = write_script(dir.path(), "stand-in", "#!/bin/sh\nexec /bin/sleep 3600\n");
+    let clock = Arc::new(ManualClock::at(1_000));
     let gateway = Arc::new(
-        Gateway::new(catalogue, models, Some(program), Arc::new(Open), false).with_configure(
-            Box::new(move |config| {
+        Gateway::new(catalogue, models, Some(program), Arc::new(Open), false)
+            .with_stop_clock(clock.clone())
+            .with_configure(Box::new(move |config| {
                 config.port = Some(port);
                 config.idle_unload = None;
                 config.probe_interval = Duration::from_millis(20);
-            }),
-        ),
+            })),
     );
-    let clock = Arc::new(ManualClock::at(1_000));
     let model = GatewayModel::new(Arc::clone(&gateway)).with_settle_clock(clock.clone());
 
     // A reply with no stop before it is sent at once (the worker starts).
@@ -160,5 +161,32 @@ async fn a_stop_drops_the_reply_at_once_and_the_next_reply_waits_for_its_slot() 
         .unwrap()
         .unwrap();
     let log = logged_after("test: long after the stop").await;
+    assert!(waits(&log).is_empty(), "{log:?}");
+    // Still inside the gateway's window: it asked for the slot list.
+    assert!(
+        log.iter().any(|l| l.starts_with("reply: no slot list")),
+        "{log:?}"
+    );
+
+    // Past the gateway's window after a stop, a reply does not ask for
+    // the stopped reply's slot at all.
+    clock.advance(gateway::slots::AFTER_STOP.as_secs() as i64);
+    capsule_core::log::line("test: past the stop window");
+    let mut last = model.stream(reply(), CancelToken::default());
+    test_support::bound::within("the last reply", next(&mut last))
+        .await
+        .unwrap()
+        .unwrap();
+    let log = logged_after("test: past the stop window").await;
+    let after_stop = [
+        "reply: no slot list",
+        "reply: the model server's slots",
+        "reply: a slot",
+    ];
+    assert!(
+        !log.iter()
+            .any(|l| after_stop.iter().any(|p| l.starts_with(p))),
+        "{log:?}"
+    );
     assert!(waits(&log).is_empty(), "{log:?}");
 }
