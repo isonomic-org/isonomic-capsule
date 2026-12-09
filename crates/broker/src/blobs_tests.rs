@@ -221,3 +221,50 @@ fn an_app_over_its_quota_is_refused_and_deleting_makes_room() {
     blobs.answer(APP, delete).unwrap();
     assert!(create(&blobs, 5).is_ok());
 }
+
+#[test]
+fn a_whole_row_is_read_without_the_file() {
+    let s = store();
+    let info = put(&s.blobs, APP, b"hello");
+    // The file is gone, the row is fine: the row still answers.
+    std::fs::remove_file(s.root.join("blobs").join(&info.handle)).unwrap();
+    let (owner, row) = s.blobs.whole_row(&info.handle).unwrap().expect("a row");
+    assert_eq!((owner.as_str(), row.size), ("com.isonomic.hello", 5));
+    assert!(s.blobs.whole(&info.handle).is_err(), "the bytes are needed");
+    // The shell's, a half-written one and an unknown one: none.
+    let shell = put(&s.blobs, None, b"x").handle;
+    let half = create(&s.blobs, 3).unwrap().handle;
+    for handle in [shell, half, "blob-unknown".into()] {
+        assert_eq!(s.blobs.whole_row(&handle).unwrap(), None, "{handle}");
+    }
+}
+
+#[test]
+fn files_with_no_row_are_swept_and_nothing_else() {
+    let s = store();
+    let dir = s.root.join("blobs");
+    let kept = put(&s.blobs, APP, b"kept").handle;
+    let half = create(&s.blobs, 3).unwrap().handle;
+    let orphan = format!("blob-{}", "0a".repeat(16));
+    std::fs::write(dir.join(&orphan), b"left by a crash").unwrap();
+    // Not blob files: other names, upper case, a folder named as a blob.
+    let others = [
+        "notes.txt".to_string(),
+        format!("blob-{}", "0A".repeat(16)),
+        format!("blob-{}", "0a".repeat(15)),
+        format!("{orphan}.part"),
+    ];
+    for name in &others {
+        std::fs::write(dir.join(name), b"x").unwrap();
+    }
+    let folder = format!("blob-{}", "1b".repeat(16));
+    std::fs::create_dir(dir.join(&folder)).unwrap();
+
+    assert_eq!(s.blobs.sweep_unlisted().unwrap(), 1);
+    assert!(!dir.join(&orphan).exists());
+    for name in others.iter().chain([&kept, &half, &folder]) {
+        assert!(dir.join(name).exists(), "{name} stays");
+    }
+    assert_eq!(get(&s.blobs, APP, &kept, 0).unwrap(), b"kept");
+    assert_eq!(s.blobs.sweep_unlisted().unwrap(), 0);
+}

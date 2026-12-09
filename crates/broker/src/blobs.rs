@@ -54,6 +54,17 @@ fn internal(error: impl std::fmt::Display) -> WireError {
     WireError::new(ErrorCode::Internal, format!("blob store: {error}"))
 }
 
+/// Whether `name` is a blob file's name: `blob-` and 32 lowercase hex
+/// digits, as [`Blobs`] makes them.
+fn is_handle(name: &str) -> bool {
+    name.strip_prefix("blob-").is_some_and(|hex| {
+        hex.len() == 32
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+
 fn unknown(handle: &str) -> WireError {
     WireError::new(ErrorCode::UnknownBlob, format!("no blob {handle}"))
 }
@@ -358,26 +369,72 @@ impl Blobs {
     /// and one not yet written to its size. Blocking.
     pub fn whole(&self, handle: &str) -> Result<Option<(String, BlobInfo, Vec<u8>)>, WireError> {
         let _order = self.lock();
+        let Some((owner, info)) = self.whole_row_locked(handle)? else {
+            return Ok(None);
+        };
+        let mut data = Vec::new();
+        let file = File::open(self.path(handle)).map_err(internal)?;
+        file.take(info.size)
+            .read_to_end(&mut data)
+            .map_err(internal)?;
+        if data.len() as u64 != info.size {
+            return Err(internal(format!("{handle} is shorter than its row")));
+        }
+        Ok(Some((owner, info, data)))
+    }
+
+    /// What [`Blobs::whole`] answers, without reading the file: the owner
+    /// and row of a whole blob an app owns. Blocking.
+    pub fn whole_row(&self, handle: &str) -> Result<Option<(String, BlobInfo)>, WireError> {
+        let _order = self.lock();
+        self.whole_row_locked(handle)
+    }
+
+    fn whole_row_locked(&self, handle: &str) -> Result<Option<(String, BlobInfo)>, WireError> {
         let row = match self.mine(None, handle) {
             Ok(row) => row,
             Err(e) if e.code == ErrorCode::UnknownBlob => return Ok(None),
             Err(e) => return Err(e),
         };
-        let Some(owner) = row.owner else {
-            return Ok(None);
-        };
-        if !row.info.complete() {
-            return Ok(None);
+        match row.owner {
+            Some(owner) if row.info.complete() => Ok(Some((owner, row.info))),
+            _ => Ok(None),
         }
-        let mut data = Vec::new();
-        let file = File::open(self.path(handle)).map_err(internal)?;
-        file.take(row.info.size)
-            .read_to_end(&mut data)
-            .map_err(internal)?;
-        if data.len() as u64 != row.info.size {
-            return Err(internal(format!("{handle} is shorter than its row")));
+    }
+
+    /// Delete the blob files that have no row: what a crash between a
+    /// file and its row leaves ([`Blobs::delete_picked`]). Only regular
+    /// files in the blob directory named as blob files are looked at;
+    /// anything else there stays. Returns how many were deleted. Blocking.
+    pub fn sweep_unlisted(&self) -> Result<u64, WireError> {
+        let _order = self.lock();
+        let mut swept = 0;
+        for entry in std::fs::read_dir(&self.dir).map_err(internal)? {
+            let entry = entry.map_err(internal)?;
+            let Some(handle) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            if !is_handle(&handle) || !entry.file_type().map_err(internal)?.is_file() {
+                continue;
+            }
+            let key = handle.clone();
+            let listed = self
+                .store
+                .read_blocking(move |conn| {
+                    conn.prepare_cached("SELECT 1 FROM blobs WHERE handle = ?1")?
+                        .query_row(params![key], |_| Ok(()))
+                        .optional()
+                })
+                .map_err(internal)?;
+            if listed.is_none() {
+                match std::fs::remove_file(entry.path()) {
+                    Ok(()) => swept += 1,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(internal(e)),
+                }
+            }
         }
-        Ok(Some((owner, row.info, data)))
+        Ok(swept)
     }
 
     /// The caller's blob. Another app's handle answers exactly as an unknown

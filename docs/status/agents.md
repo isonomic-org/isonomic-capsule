@@ -7,6 +7,15 @@ Newest first. The host for agent sessions (`crates/agents`), over the harness ho
 - **`fuzz/files_walk`** walks generated paths, as given and as `files::resolve` parses them, over a real folder tree with up to eight generated links (relative, or full paths into the folder or beside it). What the walk opened is always inside the linked folder and is what the path it reports names there; it never opens version-control metadata or anything inside it. **`fuzz/files_names`** checks the protected-name folding and `files::resolve`: folding twice is folding once, a protected name stays protected in any case, everything the harness protects is protected here, a parsed place has only plain steps. The walk and the guard were already public; nothing in `agents` changed.
 - **Ten minutes each, no failure:** `files_walk` 2.5 million runs (coverage 1,296 edges), `files_names` 0.9 million (691). The minimised corpus is committed (`fuzz/corpus/`); how to run them is in `fuzz/README.md`. A place whose last step is white space alone does not parse back to itself (the space is trimmed); that is the harness's parsing and the target allows it.
 
+## 2026-12-09 · Attachments: the owner check reads no bytes; tidying at start
+
+- **`EngineBlobs::meta`** answers the host's owner check on an attachment from the blob's row (owner, first linked session, media type, size), as `get` would but without opening the file. A blob whose row is whole but whose file cannot be read is still taken by `sessions.send` (`tests/attachments.rs`).
+- **At start** (`EngineBlobs::at_start`, before the host recovers): every record in `session_blob_sends` is deleted (records only; the links they held stay, as for a send the host took), and blob files with no registry row are deleted (`broker::Blobs::sweep_unlisted`).
+- **A refused send** whose links cannot be let go of answers the host's refusal, not `internal`; the failure is logged and the links are only kept longer.
+- **Skills:** `ScopeResolver::may_save_skills` keeps the host's default (true): no manifest permission exists for it yet, and no skills are served.
+- **Input bounds:** `tests/input_bounds.rs` calls the service in-process with input over 8 MiB: `bad_request` for a message and a worded decision, `invalid_tools`, `invalid_preset`.
+- **Files:** `tests/files_contract.rs` also runs the contract's reading rows (`contract::run_reads`) against the service with no blob store. `tests/files_read.rs` drops the checks the contract makes and keeps the rest: stat and the list of links, relative links and `..`, reads at the limit and text that is not UTF-8, search never leading out, version control read directly, the revokes, the prefix canary, a folder swapped for a link, the kit.
+
 ## 2026-12-09 · The files kit changes files in the linked folders
 
 - **Writes, moves, moves to the Trash, undo and forget** over the person's linked folders (`agents::EngineFiles::with_changes`; the binary gives it the engine's blob store and the system Trash). Folders linked for changes are offered as writable; a service without a blob store still reads only.

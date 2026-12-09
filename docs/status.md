@@ -17,6 +17,16 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): entries of 8 Dec and before, moved out of this file.
 
+## 2026-12-09 · Built on SDK 44afb93 and harness 9de6d7e
+
+- **Pins:** `SDK_REF` `44afb93`, the harness crates at `9de6d7e` (the SDK's). No wire change.
+- **Reports** are written with `Report::document`, whose field order is fixed in every build ([Problem reports](status/reports.md)).
+- **Attachments:** the host checks an attachment's owner from the blob's row alone, reading no bytes; at start the agents host forgets sends a crash left unanswered and deletes blob files with no row; a refused send whose cleanup fails still answers the host's refusal ([Agents](status/agents.md), [Broker](status/engine-broker.md)).
+- **Saving skills:** the host now asks the engine whether an app may save skills (`ScopeResolver::may_save_skills`). The manifest has no such permission yet and the engine serves no skills, so the engine keeps the host's default (every app, as its preset says); it will answer from the manifest once skills are on the wire.
+- **Input bounds:** a message, a worded decision or a client tool's error over 8 MiB as JSON answers `bad_request`, a client tool list over it `invalid_tools`, preset text over it `invalid_preset`, as the interface gives; nothing in the engine answers first with another code. Over an app's connection such input is already over the frame limit (1 MiB) and answered `too_large` by the frame rule.
+- **Files:** the contract's reading rows also run against the service with no blob store, which only reads; `files_read.rs` keeps only what the contract does not check.
+- **Models that always reason:** the interface's new section describes what the engine already does (`crates/gateway/src/reasons.rs`); nothing changed.
+
 ## 2026-12-09 · The engine binary in a test of the whole engine
 
 - **The commands stay as they are:** `cargo run --bin isonomic-capsule` and `cargo xtask fetch-sidecars` are unchanged. New beside them: `cargo xtask model-server-standin <dir> [--reply=<file>]` makes a bundle folder with a stand-in model server in place of the bundled one, and every service already fetched into `sidecars/` linked in beside it (`sidecars/` itself is not touched). Start the engine with `ISONOMIC_BUNDLE_DIR=<dir>`.
