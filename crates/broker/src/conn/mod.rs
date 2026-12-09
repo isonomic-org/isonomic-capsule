@@ -69,7 +69,7 @@ pub(crate) async fn handle(
         };
         // Subscriptions that ended on their own are forgotten here; ending
         // one again answers `unknown_subscription`.
-        forget_finished(&mut subscriptions, &mut cancels);
+        forget_finished(&mut subscriptions, &mut cancels, &outbox);
         // The frame boundary is intact, so an unreadable message is answered
         // and the connection goes on.
         let message = match decode_client(&body) {
@@ -243,8 +243,12 @@ pub(crate) async fn handle(
                     if let Some(cancel) = cancels.remove(&subscription) {
                         let _ = cancel.send(());
                     }
-                    // The task sends the last chunk and ends on its own.
-                    subscriptions.remove(&subscription);
+                    // The task sends the last chunk and ends on its own. A
+                    // stream the outbox already ended stays listed until its
+                    // task stops, so that no chunk follows its last one.
+                    if !outbox.has_ended(subscription) {
+                        subscriptions.remove(&subscription);
+                    }
                     Outcome::Result(Reply::Cancelled {})
                 }
                 _ => Outcome::Error(WireError::new(
