@@ -2,6 +2,13 @@
 
 Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check on every app call. Moved here from `docs/status.md`.
 
+## 2026-12-09 · A session approval is not carried into a fork (#88)
+
+- **Tested over the socket:** after one finished turn and an "allow for this chat" on a linked folder, the session is forked through `sessions.fork`, after the turn and before it. Each fork asks again for the same act on the same folder, holds no approval of its own, and `permissions.list` still names the one approval, in the session it was given in, where it still allows. No behaviour changed: a fork has a session id of its own, and approvals are held by session id.
+- **The warm grant check's time:** `the_cost_of_a_grant_check` (release build, 100,000 rounds of four checks: allow, allow by a session approval, ask, deny) gives 52.6 µs a check in the first round of four and 1.14 µs a check after it, on an 8-core arm64 Linux machine (`cargo test --release -p identity --test permissions_warm -- --ignored --nocapture`). The reference laptop is not measured yet. That the warm check reads nothing from disk is `permissions_warm::a_warm_check_reads_nothing_from_disk`.
+- **Invariant 4, stated in full:** a session approval for one scope never covers another scope (tool, action, folder or site), a fork, a session after purge, or the same scope after its grant is revoked. The property test (`identity/tests/permissions_property.rs`) now also revokes a folder's grant and links it again in its generated sequences: the revoked folder is denied to every session, and the folder linked again is asked about anew.
+- Tests: `agents/tests/permissions.rs` (`a_session_approval_is_absent_in_a_fork_over_the_socket`), `identity/tests/permissions_property.rs`.
+
 ## 2026-12-09 · "Allow once" is a signed one-use approval
 
 - **An "allow once" answer is signed.** When the person allows a kit call once through `approvals.decide`, the engine signs an approval of that one use with the person's key (`identity::permissions::Permissions::approve_once`): the person, the app, the act, the resource of the grant that asks first, that grant as the chain's last link, valid for five minutes by the engine's clock. It is read from the pending approval before the decision is given, held in memory by session and call, and kept once the host has verified the person's user-action token, else withdrawn. Each answer is its own hold, withdrawn by its own id, so a refused second answer (a double click) leaves the first. For a site under the web grant, the signed resource is the web grant's; the one site is bound by the hold. A restart forgets it: the person is asked again. "This session" and "always" are unchanged.
