@@ -19,11 +19,13 @@
 //! set-aside copy. Copies set aside by earlier builds carry no mark and are
 //! left alone, since the engine has run on the registry made from them.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use capsule_core::durable;
 
-use crate::check::{CheckError, SetAside, BESIDE};
+use crate::check::{SetAside, BESIDE};
+use crate::check_error::{doing, CheckError};
 use crate::salvage::{salvage_at, Hook, Salvage, Step};
 
 const MARK: &str = ".salvaging";
@@ -37,22 +39,35 @@ pub(crate) fn begin(
     why: &str,
     at: Hook,
 ) -> Result<SetAside, CheckError> {
-    // Until the mark is on disk nothing has moved.
+    let mut named = None;
     let marked = (|| {
         if !unreadable.exists() {
-            std::fs::create_dir_all(unreadable)?;
-            durable::sync_folder(folder_of(unreadable))?;
+            std::fs::create_dir_all(unreadable)
+                .map_err(|e| doing(format!("making {}", unreadable.display()), e))?;
+            let parent = folder_of(unreadable);
+            durable::sync_folder(parent)
+                .map_err(|e| doing(format!("syncing {}", parent.display()), e))?;
         }
         let to = free_name(unreadable, stamp)?;
-        durable::write(&mark_of(&to), why.as_bytes())?;
+        named = Some(to.clone());
+        let mark = mark_of(&to);
+        durable::write(&mark, why.as_bytes())
+            .map_err(|e| doing(format!("writing {}", mark.display()), e))?;
+        at(Step::Marked)?;
         Ok(to)
     })();
-    let to = marked.map_err(CheckError::NotChecked)?;
-    (|| {
-        at(Step::Marked)?;
-        finish(db, unreadable, to, why.to_string(), at)
-    })()
-    .map_err(CheckError::Unfinished)
+    match (marked, named) {
+        (Ok(to), _) => finish(db, unreadable, &to, why.to_string(), at)
+            .map_err(|error| CheckError::Unfinished { copy: to, error }),
+        // A mark on disk is a set-aside begun, whatever failed after it.
+        (Err(error), Some(to)) if mark_of(&to).symlink_metadata().is_ok() => {
+            Err(CheckError::Unfinished { copy: to, error })
+        }
+        (Err(error), _) => Err(CheckError::NotBegun {
+            why: why.to_string(),
+            error,
+        }),
+    }
 }
 
 /// The first name for a copy set aside at `stamp` that no copy or mark has:
@@ -73,37 +88,71 @@ fn free_name(unreadable: &Path, stamp: &str) -> std::io::Result<PathBuf> {
         }
     }
     Err(std::io::Error::other(format!(
-        "no free name for a registry set aside at {stamp}"
+        "no free name in {} for a registry set aside at {stamp}",
+        unreadable.display()
     )))
 }
 
-/// Finish every set-aside a crash cut short, oldest first; the last one's
-/// account, or `None` when there was none.
-pub(crate) fn resume(db: &Path, unreadable: &Path, at: Hook) -> std::io::Result<Option<SetAside>> {
+/// The order set-asides were begun in: by stamp, then by the number a
+/// second one in the same second has.
+fn begun_order(copy: &str) -> (String, u32) {
+    let rest = copy
+        .strip_prefix("registry-")
+        .and_then(|r| r.strip_suffix(".db"))
+        .unwrap_or(copy);
+    match rest.rsplit_once('-') {
+        Some((stamp, n)) if n.parse::<u32>().is_ok() => (stamp.to_string(), n.parse().unwrap_or(0)),
+        _ => (rest.to_string(), 0),
+    }
+}
+
+/// Finish every set-aside a crash cut short, in the order they were begun;
+/// the last one's account, or `None` when there was none.
+pub(crate) fn resume(
+    db: &Path,
+    unreadable: &Path,
+    at: Hook,
+) -> Result<Option<SetAside>, CheckError> {
     let Ok(entries) = std::fs::read_dir(unreadable) else {
         return Ok(None);
     };
-    let mut begun: Vec<PathBuf> = entries
+    let mut begun: Vec<String> = entries
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             let copy = name.strip_suffix(MARK)?;
-            (copy.starts_with("registry-") && copy.ends_with(".db")).then(|| unreadable.join(copy))
+            (copy.starts_with("registry-") && copy.ends_with(".db")).then(|| copy.to_string())
         })
         .collect();
-    begun.sort();
+    begun.sort_by_key(|copy| begun_order(copy));
     let mut last = None;
-    for to in begun {
-        let why = std::fs::read_to_string(mark_of(&to))?;
-        last = Some(finish(db, unreadable, to, why, at)?);
+    for copy in begun {
+        let to = unreadable.join(copy);
+        let mark = mark_of(&to);
+        let finished = std::fs::read_to_string(&mark)
+            .map_err(|e| doing(format!("reading {}", mark.display()), e))
+            .and_then(|why| finish(db, unreadable, &to, why, at));
+        match finished {
+            Ok(set) => last = Some(set),
+            Err(error) => return Err(CheckError::Unfinished { copy: to, error }),
+        }
     }
     Ok(last)
+}
+
+fn sync(folder: &Path) -> std::io::Result<()> {
+    durable::sync_folder(folder).map_err(|e| doing(format!("syncing {}", folder.display()), e))
+}
+
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+        .map_err(|e| doing(format!("moving {} to {}", from.display(), to.display()), e))
 }
 
 fn finish(
     db: &Path,
     unreadable: &Path,
-    to: PathBuf,
+    to: &Path,
     why: String,
     at: Hook,
 ) -> std::io::Result<SetAside> {
@@ -113,13 +162,13 @@ fn finish(
         for suffix in ["-wal", "-shm", "-journal", ""] {
             let from = with_suffix(db, suffix);
             if from.exists() {
-                std::fs::rename(&from, with_suffix(&to, suffix))?;
+                rename(&from, &with_suffix(to, suffix))?;
                 at(Step::Moved(suffix))?;
             }
         }
     }
-    durable::sync_folder(unreadable)?;
-    durable::sync_folder(here)?;
+    sync(unreadable)?;
+    sync(here)?;
     at(Step::Aside)?;
 
     let work = with_suffix(db, ".salvage");
@@ -128,14 +177,21 @@ fn finish(
         ".salvage-{}",
         to.file_stem().unwrap_or_default().to_string_lossy()
     ));
-    let salvage = match salvage_at(&to, &work, &duplicate, at) {
+    let salvage = match salvage_at(to, &work, &duplicate, at) {
         Ok(salvage) => {
             // Nothing readable makes no work file: the store starts anew.
             if work.exists() {
                 at(Step::Salvaged)?;
-                std::fs::rename(&work, db)?;
+                rename(&work, db)?;
             }
             salvage
+        }
+        // A full disk is not the copy's fault: the next start, with space
+        // freed, copies it again.
+        Err(error) if error.kind() == ErrorKind::StorageFull => {
+            let _ = remove_work(&work);
+            let what = format!("copying {} into {}", to.display(), work.display());
+            return Err(doing(what, error));
         }
         Err(error) => {
             remove_work(&work)?;
@@ -145,18 +201,26 @@ fn finish(
             }
         }
     };
-    durable::sync_folder(here)?;
+    sync(here)?;
     at(Step::InPlace)?;
-    std::fs::remove_file(mark_of(&to))?;
-    durable::sync_folder(unreadable)?;
-    Ok(SetAside { to, why, salvage })
+    let mark = mark_of(to);
+    std::fs::remove_file(&mark).map_err(|e| doing(format!("removing {}", mark.display()), e))?;
+    sync(unreadable)?;
+    Ok(SetAside {
+        to: to.to_path_buf(),
+        why,
+        salvage,
+    })
 }
 
 /// A work file and the journal a cut-short copy into it left.
 fn remove_work(work: &Path) -> std::io::Result<()> {
     for suffix in BESIDE {
-        match std::fs::remove_file(with_suffix(work, suffix)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        let file = with_suffix(work, suffix);
+        match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                return Err(doing(format!("removing {}", file.display()), e))
+            }
             _ => {}
         }
     }
@@ -177,4 +241,29 @@ fn folder_of(path: &Path) -> &Path {
     path.parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn set_asides_are_finished_in_the_order_they_were_begun() {
+        let mut names = vec![
+            "registry-20261208T120001Z.db",
+            "registry-20261208T120000Z-10.db",
+            "registry-20261208T120000Z-2.db",
+            "registry-20261208T120000Z.db",
+        ];
+        names.sort_by_key(|n| begun_order(n));
+        assert_eq!(
+            names,
+            [
+                "registry-20261208T120000Z.db",
+                "registry-20261208T120000Z-2.db",
+                "registry-20261208T120000Z-10.db",
+                "registry-20261208T120001Z.db",
+            ]
+        );
+    }
 }

@@ -94,3 +94,21 @@ fn a_salvage_that_fails_says_so() {
         "the set-aside is recorded as done"
     );
 }
+
+#[test]
+fn a_damaged_registry_that_cannot_be_set_aside_is_said_so_and_left_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("registry.db");
+    let damaged = b"not a registry any more".repeat(300);
+    std::fs::write(&db, &damaged).unwrap();
+    // A file where the folder must go: no mark can be written.
+    let unreadable = dir.path().join("unreadable");
+    std::fs::write(&unreadable, b"in the way").unwrap();
+    let error = check_or_set_aside(&db, &unreadable, "x").unwrap_err();
+    assert!(matches!(error, CheckError::NotBegun { .. }), "{error}");
+    let text = error.to_string();
+    assert!(text.contains("is damaged"), "{text}");
+    assert!(text.contains("could not be set aside"), "{text}");
+    assert_eq!(error.next_step(), None);
+    assert_eq!(std::fs::read(&db).unwrap(), damaged);
+}

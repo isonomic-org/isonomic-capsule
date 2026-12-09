@@ -2,11 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The first steps of a start, before any service: the engine's lock, the
-//! Capsule's format, the engine's own log, and the check of `registry.db`.
+//! Capsule's format, the engine's own log, and, once problem reports are
+//! set up, the check of `registry.db`.
 
-use capsule_core::{CapsulePaths, Marker};
+use std::time::Duration;
+
+use capsule_core::{CapsulePaths, Clock, Marker};
 use registry::check::{CheckError, SetAside};
+use reports::{Component, Kind, Report, Reporter};
 
+use crate::failures;
+use crate::lifecycle::StopSignals;
 use crate::{log, AnyError};
 
 /// What the first steps give the rest of the start.
@@ -15,8 +21,8 @@ pub(crate) struct Opened {
     pub marker: Marker,
 }
 
-/// Take the lock, accept the Capsule, install the log and check the
-/// registry. `None` when another engine serves this Capsule.
+/// Take the lock, accept the Capsule and install the log. `None` when
+/// another engine serves this Capsule.
 pub(crate) fn open(paths: &CapsulePaths) -> Result<Option<Opened>, AnyError> {
     // The socket and the lock that make this engine the only one on its
     // Capsule, taken before anything reads or moves its files: a second
@@ -46,36 +52,121 @@ pub(crate) fn open(paths: &CapsulePaths) -> Result<Option<Opened>, AnyError> {
             "the engine log could not be opened: {e}; logging to standard error"
         ));
     }
-    // A damaged registry is set aside, never deleted, before anything opens
-    // it, so the engine still starts.
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let checked = registry::check::check_or_set_aside(
-        &paths.registry_db(),
-        &paths.root().join("unreadable"),
-        &registry::check::stamp(now),
-    );
-    if let Some(line) = after_check(checked)? {
-        log(line);
-    }
     Ok(Some(Opened { listener, marker }))
 }
 
-/// What the registry check means for the start: a line to log, or an
-/// error that stops it. A set-aside that did not finish stops the engine
+/// The exit code of a start stopped by a set-aside that did not finish.
+pub(crate) const UNFINISHED_EXIT: u8 = 75;
+
+/// A start stopped because a set-aside of the registry did not finish.
+#[derive(Debug)]
+pub(crate) struct Unfinished {
+    /// What happened and what a person can do, for the log and the report.
+    pub message: String,
+    /// How long to wait before exiting (see `failures`).
+    pub wait: Duration,
+}
+
+impl std::fmt::Display for Unfinished {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Unfinished {}
+
+/// Check the registry before anything opens it: a damaged one is set aside,
+/// never deleted, so the engine still starts. One whose set-aside did not
+/// finish stops the start, counted in `failures`, reported for the window.
+pub(crate) fn check_registry(
+    paths: &CapsulePaths,
+    reporter: &Reporter,
+    clock: &dyn Clock,
+) -> Result<(), Unfinished> {
+    let stamp = registry::check::stamp(u64::try_from(clock.now_unix()).unwrap_or(0));
+    let checked = registry::check::check_or_set_aside(
+        &paths.registry_db(),
+        &paths.root().join("unreadable"),
+        &stamp,
+    );
+    let counted = paths.run_dir().join(FAILURES);
+    let message = match after_check(checked) {
+        Ok(line) => {
+            failures::clear(&counted);
+            if let Some(line) = line {
+                log(line);
+            }
+            return Ok(());
+        }
+        Err(message) => message,
+    };
+    let count = failures::record(&counted, &message, clock);
+    if failures::reported(count) {
+        let report = Report::new(
+            Kind::ServiceFailed,
+            Component::Service {
+                name: "registry".to_string(),
+                version: env!("CARGO_PKG_VERSION").to_string(),
+                restarts: count,
+                last_exit: None,
+            },
+            message.clone(),
+        );
+        match reporter.save(report) {
+            Ok(_) => log("wrote a registry report for the window"),
+            Err(e) => log(format!("could not write a registry report: {e}")),
+        }
+    }
+    Err(Unfinished {
+        message: format!("{message} (start {count} in a row to stop on this)"),
+        wait: failures::backoff(count),
+    })
+}
+
+/// The file `failures` counts in, in the run folder.
+const FAILURES: &str = "registry-check.failures";
+
+/// What the registry check means for the start: a line to log, or the
+/// message that stops it. A set-aside that did not finish stops the engine
 /// before the store opens a registry the next start would replace.
-fn after_check(checked: Result<Option<SetAside>, CheckError>) -> Result<Option<String>, AnyError> {
+fn after_check(checked: Result<Option<SetAside>, CheckError>) -> Result<Option<String>, String> {
     match checked {
         Ok(None) => Ok(None),
         Ok(Some(set)) => Ok(Some(set.message())),
-        Err(e @ CheckError::NotChecked(_)) => Ok(Some(e.to_string())),
-        Err(e @ CheckError::Unfinished(_)) => Err(format!(
-            "{e}. The engine stops so that its next start can finish it; \
-             nothing in the list of apps and chats is lost."
-        )
-        .into()),
+        Err(e @ (CheckError::NotChecked(_) | CheckError::NotBegun { .. })) => {
+            Ok(Some(e.to_string()))
+        }
+        Err(e @ CheckError::Unfinished { .. }) => Err(format!(
+            "{e}. The engine stops so that its next start can finish it; nothing in the list \
+             of apps and chats is lost. {}",
+            e.next_step().unwrap_or_default()
+        )),
     }
+}
+
+/// Stop a start the registry check stopped: the socket goes first, so the
+/// window is not left waiting on it; then the wait, cut short by a stop
+/// signal; then the error, for the exit code.
+pub(crate) async fn stop(
+    unfinished: Unfinished,
+    listener: broker::EngineSocket,
+    paths: &CapsulePaths,
+    signals: &mut StopSignals,
+) -> AnyError {
+    drop(listener);
+    let _ = std::fs::remove_file(paths.engine_socket());
+    log(unfinished.message.clone());
+    if !unfinished.wait.is_zero() {
+        log(format!(
+            "waiting {} s before exiting, so restarts are paced",
+            unfinished.wait.as_secs()
+        ));
+        tokio::select! {
+            _ = tokio::time::sleep(unfinished.wait) => {}
+            why = signals.received() => log(format!("{why}; exiting now")),
+        }
+    }
+    Box::new(unfinished)
 }
 
 #[cfg(test)]
@@ -87,11 +178,26 @@ mod tests {
         let fault = || std::io::Error::other("the disk said no");
         let logged = after_check(Err(CheckError::NotChecked(fault()))).unwrap();
         assert!(logged.unwrap().contains("could not be checked"));
-        let stop = after_check(Err(CheckError::Unfinished(fault()))).unwrap_err();
+        let not_begun = CheckError::NotBegun {
+            why: "file is not a database".into(),
+            error: fault(),
+        };
+        let logged = after_check(Err(not_begun)).unwrap().unwrap();
         assert!(
-            stop.to_string().contains("next start can finish it"),
+            logged.contains("is damaged") && logged.contains("used as it is"),
+            "{logged}"
+        );
+        let unfinished = CheckError::Unfinished {
+            copy: "/c/unreadable/registry-x.db".into(),
+            error: fault(),
+        };
+        let stop = after_check(Err(unfinished)).unwrap_err();
+        assert!(stop.contains("next start can finish it"), "{stop}");
+        assert!(
+            stop.contains("check the permissions and free space of /c/unreadable"),
             "{stop}"
         );
+        assert!(stop.contains("move /c/unreadable/registry-x.db*"), "{stop}");
         assert_eq!(after_check(Ok(None)).unwrap(), None);
     }
 }

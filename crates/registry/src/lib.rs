@@ -13,6 +13,7 @@
 //! owns the schema, the settings and the threads SQLite runs on.
 
 pub mod check;
+mod check_error;
 mod grants;
 pub mod salvage;
 mod set_aside;

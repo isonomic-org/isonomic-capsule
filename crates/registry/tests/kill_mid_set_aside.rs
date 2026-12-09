@@ -221,27 +221,103 @@ fn a_set_aside_killed_at_any_step_is_finished_at_the_next_start() {
     }
 }
 
+/// A fault of `kind` at `at`; every other step goes on.
+fn fault_at(at: Step, kind: std::io::ErrorKind) -> impl Fn(Step) -> std::io::Result<()> {
+    move |now| match now == at {
+        true => Err(std::io::Error::new(kind, "the disk said no")),
+        false => Ok(()),
+    }
+}
+
 #[test]
-fn a_fault_after_the_move_leaves_the_set_aside_unfinished_for_the_next_start() {
-    for at in [Step::Moved(""), Step::InPlace] {
+fn a_fault_once_the_mark_is_written_leaves_the_set_aside_unfinished_for_the_next_start() {
+    // The step right after the mark is written, one after the move, one
+    // with the new registry in place.
+    for at in [Step::Marked, Step::Moved(""), Step::InPlace] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let fixture = rollback(root);
-        let fault = |now: Step| match now == at {
-            true => Err(std::io::Error::other("the disk said no")),
-            false => Ok(()),
-        };
+        let fault = fault_at(at, std::io::ErrorKind::Other);
         let error =
             check_or_set_aside_at(&db(root), &unreadable(root), STAMP, Duration::ZERO, &fault)
                 .unwrap_err();
-        assert!(
-            matches!(error, CheckError::Unfinished(_)),
-            "{at:?}: {error}"
-        );
+        let CheckError::Unfinished { copy, .. } = &error else {
+            panic!("{at:?}: {error}");
+        };
+        assert_eq!(*copy, unreadable(root).join(format!("registry-{STAMP}.db")));
+        assert!(error.next_step().unwrap().contains("If this happens again"));
         let mark = format!("registry-{STAMP}.db.salvaging");
         assert!(names(&unreadable(root)).contains(&mark), "{at:?}");
         finished(root, &fixture, &format!("{at:?}"));
     }
+}
+
+#[test]
+fn a_full_disk_while_copying_leaves_the_set_aside_for_the_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let fixture = rollback(root);
+    let full = fault_at(Step::Copying, std::io::ErrorKind::StorageFull);
+    let error = check_or_set_aside_at(&db(root), &unreadable(root), STAMP, Duration::ZERO, &full)
+        .unwrap_err();
+    assert!(matches!(error, CheckError::Unfinished { .. }), "{error}");
+    let next = error.next_step().unwrap();
+    assert!(next.contains("free some space"), "{next}");
+    assert!(!db(root).exists(), "no partial registry is in place");
+    finished(root, &fixture, "a full disk");
+}
+
+#[test]
+fn a_set_aside_that_cannot_move_a_file_names_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    rollback(root);
+    // A set-aside an earlier start began, and a folder where its journal
+    // must go.
+    std::fs::create_dir(unreadable(root)).unwrap();
+    let mark = unreadable(root).join(format!("registry-{STAMP}.db.salvaging"));
+    std::fs::write(&mark, "file is not a database").unwrap();
+    let blocked = unreadable(root).join(format!("registry-{STAMP}.db-journal"));
+    std::fs::create_dir(&blocked).unwrap();
+    std::fs::write(blocked.join("kept"), b"kept").unwrap();
+    let error = check_or_set_aside(&db(root), &unreadable(root), "later").unwrap_err();
+    let text = error.to_string();
+    assert!(matches!(error, CheckError::Unfinished { .. }), "{text}");
+    assert!(text.contains(&blocked.display().to_string()), "{text}");
+    let next = error.next_step().unwrap();
+    assert!(
+        next.contains(&unreadable(root).display().to_string()),
+        "{next}"
+    );
+    assert!(mark.exists() && db(root).exists(), "nothing is lost");
+}
+
+#[test]
+fn a_set_aside_under_a_numbered_name_is_finished_at_the_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(unreadable(root)).unwrap();
+    let first = unreadable(root).join(format!("registry-{STAMP}.db"));
+    std::fs::write(&first, b"the copy set aside a moment ago").unwrap();
+    rollback(root);
+    let fault = fault_at(Step::Moved(""), std::io::ErrorKind::Other);
+    let error = check_or_set_aside_at(&db(root), &unreadable(root), STAMP, Duration::ZERO, &fault)
+        .unwrap_err();
+    let second = unreadable(root).join(format!("registry-{STAMP}-1.db"));
+    assert!(
+        matches!(&error, CheckError::Unfinished { copy, .. } if *copy == second),
+        "{error}"
+    );
+    let set = check_or_set_aside(&db(root), &unreadable(root), "later")
+        .unwrap()
+        .unwrap();
+    assert_eq!(set.to, second);
+    assert_eq!(set.salvage.chats, CHATS as u64, "{set:?}");
+    assert_eq!(
+        std::fs::read(&first).unwrap(),
+        b"the copy set aside a moment ago"
+    );
+    assert_eq!(count(&db(root), "sessions"), CHATS);
 }
 
 #[test]

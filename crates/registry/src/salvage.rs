@@ -123,9 +123,22 @@ pub(crate) fn salvage_at(
             std::fs::copy(&from, format!("{}{suffix}", copy.display()))?;
         }
     }
-    let result = salvage_from(&copy, into, at);
+    // A fault a step reports is kept as it is, its kind with it.
+    let fault = std::cell::RefCell::new(None);
+    let kept = |step: Step| {
+        at(step).inspect_err(|e| {
+            *fault.borrow_mut() = Some(std::io::Error::new(e.kind(), e.to_string()))
+        })
+    };
+    let result = salvage_from(&copy, into, &kept);
     let _ = std::fs::remove_dir_all(work);
-    result.map_err(std::io::Error::other)
+    result.map_err(|error| match fault.take() {
+        Some(fault) => fault,
+        None if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) => {
+            std::io::Error::new(std::io::ErrorKind::StorageFull, error)
+        }
+        None => std::io::Error::other(error),
+    })
 }
 
 fn salvage_from(copy: &Path, into: &Path, at: Hook) -> rusqlite::Result<Salvage> {

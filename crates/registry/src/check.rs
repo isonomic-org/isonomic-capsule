@@ -20,6 +20,7 @@ use std::time::Duration;
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
+pub use crate::check_error::CheckError;
 use crate::salvage::Salvage;
 pub use crate::salvage::{Hook, Step};
 
@@ -150,28 +151,6 @@ pub fn inspect(db: &Path, busy: Duration) -> rusqlite::Result<Option<String>> {
 /// index, and the rollback journal of a database not yet in WAL mode.
 pub(crate) const BESIDE: [&str; 4] = ["", "-wal", "-shm", "-journal"];
 
-/// Why [`check_or_set_aside`] did not finish.
-#[derive(Debug)]
-pub enum CheckError {
-    /// `registry.db` could not be checked (busy, or not openable), or the
-    /// set-aside could not begin. Nothing was moved: the engine may open it.
-    NotChecked(std::io::Error),
-    /// A set-aside began and did not finish; its mark is still there. The
-    /// registry must not be opened until a later start finishes it.
-    Unfinished(std::io::Error),
-}
-
-impl std::fmt::Display for CheckError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotChecked(e) => write!(f, "the registry could not be checked: {e}"),
-            Self::Unfinished(e) => write!(f, "setting the registry aside did not finish: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for CheckError {}
-
 /// Check `db`; if it is damaged, move it (and its `-wal`, `-shm` and
 /// `-journal`) into `unreadable` as `registry-<stamp>.db` and salvage it.
 /// A set-aside a crash cut short is finished first. Call it only while
@@ -200,8 +179,7 @@ pub fn check_or_set_aside_at(
     busy: Duration,
     at: Hook,
 ) -> Result<Option<SetAside>, CheckError> {
-    let resumed = crate::set_aside::resume(db, unreadable, at);
-    if let Some(resumed) = resumed.map_err(CheckError::Unfinished)? {
+    if let Some(resumed) = crate::set_aside::resume(db, unreadable, at)? {
         return Ok(Some(resumed));
     }
     let why = match inspect(db, busy) {

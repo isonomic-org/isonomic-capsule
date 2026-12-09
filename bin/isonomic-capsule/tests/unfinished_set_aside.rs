@@ -3,7 +3,8 @@
 
 //! An engine that cannot finish setting a damaged registry aside stops
 //! before it opens the registry, so it takes no data that the next start,
-//! which finishes the set-aside, would replace.
+//! which finishes the set-aside, would replace. It exits with its own code,
+//! names what is in the way, and writes a problem report for the window.
 
 use std::process::Command;
 
@@ -31,12 +32,28 @@ fn an_unfinished_set_aside_stops_the_engine_before_the_registry_opens() {
         .unwrap();
     let file = std::fs::read_to_string(root.join("logs/engine.log")).unwrap_or_default();
     let log = format!("{}{file}", String::from_utf8_lossy(&engine.stderr));
-    assert!(!engine.status.success(), "{log}");
+    assert_eq!(engine.status.code(), Some(75), "{log}");
+    assert!(log.contains("setting the registry aside as"), "{log}");
+    assert!(log.contains("did not finish"), "{log}");
+    assert!(log.contains("next start can finish it"), "{log}");
+    // It names what is in the way, and what to do about it.
+    assert!(log.contains(&blocked.display().to_string()), "{log}");
     assert!(
-        log.contains("setting the registry aside did not finish"),
+        log.contains("If this happens again, check the permissions"),
         "{log}"
     );
-    assert!(log.contains("next start can finish it"), "{log}");
+    assert!(log.contains(&unreadable.display().to_string()), "{log}");
+    assert!(log.contains("start 1 in a row"), "{log}");
+    // A problem report the window can show.
+    let pending = root.join("reports/pending");
+    let reports: Vec<String> = std::fs::read_dir(&pending)
+        .unwrap()
+        .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+        .collect();
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert!(reports[0].contains("did not finish"), "{}", reports[0]);
+    assert!(reports[0].contains("registry"), "{}", reports[0]);
+    assert!(!root.join("run/engine.sock").exists(), "the socket is gone");
     assert_eq!(std::fs::read(root.join("registry.db")).unwrap(), registry);
     assert!(
         !root.join("registry.db-wal").exists(),

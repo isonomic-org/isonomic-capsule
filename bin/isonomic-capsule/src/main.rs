@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use broker::StackSystem;
 use capsule_core::config::ENV_PROFILE;
-use capsule_core::{EngineConfig, HardwareSource, Profile, SystemHardware, Tier};
+use capsule_core::{EngineConfig, HardwareSource, Profile, SystemClock, SystemHardware, Tier};
 use packaging::Bundle;
 use registry::ServiceRegistry;
 use supervisor::cache::{self, CacheLayout};
@@ -22,6 +22,7 @@ use supervisor::vector::{self, VectorLayout};
 use supervisor::ChildEnv;
 
 mod catalogue;
+mod failures;
 mod lifecycle;
 mod memory;
 mod problems;
@@ -48,6 +49,9 @@ async fn run() -> Result<(), AnyError> {
     let hardware: Arc<dyn HardwareSource> = Arc::new(SystemHardware);
     // Problem reports, from here on: the Capsule was not refused.
     let reporter = problems::install(paths, &marker, hardware.probe().total_memory_bytes);
+    if let Err(unfinished) = start::check_registry(paths, &reporter, &SystemClock) {
+        return Err(start::stop(unfinished, listener, paths, &mut signals).await);
+    }
     if let Some(raw) = &config.profile_override_invalid {
         log(format!(
             "{ENV_PROFILE}={raw:?} is not a profile (low, standard, high); probing instead"
@@ -420,6 +424,8 @@ fn main() -> ExitCode {
     };
     let code = match runtime.block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
+        // Logged already; its own code, so it can be told apart.
+        Err(error) if error.is::<start::Unfinished>() => ExitCode::from(start::UNFINISHED_EXIT),
         Err(error) => {
             log(format!("fatal: {error}"));
             ExitCode::FAILURE
