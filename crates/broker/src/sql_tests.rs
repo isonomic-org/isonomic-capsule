@@ -173,6 +173,7 @@ async fn next(rx: &mut crate::OutboxReceiver) -> Rows {
 }
 
 #[tokio::test]
+#[ignore = "scoped reruns are off (appdb::SCOPED_RERUNS) until readers through grants are followed"]
 async fn a_write_reruns_only_the_live_queries_that_may_read_it() {
     let db = Arc::new(StandIn::default());
     let sql = Sql::new(db.clone());
@@ -262,4 +263,19 @@ async fn a_live_query_that_fell_behind_runs_once_to_catch_up() {
     write(&sql, &a).await;
     assert_eq!(next(&mut rx).await, count(200));
     assert_eq!(ran(), 3, "the first run, the catch-up and the last write");
+}
+
+#[tokio::test]
+async fn while_scoped_reruns_are_off_every_write_reruns_every_live_query() {
+    const { assert!(!appdb::SCOPED_RERUNS) };
+    let db = Arc::new(StandIn::default());
+    let sql = Sql::new(db.clone());
+    let (a, b) = (manifest("a", &["a"], &[]), manifest("b", &["b"], &[]));
+    db.respond(QUERY, count(1));
+    let (tx, mut rx) = crate::Outbox::new(1 << 20);
+    let _b = subscribe(&sql, &b, "b").await.start(1, tx);
+    // A's write, in a schema B neither owns nor lists: B's query runs again.
+    db.respond(QUERY, count(2));
+    write(&sql, &a).await;
+    assert_eq!(next(&mut rx).await, count(2));
 }

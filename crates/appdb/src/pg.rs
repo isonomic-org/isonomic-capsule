@@ -291,14 +291,28 @@ impl PgDatabase {
     /// the answer; a column of another app's table typed with its type, or
     /// anything else that holds another app's data, still refuses.
     ///
-    /// Waiting for an uninstall call: nothing on the wire calls it yet. Its
+    /// Engine-internal, waiting for an uninstall call: nothing on the wire
+    /// or outside this crate can reach it yet (the crate's own tests turn
+    /// on the `test-removal` feature to). Its
     /// caller stops the app's calls first (its approval taken back), so no
     /// statement sets the app up again meanwhile, and forgets the app's
     /// records only once this has answered. One that fails or is refused
     /// leaves the app able to log in and work, a crash part way included
     /// (its next setup lets it log in again); run again, it starts over
     /// from what is left, and once done it does nothing more.
+    #[cfg(not(feature = "test-removal"))]
+    #[allow(dead_code)] // Waiting for an uninstall call.
+    pub(crate) async fn remove_app(&self, app: &str, force: bool) -> Result<Removed, WireError> {
+        self.removal(app, force).await
+    }
+
+    /// [`PgDatabase::remove_app`], reachable for the crate's own tests.
+    #[cfg(feature = "test-removal")]
     pub async fn remove_app(&self, app: &str, force: bool) -> Result<Removed, WireError> {
+        self.removal(app, force).await
+    }
+
+    async fn removal(&self, app: &str, force: bool) -> Result<Removed, WireError> {
         self.ensure_created().await?;
         let role = role_name(app);
         let database = self.lock_placement().database_for(app);
@@ -333,9 +347,9 @@ impl PgDatabase {
     /// What a write by `role` may have changed: the schemas placed for its
     /// app, and any other schema it changed rows in through rights another
     /// app granted it; then the schemas of every app that reads any of
-    /// those, through views it made over them, and so on. Anything, when it holds a right whose changes the
-    /// database does not count, or when it is the window's own role or one
-    /// no app is placed with.
+    /// those, through views it made over them, and so on. Anything, when it
+    /// holds a right whose changes the database does not count, or when it
+    /// is the window's own role or one no app is placed with.
     fn written_by(&self, role: &str, touched: Touched) -> Written {
         if touched.any {
             return Written::Any;

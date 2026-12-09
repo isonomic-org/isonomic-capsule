@@ -7,11 +7,11 @@
 //! `proto::auth::authorize_schema` picks the schema and refuses what the
 //! manifest does not allow; the database's roles enforce it again. A live
 //! query is run again after every committed transaction that wrote, through
-//! any method or engine path that shares the database, in a schema it may
-//! read (`appdb::Written::concerns`): an app's live query runs again after a
-//! write by its own app or one in a schema it lists for reading, the
-//! window's after any write. Its subscriber is sent the whole new result
-//! only when it changed.
+//! any method or engine path that shares the database, whoever wrote and
+//! wherever (`appdb::Written::concerns`). Running only the queries that may
+//! see a write is built but off (`appdb::SCOPED_RERUNS`) until an app that
+//! reads another's schema through a right granted at run time is followed
+//! too. Its subscriber is sent the whole new result only when it changed.
 //!
 //! Every run of a live query uses its app's approval as it stands then,
 //! not the one the query was opened under. When a new approval no longer

@@ -9,8 +9,9 @@
 //! database: one [`Key`]. Below, "a role" is a role in one database. The
 //! pools are locked only to take or give back a connection, never while
 //! waiting for one or opening one: an app whose statement is slow holds
-//! its own role's connections and nobody else's. Within a role, up to [`PER_ROLE`] statements run at once, each
-//! on its own connection; the next one waits its turn.
+//! its own role's connections and nobody else's. Within a role, up to
+//! [`PER_ROLE`] statements run at once, each on its own connection; the
+//! next one waits its turn.
 //!
 //! The database's connection limit is shared by every app, so the pools
 //! never have more than [`MAX_OPEN`] connections open between them, well
