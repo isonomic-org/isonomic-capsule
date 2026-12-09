@@ -13,7 +13,7 @@ Headless engine for Isonomic Desktop. A Rust workspace. The spec is `isonomic-de
 7. **Names.** `ISONOMIC_` for environment variables, `com.isonomic.` for identifiers. No other product, repo or account name anywhere: code, comments, commits, branches, issues, docs.
 8. **Binaries are never committed.** Bundled services are downloaded, pinned and verified.
 9. **The engine knows nothing about windows.**
-10. **Ported code keeps its behaviour and its tests.** A behaviour change to a ported module needs Omar's approval first.
+10. **Ported code keeps its behaviour and its tests.** A behaviour change to a ported module is a decision, not a fix: it needs explicit approval first.
 
 ## Workflow
 
