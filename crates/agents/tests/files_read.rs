@@ -1,10 +1,11 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The file service over real linked folders, for reading: the read rows
-//! of the harness's files contract, the grant checked again at every
-//! call, and the files kit offered over it. Hermetic: temporary folders,
-//! the identity library's in-memory key store, a fixed clock.
+//! The file service over real linked folders, for reading: what the
+//! harness's files contract (`files_contract.rs`) does not check, the
+//! grant checked again at every call, and the files kit offered over it.
+//! Hermetic: temporary folders, the identity library's in-memory key
+//! store, a fixed clock.
 
 mod files_bench;
 
@@ -56,24 +57,15 @@ fn arranged() -> Arranged {
     }
 }
 
+/// Beyond the contract: `stat` gains nothing in another app's folder,
+/// and an unlinked folder is no longer listed.
 #[test]
-fn links_are_per_app_and_checked_at_every_call() {
+fn stat_and_the_list_of_links_follow_the_links() {
     let a = arranged();
     let fs = &a.b.files;
-    // A place naming another app's folder gains nothing.
     let stolen = at(CHAT, &a.secret, "Secret", "key.txt");
-    assert_eq!(err(wait(fs.read(&stolen, 1 << 20))), code::NOT_LINKED);
     assert_eq!(err(wait(fs.stat(&stolen))), code::NOT_LINKED);
-    let root = at(CHAT, &a.secret, "Secret", "");
-    assert_eq!(err(wait(fs.list(&root))), code::NOT_LINKED);
-    assert_eq!(err(wait(fs.search(&root, "k", false))), code::NOT_LINKED);
-    let write = wait(fs.write(&stolen, "x", false, &call(1)));
-    assert_eq!(err(write), code::NOT_LINKED);
-    // A folder unlinked after resolving is gone for the call.
-    let notes = at(CHAT, &a.design, "Design", "notes.md");
-    assert_eq!(wait(fs.read(&notes, 1 << 20)).as_deref(), Ok("one\ntwo\n"));
     a.b.unlink(CHAT, &a.design);
-    assert_eq!(err(wait(fs.read(&notes, 1 << 20))), code::NOT_LINKED);
     let labels: Vec<String> = fs
         .linked(&AppId::from(CHAT))
         .into_iter()
@@ -181,6 +173,8 @@ fn without_a_blob_store_every_folder_reads_only() {
     assert!(a.b.files.reversible(&a.design));
 }
 
+/// Beyond the contract: a relative link out, listing through a link out,
+/// and `..` in a place.
 #[test]
 fn links_on_disk_never_lead_out() {
     let a = arranged();
@@ -188,21 +182,15 @@ fn links_on_disk_never_lead_out() {
     b.symlink("Design", "out", b.base().join("outside"));
     b.symlink("Design", "peer", b.folder("Secret"));
     b.symlink("Design", "peer_rel", "../Secret");
-    b.symlink("Design", "in", "icons");
-    for p in ["out", "out/secret.txt", "peer/key.txt", "peer_rel/key.txt"] {
+    let rel = at(CHAT, &a.design, "Design", "peer_rel/key.txt");
+    assert_eq!(err(wait(fs.read(&rel, 1 << 20))), code::OUTSIDE_FOLDER);
+    for p in ["out", "peer", "peer_rel"] {
         let place = at(CHAT, &a.design, "Design", p);
-        assert_eq!(
-            err(wait(fs.read(&place, 1 << 20))),
-            code::OUTSIDE_FOLDER,
-            "{p}"
-        );
         assert_eq!(err(wait(fs.list(&place))), code::OUTSIDE_FOLDER, "{p}");
     }
     // `..` in a place has no authority either.
     let up = at(CHAT, &a.design, "Design", "../Secret/key.txt");
     assert_eq!(err(wait(fs.read(&up, 99))), code::OUTSIDE_FOLDER);
-    let inside = at(CHAT, &a.design, "Design", "in/home.svg");
-    assert_eq!(wait(fs.read(&inside, 1 << 20)).as_deref(), Ok("<svg/>"));
 }
 
 /// The prefix canary: a folder `/a/b` grants nothing in `/a/bc`.
@@ -220,22 +208,20 @@ fn a_folder_grants_nothing_in_a_sibling_that_starts_with_its_name() {
     }
 }
 
+/// Beyond the contract: a read exactly at the limit, text that is not
+/// UTF-8, a folder read as a file, what `stat` and `list` give.
 #[test]
 fn reads_are_text_and_within_the_limit() {
     let a = arranged();
     let (b, fs) = (&a.b, &a.b.files);
     let notes = at(CHAT, &a.design, "Design", "notes.md");
-    assert_eq!(err(wait(fs.read(&notes, 2))), code::TOO_LARGE);
     assert_eq!(wait(fs.read(&notes, 8)).as_deref(), Ok("one\ntwo\n"));
     b.put("Design", "blob.bin", b"a\0b");
     b.put("Design", "latin.txt", &[0x61, 0xe9, 0x62]);
-    for p in ["blob.bin", "latin.txt", "icons"] {
+    for p in ["latin.txt", "icons"] {
         let place = at(CHAT, &a.design, "Design", p);
         assert_eq!(err(wait(fs.read(&place, 1 << 20))), code::NOT_TEXT, "{p}");
     }
-    let gone = at(CHAT, &a.design, "Design", "gone.md");
-    assert_eq!(err(wait(fs.read(&gone, 1 << 20))), code::NOT_FOUND);
-    assert_eq!(wait(fs.stat(&gone)), Ok(None));
     let file = wait(fs.stat(&notes)).unwrap().unwrap();
     assert_eq!(
         (file.name.as_str(), file.dir, file.size),
@@ -257,60 +243,31 @@ fn reads_are_text_and_within_the_limit() {
     assert_eq!(err(wait(fs.list(&notes))), code::NOT_FOUND);
 }
 
+/// Beyond the contract: a folder found by its own name is marked a
+/// folder, and a link out is never searched through.
 #[test]
-fn search_finds_names_and_text() {
+fn search_never_leads_out() {
     let a = arranged();
     let (b, fs) = (&a.b, &a.b.files);
-    b.put("Design", "notes-old.md", b"two again\n");
-    let root = at(CHAT, &a.design, "Design", "");
-    let slip = wait(fs.search(&root, "nts", false)).expect("a name search");
-    let mut paths: Vec<&str> = slip.iter().map(|h| h.path.as_str()).collect();
-    paths.sort_unstable();
-    assert_eq!(paths, ["notes-old.md", "notes.md"]);
-    let exact = wait(fs.search(&root, "notes.md", false)).expect("a name search");
-    assert_eq!(exact.first().map(|h| h.path.as_str()), Some("notes.md"));
-    assert!(wait(fs.search(&root, "config", false)).unwrap().is_empty());
-    let hits = wait(fs.search(&root, "TWO", true)).expect("a text search");
-    let found: Vec<(&str, usize)> = hits
-        .iter()
-        .map(|h| (h.path.as_str(), h.line.as_ref().map_or(0, |l| l.0)))
-        .collect();
-    assert_eq!(found, [("notes-old.md", 1), ("notes.md", 2)]);
-    assert!(wait(fs.search(&root, "core", true)).unwrap().is_empty());
-    // Under a link to the folder's root, a hit is named through the link.
-    b.symlink("Design", "up", ".");
-    let up = at(CHAT, &a.design, "Design", "up");
-    let named = wait(fs.search(&up, "notes.md", false)).expect("a name search");
-    assert_eq!(named.first().map(|h| h.path.as_str()), Some("up/notes.md"));
-    // A folder searched for its own name is named as it was asked for.
     let icons = at(CHAT, &a.design, "Design", "icons");
     let own = wait(fs.search(&icons, "icons", false)).expect("a name search");
     assert!(own.iter().any(|h| h.path == "icons" && h.dir), "{own:?}");
-    assert!(own.iter().all(|h| !h.path.ends_with('/')), "{own:?}");
-    // A link out is never searched through.
     b.symlink("Design", "out", b.base().join("outside"));
+    let root = at(CHAT, &a.design, "Design", "");
     let all = wait(fs.search(&root, "secret", false)).unwrap();
     assert!(all.is_empty(), "{all:?}");
     assert!(wait(fs.search(&root, "TOP", true)).unwrap().is_empty());
 }
 
+/// Beyond the contract: version control read directly, in any case.
 #[test]
 fn version_control_is_closed_through_a_link() {
     let a = arranged();
-    let (b, fs) = (&a.b, &a.b.files);
-    b.symlink("Design", "peek", ".git");
-    b.symlink("Design", "conf", ".git/config");
-    for path in [".git/config", ".GIT/config", "peek/config", "conf"] {
+    let fs = &a.b.files;
+    for path in [".git/config", ".GIT/config"] {
         let place = at(CHAT, &a.design, "Design", path);
         assert_eq!(err(wait(fs.read(&place, 99))), code::PROTECTED, "{path}");
     }
-    let peek = at(CHAT, &a.design, "Design", "peek");
-    assert_eq!(err(wait(fs.list(&peek))), code::PROTECTED);
-    b.symlink("Design", "up", b.folder("Design"));
-    let notes = at(CHAT, &a.design, "Design", "up/notes.md");
-    assert_eq!(wait(fs.read(&notes, 99)).expect("read"), "one\ntwo\n");
-    let config = at(CHAT, &a.design, "Design", "up/.git/config");
-    assert_eq!(err(wait(fs.read(&config, 99))), code::PROTECTED);
 }
 
 /// A linked folder moved away, or swapped for a link, is not reached.

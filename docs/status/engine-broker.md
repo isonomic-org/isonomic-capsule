@@ -10,6 +10,11 @@ Newest first.
 - **The pool counts a connection until it has closed on the server** (`pool::Slot`): at the limit, a role that closes an idle connection to make room waits for that close before it opens its own, so the server never sees more than `MAX_OPEN` (40) from the pools. 4 of the 40 (`RESERVED`) are kept for the engine's own role and the window's: apps whose statements hold every connection they may have never keep app setup or the window out, and apps alone now reach at most 36. **A behaviour change of a ported module (`appdb::pool`)**, as is closing and cancelling a call given up part way.
 - **Tests:** the refusal's every spelling (unit tests); a batch with a `COMMIT` refused before it runs (`tests/pooled.rs`), a call stopped by a time limit told so plainly (`tests/pooled.rs`), and on a real server with nothing kept (`tests/real_database.rs`); the pool waiting for a close and keeping the engine's places (unit tests); `tests/stress.rs`'s two tests that were ignored now run: sixty apps never past the limit, and a call abandoned mid-statement not holding up the next, with the fake server now taking cancel requests as the real one does. On a real server, an abandoned `pg_sleep` stops at once (`tests/real_read_only.rs`, ignored by default, run with `ISONOMIC_TEST_POSTGRES_BIN` set to the bundled PostgreSQL 18).
 
+## 2026-12-09 · Blobs: a row without the file; files with no row swept
+
+- **`Blobs::whole_row`** gives what `whole` gives without reading the file: the owner and row of a whole blob an app owns.
+- **`Blobs::sweep_unlisted`** deletes the blob files that have no row, under the store's lock: only regular files named as blob files (`blob-` and 32 lowercase hex digits); anything else in the folder stays. The agents host runs it at start.
+
 ## 2026-12-09 · Broker: replies answered in place are logged, ended streams are forgotten
 
 - **A reply too large for a frame**, already answered `too_large` with its request's id, is now logged once too, with its kind, request id and size, never its content, like an event left out.

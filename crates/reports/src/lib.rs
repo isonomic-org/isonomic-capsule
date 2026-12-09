@@ -29,6 +29,6 @@ pub mod system;
 pub mod watch;
 
 pub use isonomic_reports::{
-    backtrace, scrub, Build, Component, Kind, Report, System, FORMAT, LOG_LINES,
+    backtrace, scrub, Build, Component, Document, Kind, Report, System, FORMAT, LOG_LINES,
 };
 pub use reporter::Reporter;
