@@ -229,3 +229,36 @@ fn no_lookup_answers_with_an_earlier_manifest_once_an_approval_is_done() {
         reader.join().unwrap();
     }
 }
+
+#[test]
+fn a_schema_another_app_declared_is_refused_and_its_own_app_may_keep_it() {
+    use isonomic_proto::manifest::Schema;
+    let with = |id: &str, schemas: &[&str]| Manifest {
+        id: id.into(),
+        schemas: schemas
+            .iter()
+            .map(|s| Schema {
+                name: s.to_string(),
+            })
+            .collect(),
+        ..manifest()
+    };
+    let apps = apps(1);
+    apps.grant(&with("com.isonomic.notes", &["notes"])).unwrap();
+
+    // Another app may not declare it, and nothing of it is recorded.
+    let squatter = with("com.isonomic.squat", &["mine", "notes"]);
+    let error = apps.grant(&squatter).unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidManifest);
+    assert!(error.message.contains("notes"), "{error:?}");
+    assert!(apps.manifests().iter().all(|m| m.id != squatter.id));
+
+    // Its own app may grant again with it and more; the newer one is
+    // refused to others too.
+    let notes = with("com.isonomic.notes", &["notes", "more"]);
+    apps.grant(&notes).unwrap();
+    let error = apps
+        .grant(&with("com.isonomic.squat", &["more"]))
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidManifest);
+}
