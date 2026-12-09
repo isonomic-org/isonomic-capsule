@@ -2,7 +2,7 @@
 
 Newest first. This file is the engine's status from now on. The history of each area, moved here from `isonomic-desktop/docs/architecture/<area>/status.md` at that repo's commit `eb30c136`, is in `docs/status/`:
 
-- [Broker](status/engine-broker.md): the socket server and the wire interfaces (tokens, blobs, events, sql); older entries in [its earlier file](status/engine-broker-earlier.md).
+- [Broker](status/engine-broker.md): the socket server and the wire interfaces (tokens, blobs, events, sql); older entries in [earlier 9 December](status/engine-broker-2026-12-09.md), [16 November to 6 December](status/engine-broker-2026-11.md) and [its earliest file](status/engine-broker-earlier.md).
 - [Agents](status/agents.md): agent sessions over the harness host.
 - [Gateway](status/gateway.md): local models, the catalogue, downloads and the chat workers; older entries in [its earlier file](status/gateway-earlier.md).
 - [Remote model providers](status/providers.md): providers connected with the person's own key.
@@ -17,6 +17,9 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-09 · App databases: where each schema lives, scoped reruns built (off), removing an app's data
+
+- **App databases:** each schema is placed in the database it lives in with the role that owns it, the window's statements find their owner without a lookup once it is set up, running an app's live queries again only for writes they may see is built but off (every write still runs every live query), and an engine-internal function removes an app's data, refusing while other apps' objects depend on it (nothing calls it yet) ([Broker](status/engine-broker.md)). No wire change.
 ## 2026-12-09 · Recovery kit: words compared in constant time and cleared after use; a failed restore puts the ID back
 
 - **Identity:** what the recovery words derive is compared in constant time, and the seed, the words and their working buffers are cleared from memory after use; the words on the wire wait for the SDK (`docs/requests.md`, S1). A restore that fails after setting this Mac's unused ID aside puts it back and says so (closes #81, #147; [Identity](status/identity.md)).

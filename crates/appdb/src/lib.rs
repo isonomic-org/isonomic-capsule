@@ -16,10 +16,13 @@
 //! [`PgDatabase`] is the real database over the Capsule's Unix socket;
 //! [`StandIn`] answers without one, for hermetic tests of the layers above.
 
+mod attempt;
 mod control;
 mod link;
 mod pg;
+mod placement;
 mod pool;
+mod remove;
 mod roles;
 mod standin;
 mod statements;
@@ -27,12 +30,16 @@ mod values;
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use isonomic_proto::sql::Statement;
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 
-pub use pg::{PgDatabase, IDLE_ENDED, STATEMENT_STOPPED};
+pub use pg::{PgDatabase, APPS_DATABASE, IDLE_ENDED, STATEMENT_STOPPED};
+pub use placement::{Place, Placement};
 pub use pool::{MAX_OPEN, RESERVED};
+#[cfg(feature = "test-removal")]
+pub use remove::Removed;
 pub use roles::{role_name, SHELL_ROLE};
 pub use standin::StandIn;
 
@@ -94,13 +101,74 @@ pub trait Database: Send + Sync + 'static {
     fn forget(&self, app: &str);
 
     /// Ticks after every committed transaction that wrote, whichever
-    /// method or engine path ran it.
-    fn written(&self) -> tokio::sync::broadcast::Receiver<()>;
+    /// method or engine path ran it, with whose schemas it may have
+    /// changed.
+    fn written(&self) -> tokio::sync::broadcast::Receiver<Written>;
 
     /// Set an app's role, schemas and read access up now, as its approval
     /// stands. Statements do it themselves when it has not happened, so a
     /// failure here (the database still starting) costs nothing.
     fn prepare<'a>(&'a self, manifest: &'a Manifest) -> BoxFuture<'a, Result<(), WireError>>;
+}
+
+/// Whether a live query runs again only for the writes it may see
+/// ([`Written::concerns_scoped`]). Off: every write runs every live query
+/// again, until an app that reads another's schema through a right granted
+/// at run time, not listed in its manifest, is followed too.
+pub const SCOPED_RERUNS: bool = false;
+
+/// What a committed write may have changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Written {
+    /// One app's role wrote: in the schemas placed for it, and in any
+    /// other schema it changed rows in through rights another app granted
+    /// it. The schemas of every placed app that lists one of those for
+    /// reading are counted too, and so on: a view such an app made over
+    /// them shows the change. When it holds a right whose changes the
+    /// database does not count (a `TRUNCATE` or a schema's `CREATE` on what
+    /// another owns, or running another app's function with that app's
+    /// rights), its write is `Any` instead.
+    App { app: String, schemas: Arc<[String]> },
+    /// Who wrote is not known: anything may have changed.
+    Any,
+}
+
+impl Written {
+    /// A write by `manifest`'s role, in the schemas it declares and any
+    /// others placed for it.
+    pub fn by(manifest: &Manifest, placed: &[String]) -> Self {
+        let mut schemas: Vec<String> = manifest.schemas.iter().map(|s| s.name.clone()).collect();
+        schemas.extend(placed.iter().cloned());
+        schemas.sort();
+        schemas.dedup();
+        Written::App {
+            app: manifest.id.clone(),
+            schemas: schemas.into(),
+        }
+    }
+
+    /// Whether a live query run for `reader` (`None` for the window) runs
+    /// again after this write: always while [`SCOPED_RERUNS`] is off, else
+    /// as [`Written::concerns_scoped`] says.
+    pub fn concerns(&self, reader: Option<&Manifest>) -> bool {
+        !SCOPED_RERUNS || self.concerns_scoped(reader)
+    }
+
+    /// Whether a live query run for `reader` (`None` for the window) may
+    /// see what this write changed: a write by the reader's own app, or one
+    /// in a schema the reader lists for reading. The window's live queries
+    /// may read any app's schemas, so every write concerns them.
+    pub fn concerns_scoped(&self, reader: Option<&Manifest>) -> bool {
+        let (Written::App { app, schemas }, Some(reader)) = (self, reader) else {
+            return true;
+        };
+        if *app == reader.id {
+            return true;
+        }
+        let listed = reader.capabilities.sql.iter().flat_map(|sql| &sql.schemas);
+        let owned = reader.schemas.iter().map(|s| &s.name);
+        listed.chain(owned).any(|name| schemas.contains(name))
+    }
 }
 
 /// The database refused, with its own message.
@@ -112,4 +180,45 @@ pub fn sql_error(message: impl Into<String>) -> WireError {
 /// quote inside doubled.
 pub fn quote(identifier: &str) -> String {
     format!("\"{}\"", identifier.replace('"', "\"\""))
+}
+
+#[cfg(test)]
+mod tests {
+    use isonomic_proto::manifest::{Schema, SqlAccess};
+    use isonomic_proto::Capabilities;
+
+    use super::*;
+
+    fn app(name: &str, reads: &[&str]) -> Manifest {
+        Manifest {
+            id: format!("com.isonomic.{name}"),
+            name: name.into(),
+            version: "0.1.0".into(),
+            icon: "sparkle".into(),
+            capabilities: Capabilities {
+                sql: Some(SqlAccess {
+                    schemas: reads.iter().map(|s| s.to_string()).collect(),
+                }),
+                ..Default::default()
+            },
+            schemas: vec![Schema { name: name.into() }],
+        }
+    }
+
+    #[test]
+    fn while_scoped_reruns_are_off_every_write_concerns_every_query() {
+        let write = Written::by(&app("a", &[]), &[]);
+        const { assert!(!SCOPED_RERUNS) };
+        assert!(write.concerns(Some(&app("b", &[]))));
+    }
+
+    #[test]
+    fn a_scoped_write_concerns_its_own_app_and_readers_of_its_schemas() {
+        let write = Written::by(&app("a", &[]), &[]);
+        assert!(write.concerns_scoped(Some(&app("a", &[]))));
+        assert!(write.concerns_scoped(Some(&app("reader", &["a"]))));
+        assert!(!write.concerns_scoped(Some(&app("b", &[]))));
+        assert!(write.concerns_scoped(None), "the window's");
+        assert!(Written::Any.concerns_scoped(Some(&app("b", &[]))));
+    }
 }
