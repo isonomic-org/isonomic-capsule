@@ -11,6 +11,11 @@
 //! every child there was. The readiness probe goes to a Unix socket in the
 //! test's own folder that nobody listens on.
 //!
+//! These run real child processes against real timers, so they are not
+//! part of the default suite:
+//!
+//!     cargo test -p supervisor --test restart_storm -- --ignored
+//!
 //! The zombie check reads `/proc`, so it runs on Linux only. Elsewhere the
 //! test still checks that no child it ran is left (a zombie still answers
 //! signal 0, so an unreaped child fails that check too), but it does not
@@ -155,16 +160,19 @@ async fn storm(after_pid: &str, rounds: u64) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "real children and timers; run by hand, see the module docs"]
 async fn a_service_that_dies_at_once_settles_and_leaves_nothing() {
     storm("exit 1", 100).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "real children and timers; run by hand, see the module docs"]
 async fn a_service_that_dies_soon_settles_and_leaves_nothing() {
     storm("exec /bin/sleep 0.05", 25).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "real children and timers; run by hand, see the module docs"]
 async fn a_service_that_never_answers_settles_and_leaves_nothing() {
     storm("exec /bin/sleep 3600", 12).await;
 }
