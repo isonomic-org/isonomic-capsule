@@ -19,11 +19,11 @@ use super::*;
 use crate::bound::within;
 use crate::probe::Readiness;
 
-const GIB: u64 = 1 << 30;
-const START: Duration = Duration::from_secs(3600);
+pub(super) const GIB: u64 = 1 << 30;
+pub(super) const START: Duration = Duration::from_secs(3600);
 /// A ledger over a machine with `free` bytes to give and no headroom, on a
 /// clock the test moves.
-fn ledger(free: u64) -> (Arc<RamLedger>, Arc<ManualClock>) {
+pub(super) fn ledger(free: u64) -> (Arc<RamLedger>, Arc<ManualClock>) {
     let hardware = FixedHardware(Hardware {
         total_memory_bytes: 64 * GIB,
         available_memory_bytes: free,
@@ -73,13 +73,24 @@ async fn held_pong() -> (u16, watch::Sender<bool>) {
 }
 
 /// A gated service of `bytes` whose readiness the returned sender holds.
-async fn gated(
+pub(super) async fn gated(
     stack: &mut Stack,
     dir: &Path,
     name: &str,
     bytes: u64,
     fail: bool,
 ) -> watch::Sender<bool> {
+    let (config, open) = gated_config(dir, name, fail).await;
+    stack.add_gated(name, config, bytes);
+    open
+}
+
+/// The configuration `gated` adds, for a test that changes it first.
+pub(super) async fn gated_config(
+    dir: &Path,
+    name: &str,
+    fail: bool,
+) -> (ServiceConfig, watch::Sender<bool>) {
     let (port, open) = held_pong().await;
     let mut config = ServiceConfig::new(name, stand_in(dir, name, fail));
     config.readiness = Readiness::RedisPing;
@@ -88,13 +99,15 @@ async fn gated(
     config.probe_interval = Duration::from_millis(25);
     config.steady_probe_interval = Duration::from_secs(3600);
     config.stop_grace = Duration::from_secs(5);
-    stack.add_gated(name, config, bytes);
-    open
+    (config, open)
 }
 
 /// Start `name` in a task of its own and wait until it is Starting: its
 /// reservation is made by then.
-async fn begin(stack: &Arc<Stack>, name: &str) -> tokio::task::JoinHandle<Result<(), LazyError>> {
+pub(super) async fn begin(
+    stack: &Arc<Stack>,
+    name: &str,
+) -> tokio::task::JoinHandle<Result<(), LazyError>> {
     let mut state = stack.get(name).unwrap().subscribe();
     let task = tokio::spawn({
         let (stack, name) = (Arc::clone(stack), name.to_string());
@@ -106,7 +119,7 @@ async fn begin(stack: &Arc<Stack>, name: &str) -> tokio::task::JoinHandle<Result
     task
 }
 
-async fn healthy(stack: &Stack, name: &str) {
+pub(super) async fn healthy(stack: &Stack, name: &str) {
     let mut state = stack.get(name).unwrap().subscribe();
     within("Healthy", state.wait_for(|s| *s == ServiceState::Healthy))
         .await

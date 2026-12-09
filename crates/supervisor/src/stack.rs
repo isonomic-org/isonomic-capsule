@@ -205,8 +205,10 @@ impl Stack {
     /// caller that waited on it, and the next call tries again. A gated
     /// service is admitted by the RAM ledger before each start, which then
     /// holds its memory until the start settles: healthy, failed, or out of
-    /// time. A caller that stops waiting ends neither the start nor the
-    /// reservation. A refusal starts nothing.
+    /// time. A caller that stops waiting ends no start; it ends its
+    /// reservation only when nothing is starting the service (no launch in
+    /// flight, not Starting), as then nothing would. A refusal starts
+    /// nothing.
     pub async fn ensure_started(&self, name: &str) -> Result<(), LazyError> {
         let entry = self
             .services
@@ -230,7 +232,9 @@ impl Stack {
         let outcome = match self.reserve(name, entry) {
             Err(refused) => Err(refused),
             Ok(()) => {
+                let unlaunched = Unlaunched::new(self.ledger.as_deref(), name, entry);
                 let started = entry.supervisor.start().await;
+                unlaunched.disarm();
                 self.settle(name, entry);
                 started.map(|_| ()).map_err(|error| LazyError::Failed {
                     name: name.to_string(),
@@ -266,8 +270,10 @@ impl Stack {
     /// its memory, as one step. The reservation is tied to the service's
     /// state, not to this caller: it stands while the start runs, in its own
     /// task even once every caller has gone, and ends when the state moves
-    /// on from Starting, or at the start's time limit. A gated service
-    /// without a ledger is refused to start rather than started unchecked.
+    /// on from Starting, or at the start's time limit. A caller gone while
+    /// nothing is starting the service takes it with it (`Unlaunched`). A
+    /// gated service without a ledger is refused to start rather than
+    /// started unchecked.
     fn reserve(&self, name: &str, entry: &StackService) -> Result<(), LazyError> {
         let Some(bytes) = entry.memory_bytes else {
             return Ok(());
@@ -386,6 +392,51 @@ where
     .await
 }
 
+/// A gated start's reservation while its caller waits for its start to
+/// answer. A caller dropped before its launch began (waiting for its turn,
+/// for the control lock, or while the data folder is made) started
+/// nothing, and nothing would end the reservation but its time limit: the
+/// state never moved, so the probe goes on answering "still starting".
+/// Dropped then, this releases it, but only when no start is taking memory
+/// it may stand for: no launch is in flight (one whose caller left earlier
+/// may still be writing its move to Starting) and the service is not
+/// Starting (a launch settling, or the monitor restarting it). Otherwise
+/// the reservation stays, and the probe ends it as that start settles.
+struct Unlaunched<'a> {
+    held: Option<(&'a RamLedger, String)>,
+    supervisor: &'a ServiceSupervisor,
+}
+
+impl<'a> Unlaunched<'a> {
+    fn new(ledger: Option<&'a RamLedger>, name: &str, entry: &'a StackService) -> Self {
+        let held = match (ledger, entry.memory_bytes) {
+            (Some(ledger), Some(_)) => Some((ledger, ledger_key(name))),
+            _ => None,
+        };
+        Self {
+            held,
+            supervisor: &entry.supervisor,
+        }
+    }
+
+    /// The start answered: `settle` decides from here.
+    fn disarm(mut self) {
+        self.held = None;
+    }
+}
+
+impl Drop for Unlaunched<'_> {
+    fn drop(&mut self) {
+        if let Some((ledger, key)) = self.held.take() {
+            let busy = self.supervisor.launch_in_flight()
+                || self.supervisor.state() == ServiceState::Starting;
+            if !busy {
+                ledger.release(&key);
+            }
+        }
+    }
+}
+
 /// A tier-2 service that is not running is idle, not down. The broker leaves
 /// it out of `system.status` (and so out of the window's light) until it is
 /// first started. `Stack::aggregate_state` keeps its ported behaviour.
@@ -400,3 +451,7 @@ mod tests;
 #[cfg(all(test, unix))]
 #[path = "reserve_tests.rs"]
 mod reserve_tests;
+
+#[cfg(all(test, unix))]
+#[path = "unlaunched_tests.rs"]
+mod unlaunched_tests;
