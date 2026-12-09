@@ -102,6 +102,10 @@ The launcher is deprecated but present on every Mac. If a future release removes
 - **Only a preset that lists it.** The host offers `run_command` to sessions whose preset allows the tool by name. The built-in chat preset does not, so chat sessions are not offered it until the harness's preset lists it; a preset an app stores with `run_command` in `[tools] allow` gets it.
 - **The person approves every run.** `run_command` declares `ExecutesCode`, so the harness asks the person before every call. Nothing is spawned while the approval waits (`crates/agents/tests/run_command.rs`).
 - **One workspace per session**, at `<capsule>/agents/workspaces/<session>`. It is the command's only write path, besides the null device. A session id that could name another path is refused.
+  - **Capped** at 1 GiB on disk or 100,000 entries (`agents::WORKSPACE_CAP`). The workspace is measured before each command and every second while it runs (`WORKSPACE_CHECK`, on the injected timer); a command that grows it past the cap is stopped with the error `sandbox.workspace_full`, its output kept. One that starts in a workspace already past the cap may shrink it, never grow it. No single file may pass the cap's bytes either.
+  - **Removed with its session:** `sessions.purge` removes the purged sessions' workspaces, and at start the engine removes any whose session is gone (a purge cut short).
+- **Off the runtime.** Finding the sandbox (which forks to try the namespaces), finding the program, making and measuring the workspace, the spawn and the removal all run on blocking threads.
+- **What the kernel holds is logged.** The engine's log names the Landlock ABI and what holds signals and abstract sockets on this machine (`Sandbox::summary`); a refusal says which protection is missing.
 - **The command's surroundings:**
   - reads: the system's program, library and settings directories (`sandbox::system_reads`);
   - network: off;
@@ -113,6 +117,8 @@ The launcher is deprecated but present on every Mac. If a future release removes
 
 - With the network on, a command can connect to the engine's Unix sockets. Every call on them needs a token, which the command is not given.
 - Without namespaces and below Landlock ABI 6, a command can signal any process of the same user, the engine included. `confines_signals()` is false there, and the engine offers no commands.
+- Below ABI 6 (kernels before 6.12) the ruleset asks for no scope, so the kernel never refuses it; signals are then held by the PID namespace alone, abstract sockets by the network namespace and the socket filter. Each ABI from 1 to 7, with and without namespaces, is checked in unit tests by naming the ABI (`LinuxSandbox::detected`), so no test depends on the kernel it runs on. The ABI 6 scopes themselves have not run on a 6.12 kernel yet.
+- Between two measures a command can write what the disk takes in a second, so a workspace can briefly pass its cap by that much.
 - With the network on and below Landlock ABI 6, a command can connect to the person's abstract Unix sockets: the network namespace is new only with the network off. The engine runs commands with the network off.
 - A command can set limits, priority, scheduling and CPU affinity only on the calling thread, by id 0. A program that pins its other threads by their ids gets `EPERM`.
 - On a Mac a command can leave its process group. `holds_the_group()` is false there, and the engine offers no commands.

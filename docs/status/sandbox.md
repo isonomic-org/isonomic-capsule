@@ -2,6 +2,14 @@
 
 Local agent sandboxes (`crates/sandbox`) and the `run_command` tool (`agents::RunCommand`). Newest first. Design: [sandbox.md](../sandbox.md).
 
+## 2026-12-09 · Workspaces capped and removed, the kernel level explicit, off the runtime
+
+- **Workspaces are capped** at 1 GiB or 100,000 entries. A command that grows its workspace past the cap is stopped with `sandbox.workspace_full`, its output kept; one that starts past it may only shrink it. Measured every second on the injected timer, so the test needs no real time.
+- **Workspaces go with their sessions.** `sessions.purge` removes the purged sessions' workspaces, including folders a command made unwritable; at start the engine removes any left by a purge cut short. Tested at the host level through the shell's purge.
+- **The Landlock level is explicit.** `LinuxSandbox::detected` takes the ABI and the namespace answer, so every level from 1 to 7 is tested without the real kernel: below ABI 6 no scope is asked for, and commands are offered only with namespaces. The engine log names the ABI and what holds signals and abstract sockets (`Sandbox::summary`); a refusal says what is missing.
+- **Off the runtime:** the probe, finding the program, the workspace and the spawn run on blocking threads.
+- **Hermetic:** the host-level `run_command` test waits only for the next event; it had a ten second timeout.
+
 ## 2026-12-06 · A PID namespace, shared memory closed, an exact process limit
 
 - **Shared memory and queues.** The seccomp filter refuses System V shared memory, semaphores and message queues, and POSIX message queues, to every command. Without an IPC namespace a command could read and overwrite the person's segments; the namespace was the only barrier.
