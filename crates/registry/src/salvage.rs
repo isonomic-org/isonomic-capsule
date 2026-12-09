@@ -15,15 +15,25 @@
 //!
 //! - **Tables with rowids** (sessions, stored files, approvals, tokens, ID
 //!   resources) are read one rowid at a time. A row that fails to read is
-//!   counted as lost, and a row that is not there was deleted.
+//!   counted as lost, and a row that is not there was deleted. A run of
+//!   deleted rows is jumped over by asking for the next rowid that is
+//!   there, so rows after a long gap are not left out.
 //! - **`session_events`** has no rowids. For each recovered chat, its events
 //!   are read one sequence number at a time, upward, until [`GAP`] numbers
 //!   in a row are absent.
+//! - **Other tables without rowids** (used one-use approvals) are read one
+//!   row at a time in primary key order: forward from the first key, and
+//!   past a failed read back from the last one. Rows between two failed
+//!   reads cannot be counted, so the table is reported as `uncounted`.
 //! - **Indexes** are made anew after the rows are in, so a damaged index
 //!   costs nothing.
 //!
 //! The rows of `services` are not copied: they are the engine's own
 //! observations, and are written again at start.
+//!
+//! The new registry is written into a work file and is whole before
+//! [`crate::check`] renames it into place, so a salvage cut short leaves
+//! nothing that looks like a registry.
 
 use std::path::Path;
 
@@ -32,8 +42,9 @@ use rusqlite::{params_from_iter, Connection, OpenFlags, OptionalExtension};
 
 /// How many absent keys in a row end a probe.
 pub const GAP: i64 = 64;
-/// How many keys in a row that fail or are absent end a probe whatever
-/// else it knows: a table whose root is damaged fails every lookup.
+/// How many keys in a row that fail, or are absent where the next present
+/// one cannot be found, end a probe whatever else it knows: a table whose
+/// root is damaged fails every lookup.
 pub const GIVE_UP: i64 = 10_000;
 
 /// Tables copied, most important first. Others are copied after them.
@@ -60,11 +71,50 @@ pub struct Salvage {
     pub readable: bool,
     /// Tables that failed to read with no way to count what was lost.
     pub uncounted: Vec<String>,
+    /// Why the copy failed, when it did: the new registry was not made.
+    pub failed: Option<String>,
+}
+
+/// What is called at each [`Step`]: an error there is a fault at that
+/// point, for tests that stop the engine or fail it there.
+#[doc(hidden)]
+pub type Hook<'a> = &'a dyn Fn(Step) -> std::io::Result<()>;
+
+/// A point in setting a registry aside, named for tests that stop the
+/// engine there.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The set-aside is recorded as begun.
+    Marked,
+    /// One file was moved aside: `-wal`, `-shm`, `-journal`, or `""` for
+    /// the database itself.
+    Moved(&'static str),
+    /// Every file is aside and both folders are synced.
+    Aside,
+    /// Some rows are in the work file, not yet committed.
+    Copying,
+    /// The work file is whole, not yet in place.
+    Salvaged,
+    /// The new registry is in place; the set-aside is not yet recorded as
+    /// done.
+    InPlace,
 }
 
 /// Copy what can be read from `damaged` into a new registry at `into`,
-/// working on a duplicate in `work`.
+/// working on a duplicate in `work`. An error means the copy failed, not
+/// that nothing could be read; what was written to `into` is then partial.
 pub fn salvage(damaged: &Path, into: &Path, work: &Path) -> std::io::Result<Salvage> {
+    salvage_at(damaged, into, work, &|_| Ok(()))
+}
+
+pub(crate) fn salvage_at(
+    damaged: &Path,
+    into: &Path,
+    work: &Path,
+    at: Hook,
+) -> std::io::Result<Salvage> {
+    let _ = std::fs::remove_dir_all(work);
     std::fs::create_dir_all(work)?;
     let copy = work.join("registry.db");
     for suffix in crate::check::BESIDE {
@@ -73,12 +123,25 @@ pub fn salvage(damaged: &Path, into: &Path, work: &Path) -> std::io::Result<Salv
             std::fs::copy(&from, format!("{}{suffix}", copy.display()))?;
         }
     }
-    let result = salvage_from(&copy, into);
+    // A fault a step reports is kept as it is, its kind with it.
+    let fault = std::cell::RefCell::new(None);
+    let kept = |step: Step| {
+        at(step).inspect_err(|e| {
+            *fault.borrow_mut() = Some(std::io::Error::new(e.kind(), e.to_string()))
+        })
+    };
+    let result = salvage_from(&copy, into, &kept);
     let _ = std::fs::remove_dir_all(work);
-    Ok(result.unwrap_or_default())
+    result.map_err(|error| match fault.take() {
+        Some(fault) => fault,
+        None if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) => {
+            std::io::Error::new(std::io::ErrorKind::StorageFull, error)
+        }
+        None => std::io::Error::other(error),
+    })
 }
 
-fn salvage_from(copy: &Path, into: &Path) -> rusqlite::Result<Salvage> {
+fn salvage_from(copy: &Path, into: &Path, at: Hook) -> rusqlite::Result<Salvage> {
     let source = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .or_else(|_| Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_ONLY))?;
     let mut found = Salvage::default();
@@ -106,6 +169,7 @@ fn salvage_from(copy: &Path, into: &Path) -> rusqlite::Result<Salvage> {
             "blobs" => (found.files, found.files_lost) = (copied, lost),
             _ => {}
         }
+        at(Step::Copying).map_err(|e| crate::store::schema::failure(e.to_string()))?;
     }
     if tables.iter().any(|(_, name, _)| name == "session_events") {
         found.chats_partial = copy_events(&source, &tx)?;
@@ -156,6 +220,15 @@ fn insert(target: &Connection, table: &str, values: &[Value]) -> rusqlite::Resul
     Ok(())
 }
 
+/// The next rowid after `after` that is there, if the way to it reads.
+fn next_rowid(source: &Connection, sql: &str, after: i64) -> Option<i64> {
+    let mut statement = source.prepare_cached(sql).ok()?;
+    statement
+        .query_row([after], |r| r.get::<_, Option<i64>>(0))
+        .ok()
+        .flatten()
+}
+
 /// Every row of a rowid table that still reads: (copied, unreadable). A
 /// failed row is counted only below the highest rowid known, so a table
 /// that cannot be read at all is not counted here: it goes in `uncounted`.
@@ -169,35 +242,48 @@ fn copy_by_rowid(
         .prepare(&format!("SELECT rowid FROM \"{table}\" LIMIT 0"))
         .is_ok();
     if !has_rowid {
-        return Ok((0, 0));
+        return copy_by_key(source, target, table, uncounted);
     }
-    // The highest rowid, if the right edge of the table still reads.
-    let highest: Option<i64> = source
-        .query_row(&format!("SELECT max(rowid) FROM \"{table}\""), [], |r| {
-            r.get::<_, Option<i64>>(0)
-        })
-        .ok()
-        .flatten();
+    let edge = |end: &str| -> Option<i64> {
+        source
+            .query_row(&format!("SELECT {end}(rowid) FROM \"{table}\""), [], |r| {
+                r.get::<_, Option<i64>>(0)
+            })
+            .ok()
+            .flatten()
+    };
+    // The highest rowid, if the right edge of the table still reads; the
+    // walk starts at the lowest when that reads and is below 1.
+    let highest = edge("max");
+    let lowest = edge("min").map_or(1, |low| low.min(1));
     let sql = format!("SELECT * FROM \"{table}\" WHERE rowid = ?1");
-    let (mut copied, mut absent, mut since, mut rowid) = (0u64, 0i64, 0i64, 0i64);
+    let next = format!("SELECT min(rowid) FROM \"{table}\" WHERE rowid > ?1");
+    let (mut copied, mut absent, mut since) = (0u64, 0i64, 0i64);
     let (mut last_found, mut failed) = (0i64, Vec::new());
-    loop {
-        let past_end = rowid >= highest.unwrap_or(0);
-        if since >= GIVE_UP || (past_end && absent >= GAP) {
-            break;
-        }
-        rowid += 1;
+    let mut at = Some(lowest);
+    // `None` once past the largest rowid there can be.
+    while let Some(rowid) = at {
+        at = rowid.checked_add(1);
         match row(source, &sql, &[Value::Integer(rowid)]) {
             Ok(Some(values)) => {
                 insert(target, table, &values)?;
                 copied += 1;
                 (absent, since, last_found) = (0, 0, rowid);
             }
-            Ok(None) => (absent, since) = (absent + 1, since + 1),
+            Ok(None) => match next_rowid(source, &next, rowid) {
+                // A deleted run: go on at the next row there is.
+                Some(n) if n > rowid => (absent, since, at) = (0, 0, Some(n)),
+                // None follows, or the way to the next one is damaged.
+                _ => (absent, since) = (absent + 1, since + 1),
+            },
             Err(_) => {
                 failed.push(rowid);
                 (absent, since) = (0, since + 1);
             }
+        }
+        let past_end = rowid >= highest.unwrap_or(0);
+        if since >= GIVE_UP || (past_end && absent >= GAP) {
+            break;
         }
     }
     let bound = highest.unwrap_or(0).max(last_found);
@@ -206,6 +292,100 @@ fn copy_by_rowid(
         uncounted.push(table.to_string());
     }
     Ok((copied, lost))
+}
+
+/// A table's primary key columns, in key order, quoted.
+fn primary_key(source: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
+    let mut statement = source.prepare(&format!("PRAGMA table_info(\"{table}\")"))?;
+    let mut columns: Vec<(i64, String)> = statement
+        .query_map([], |r| {
+            Ok((r.get::<_, i64>("pk")?, r.get::<_, String>("name")?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    columns.retain(|(pk, _)| *pk > 0);
+    columns.sort();
+    Ok(columns
+        .into_iter()
+        .map(|(_, name)| format!("\"{}\"", name.replace('"', "\"\"")))
+        .collect())
+}
+
+/// Every row of a table without rowids that still reads, one row at a time
+/// by its primary key: forward from the first key until a read fails, then
+/// back from the last key down to where the walk forward stopped, until a
+/// read fails again. Each walk gives up at its first failed read. What lies
+/// between two failed reads has no count, so the table is then `uncounted`.
+fn copy_by_key(
+    source: &Connection,
+    target: &Connection,
+    table: &str,
+    uncounted: &mut Vec<String>,
+) -> rusqlite::Result<(u64, u64)> {
+    let key = match primary_key(source, table) {
+        Ok(key) if !key.is_empty() => key,
+        _ => {
+            uncounted.push(table.to_string());
+            return Ok((0, 0));
+        }
+    };
+    let (width, cols) = (key.len(), key.join(", "));
+    let tuple = format!("({})", vec!["?"; width].join(", "));
+    let query = |filters: &[&str], desc: bool| {
+        let order = match desc {
+            true => key.iter().map(|c| format!("{c} DESC")).collect::<Vec<_>>(),
+            false => key.clone(),
+        };
+        let filter = match filters.is_empty() {
+            true => String::new(),
+            false => format!("WHERE {}", filters.join(" AND ")),
+        };
+        format!(
+            "SELECT {cols}, * FROM \"{table}\" {filter} ORDER BY {} LIMIT 1",
+            order.join(", ")
+        )
+    };
+    let (above, below) = (format!("({cols}) > {tuple}"), format!("({cols}) < {tuple}"));
+    let mut copied = 0u64;
+    let mut take = |values: Vec<Value>| -> rusqlite::Result<Vec<Value>> {
+        insert(target, table, &values[width..])?;
+        copied += 1;
+        Ok(values[..width].to_vec())
+    };
+    let mut floor: Option<Vec<Value>> = None;
+    let whole = loop {
+        let got = match &floor {
+            None => row(source, &query(&[], false), &[]),
+            Some(after) => row(source, &query(&[&above], false), after),
+        };
+        match got {
+            Ok(Some(values)) => floor = Some(take(values)?),
+            Ok(None) => break true,
+            Err(_) => break false,
+        }
+    };
+    if !whole {
+        let mut ceiling: Option<Vec<Value>> = None;
+        let reached = loop {
+            let (mut filters, mut params) = (Vec::new(), Vec::new());
+            if let Some(before) = &ceiling {
+                filters.push(below.as_str());
+                params.extend(before.iter().cloned());
+            }
+            if let Some(after) = &floor {
+                filters.push(above.as_str());
+                params.extend(after.iter().cloned());
+            }
+            match row(source, &query(&filters, true), &params) {
+                Ok(Some(values)) => ceiling = Some(take(values)?),
+                Ok(None) => break true,
+                Err(_) => break false,
+            }
+        };
+        if !reached {
+            uncounted.push(table.to_string());
+        }
+    }
+    Ok((copied, 0))
 }
 
 /// The events of every recovered chat, one sequence number at a time; how

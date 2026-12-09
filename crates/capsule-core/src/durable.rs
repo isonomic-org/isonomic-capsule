@@ -6,7 +6,8 @@
 //!
 //! The bytes go to a part file beside the target, under a name no other
 //! write uses. The part file is synced, renamed over the target, and the
-//! folder is synced so the rename itself is on disk.
+//! folder is synced so the rename itself is on disk. Part files a killed
+//! write left beside the target are removed before the next write of it.
 
 use std::fs::File;
 use std::io::Write;
@@ -27,12 +28,63 @@ fn part_of(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// Whether `pid` names no running process. Only a process known gone has
+/// its part files swept: another writer's part file is never taken from it.
+fn gone(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return true;
+    };
+    // SAFETY: signal 0 only asks whether the process exists.
+    let alive = unsafe { libc::kill(pid, 0) } == 0;
+    !alive && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+/// Remove the part files earlier writes of `path` left when they were
+/// killed: those of a process that is no longer running.
+fn sweep(path: &Path, folder: &Path) {
+    let mut prefix = std::ffi::OsString::from(".");
+    prefix.push(path.file_name().unwrap_or_default());
+    prefix.push(".");
+    let Some(prefix) = prefix.to_str() else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let Some(rest) = name
+            .strip_prefix(prefix)
+            .and_then(|r| r.strip_suffix(".part"))
+        else {
+            continue;
+        };
+        let Some((pid, count)) = rest.split_once('-') else {
+            continue;
+        };
+        let (Ok(pid), Ok(_)) = (pid.parse::<u32>(), count.parse::<u64>()) else {
+            continue;
+        };
+        if pid != std::process::id() && gone(pid) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Sync `folder`, so the renames, links and removals made in it are on
+/// disk, not only the files' bytes.
+pub fn sync_folder(folder: &Path) -> std::io::Result<()> {
+    File::open(folder)?.sync_all()
+}
+
 /// Replace `path` with `bytes`, durably. The folder is made if missing. On
 /// an error the target is as it was and no part file is left.
 pub fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
     let folder = folder.unwrap_or(Path::new("."));
     std::fs::create_dir_all(folder)?;
+    sweep(path, folder);
     let part = part_of(path);
     let written = (|| {
         let mut file = File::create(&part)?;
@@ -42,7 +94,7 @@ pub fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         std::fs::rename(&part, path)?;
         // The rename is a change to the folder: without this it can be
         // undone by a power cut even though the file's bytes are safe.
-        File::open(folder)?.sync_all()
+        sync_folder(folder)
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&part);
@@ -84,6 +136,27 @@ mod tests {
         assert!(write(&path, b"new").is_err());
         assert_eq!(names(dir.path()), ["list.json"]);
         assert_eq!(std::fs::read(path.join("kept")).unwrap(), b"kept");
+    }
+
+    #[test]
+    fn a_killed_writes_part_file_is_swept_and_a_live_ones_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("list.json");
+        // No process has this pid: its writer was killed mid-write.
+        let dead = format!(".list.json.{}-0.part", i32::MAX);
+        // The parent of this test is running: its write may be under way.
+        // SAFETY: getppid has no preconditions.
+        let parent = unsafe { libc::getppid() };
+        let live = format!(".list.json.{parent}-3.part");
+        let ours = format!(".list.json.{}-999999.part", std::process::id());
+        let other = format!(".notes.json.{}-0.part", i32::MAX);
+        for name in [&dead, &live, &ours, &other] {
+            std::fs::write(dir.path().join(name), b"part").unwrap();
+        }
+        write(&path, b"new").unwrap();
+        let mut want = vec![live, ours, other, "list.json".to_string()];
+        want.sort();
+        assert_eq!(names(dir.path()), want);
     }
 
     #[test]

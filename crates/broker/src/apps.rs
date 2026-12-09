@@ -102,7 +102,14 @@ impl TokenKey {
         })();
         let _ = std::fs::remove_file(&part);
         match linked {
-            Ok(()) => Ok(Self(key)),
+            // The link is a change to the folder: synced, so a power cut
+            // after the first start cannot undo it and leave every token
+            // issued under this key unknown.
+            Ok(()) => {
+                let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
+                capsule_core::durable::sync_folder(folder.unwrap_or(Path::new(".")))?;
+                Ok(Self(key))
+            }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 Self::load(path)?.ok_or(error)
             }

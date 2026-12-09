@@ -7,6 +7,10 @@ Newest first.
 - **`Blobs::whole_row`** gives what `whole` gives without reading the file: the owner and row of a whole blob an app owns.
 - **`Blobs::sweep_unlisted`** deletes the blob files that have no row, under the store's lock: only regular files named as blob files (`blob-` and 32 lowercase hex digits); anything else in the folder stays. The agents host runs it at start.
 
+## 2026-12-09 · Broker: the token key's folder is synced
+
+- **The token key, linked into place on first start, has its folder synced after the link** (`TokenKey::load_or_create`, `crates/broker/src/apps.rs`), so a power cut cannot undo it and make every token issued under it unknown. The existing key tests cover the file left; a folder sync cannot be seen from a test.
+
 ## 2026-12-09 · Broker: replies answered in place are logged, ended streams are forgotten
 
 - **A reply too large for a frame**, already answered `too_large` with its request's id, is now logged once too, with its kind, request id and size, never its content, like an event left out.

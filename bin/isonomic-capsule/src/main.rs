@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use broker::StackSystem;
 use capsule_core::config::ENV_PROFILE;
-use capsule_core::{EngineConfig, HardwareSource, Profile, SystemHardware, Tier};
+use capsule_core::{EngineConfig, HardwareSource, Profile, SystemClock, SystemHardware, Tier};
 use packaging::Bundle;
 use registry::ServiceRegistry;
 use supervisor::cache::{self, CacheLayout};
@@ -22,9 +22,11 @@ use supervisor::vector::{self, VectorLayout};
 use supervisor::ChildEnv;
 
 mod catalogue;
+mod failures;
 mod lifecycle;
 mod memory;
 mod problems;
+mod start;
 #[cfg(test)]
 mod test_log;
 
@@ -45,40 +47,18 @@ async fn run() -> Result<(), AnyError> {
     let paths = &config.paths;
     paths.create_dirs()?;
     log(format!("capsule directory: {}", paths.root().display()));
-    // Before anything opens the data: a Capsule from a newer build, or on
-    // another database major version, is refused and left as it is.
-    let marker = capsule_core::format::open(paths, env!("CARGO_PKG_VERSION"))?;
-    log(format!(
-        "capsule format {} (made by {}, opened by {})",
-        marker.format, marker.created_by, marker.last_opened_by
-    ));
-
-    // The engine's own log, rotated, now that the Capsule is accepted.
-    if let Err(e) = capsule_core::log::install(&paths.logs_dir()) {
-        log(format!(
-            "the engine log could not be opened: {e}; logging to standard error"
-        ));
-    }
-    // A damaged registry is set aside, never deleted, before anything opens
-    // it, so the engine still starts.
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let unreadable = paths.root().join("unreadable");
-    match registry::check::check_or_set_aside(
-        &paths.registry_db(),
-        &unreadable,
-        &registry::check::stamp(now),
-    ) {
-        Ok(None) => {}
-        Ok(Some(set)) => log(set.message()),
-        Err(e) => log(format!(
-            "the registry check could not set a damaged file aside: {e}"
-        )),
-    }
+    let Some(start::Opened { listener, marker }) = start::open(paths)? else {
+        return Ok(());
+    };
     let hardware: Arc<dyn HardwareSource> = Arc::new(SystemHardware);
     // Problem reports, from here on: the Capsule was not refused.
     let reporter = problems::install(paths, &marker, hardware.probe().total_memory_bytes);
+    if let Err(unfinished) = start::check_registry(paths, &reporter, &SystemClock) {
+        // A stop signal during the wait is a deliberate stop: exit 0.
+        return start::stop(unfinished, listener, paths, &mut signals)
+            .await
+            .map_or(Ok(()), Err);
+    }
     if let Some(raw) = &config.profile_override_invalid {
         log(format!(
             "{ENV_PROFILE}={raw:?} is not a profile (low, standard, high); probing instead"
@@ -98,8 +78,8 @@ async fn run() -> Result<(), AnyError> {
     log(format!("hardware profile: {profile} ({source})"));
     problems::set_profile(&reporter, &profile.to_string());
 
-    // Tier 0: the registry and the broker socket. Binding first refuses a
-    // second engine early and lets the window watch the services start.
+    // Tier 0: the registry and the broker socket, bound above so a second
+    // engine is refused early and the window can watch the services start.
     // One store for `registry.db`: its schema, its settings and the threads
     // SQLite runs on. Everything below that opens the file shares it.
     let store = registry::Store::open(&paths.registry_db())?;
@@ -110,16 +90,6 @@ async fn run() -> Result<(), AnyError> {
         ));
     }
     let registry = Arc::new(ServiceRegistry::on(store.clone()));
-    let listener = match broker::bind(&paths.engine_socket()) {
-        Ok(listener) => listener,
-        // Not a failure: the engine the user wanted is up. Exiting cleanly
-        // keeps the login agent from restarting a duplicate in a loop.
-        Err(error @ broker::BindError::AlreadyRunning(_)) => {
-            log(format!("{error}; exiting"));
-            return Ok(());
-        }
-        Err(error) => return Err(error.into()),
-    };
     log(format!("listening on {}", paths.engine_socket().display()));
 
     let triple = packaging::host_triple().ok_or("this platform has no bundled services")?;
@@ -461,6 +431,8 @@ fn main() -> ExitCode {
     };
     let code = match runtime.block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
+        // Logged already; its own code, so it can be told apart.
+        Err(error) if error.is::<start::Unfinished>() => ExitCode::from(start::UNFINISHED_EXIT),
         Err(error) => {
             log(format!("fatal: {error}"));
             ExitCode::FAILURE
