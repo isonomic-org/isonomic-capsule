@@ -150,12 +150,13 @@ fn a_revoke_during_a_search_stops_it() {
     );
 }
 
-/// Changing files is not available yet: every folder is offered for
-/// reading only, every change is refused, and nothing is changed.
+/// A service with nowhere to keep what a change replaces changes
+/// nothing: every folder is offered for reading only, every change is
+/// refused, and nothing is changed.
 #[test]
-fn every_folder_reads_only_for_now() {
+fn without_a_blob_store_every_folder_reads_only() {
     let a = arranged();
-    let fs = &a.b.files;
+    let fs = &agents::EngineFiles::new(a.b.permissions.clone());
     assert!(fs.linked(&AppId::from(CHAT)).iter().all(|l| l.read_only));
     let notes = at(CHAT, &a.design, "Design", "notes.md");
     let to = at(CHAT, &a.design, "Design", "moved.md");
@@ -170,6 +171,14 @@ fn every_folder_reads_only_for_now() {
     wait(fs.forget(&[SessionId::from("s1")])).expect("nothing to forget");
     assert_eq!(wait(fs.read(&notes, 99)).as_deref(), Ok("one\ntwo\n"));
     assert_eq!(wait(fs.stat(&to)), Ok(None));
+    // With one, the folder linked for changes is offered for them.
+    let offered = a.b.files.linked(&AppId::from(CHAT));
+    let writable: Vec<(&str, bool)> = offered
+        .iter()
+        .map(|l| (l.label.as_str(), l.read_only))
+        .collect();
+    assert_eq!(writable, [("Design", false), ("Archive", true)]);
+    assert!(a.b.files.reversible(&a.design));
 }
 
 #[test]

@@ -333,13 +333,22 @@ async fn run() -> Result<(), AnyError> {
     }
     // What the person lets each app's sessions reach: the host asks these.
     let grants = Arc::new(agents::EngineGrants(identity.permissions()));
-    // The files kit reads the person's linked folders, checking the grant
-    // at every call.
-    let files = Arc::new(agents::EngineFiles::new(identity.permissions()));
-    // One blob store for `blobs.*` and the agents host's attachments.
+    // One blob store for `blobs.*`, the agents host's attachments and what
+    // a change to a linked folder replaces.
     let blobs =
         broker::Blobs::open(&paths.blobs_dir(), &paths.registry_db()).map_err(|e| e.message)?;
     let attachments = Arc::new(agents::EngineBlobs::new(blobs.clone(), store.clone()));
+    // The files kit over the linked folders, checking the grant at every
+    // call; a trashed item goes to the system Trash.
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let data = std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from);
+    let mut files = agents::EngineFiles::new(identity.permissions());
+    if let Some(home) = home {
+        let trash = agents::files::Trash::of_system(&home, data.as_deref());
+        let clock = Arc::new(capsule_core::SystemClock);
+        files = files.with_changes((*attachments).clone(), trash, clock);
+    }
+    let files = Arc::new(files);
     let host = agents::start_with_files(
         agents::Parts {
             store: Arc::new(agents::SqliteSessionStore::on(store.clone())),

@@ -2,28 +2,36 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The files kit's service over the person's real linked folders: the
-//! harness's `FileSystem`, for reading. Listing, looking, reading and
-//! searching work; changing files is not available yet, so every folder is
-//! offered as linked for reading only and a change is refused with
-//! `files.read_only`, whatever the folder's link allows.
+//! harness's `FileSystem`. Listing, looking, reading and searching; and,
+//! once the engine gives it its blob store and the system Trash
+//! (`with_changes`), writing, moving, moving to the Trash, and undoing
+//! each of those. Without them every folder is offered for reading only.
 //!
 //! Every call starts again from the person's grants: the folder must be
-//! linked for the place's app now, its read grant must allow the read at
-//! this moment (`Permissions::standing`; reads never ask, so a revoked
-//! folder is refused at once), and the folder is opened afresh as a handle that
-//! is the very folder that was linked (`Permissions::folder`). The path
-//! inside it is then walked step by step from that handle (`walk`), and
-//! what the walk opened is what the call reads. A search checks the
-//! folder's link and grant again as it enters each folder and before it
-//! answers, so a revoke stops it.
+//! linked for the place's app now, its grant must allow the act at this
+//! moment, and the folder is opened afresh as a handle that is the very
+//! folder that was linked (`Permissions::folder`). A read asks
+//! `Permissions::standing` (reads never ask, so a revoked folder is
+//! refused at once); a change asks `Permissions::act` for its session's
+//! call (changes ask first, so the call's one-use approval is taken
+//! then). The path inside the folder is then walked step by step from
+//! that handle (`walk`), and what the walk opened is what the call acts
+//! on. A search checks the folder's link and grant again as it enters
+//! each folder and before it answers, so a revoke stops it.
 
+mod change;
+pub mod guard;
+mod journal;
+mod moves;
 mod search;
+pub mod sys;
+pub mod trash;
 pub mod walk;
 #[cfg(test)]
 mod walk_tests;
 
 use std::io::Read;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use harness_core::access::{GrantAnswer, Scope};
 use harness_core::future::{ready, BoxFuture};
@@ -32,16 +40,50 @@ use harness_core::{AppId, Effect, ScopeKind, SessionId};
 use harness_toolkit::files::{ChangeId, Entry, FileSystem, FsError, FsResult, Hit, Linked, Place};
 use identity::permissions::Permissions;
 
+pub use journal::MAX_CHANGES;
 pub use search::{MAX_DEPTH, MAX_ENTRIES, MAX_HITS, MAX_TEXT};
+pub use trash::Trash;
 use walk::{walk, Spot, Walked};
 
 /// The most entries one listing gives: the first by name.
 pub const MAX_LISTED: usize = 100_000;
 
-/// What a change is answered while changing files is not available.
-pub const NOT_YET: &str = "Changing files in linked folders is not available yet.";
+/// The largest file a change keeps for its undo. A change to a larger
+/// one is refused.
+pub const PRE_IMAGE_MAX: u64 = 16 * 1024 * 1024;
+
+/// What a change is answered when the service has nowhere to keep what it
+/// replaces.
+pub const NOT_YET: &str = "Changing files in linked folders is not available here.";
 
 type Hook = Arc<dyn Fn() + Send + Sync>;
+type StepHook = Arc<dyn Fn(Step<'_>) + Send + Sync>;
+
+/// A fixed point in a change, for tests to act at.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step<'a> {
+    /// The walk looked at this step and is about to open it.
+    Looked(&'a str),
+    /// What a write replaces is kept.
+    Kept,
+    /// Half of the new content is written beside the file.
+    Half,
+    /// All of it is written and on disk, not yet in place.
+    Written,
+    /// The new content is in place.
+    Placed,
+    /// A move or a move to the Trash is about to be made.
+    Moving,
+}
+
+/// What changing files needs: where what a change replaces is kept, the
+/// system Trash, and the clock the Trash records dates by.
+pub struct Changes {
+    blobs: crate::EngineBlobs,
+    trash: Trash,
+    clock: Arc<dyn capsule_core::Clock>,
+}
 
 /// The files service over the person's linked folders. Cheap to clone.
 #[derive(Clone)]
@@ -49,6 +91,12 @@ pub struct EngineFiles {
     permissions: Arc<Permissions>,
     /// Called before each check of a folder's link and grant.
     hook: Option<Hook>,
+    /// Called at each fixed point of a change.
+    step: Option<StepHook>,
+    changes: Option<Arc<Changes>>,
+    /// Every change, for its undo; held for the whole of each change.
+    journal: Arc<Mutex<journal::Journal>>,
+    pre_image_max: u64,
 }
 
 impl EngineFiles {
@@ -56,6 +104,76 @@ impl EngineFiles {
         Self {
             permissions: Arc::new(permissions),
             hook: None,
+            step: None,
+            changes: None,
+            journal: Arc::default(),
+            pre_image_max: PRE_IMAGE_MAX,
+        }
+    }
+
+    /// The same service, changing files: what a change replaces is kept in
+    /// `blobs`, and trashed items go to `trash`.
+    pub fn with_changes(
+        mut self,
+        blobs: crate::EngineBlobs,
+        trash: Trash,
+        clock: Arc<dyn capsule_core::Clock>,
+    ) -> Self {
+        let changes = Changes {
+            blobs,
+            trash,
+            clock,
+        };
+        self.changes = Some(Arc::new(changes));
+        self
+    }
+
+    /// The same service with another limit on what a change keeps.
+    #[doc(hidden)]
+    pub fn with_pre_image_max(mut self, max: u64) -> Self {
+        self.pre_image_max = max;
+        self
+    }
+
+    /// The same service, calling `hook` at each fixed point of a change.
+    #[doc(hidden)]
+    pub fn at_each_step(mut self, hook: impl Fn(Step<'_>) + Send + Sync + 'static) -> Self {
+        self.step = Some(Arc::new(hook));
+        self
+    }
+
+    fn journal(&self) -> MutexGuard<'_, journal::Journal> {
+        self.journal.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Keep `bytes`, what a change of `by` replaces, as the app's blob.
+    fn keep(&self, at: &Place, by: &ChangeId, bytes: Vec<u8>) -> FsResult<String> {
+        let changes = self
+            .changes
+            .as_ref()
+            .ok_or_else(|| FsError::new(code::READ_ONLY, NOT_YET))?;
+        let (app, session) = (at.app.as_str(), by.session.as_str());
+        changes.blobs.keep(app, session, bytes).map_err(|e| {
+            FsError::new(
+                code::TOO_LARGE,
+                format!(
+                    "What {} holds cannot be kept so the change can be undone: {}.",
+                    at.logical(),
+                    e.message
+                ),
+            )
+        })
+    }
+
+    /// What was kept as `blob` for `app`.
+    fn kept(&self, app: &AppId, blob: &str) -> Option<Vec<u8>> {
+        self.changes.as_ref()?.blobs.kept(app.as_str(), blob)
+    }
+
+    /// Let go of what was kept.
+    fn let_go(&self, blobs: Vec<String>) {
+        if let (Some(changes), false) = (&self.changes, blobs.is_empty()) {
+            changes.blobs.let_go(blobs);
         }
     }
 
@@ -133,16 +251,21 @@ fn blocking<'a, T: Send + 'static>(
 }
 
 impl EngineFiles {
-    /// The folder `at` is in, if it is linked for the app now and its read
-    /// grant allows a read at this moment. A read is outside any session's
-    /// call, so it is the standing grant's answer alone.
-    fn allowed(&self, at: &Place) -> FsResult<identity::permissions::Linked> {
+    /// The folder `at` is in, if it is linked for the app now.
+    fn linked_now(&self, at: &Place) -> FsResult<identity::permissions::Linked> {
         if let Some(hook) = &self.hook {
             hook();
         }
         let linked = self.permissions.linked(at.app.as_str());
         let folder = linked.into_iter().find(|f| f.id == at.folder);
-        let folder = folder.ok_or_else(|| not_linked(at))?;
+        folder.ok_or_else(|| not_linked(at))
+    }
+
+    /// The folder `at` is in, if it is linked for the app now and its read
+    /// grant allows a read at this moment. A read is outside any session's
+    /// call, so it is the standing grant's answer alone.
+    fn allowed(&self, at: &Place) -> FsResult<identity::permissions::Linked> {
+        let folder = self.linked_now(at)?;
         let scope = Scope {
             kind: ScopeKind::Folder,
             id: folder.id.clone(),
@@ -293,15 +416,6 @@ impl EngineFiles {
             )),
         }
     }
-
-    /// A change: refused, once the folder is known to be linked.
-    fn change(&self, at: &Place) -> FsResult<()> {
-        let linked = self.permissions.linked(at.app.as_str());
-        if !linked.iter().any(|f| f.id == at.folder) {
-            return Err(not_linked(at));
-        }
-        Err(FsError::new(code::READ_ONLY, NOT_YET))
-    }
 }
 
 fn missing_or(at: &Place, e: &std::io::Error) -> FsError {
@@ -314,12 +428,12 @@ fn missing_or(at: &Place, e: &std::io::Error) -> FsError {
 impl FileSystem for EngineFiles {
     fn linked(&self, app: &AppId) -> Vec<Linked> {
         let linked = self.permissions.linked(app.as_str()).into_iter();
-        // Changing files is not available yet: every folder reads only.
+        let changes = self.changes.is_some();
         linked
             .map(|f| Linked {
                 id: f.id,
                 label: f.name,
-                read_only: true,
+                read_only: !(changes && f.writable),
             })
             .collect()
     }
@@ -352,37 +466,42 @@ impl FileSystem for EngineFiles {
     fn write<'a>(
         &'a self,
         at: &'a Place,
-        _text: &'a str,
-        _append: bool,
-        _by: &'a ChangeId,
+        text: &'a str,
+        append: bool,
+        by: &'a ChangeId,
     ) -> BoxFuture<'a, FsResult<()>> {
-        ready(self.change(at))
+        let (me, at, text, by) = (self.clone(), at.clone(), text.to_owned(), by.clone());
+        blocking(move || me.write_now(&at, &text, append, &by))
     }
 
     fn rename<'a>(
         &'a self,
         from: &'a Place,
-        _to: &'a Place,
-        _by: &'a ChangeId,
+        to: &'a Place,
+        by: &'a ChangeId,
     ) -> BoxFuture<'a, FsResult<()>> {
-        ready(self.change(from))
+        let (me, from, to, by) = (self.clone(), from.clone(), to.clone(), by.clone());
+        blocking(move || me.rename_now(&from, &to, &by))
     }
 
-    fn trash<'a>(&'a self, at: &'a Place, _by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {
-        ready(self.change(at))
+    fn trash<'a>(&'a self, at: &'a Place, by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {
+        let (me, at, by) = (self.clone(), at.clone(), by.clone());
+        blocking(move || me.trash_now(&at, &by))
     }
 
-    /// Nothing was changed, so there is nothing to undo.
-    fn undo<'a>(&'a self, _app: &'a AppId, _by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {
-        ready(Ok(()))
+    fn undo<'a>(&'a self, app: &'a AppId, by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {
+        let (me, app, by) = (self.clone(), app.clone(), by.clone());
+        blocking(move || me.undo_now(&app, &by))
     }
 
+    /// Every change the service makes can be undone: one whose earlier
+    /// content is too large to keep is refused.
     fn reversible(&self, _folder: &str) -> bool {
-        false
+        self.changes.is_some()
     }
 
-    /// Nothing is kept for an undo, so there is nothing to forget.
-    fn forget<'a>(&'a self, _sessions: &'a [SessionId]) -> BoxFuture<'a, FsResult<()>> {
-        ready(Ok(()))
+    fn forget<'a>(&'a self, sessions: &'a [SessionId]) -> BoxFuture<'a, FsResult<()>> {
+        let (me, sessions) = (self.clone(), sessions.to_vec());
+        blocking(move || me.forget_now(&sessions))
     }
 }

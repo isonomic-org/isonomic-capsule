@@ -202,6 +202,43 @@ impl EngineBlobs {
     }
 }
 
+impl EngineBlobs {
+    /// Keep `bytes`, what a change to one of the person's files replaces,
+    /// as a blob of `owner` the host made for `session`: in the app's
+    /// quota, deleted with the session's other host blobs when it is
+    /// purged. Blocking.
+    pub(crate) fn keep(
+        &self,
+        owner: &str,
+        session: &str,
+        bytes: Vec<u8>,
+    ) -> Result<String, WireError> {
+        self.put_blocking(owner, session, "application/octet-stream", bytes)
+    }
+
+    /// The whole content of the blob `handle`, if it is `owner`'s.
+    /// Blocking.
+    pub(crate) fn kept(&self, owner: &str, handle: &str) -> Option<Vec<u8>> {
+        match self.blobs.whole(handle) {
+            Ok(Some((of, _, bytes))) if of == owner => Some(bytes),
+            _ => None,
+        }
+    }
+
+    /// Delete the blobs `handles` and their links. Blocking.
+    pub(crate) fn let_go(&self, handles: Vec<String>) {
+        let _ = self.blobs.delete_picked(move |tx| {
+            for handle in &handles {
+                tx.execute(
+                    "DELETE FROM session_blobs WHERE handle = ?1",
+                    params![handle],
+                )?;
+            }
+            Ok(handles)
+        });
+    }
+}
+
 impl BlobStore for EngineBlobs {
     /// A new blob of `owner`, counted in its quota, attached to `s`.
     fn put(
