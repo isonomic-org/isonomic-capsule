@@ -8,8 +8,8 @@
 //!
 //! Spec: architecture section 4.2. Spawning lives in `spawn.rs`, one launch
 //! (spawn, readiness, clean-up) in `launch.rs`, the crash and hang monitors
-//! in `monitor.rs`, state changes in `state.rs`, tests in `service_tests.rs`, `recovery_tests.rs`,
-//! `retry_tests.rs`, `overlap_tests.rs`, `cancel_tests.rs` and
+//! in `monitor.rs`, state changes in `state.rs`, tests in `service_tests.rs`, `orphan_tests.rs`,
+//! `recovery_tests.rs`, `retry_tests.rs`, `overlap_tests.rs`, `cancel_tests.rs` and
 //! `pump_tests.rs`: one responsibility per file, every file small.
 
 use std::collections::VecDeque;
@@ -472,6 +472,10 @@ async fn stop_with(shared: &Arc<Shared>, control: &Arc<Mutex<ControlState>>) {
 #[cfg(all(test, unix))]
 #[path = "service_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "orphan_tests.rs"]
+mod orphan_tests;
 
 #[cfg(all(test, unix))]
 #[path = "recovery_tests.rs"]
