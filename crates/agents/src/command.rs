@@ -11,7 +11,13 @@
 //! Each session gets its own workspace under the Capsule directory, the
 //! only place its commands may write. The network is off; the environment
 //! is the engine's fixed minimum with `HOME` and `TMPDIR` in the workspace.
+//! A workspace is capped ([`WORKSPACE_CAP`]): a command that grows it past
+//! the cap is stopped. It is removed when its session is purged.
+//!
+//! Finding the program, making the workspace, measuring it and spawning
+//! touch the file system or fork, so they run on blocking threads.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,7 +25,10 @@ use std::time::Duration;
 use harness_core::future::BoxFuture;
 use harness_core::{Concurrency, Effect, SessionId, ToolKind, ToolSpec, Value};
 use harness_tools::{Tool, ToolCtx, ToolDone, ToolOutput};
-use sandbox::{ChildEnv, Command, Limits, Network, Policy, Sandbox, SandboxError};
+use sandbox::{ChildEnv, Command, Limits, Network, Policy, Sandbox, SandboxError, Sandboxed};
+
+use crate::workspace;
+pub use crate::workspace::Usage;
 
 /// The tool's name, as the model calls it.
 pub const RUN_COMMAND: &str = "run_command";
@@ -33,6 +42,17 @@ pub const COMMAND_MEMORY: u64 = 4 << 30;
 /// command's own; without, the kernel counts everything the person runs,
 /// so this sits above a busy desktop's count.
 pub const COMMAND_PROCESSES: u64 = 4096;
+/// Most a session's workspace may hold. A command that grows it past this
+/// is stopped; one that starts in a workspace already past it (the cap
+/// was lowered) may shrink it but not grow it.
+pub const WORKSPACE_CAP: Usage = Usage {
+    bytes: 1 << 30,
+    entries: 100_000,
+};
+/// How often a running command's workspace is measured. Between two
+/// checks a command can write at most what the disk takes in this time,
+/// and no single file past [`WORKSPACE_CAP`]'s bytes.
+pub const WORKSPACE_CHECK: Duration = Duration::from_secs(1);
 
 /// The sandbox and where the sessions' workspaces live.
 #[derive(Clone)]
@@ -44,6 +64,8 @@ pub struct AgentCommands {
     timer: Timer,
     /// Read paths besides the system's.
     reads: Vec<PathBuf>,
+    /// Most a workspace may hold.
+    cap: Usage,
 }
 
 /// Makes the future that ends a command's run: the engine's waits on the
@@ -71,6 +93,7 @@ impl AgentCommands {
             deadline: COMMAND_DEADLINE,
             timer: Arc::new(|deadline| Box::pin(tokio::time::sleep(deadline))),
             reads: Vec::new(),
+            cap: WORKSPACE_CAP,
         }
     }
 
@@ -80,8 +103,10 @@ impl AgentCommands {
     /// agent runs.
     pub fn contained(sandbox: Arc<dyn Sandbox>, workspaces: PathBuf) -> Result<Self, SandboxError> {
         let lacks = |what: &str| {
-            let name = sandbox.name();
-            SandboxError::Unavailable(format!("the {name} sandbox cannot keep a command {what}"))
+            let (name, summary) = (sandbox.name(), sandbox.summary());
+            SandboxError::Unavailable(format!(
+                "the {name} sandbox cannot keep a command {what} ({summary})"
+            ))
         };
         if !sandbox.confines_signals() {
             return Err(lacks("from signalling the engine and other processes"));
@@ -103,25 +128,40 @@ impl AgentCommands {
         Self { deadline, ..self }
     }
 
-    /// The same, with another way to wait out the deadline.
+    /// The same, with another way to wait out the deadline and the
+    /// interval between two measures of the workspace
+    /// ([`WORKSPACE_CHECK`]): the timer is asked for each.
     pub fn with_timer(self, timer: Timer) -> Self {
         Self { timer, ..self }
     }
 
+    /// The same, with another workspace cap.
+    pub fn with_cap(self, cap: Usage) -> Self {
+        Self { cap, ..self }
+    }
+
     /// The session's workspace, made if missing. A session id is the
     /// directory's name, so one that could name another path is refused.
+    /// It touches the disk: on the runtime, call it on a blocking thread.
     pub fn workspace(&self, session: &SessionId) -> Result<PathBuf, String> {
-        let id = session.as_str();
-        let safe = !id.is_empty()
-            && id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        if !safe {
-            return Err(format!("session id {id:?} cannot name a workspace"));
-        }
-        let dir = self.workspaces.join(id);
-        std::fs::create_dir_all(dir.join("tmp")).map_err(|e| e.to_string())?;
-        Ok(dir)
+        workspace::make(&self.workspaces, session)
+    }
+
+    /// Remove the workspaces of `sessions`, which were just purged.
+    pub async fn remove_workspaces(&self, sessions: Vec<SessionId>) {
+        let root = self.workspaces.clone();
+        let failed = tokio::task::spawn_blocking(move || workspace::remove(&root, &sessions)).await;
+        note_failures(failed);
+    }
+
+    /// Remove every workspace whose session is not in `live`: those left
+    /// by a purge the engine did not finish. Call it at start, before any
+    /// command runs.
+    pub async fn prune_workspaces(&self, live: Vec<SessionId>) {
+        let root = self.workspaces.clone();
+        let live: HashSet<String> = live.iter().map(|s| s.as_str().to_string()).collect();
+        let failed = tokio::task::spawn_blocking(move || workspace::prune(&root, &live)).await;
+        note_failures(failed);
     }
 
     /// The policy for a command in `workspace`.
@@ -140,7 +180,7 @@ impl AgentCommands {
             limits: Limits {
                 cpu_seconds: Some(self.deadline.as_secs().max(1)),
                 memory_bytes: Some(COMMAND_MEMORY),
-                file_bytes: Some(1 << 30),
+                file_bytes: Some(self.cap.bytes),
                 open_files: Some(1024),
                 processes: Some(COMMAND_PROCESSES),
             },
@@ -150,28 +190,111 @@ impl AgentCommands {
     /// Run `program` with `args` in the session's workspace, and describe
     /// how it went as the tool's result.
     pub async fn run(&self, session: &SessionId, program: &str, args: &[String]) -> ToolDone {
-        let workspace = match self.workspace(session) {
-            Ok(dir) => dir,
-            Err(msg) => return ToolDone::error("sandbox.workspace", &msg),
+        let me = self.clone();
+        let (session, program, args) = (session.clone(), program.to_string(), args.to_vec());
+        let started = tokio::task::spawn_blocking(move || me.start(&session, &program, &args));
+        let (child, workspace, limit) = match started.await {
+            Ok(Ok(started)) => started,
+            Ok(Err(done)) => return *done,
+            Err(e) => return ToolDone::error("sandbox.spawn", &e.to_string()),
         };
+        // The command ends at its deadline, or once its workspace holds
+        // more than `limit`; `grew` says which.
+        let mut grew = None;
+        let stop = async {
+            tokio::select! {
+                biased;
+                () = (self.timer)(self.deadline) => {}
+                used = self.watch(workspace, limit) => grew = Some(used),
+            }
+        };
+        let out = match child.output_until(OUTPUT_CAP, stop).await {
+            Ok(out) => out,
+            Err(e) => return ToolDone::error("sandbox.output", &e.to_string()),
+        };
+        let Some(used) = grew else {
+            return ToolDone::json(report(&out));
+        };
+        let msg = format!(
+            "The command was stopped: its workspace grew past its cap of {}; it held \
+             {} in {} entries. Remove files from it before running more.",
+            describe(&limit),
+            size(used.bytes),
+            used.entries,
+        );
+        let mut done = ToolDone::error("sandbox.workspace_full", &msg);
+        let mut out = out;
+        // Stopped for its size, not its deadline.
+        out.timed_out = false;
+        done.content.push(harness_core::Block::Json {
+            value: report(&out),
+        });
+        done
+    }
+
+    /// On a blocking thread: the workspace, what it may hold, the program
+    /// and the spawn.
+    fn start(
+        &self,
+        session: &SessionId,
+        program: &str,
+        args: &[String],
+    ) -> Result<(Sandboxed, PathBuf, Usage), Box<ToolDone>> {
+        let fail = |code: &str, msg: &str| Box::new(ToolDone::error(code, msg));
+        let workspace = self
+            .workspace(session)
+            .map_err(|msg| fail("sandbox.workspace", &msg))?;
+        let now = workspace::usage(&workspace, &Usage::UNBOUNDED)
+            .map_err(|e| fail("sandbox.workspace", &e.to_string()))?;
+        // A workspace already past the cap may shrink, never grow.
+        let limit = self.cap.max(now);
         let policy = self.policy(&workspace);
         let Some(path) = locate(program, policy.env.get("PATH").unwrap_or_default()) else {
             let msg = format!("{program} was not found; name a system program or an absolute path");
-            return ToolDone::error("sandbox.program", &msg);
+            return Err(fail("sandbox.program", &msg));
         };
         let mut command = Command::new(path, &workspace);
         command.args = args.iter().map(Into::into).collect();
-        let child = match self.sandbox.spawn(&command, &policy) {
-            Ok(child) => child,
-            Err(e) => return ToolDone::error("sandbox.spawn", &e.to_string()),
-        };
-        match child
-            .output_until(OUTPUT_CAP, (self.timer)(self.deadline))
-            .await
-        {
-            Ok(out) => ToolDone::json(report(&out)),
-            Err(e) => ToolDone::error("sandbox.output", &e.to_string()),
+        let child = self
+            .sandbox
+            .spawn(&command, &policy)
+            .map_err(|e| fail("sandbox.spawn", &e.to_string()))?;
+        Ok((child, workspace, limit))
+    }
+
+    /// Completes with what `workspace` holds once that is past `limit`,
+    /// measured every [`WORKSPACE_CHECK`] on a blocking thread.
+    async fn watch(&self, workspace: PathBuf, limit: Usage) -> Usage {
+        loop {
+            (self.timer)(WORKSPACE_CHECK).await;
+            let dir = workspace.clone();
+            let used = tokio::task::spawn_blocking(move || workspace::usage(&dir, &limit)).await;
+            // A walk that fails (an entry went away mid-read) is tried
+            // again at the next check.
+            if let Ok(Ok(used)) = used {
+                if used.exceeds(&limit) {
+                    return used;
+                }
+            }
         }
+    }
+}
+
+fn describe(cap: &Usage) -> String {
+    format!("{} or {} entries", size(cap.bytes), cap.entries)
+}
+
+fn size(bytes: u64) -> String {
+    match bytes >= 1 << 20 {
+        true => format!("{} MiB", bytes >> 20),
+        false => format!("{} KiB", bytes >> 10),
+    }
+}
+
+fn note_failures(failed: Result<Vec<String>, tokio::task::JoinError>) {
+    let failed = failed.unwrap_or_else(|e| vec![e.to_string()]);
+    for e in failed {
+        capsule_core::log::line(&format!("warn: a command workspace was not removed: {e}"));
     }
 }
 
@@ -240,8 +363,10 @@ impl Tool for RunCommand {
             "Run one program in a sandbox on this device, in a workspace kept for this \
              session. It may read system files and read and write only its workspace; \
              it has no network. The person is asked first. It is stopped after {} \
-             seconds. Use `sh` with `-c` for a shell line.",
-            self.commands.deadline.as_secs()
+             seconds, or once its workspace holds more than {}. Use `sh` with `-c` \
+             for a shell line.",
+            self.commands.deadline.as_secs(),
+            describe(&self.commands.cap),
         );
         ToolSpec {
             name: RUN_COMMAND.into(),
@@ -250,6 +375,7 @@ impl Tool for RunCommand {
             kind: ToolKind::Engine,
             effects: vec![Effect::ExecutesCode],
             concurrency: Concurrency::Serial,
+            scope: None,
         }
     }
 

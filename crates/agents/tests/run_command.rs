@@ -6,12 +6,13 @@
 //! model (scripted) calls it, and the call waits for the person's approval.
 //! Nothing is spawned until they allow it; once they do, the sandbox is
 //! asked exactly once. The built-in chat preset does not list the tool, so
-//! a chat session is not offered it.
-//! Hermetic: the sandbox is a stand-in that counts spawns and runs nothing.
+//! a chat session is not offered it. Purging the app's sessions removes
+//! their workspaces.
+//! Hermetic: the sandbox is a stand-in that counts spawns and runs nothing,
+//! and every wait is for the next event, with no timer.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use agents::{deps::EngineLocale, AgentCommands, EngineScopes, Parts, SqliteSessionStore};
 use broker::{Apps, Blobs, Events, Services, Sql, StackSystem, TokenKey};
@@ -88,10 +89,10 @@ fn kind(update: &SessionUpdate) -> String {
 async fn until(stream: &mut isonomic_client::SessionStream, wanted: &str) -> Vec<String> {
     let mut seen = Vec::new();
     loop {
-        let next = tokio::time::timeout(Duration::from_secs(10), stream.next()).await;
-        let update = next
-            .unwrap_or_else(|_| panic!("no {wanted} within 10 s: {seen:?}"))
-            .expect("stream ended");
+        let update = stream
+            .next()
+            .await
+            .unwrap_or_else(|| panic!("the stream ended before {wanted}: {seen:?}"));
         let k = kind(&update);
         let done = k.starts_with(wanted);
         seen.push(k);
@@ -106,7 +107,10 @@ async fn a_command_waits_for_the_person_and_spawns_only_once_allowed() {
     let dir = tempfile::tempdir().unwrap();
     let paths = CapsulePaths::new(dir.path());
     let backend = Arc::new(Counting::default());
-    let commands = AgentCommands::contained(backend.clone(), paths.agent_workspaces_dir()).unwrap();
+    let workspaces = paths.agent_workspaces_dir();
+    // One left by a session purged while no engine ran: removed at start.
+    std::fs::create_dir_all(workspaces.join("ses_gone/tmp")).unwrap();
+    let commands = AgentCommands::contained(backend.clone(), workspaces.clone()).unwrap();
 
     let apps = Arc::new(Apps::new(
         GrantStore::open(&paths.registry_db()).unwrap(),
@@ -129,6 +133,7 @@ async fn a_command_waits_for_the_person_and_spawns_only_once_allowed() {
         connections: None,
     };
     let host = agents::start(parts).await.unwrap();
+    assert!(!workspaces.join("ses_gone").exists());
     let services = Services {
         apps,
         blobs: Blobs::open(&paths.blobs_dir(), &paths.registry_db()).unwrap(),
@@ -158,7 +163,7 @@ async fn a_command_waits_for_the_person_and_spawns_only_once_allowed() {
         version: "0.1.0".into(),
         icon: "sparkle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             ..Default::default()
         },
         schemas: vec![],
@@ -224,4 +229,15 @@ async fn a_command_waits_for_the_person_and_spawns_only_once_allowed() {
         .unwrap();
     let offered: Vec<_> = chat_turn.tools.iter().map(|t| t.name.as_str()).collect();
     assert!(!offered.contains(&"run_command"), "{offered:?}");
+
+    // The workspace was made for the call; purging the app's sessions
+    // takes it with them.
+    let workspace = workspaces.join(session.as_str());
+    assert!(workspace.join("tmp").is_dir());
+    shell
+        .agents()
+        .purge(Some("com.isonomic.chat"))
+        .await
+        .unwrap();
+    assert!(!workspace.exists());
 }

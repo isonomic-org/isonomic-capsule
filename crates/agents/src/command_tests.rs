@@ -29,6 +29,7 @@ fn ctx(session: &str) -> ToolCtx {
         call: CallId::new("call_1"),
         now: 0,
         child: None,
+        result_cap: None,
     }
 }
 
@@ -201,6 +202,14 @@ fn stand_in() {
             std::thread::park();
         }
     }
+    if told == b"fill" {
+        for i in 0..4 {
+            std::fs::write(format!("fill{i}"), [7u8; 8192]).unwrap();
+        }
+        loop {
+            std::thread::park();
+        }
+    }
     std::fs::write("made", b"hi\n").unwrap();
     let made = std::fs::read_to_string("made").unwrap();
     let home = std::env::var("HOME").unwrap();
@@ -242,4 +251,84 @@ async fn a_command_runs_in_the_session_workspace() {
     assert!(stdout.lines().any(|l| l.ends_with(&expected)), "{value:?}");
     assert_eq!(value.get("exit_code"), Some(&Value::from(0i64)));
     assert_eq!(std::fs::read(workspace.join("made")).unwrap(), b"hi\n");
+}
+
+/// The kernel levels the engine may find, named, not asked of this kernel:
+/// below Landlock ABI 6 a command is offered only with namespaces, and the
+/// refusal says what is missing.
+#[cfg(target_os = "linux")]
+#[test]
+fn below_the_signal_scope_only_namespaces_get_commands() {
+    use sandbox::linux::LinuxSandbox;
+    let dir = tempfile::tempdir().unwrap();
+    let offer = |abi, namespaces| {
+        let backend = LinuxSandbox::detected(abi, || namespaces).unwrap();
+        AgentCommands::contained(Arc::new(backend), dir.path().into()).map_err(|e| e.to_string())
+    };
+    for abi in 1..6 {
+        let refused = offer(abi, false).unwrap_err();
+        assert!(refused.contains("signals NOT held"), "{refused}");
+        assert!(offer(abi, true).is_ok());
+    }
+    assert!(offer(6, false).is_ok() && offer(6, true).is_ok());
+}
+
+/// A command that grows its workspace past the cap is stopped, with an
+/// error that says so. The deadline never comes; the workspace is measured
+/// each time the injected timer is asked for the check interval, which
+/// completes at once, so no real time passes.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_command_that_fills_its_workspace_is_stopped() {
+    let backend = sandbox::linux::LinuxSandbox::probe()
+        .expect("this test needs a kernel with Landlock; without it the engine runs no command");
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let cap = super::Usage {
+        bytes: 16 << 10,
+        entries: 1000,
+    };
+    let commands = AgentCommands::new(Arc::new(backend), dir.path().into())
+        .with_read(exe.parent().unwrap().to_path_buf())
+        .with_cap(cap)
+        .with_timer(Arc::new(|wait| match wait == super::WORKSPACE_CHECK {
+            true => Box::pin(tokio::task::yield_now()),
+            false => Box::pin(std::future::pending()),
+        }));
+    let workspace = commands.workspace(&SessionId::new("ses_full")).unwrap();
+    std::fs::write(workspace.join(STAND_IN), b"fill").unwrap();
+    let tool = RunCommand::new(commands);
+    let args = ["--exact", "command::tests::stand_in", "--nocapture"];
+    let input = Value::object([
+        ("program", Value::from(exe.to_string_lossy().as_ref())),
+        (
+            "args",
+            Value::Array(args.iter().map(|a| Value::from(*a)).collect()),
+        ),
+    ]);
+    let done = call(&tool, input, "ses_full").await;
+    assert_eq!(code(&done), "sandbox.workspace_full", "{done:?}");
+    let message = &done.error.as_ref().unwrap().message;
+    assert!(
+        message.contains("grew past its cap of 16 KiB or 1000 entries"),
+        "{message}"
+    );
+}
+
+/// The cap a workspace may hold bounds each file a command writes too.
+#[test]
+fn the_cap_bounds_each_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let cap = super::Usage {
+        bytes: 1 << 20,
+        entries: 10,
+    };
+    let commands = AgentCommands::new(Arc::new(Refusing), dir.path().into()).with_cap(cap);
+    assert_eq!(commands.policy(dir.path()).limits.file_bytes, Some(1 << 20));
+    let spec = RunCommand::new(commands).spec();
+    assert!(
+        spec.description.contains("1 MiB or 10 entries"),
+        "{}",
+        spec.description
+    );
 }

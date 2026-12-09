@@ -9,6 +9,7 @@ use harness_core::Profile;
 use harness_host::{
     memory_config, Deps, Host, InProcessExecutor, MemoryBlobs, ModelClient, Spawner,
 };
+use harness_log::SessionStore;
 use harness_toolkit::toolkit;
 
 use crate::deps::{EngineLocale, TokioSpawner, WallClock};
@@ -90,15 +91,24 @@ pub async fn start_with_grants(
     if let Some(service) = parts.connections {
         config.tools.extend(harness_toolkit::connected(service));
     }
-    if let Some(commands) = parts.commands {
+    if let Some(commands) = &parts.commands {
         config
             .tools
-            .push(Arc::new(crate::RunCommand::new(commands)));
+            .push(Arc::new(crate::RunCommand::new(commands.clone())));
     }
     config.profile = Some(profile(parts.profile));
     let host = Host::new(deps, config);
     host.recover().await?;
+    // Workspaces whose sessions a purge took while no engine was there to
+    // remove them, before any command runs.
+    if let Some(commands) = &parts.commands {
+        let live = parts.store.list_meta(None).await?;
+        commands
+            .prune_workspaces(live.into_iter().map(|m| m.id).collect())
+            .await;
+    }
     Ok(EngineAgents::new(host, parts.store, parts.gateway)
         .with_scopes(parts.scopes)
-        .with_clients(clients))
+        .with_clients(clients)
+        .with_commands(parts.commands))
 }
