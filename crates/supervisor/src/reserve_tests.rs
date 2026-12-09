@@ -202,6 +202,34 @@ async fn a_failed_start_ends_its_reservation() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_start_refused_before_it_begins_ends_its_reservation_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ledger, _clock) = ledger(8 * GIB);
+    let mut stack = Stack::new(None).with_ledger(Arc::clone(&ledger));
+    // Its data folder cannot be made (a file stands where its parent
+    // would be), so the start fails before the service is Starting.
+    let blocker = dir.path().join("blocker");
+    std::fs::write(&blocker, b"").unwrap();
+    let mut config = ServiceConfig::new("blocked", stand_in(dir.path(), "blocked", false));
+    config.data_dir = Some(blocker.join("data"));
+    config.start_timeout = START;
+    stack.add_gated("blocked", config, 5 * GIB);
+
+    let outcome = stack.ensure_started("blocked").await;
+    assert!(
+        matches!(outcome, Err(LazyError::Failed { .. })),
+        "{outcome:?}"
+    );
+    assert_ne!(
+        stack.get("blocked").unwrap().state(),
+        ServiceState::Starting
+    );
+    // The clock has not moved: the reservation ended with the refusal.
+    assert_eq!(ledger.reserved_bytes(), 0);
+    ledger.check("next", 5 * GIB, 5 * GIB).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_reservation_ends_at_the_start_time_limit() {
     let dir = tempfile::tempdir().unwrap();
     let (ledger, clock) = ledger(8 * GIB);

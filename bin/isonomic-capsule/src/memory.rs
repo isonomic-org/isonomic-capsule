@@ -31,7 +31,7 @@ impl Memory {
 
     /// An empty service stack whose gated starts go through the ledger.
     pub fn stack(&self, registry: Option<Arc<ServiceRegistry>>) -> Stack {
-        Stack::new(registry).with_gate(self.ledger.clone())
+        Stack::new(registry).with_ledger(Arc::clone(&self.ledger))
     }
 
     /// The model gateway, reserving through the same ledger.
@@ -104,5 +104,68 @@ mod tests {
         // The gateway's own next model meets the same promise.
         let second = gateway.ledger().check("embed", 4 * GIB, 5 * GIB);
         assert_eq!(second.unwrap_err().available_bytes, 3 * GIB);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_service_still_starting_counts_against_a_model() {
+        let hardware = FixedHardware(Hardware {
+            total_memory_bytes: 64 * GIB,
+            available_memory_bytes: 8 * GIB,
+            pressure: Pressure::Normal,
+        });
+        let memory = Memory::new(Profile::High, Arc::new(hardware));
+        let dir = tempfile::tempdir().unwrap();
+        let mut stack = memory.stack(None);
+        // Stays Starting: its readiness ping is taken and never answered,
+        // so nothing fails or is logged while the test runs.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let held = tokio::spawn(async move {
+            let mut open = Vec::new();
+            while let Ok((sock, _)) = listener.accept().await {
+                open.push(sock);
+            }
+        });
+        let script = dir.path().join("heavy.sh");
+        test_support::write_executable(
+            &script,
+            b"#!/bin/sh\ntrap 'exit 0' TERM\nwhile :; do sleep 0.05; done\n",
+        );
+        let mut heavy = ServiceConfig::new("heavy", script);
+        heavy.readiness = supervisor::Readiness::RedisPing;
+        heavy.port = Some(port);
+        heavy.start_timeout = Duration::from_secs(3600);
+        heavy.probe_interval = Duration::from_millis(25);
+        heavy.probe_timeout = Duration::from_secs(3600);
+        heavy.stop_grace = Duration::from_secs(5);
+        stack.add_gated("heavy", heavy, 4 * GIB);
+        let stack = Arc::new(stack);
+        let manifest = isonomic_model_library::Manifest::builtin();
+        let gateway = memory.gateway(manifest, dir.path().join("models"), None, false);
+
+        let mut state = stack.get("heavy").unwrap().subscribe();
+        let start = tokio::spawn({
+            let stack = Arc::clone(&stack);
+            async move { stack.ensure_started("heavy").await }
+        });
+        state
+            .wait_for(|s| *s == supervisor::ServiceState::Starting)
+            .await
+            .unwrap();
+
+        // The service's reservation is in the gateway's ledger: a model
+        // that fits what is free is refused for what the service holds.
+        let model = gateway.ledger().reserve(
+            "chat",
+            4 * GIB,
+            5 * GIB,
+            Duration::from_secs(120),
+            Box::new(|| true),
+        );
+        assert_eq!(model.unwrap_err().available_bytes, 4 * GIB);
+
+        start.abort();
+        stack.shutdown().await;
+        held.abort();
     }
 }
