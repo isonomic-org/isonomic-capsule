@@ -13,6 +13,10 @@
 //! undo never replaces work it did not make. A folder a change made goes
 //! once nothing is left in it; one still holding something is tried again
 //! after each later undo.
+//!
+//! A write to a file too large to keep is recorded too, as one that cannot
+//! be undone: its undo says so, and an earlier change on the same place
+//! still waits for it, so an undo never puts back what it replaced.
 
 use harness_core::kits::files_errors as code;
 use harness_core::{AppId, SessionId};
@@ -45,6 +49,9 @@ pub enum Did {
         before: Option<Before>,
         after: [u8; 32],
     },
+    /// Wrote `path`, a file too large to keep what it held: this change
+    /// cannot be undone.
+    Unkept { path: String },
     /// Moved `id` from `from` to `to`.
     Moved { from: String, to: String, id: Id },
     /// Moved `path` to the Trash.
@@ -121,6 +128,17 @@ fn overlap(a: &str, b: &str) -> bool {
     under(a, b) || under(b, a)
 }
 
+/// The undo of a change that kept nothing to put back.
+pub(super) fn unkept(at: &Place, max: u64) -> FsError {
+    FsError::new(
+        code::TOO_LARGE,
+        format!(
+            "This change cannot be undone: {} was over the {max} bytes that are kept so a change can be undone.",
+            at.logical()
+        ),
+    )
+}
+
 pub(super) fn since(at: &Place) -> FsError {
     FsError::new(
         code::CHANGED_SINCE,
@@ -170,17 +188,23 @@ impl EngineFiles {
         if change.forgotten {
             return Ok(());
         }
+        if let Did::Unkept { path } = &change.did {
+            return Err(unkept(&change.place(path), self.pre_image_max));
+        }
         let later = journal.changes[i + 1..].iter().find_map(|later| {
             let touched = |r: &&String| later.roots.iter().any(|o| overlap(r, o));
             (later.folder == change.folder)
-                .then(|| change.roots.iter().find(touched))
+                .then(|| change.roots.iter().find(touched).map(|p| (p, later)))
                 .flatten()
         });
-        if let Some(path) = later {
-            return Err(FsError::new(
-                code::CHANGED_SINCE,
-                format!("A later change touched {path}. Undo that change first."),
-            ));
+        if let Some((path, later)) = later {
+            let message = match later.did {
+                Did::Unkept { .. } => {
+                    format!("A later change that cannot be undone touched {path}.")
+                }
+                _ => format!("A later change touched {path}. Undo that change first."),
+            };
+            return Err(FsError::new(code::CHANGED_SINCE, message));
         }
         let first = change.place(change.roots.first().map_or("", String::as_str));
         let linked = self.linked_now(&first)?;
@@ -197,7 +221,7 @@ impl EngineFiles {
         // a write's undo is a new file with the old content. An earlier
         // move to that place now names what is there.
         let restored = match &change.did {
-            Did::Wrote { path, .. } | Did::Trashed { path, .. } => path,
+            Did::Wrote { path, .. } | Did::Unkept { path } | Did::Trashed { path, .. } => path,
             Did::Moved { from, .. } => from,
         };
         let at = change.place(restored);

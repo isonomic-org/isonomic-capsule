@@ -151,12 +151,28 @@ pub fn write_new(
     bytes: &[u8],
     after: &dyn Fn(),
 ) -> io::Result<()> {
+    write_new_after(dir, name, mode, None, bytes, after)
+}
+
+/// As [`write_new`], with what `first` holds copied in before `bytes`: a
+/// file too large to hold in memory is appended to that way.
+pub fn write_new_after(
+    dir: &Dir,
+    name: &str,
+    mode: Option<u32>,
+    first: Option<&mut dyn io::Read>,
+    bytes: &[u8],
+    after: &dyn Fn(),
+) -> io::Result<()> {
     let mut file = create_new(dir, name, mode.unwrap_or(0o666) & 0o777)?;
     let half = bytes.len() / 2;
     let written = (|| {
         if let Some(mode) = mode {
             // SAFETY: `file` is open.
             checked(unsafe { libc::fchmod(file.as_raw_fd(), mode as libc::mode_t) })?;
+        }
+        if let Some(first) = first {
+            io::copy(first, &mut file)?;
         }
         file.write_all(&bytes[..half])?;
         after();

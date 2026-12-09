@@ -50,7 +50,8 @@ use walk::{walk, Spot, Walked};
 pub const MAX_LISTED: usize = 100_000;
 
 /// The largest file a change keeps for its undo. A change to a larger
-/// one is refused.
+/// one is made as one that cannot be undone (`reversible_at` says so
+/// when it is asked for).
 pub const PRE_IMAGE_MAX: u64 = 16 * 1024 * 1024;
 
 /// What a change is answered when the service has nowhere to keep what it
@@ -305,6 +306,33 @@ impl EngineFiles {
         walk(&root, &folder.path, at, &|_| {})
     }
 
+    /// Whether `at` is a file over what a change keeps now, as far as the
+    /// app may see it: an answer about a place it may not read is no.
+    /// Asked before a change, so no check hook is called.
+    fn too_large_to_keep(&self, at: &Place) -> bool {
+        let app = at.app.as_str();
+        let linked = self.permissions.linked(app);
+        let Some(folder) = linked.into_iter().find(|f| f.id == at.folder) else {
+            return false;
+        };
+        let scope = Scope {
+            kind: ScopeKind::Folder,
+            id: folder.id.clone(),
+            label: folder.name.clone(),
+        };
+        let read = Effect::ReadsPrivateData;
+        if self.permissions.standing(&at.app, &read, &scope) != GrantAnswer::Allow {
+            return false;
+        }
+        let Some(root) = self.permissions.folder(app, &at.folder) else {
+            return false;
+        };
+        match walk(&root, &folder.path, at, &|_| {}).map(|w| w.spot) {
+            Ok(Spot::File(file)) => file.metadata().is_ok_and(|m| m.len() > self.pre_image_max),
+            _ => false,
+        }
+    }
+
     fn stat_now(&self, at: &Place) -> FsResult<Option<Entry>> {
         let name = at.name();
         Ok(match self.walked(at)?.spot {
@@ -506,10 +534,18 @@ impl FileSystem for EngineFiles {
         blocking(move || me.undo_now(&app, &by))
     }
 
-    /// Every change the service makes can be undone: one whose earlier
-    /// content is too large to keep is refused.
+    /// Every change the service makes can be undone, except at a file
+    /// too large to keep (`reversible_at`).
     fn reversible(&self, _folder: &str) -> bool {
         self.changes.is_some()
+    }
+
+    /// Not at a file over [`PRE_IMAGE_MAX`] as it is now: what a write
+    /// there replaces is not kept. Asked per place, not per act, so a move
+    /// or a move to the Trash of such a file (which keep no content) is
+    /// answered the same way. Elsewhere, the folder's answer.
+    fn reversible_at(&self, at: &Place) -> bool {
+        self.reversible(&at.folder) && !self.too_large_to_keep(at)
     }
 
     fn forget<'a>(&'a self, sessions: &'a [SessionId]) -> BoxFuture<'a, FsResult<()>> {

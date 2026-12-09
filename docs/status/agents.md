@@ -1,6 +1,13 @@
 # Agents: status
 
-Newest first. The host for agent sessions (`crates/agents`), over the harness host. Entries of 16 Nov 2026 are in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
+Newest first. The host for agent sessions (`crates/agents`), over the harness host. Entries of 7 Dec and 27 Nov 2026 are in [agents-2026-12-07.md](agents-2026-12-07.md), of 16 Nov 2026 in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
+
+## 2026-12-09 · Files: a change to a file over the kept limit asks as one that cannot be undone
+
+- **Built on harness `2a3109c`:** the files tools ask `FileSystem::reversible_at(place)` for every place a change touches (a move: both names, so its destination folder counts too). `EngineFiles` answers no for a file over `PRE_IMAGE_MAX` (16 MiB) as it is then, walked as a read walks it; elsewhere the folder's answer. Asked per place, not per act, so a move or a move to the Trash of such a file asks as one that cannot be undone too, though the service can still undo it.
+- **Such a write is made, no longer refused** with `files.too_large`: nothing is kept, the approval said `reversible: false` and the result names no pre-image. It is still written to a temporary file beside it that reaches the disk and is renamed over the name; an append copies the old file into it, never holding it in memory. Its journal entry is marked as one that cannot be undone: its undo answers `files.too_large`, saying so, and an earlier change on the same file waits for it (`files.changed_since`), so no undo puts back what it replaced. A file that grows past the limit between the ask and the write is still refused.
+- **Skills:** `MemoryScopes::allow_skill_save` is the harness's in-memory switch; the engine's own resolver keeps the default for `may_save_skills` (every app) until skills are on the wire.
+- **Tests:** `tests/files_unkept.rs`: the write tool over a sparse file of 16 MiB and one byte asks with `reversible: false`, appends, keeps no pre-image, and its undo answers it cannot be undone; a file one byte under the limit is kept and undone; at the service, writes over a small limit are made whole and appended, their undos refused, an earlier one waits; trash and move stay undoable; a move into another folder, inside one linked for reading only, and into a folder the disk will not write in answer as before. The contract's service wrapper passes `reversible_at` through.
 
 ## 2026-12-09 · Attachments: the owner check reads no bytes; tidying at start
 
@@ -58,17 +65,3 @@ Newest first. The host for agent sessions (`crates/agents`), over the harness ho
 - **`sessions.cancel`** (`agents::cancel`) first opens the session as the caller. A session that does not exist, or that belongs to another app, answers `not_found` and touches nothing else.
 - **Only then, and only if the session has a turn open,** is the gateway told a reply stopped. That wakes the replies in flight and makes the next reply wait for the stopped one's slot, which every session on the model server shares. A cancel of an idle session stops nothing and makes no reply wait.
 - **Test:** `tests/gateway_turn.rs`: during a running reply, another app's cancel and one for a made-up session answer `not_found` and leave the gateway's stop signal (`stops()`) unchanged; the owner's cancel changes it.
-
-## 2026-12-07 · Agents: the remote-model rule at every turn
-
-- **Before a turn begins** (`sessions.send`, `sessions.continue`), a session whose reply or title model is a connected provider's model is checked against the manifest of the app that owns it, as it stands then (`agents::turn_model`). An app's call uses its own manifest; the window's call on an app's session uses that app's approved manifest. Refused as `unknown_model`, like a new session on that model.
-- **Not checked:** sessions on local models, and the person's own sessions made by the window. A turn already running when the manifest changes finishes.
-- **Why there:** the model client calls the gateway as the engine, because a model request does not say which session it is for.
-- **Tests:** `tests/remote_model.rs`, against a scripted provider: a remote id resolves, reports the provider's context length (or 128 000) and no prefill, tool calls come back whole, `local:` never names a remote model; a session runs a whole turn on the provider, is refused once its app loses `remote` (from the app and from the window), and goes on when it is allowed again.
-
-## 2026-11-27 · Agents: tool calls on local models
-
-- **`GatewayModel`** now says `tools: true`. The harness's tools go to the model as tool definitions (their input schema as JSON text). Earlier calls go back on the assistant message under the harness's call id, and each result is a tool message answering that id; structured results are sent as JSON text.
-- **Streamed fragments are joined by index** (`agents::tool_calls`, one small type, to be replaced by the inference library's joiner when it lands). Each whole call is a `ModelEvent::ToolCall`, in index order, and the reply ends `ToolUse`. A call with no arguments gets `{}`.
-- **The request code moved** to `agents::model_request`, to keep `model.rs` small.
-- **Test:** `tests/model_tools.rs`, against the fake model server's two interleaved calls.

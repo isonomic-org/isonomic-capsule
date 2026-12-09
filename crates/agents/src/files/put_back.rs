@@ -18,7 +18,7 @@ use harness_toolkit::files::{FsError, FsResult, Place};
 
 use super::change::{failed, protected, sha, Folder};
 use super::guard;
-use super::journal::{since, Change, Did};
+use super::journal::{since, unkept, Change, Did};
 use super::moves::holds_none;
 use super::sys::{self, id_at, Id};
 use super::walk::open_file;
@@ -60,6 +60,7 @@ impl EngineFiles {
                 let _ = sys::sync_dir(&dir);
                 placed
             }
+            Did::Unkept { path } => Err(unkept(&change.place(path), self.pre_image_max)),
             Did::Moved { from, to, id } => self.move_back(f, change, (from, to), id),
             Did::Trashed { path, item } => {
                 let at = change.place(path);

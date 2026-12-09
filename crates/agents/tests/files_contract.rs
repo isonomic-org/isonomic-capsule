@@ -163,6 +163,10 @@ impl FileSystem for Contract {
         self.fs().reversible(&real)
     }
 
+    fn reversible_at(&self, at: &Place) -> bool {
+        self.fs().reversible_at(&self.real(at))
+    }
+
     fn forget<'a>(&'a self, sessions: &'a [SessionId]) -> BoxFuture<'a, FsResult<()>> {
         self.fs().forget(sessions)
     }
