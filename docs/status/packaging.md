@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 2026-12-09 · Fuzz targets for unpacking and Mach-O headers
+
+- **`fuzz/unpack`** unpacks generated `.tar.gz` archives (or tar archives it gzips first) into an empty folder: nothing outside it is made, changed or linked to, a refused archive leaves the folder empty, and an unpacked one holds only files, folders and links that lead inside. **`fuzz/macho`** reads generated headers (`macho::archs`, `minos::minimums`) and versions. The unpacking is reached through the `fuzzing` feature, a hidden `packaging::fuzzing` module that calls it unchanged; only the fuzz crate turns it on.
+- **Fixed:** an archive that made one of its own folders unreadable or unchangeable and was then refused left what it had unpacked in place, as emptying the folder stopped there. Each folder is now opened up to its owner before it is emptied (`unpack_tests::a_refused_archive_is_removed_with_its_shut_folders`; the input is in the corpus).
+- **Ten minutes each, no other failure:** `unpack` 2.0 million runs (coverage 2,866 edges), `macho` 18.4 million (518). Unpacking has no size limit of its own: what an archive holds is bounded by the pinned download it comes from.
+
 ## 2026-12-10 · The notice carries the identity library
 
 - **`NOTICES.txt` now ends with the identity library** the engine is built with: its name, licence (GPL-3.0-or-later), where its source is and the commit in `ID_REF`, its copyright notice and the GPL-3.0 text in full. They are compiled into the packaging crate from the pinned checkout (`crates/packaging/src/notices.rs`), so the notice always matches the library that was built. What the licence asks is in [the notices page](../third-party-notices.md#the-identity-library).

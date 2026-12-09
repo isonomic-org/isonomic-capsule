@@ -2,6 +2,11 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host. Entries of 16 Nov 2026 are in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
 
+## 2026-12-09 · Fuzz targets for the files kit's paths
+
+- **`fuzz/files_walk`** walks generated paths, as given and as `files::resolve` parses them, over a real folder tree with up to eight generated links (relative, or full paths into the folder or beside it). What the walk opened is always inside the linked folder and is what the path it reports names there; it never opens version-control metadata or anything inside it. **`fuzz/files_names`** checks the protected-name folding and `files::resolve`: folding twice is folding once, a protected name stays protected in any case, everything the harness protects is protected here, a parsed place has only plain steps. The walk and the guard were already public; nothing in `agents` changed.
+- **Ten minutes each, no failure:** `files_walk` 2.5 million runs (coverage 1,296 edges), `files_names` 0.9 million (691). The minimised corpus is committed (`fuzz/corpus/`); how to run them is in `fuzz/README.md`. A place whose last step is white space alone does not parse back to itself (the space is trimmed); that is the harness's parsing and the target allows it.
+
 ## 2026-12-09 · The files kit changes files in the linked folders
 
 - **Writes, moves, moves to the Trash, undo and forget** over the person's linked folders (`agents::EngineFiles::with_changes`; the binary gives it the engine's blob store and the system Trash). Folders linked for changes are offered as writable; a service without a blob store still reads only.

@@ -161,11 +161,14 @@ reference behaviour; its contract suite is the measure.
 5. **A link that steps out and back in stays out.** `sub/../../Design/x`
    from inside `Design` leaves the folder on the way and is refused, even
    though it would name a place inside again.
-6. **No fuzz setup exists in the engine yet:** generated paths (from
-   `files::resolve` to the service) and generated changes run as property
-   tests instead (invariants 6 and 7), and fuzz targets for the walk and
-   the matcher wait for one. The matcher (`edit_file`'s ladder) is the
-   harness's; the service only reads and writes whole files.
+6. **Fuzz targets** (`fuzz/`, run by hand on a nightly toolchain, not
+   in CI): `files_walk` walks generated paths over a real folder tree
+   with generated links, and `files_names` runs the protected-name
+   checks and `files::resolve`. Generated paths (from `files::resolve`
+   to the service) and generated changes also run as property tests
+   (invariants 6 and 7). The matcher (`edit_file`'s ladder) is the
+   harness's, so no target here runs it; the service only reads and
+   writes whole files.
 7. **What the walk does not catch.** It resolves names and links; it
    cannot tell where a file's data really lives.
    - A hard link inside the folder to a file outside it, or to a metadata
@@ -256,9 +259,9 @@ Writes, moves, moves to the Trash, undo and forget (`agents::files`).
     as one the host made: in the app's quota (a change whose content
     cannot be kept is refused with `files.too_large`), deleted by the
     undo, by `forget`, or with the session's other host blobs on purge.
-11. **Not here:** fuzz targets (entry 6), and the timed three-step task
-    on the Intel Mac tier, for which neither the engine nor the harness
-    at its pin defines a command yet.
+11. **Not here:** the timed three-step task on the Intel Mac tier, for
+    which neither the engine nor the harness at its pin defines a command
+    yet.
 12. **Links as the last step.** A write follows a link at the last step
     while it stays inside the folder, as the contract does: the file it
     names changes and the link stays. A move (its source and its
