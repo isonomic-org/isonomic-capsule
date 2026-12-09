@@ -294,9 +294,10 @@ impl PgDatabase {
     /// Waiting for an uninstall call: nothing on the wire calls it yet. Its
     /// caller stops the app's calls first (its approval taken back), so no
     /// statement sets the app up again meanwhile, and forgets the app's
-    /// records only once this has answered. It can run again: after a
-    /// crash or a failure part way it finishes the job, and once done it
-    /// does nothing more.
+    /// records only once this has answered. One that fails or is refused
+    /// leaves the app able to log in and work, a crash part way included
+    /// (its next setup lets it log in again); run again, it starts over
+    /// from what is left, and once done it does nothing more.
     pub async fn remove_app(&self, app: &str, force: bool) -> Result<Removed, WireError> {
         self.ensure_created().await?;
         let role = role_name(app);
@@ -331,7 +332,8 @@ impl PgDatabase {
 
     /// What a write by `role` may have changed: the schemas placed for its
     /// app, and any other schema it changed rows in through rights another
-    /// app granted it. Anything, when it holds a right whose changes the
+    /// app granted it; then the schemas of every app that reads any of
+    /// those, through views it made over them, and so on. Anything, when it holds a right whose changes the
     /// database does not count, or when it is the window's own role or one
     /// no app is placed with.
     fn written_by(&self, role: &str, touched: Touched) -> Written {
@@ -346,6 +348,8 @@ impl PgDatabase {
         schemas.extend(touched.schemas);
         schemas.sort();
         schemas.dedup();
+        // A view another app made over them changes too, and one over that.
+        let schemas = placement.read_through(schemas);
         Written::App {
             app: app.to_string(),
             schemas: schemas.into(),

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! A live query over an app's schema follows a write another app makes
-//! there through a right the owner granted, on a real database server.
+//! there through a right the owner granted, and one over another app's
+//! view of it follows a write to it, on a real database server.
 //! Not part of the hermetic suite: it needs the server binaries and must
 //! not run as root.
 //!
@@ -14,7 +15,7 @@ use std::time::Duration;
 
 use appdb::{role_name, PgDatabase};
 use broker::sql::Answer;
-use broker::{Outbox, Sql};
+use broker::{Outbox, OutboxReceiver, Sql};
 use capsule_core::{CapsulePaths, Profile, Tier};
 use isonomic_proto::manifest::{Schema, SqlAccess};
 use isonomic_proto::{Call, Capabilities, Event, Manifest, ServerMessage, SqlValue};
@@ -50,9 +51,8 @@ async fn execute(sql: &Sql, app: &Manifest, text: &str) {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
-async fn a_write_through_a_granted_right_reruns_the_owners_live_query() {
+/// A real server, and the engine's sql interface over it.
+async fn start() -> (tempfile::TempDir, Arc<Stack>, Sql) {
     let bin = PathBuf::from(std::env::var_os("ISONOMIC_TEST_POSTGRES_BIN").expect("bin dir"));
     let dir = tempfile::tempdir().unwrap();
     let paths = CapsulePaths::new(dir.path());
@@ -76,7 +76,42 @@ async fn a_write_through_a_granted_right_reruns_the_owners_live_query() {
         postgres::SUPERUSER,
         postgres::DATABASE,
     );
-    let sql = Sql::new(Arc::new(db));
+    (dir, stack, Sql::new(Arc::new(db)))
+}
+
+/// `app`'s live query of `text`, started, with where its results go.
+async fn live(sql: &Sql, app: &Manifest, text: &str) -> (Vec<Vec<SqlValue>>, OutboxReceiver) {
+    let subscribe = Call::SqlSubscribe {
+        sql: text.into(),
+        params: vec![],
+        schema: None,
+    };
+    let Ok(Answer::Live(rows, live)) = sql.answer(Some(app), subscribe).await else {
+        panic!("the subscribe was refused");
+    };
+    let (tx, rx) = Outbox::new(1 << 20);
+    // The task ends with the outbox's receiver.
+    drop(live.start(1, tx));
+    (rows.rows, rx)
+}
+
+/// The live query's next result.
+async fn next(rx: &mut OutboxReceiver) -> Vec<Vec<SqlValue>> {
+    let next = tokio::time::timeout(STUCK, rx.recv()).await;
+    let Ok(Some(ServerMessage::Event {
+        event: Event::RowsChanged(rows),
+        ..
+    })) = next
+    else {
+        panic!("the live query did not run again: {next:?}");
+    };
+    rows.rows
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
+async fn a_write_through_a_granted_right_reruns_the_owners_live_query() {
+    let (_dir, stack, sql) = start().await;
 
     let owner = manifest("owner", &[]);
     let writer = manifest("writer", &["owner"]);
@@ -86,29 +121,35 @@ async fn a_write_through_a_granted_right_reruns_the_owners_live_query() {
     execute(&sql, &owner, &grant).await;
 
     // The owner's live count over its own table.
-    let subscribe = Call::SqlSubscribe {
-        sql: "select count(*) from items".into(),
-        params: vec![],
-        schema: None,
-    };
-    let Ok(Answer::Live(rows, live)) = sql.answer(Some(&owner), subscribe).await else {
-        panic!("the subscribe was refused");
-    };
-    assert_eq!(rows.rows, [[SqlValue::Int(0)]]);
-    let (tx, mut rx) = Outbox::new(1 << 20);
-    let _task = live.start(1, tx);
+    let (rows, mut rx) = live(&sql, &owner, "select count(*) from items").await;
+    assert_eq!(rows, [[SqlValue::Int(0)]]);
 
     // The writer inserts into the owner's table from its own schema.
     execute(&sql, &writer, "insert into owner.items values (1)").await;
-    let next = tokio::time::timeout(STUCK, rx.recv()).await;
-    let Ok(Some(ServerMessage::Event {
-        event: Event::RowsChanged(rows),
-        ..
-    })) = next
-    else {
-        panic!("the owner's live query did not run again: {next:?}");
-    };
-    assert_eq!(rows.rows, [[SqlValue::Int(1)]]);
+    assert_eq!(next(&mut rx).await, [[SqlValue::Int(1)]]);
+
+    stack.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
+async fn a_write_reruns_a_live_query_over_another_apps_view_of_it() {
+    let (_dir, stack, sql) = start().await;
+    let source = manifest("source", &[]);
+    let middle = manifest("middle", &["source"]);
+    let reader = manifest("reader", &["middle"]);
+    execute(&sql, &source, "create table items (id int8 primary key)").await;
+    let view = "create view seen as select count(*) as n from source.items";
+    execute(&sql, &middle, view).await;
+    // Set up once the view's schema exists, so it may read it.
+    execute(&sql, &reader, "create table own (id int8)").await;
+    let (rows, mut rx) = live(&sql, &reader, "select n from middle.seen").await;
+    assert_eq!(rows, [[SqlValue::Int(0)]]);
+
+    // The source writes its own table: the reader's query over the middle
+    // app's view of it runs again.
+    execute(&sql, &source, "insert into items values (1)").await;
+    assert_eq!(next(&mut rx).await, [[SqlValue::Int(1)]]);
 
     stack.shutdown().await;
 }

@@ -7,6 +7,7 @@
 //!
 //!     ISONOMIC_TEST_POSTGRES_BIN=<bin dir> cargo test -p appdb --test real_written -- --ignored
 
+#[allow(dead_code)]
 mod real_support;
 
 use appdb::{role_name, Database, Runner, Written};
@@ -82,10 +83,12 @@ async fn a_write_through_granted_rights_counts_the_schema_it_changed() {
     real.stack.shutdown().await;
 }
 
-/// What a write by the owner, in its own schema, says.
+/// What a write by the owner, in its own schema, says: the writer's
+/// schema too, as the writer lists the owner's for reading and a view of
+/// its own may show the change.
 fn owner_wrote(owner: &isonomic_proto::Manifest) -> Written {
     Written::App {
         app: owner.id.clone(),
-        schemas: vec!["a".to_string()].into(),
+        schemas: vec!["a".to_string(), "b".to_string()].into(),
     }
 }

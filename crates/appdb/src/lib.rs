@@ -115,7 +115,9 @@ pub trait Database: Send + Sync + 'static {
 pub enum Written {
     /// One app's role wrote: in the schemas placed for it, and in any
     /// other schema it changed rows in through rights another app granted
-    /// it. When it holds a right whose changes the database does not
+    /// it. The schemas of every placed app that lists one of those for
+    /// reading are counted too, and so on: a view such an app made over
+    /// them shows the change. When it holds a right whose changes the database does not
     /// count (a `TRUNCATE` or a schema's `CREATE` on what another owns, or
     /// running another app's function with that app's rights), its write
     /// is `Any` instead.

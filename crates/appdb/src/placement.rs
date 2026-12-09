@@ -41,6 +41,9 @@ pub struct Placement {
     apps: HashMap<String, String>,
     /// Each placed app, by its role.
     roles: HashMap<String, String>,
+    /// The schemas each placed app lists for reading, as its manifest
+    /// stands now.
+    reads: HashMap<String, Vec<String>>,
     /// Schemas whose owner set them up in the database during this run.
     set_up: HashSet<String>,
 }
@@ -90,6 +93,13 @@ impl Placement {
     fn app(&mut self, manifest: &Manifest) -> String {
         let database = self.database_for(&manifest.id);
         self.apps.insert(manifest.id.clone(), database.clone());
+        let reads = manifest
+            .capabilities
+            .sql
+            .iter()
+            .flat_map(|sql| &sql.schemas);
+        self.reads
+            .insert(manifest.id.clone(), reads.cloned().collect());
         self.roles
             .insert(role_name(&manifest.id), manifest.id.clone());
         database
@@ -141,6 +151,30 @@ impl Placement {
         self.roles.get(role).map(String::as_str)
     }
 
+    /// Every schema whose contents may follow from `written`: those, the
+    /// schemas of each placed app that lists any of them for reading (a
+    /// view it made over them reads them), and so on, until no more come.
+    pub fn read_through(&self, written: Vec<String>) -> Vec<String> {
+        let mut all = written;
+        loop {
+            let more: Vec<String> = self
+                .reads
+                .iter()
+                .filter(|(_, reads)| reads.iter().any(|r| all.contains(r)))
+                .flat_map(|(app, _)| self.schemas_of(app))
+                .filter(|schema| !all.contains(schema))
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            all.extend(more);
+            all.sort();
+            all.dedup();
+        }
+        all.sort();
+        all
+    }
+
     /// The app is gone from the database: its schemas are no longer
     /// placed. Returns the schemas it had.
     pub fn remove(&mut self, app: &str) -> Vec<String> {
@@ -151,6 +185,7 @@ impl Placement {
         }
         self.apps.remove(app);
         self.roles.remove(&role_name(app));
+        self.reads.remove(app);
         schemas
     }
 }
@@ -208,6 +243,25 @@ mod tests {
         assert_eq!(placement.of("shared").unwrap().app, first.id);
         placement.set_up(&second);
         assert_eq!(placement.owner("shared").unwrap().app, second.id);
+    }
+
+    #[test]
+    fn a_write_reaches_every_schema_that_reads_through_to_it() {
+        let source = app("source", &["source"]);
+        let mut middle = app("middle", &["middle"]);
+        let mut reader = app("reader", &["reader"]);
+        let other = app("other", &["other"]);
+        let reads = |schemas: &[&str]| {
+            Some(isonomic_proto::manifest::SqlAccess {
+                schemas: schemas.iter().map(|s| s.to_string()).collect(),
+            })
+        };
+        middle.capabilities.sql = reads(&["source"]);
+        reader.capabilities.sql = reads(&["middle"]);
+        let placement = Placement::from_manifests([&source, &middle, &reader, &other]);
+        let through = placement.read_through(vec!["source".into()]);
+        assert_eq!(through, ["middle", "reader", "source"]);
+        assert_eq!(placement.read_through(vec!["other".into()]), ["other"]);
     }
 
     #[test]
