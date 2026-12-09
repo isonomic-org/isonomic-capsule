@@ -20,6 +20,7 @@ pub type Ran = (Option<String>, String, String);
 pub struct StandIn {
     scripted: Mutex<HashMap<String, Rows>>,
     ran: Mutex<Vec<Ran>>,
+    approvals: Mutex<Vec<Option<Manifest>>>,
     prepared: Mutex<Vec<String>>,
     written: tokio::sync::broadcast::Sender<()>,
 }
@@ -29,6 +30,7 @@ impl Default for StandIn {
         Self {
             scripted: Mutex::default(),
             ran: Mutex::default(),
+            approvals: Mutex::default(),
             prepared: Mutex::default(),
             written: tokio::sync::broadcast::channel(64).0,
         }
@@ -51,11 +53,18 @@ impl StandIn {
         self.ran.lock().unwrap().clone()
     }
 
+    /// The approved manifest each statement so far ran under (`None` for
+    /// the shell), oldest first, one for each entry of [`StandIn::ran`].
+    pub fn approvals(&self) -> Vec<Option<Manifest>> {
+        self.approvals.lock().unwrap().clone()
+    }
+
     fn record(&self, runner: Runner<'_>, schema: &str, sql: &str) {
-        let app = match runner {
-            Runner::Shell => None,
-            Runner::App(manifest) => Some(manifest.id.clone()),
+        let (app, approval) = match runner {
+            Runner::Shell => (None, None),
+            Runner::App(manifest) => (Some(manifest.id.clone()), Some(manifest.clone())),
         };
+        self.approvals.lock().unwrap().push(approval);
         let row = (app, schema.to_string(), sql.to_string());
         self.ran.lock().unwrap().push(row);
     }

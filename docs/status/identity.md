@@ -9,6 +9,12 @@ Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check
 - **An approval never outlives its grant.** An answer that comes after the person revoked the grant it was asked under allows nothing, and is not carried over to a grant made later on the same scope: that grant asks again. "Always" renews only a grant that is not revoked, so a revoked grant, also one whose row could not be removed, comes back only when the person grants it again in the shell.
 - Tests: `identity/tests/revoked_list.rs`, `apps.rs`, `permissions_revoke_fails.rs`.
 
+## 2026-12-09 · A grant is judged under the current manifest; one "allow for this chat" per use
+
+- **A permission grant is judged under the manifest current when it is made** (`identity::permissions`). The kit check and the folder link or web switch now happen under the permissions lock, the one a newly approved manifest narrows under, and the app's manifest is read again under it. A grant made while the shell approves a manifest without its kit is either dropped with the kit or refused (`capability_denied`); it never leaves the app holding a folder, a switch or web grants for a kit its manifest does not name. A revoke reads the manifest under the same lock. Lock order: the permissions memory, then the approved apps' store. Tested by interleaving a grant and an approval both ways at fixed points (`permissions/at_once.rs`).
+- **"Allow for this chat" is kept once** per session, app, effect and scope: two tools with the same effect on the same folder or site leave one approval in `permissions.list`, so revoking it by its id ends it and the session is asked again.
+- **Moved out of this file:** the entries of 16 Nov and before, to [Identity, 16 Nov and earlier](identity-earlier.md).
+
 ## 2026-11-29 · Linked folders, grants and the permissions calls (#88)
 
 - **The `permissions` interface is served** (`identity::permissions`): `grant`, `list` and `revoke` for the window, `list` for an app's own. A linked folder is a folder resource the person owns plus signed grants to the app (read; write marked "ask first"); web access is two grants; other kits are a switch (not asked, on, off). `permissions.request` is refused for everyone until a token for it can be minted (SDK open points).
@@ -65,26 +71,3 @@ Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check
   - an older kit restores after a device rotation, and the lost Mac's log becomes a fork at entry 1;
   - **planted words:** after export, restore and refusals, no two words of either kit in a row appear in the document, the log ring, a refusal or a debug print, and a mistyped word is never echoed.
 - **Not yet:** the wire calls (`identity.kit_export`, `kit_restore`, `kit_saved`, `kit_status`) wait for the SDK request. The broker will map these refusals to the new `recovery_refused` code.
-
-## 2026-11-16 · Identity: approving the same app again signs nothing
-
-- **The fault the Mac found** (build 0.9.0-143, the self-check's link run). On a scratch Capsule's second start, the window approved Chat again, as every launch does, and the engine answered `identity_unavailable`: "Your computer's key store didn't let Isonomic make your ID (no such key)". So the window had no token for Chat, and Chat never mounted.
-- **Why:** the engine's grant step opened the person's signing key before it checked whether the app already held the same grants. A scratch Capsule's in-memory keys are gone after its first run, so that open failed although nothing needed signing.
-- **The fix:** the grant step reads the person's ID from the Capsule, and opens the signing key only when grants must be signed: a new app, or changed capabilities. Approving the same app again, on any Capsule, no longer touches the key store at all. On a real Mac with an unsigned build, this also spares a keychain access at every launch.
-- **When signing is needed and the key is not there,** the engine now says so plainly instead of the misleading "didn't let Isonomic make your ID": "Your computer's key store doesn't have the key that signs for your Isonomic ID (…), so Isonomic can't approve a new app with it. Nothing was changed." The wire code is unchanged.
-- **Checked** (the engine on an empty in-memory store, as a restart leaves it):
-  - the same ID is read from the Capsule;
-  - the same approval succeeds;
-  - Chat's data calls pass the check;
-  - a new app's approval is refused with the plain message.
-
-## 2026-11-16 · Identity: a scratch Capsule keeps its keys in memory
-
-- **`ISONOMIC_KEY_STORE=memory`** makes the engine use the identity library's in-memory stores for that run. The ID, its grants and the checks all work, and nothing is written to the keychain. It is for the window's self-check, which until now left four items in the login keychain on every run: two P-256 keys, the recovery seed and Chat's key.
-- **It is honoured only on a scratch Capsule**, one whose `capsule.json` says `"scratch": true`. The engine never sets that marker and keeps it on every open. On a real Capsule the variable is refused, and the engine logs why: an ID made there would leave a key log whose keys are gone at the next start.
-- **How the window knows.** The engine logs `keys kept in memory: scratch Capsule` before it starts serving. That log line is how the window learns which store is in use: `identity.get`'s answer is unchanged, with no wire field and no SDK change.
-- **Checked:**
-  - a scratch marker stays scratch across opens, and a real Capsule never becomes one;
-  - the variable is honoured only on a scratch Capsule, and refused or ignored otherwise.
-
-Older entries: [identity-earlier.md](identity-earlier.md).

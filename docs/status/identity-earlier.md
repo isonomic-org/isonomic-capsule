@@ -1,6 +1,27 @@
-# Identity status: earlier entries
+# Identity: status, 16 Nov 2026 and earlier
 
 Newest first. Moved from [identity.md](identity.md) as that file neared 20 KB.
+
+## 2026-11-16 · Identity: approving the same app again signs nothing
+
+- **The fault the Mac found** (build 0.9.0-143, the self-check's link run). On a scratch Capsule's second start, the window approved Chat again, as every launch does, and the engine answered `identity_unavailable`: "Your computer's key store didn't let Isonomic make your ID (no such key)". So the window had no token for Chat, and Chat never mounted.
+- **Why:** the engine's grant step opened the person's signing key before it checked whether the app already held the same grants. A scratch Capsule's in-memory keys are gone after its first run, so that open failed although nothing needed signing.
+- **The fix:** the grant step reads the person's ID from the Capsule, and opens the signing key only when grants must be signed: a new app, or changed capabilities. Approving the same app again, on any Capsule, no longer touches the key store at all. On a real Mac with an unsigned build, this also spares a keychain access at every launch.
+- **When signing is needed and the key is not there,** the engine now says so plainly instead of the misleading "didn't let Isonomic make your ID": "Your computer's key store doesn't have the key that signs for your Isonomic ID (…), so Isonomic can't approve a new app with it. Nothing was changed." The wire code is unchanged.
+- **Checked** (the engine on an empty in-memory store, as a restart leaves it):
+  - the same ID is read from the Capsule;
+  - the same approval succeeds;
+  - Chat's data calls pass the check;
+  - a new app's approval is refused with the plain message.
+
+## 2026-11-16 · Identity: a scratch Capsule keeps its keys in memory
+
+- **`ISONOMIC_KEY_STORE=memory`** makes the engine use the identity library's in-memory stores for that run. The ID, its grants and the checks all work, and nothing is written to the keychain. It is for the window's self-check, which until now left four items in the login keychain on every run: two P-256 keys, the recovery seed and Chat's key.
+- **It is honoured only on a scratch Capsule**, one whose `capsule.json` says `"scratch": true`. The engine never sets that marker and keeps it on every open. On a real Capsule the variable is refused, and the engine logs why: an ID made there would leave a key log whose keys are gone at the next start.
+- **How the window knows.** The engine logs `keys kept in memory: scratch Capsule` before it starts serving. That log line is how the window learns which store is in use: `identity.get`'s answer is unchanged, with no wire field and no SDK change.
+- **Checked:**
+  - a scratch marker stays scratch across opens, and a real Capsule never becomes one;
+  - the variable is honoured only on a scratch Capsule, and refused or ignored otherwise.
 
 ## 2026-11-16 · Identity: every app data call goes through the check (R7, step 4)
 
