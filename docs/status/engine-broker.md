@@ -4,7 +4,7 @@ Newest first.
 
 ## 2026-12-09 · An app's functions run for nobody else unless it says so
 
-- **`EXECUTE` is taken from `PUBLIC` on every function in an app's schemas** (`appdb::roles`), for the functions there when the app is set up and, through default privileges, for those it makes later. Another app can run one, for instance one that runs with its owner's rights, only when the owner grants it to that app's role. The owner runs its own functions as before. Tested against a real server (`appdb --test real_read_only`).
+- **`EXECUTE` is taken from `PUBLIC` on every function in an app's schemas** (`appdb::roles`), for the functions there when the app is set up and, through default privileges, for those it makes later. Another app can run one, for instance one that runs with its owner's rights, only when the owner grants it (to that app's role, or to everyone until the app is next set up). The owner runs its own functions as before. A view or row policy that calls an app's own function is readable by another app only once the owner grants `EXECUTE` on that function to the reader's role; views using only the database's own functions read as before. Tested against a real server (`appdb --test real_read_only`).
 
 ## 2026-12-09 · Reads that change nothing, a fresh session for every call
 
