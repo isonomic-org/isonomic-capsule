@@ -12,6 +12,7 @@
 
 pub mod model_server;
 pub mod provider;
+pub mod standin_server;
 
 use std::io::Write;
 use std::path::Path;

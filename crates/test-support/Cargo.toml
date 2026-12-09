@@ -1,7 +1,18 @@
 [package]
 name = "test-support"
-description = "Shared helpers for the Isonomic Capsule engine's tests"
+description = "Shared helpers for the Isonomic Capsule engine's tests, and a stand-in model server program"
 version.workspace = true
 edition.workspace = true
 license = "AGPL-3.0-or-later"
 publish.workspace = true
+
+[[bin]]
+name = "model-server-standin"
+path = "src/bin/model-server-standin.rs"
+test = false
+
+[dependencies]
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
