@@ -4,7 +4,7 @@ Newest first. The person's tool servers (`crates/connections`): kept, signed in 
 
 ## 2026-12-09 · Analytics, meetings and money servers
 
-- **Sixteen more servers** in the catalogue, in a new data file (`crates/connections/catalogue/analytics-meetings-and-money.json`, listed in [the catalogue](../mcp/catalogue.md)): analytics, monitoring, meeting notes, scheduling, presentations, payments and spend, automation, media and files. Each is over HTTP and signed in to by registration; four have one address per region (two, three or six). `cargo xtask connectors-check` confirmed each address, region by region, its transport and that its sign-in server takes registrations. Where a server offers both transports, the entry uses the HTTP one its resource metadata names.
+- **Eleven more servers** in the catalogue, in a new data file (`crates/connections/catalogue/analytics-meetings-and-money.json`, listed in [the catalogue](../mcp/catalogue.md)): analytics, monitoring, scheduling, payments and spend, automation, media and files. Each is over HTTP and signed in to by registration; four have one address per region (two, three or six). `cargo xtask connectors-check` confirmed each address, region by region, its transport and that its sign-in server takes registrations. Where a server offers both transports, the entry uses the HTTP one its resource metadata names.
 - **A region for an existing entry:** one work-and-docs server now lists its EU address beside its main one, both confirmed by the check.
 - **Tests:** `catalogue::tests` cover the new file (it is compiled in, parses and its keys are unique), and the check that every built-in address is `https://` without credentials and is found for its entry's key now runs on each regional address too.
 

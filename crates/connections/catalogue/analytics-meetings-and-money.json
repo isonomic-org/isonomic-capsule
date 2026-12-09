@@ -108,71 +108,11 @@
       }
     },
     {
-      "key": "granola",
-      "name": "Granola",
-      "vendor": "Granola",
-      "server": {
-        "url": "https://mcp.granola.ai/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "fireflies",
-      "name": "Fireflies",
-      "vendor": "Fireflies.ai",
-      "server": {
-        "url": "https://api.fireflies.ai/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "fathom",
-      "name": "Fathom",
-      "vendor": "Fathom",
-      "server": {
-        "url": "https://api.fathom.ai/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "otter",
-      "name": "Otter",
-      "vendor": "Otter.ai",
-      "server": {
-        "url": "https://mcp.otter.ai/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
       "key": "calendly",
       "name": "Calendly",
       "vendor": "Calendly",
       "server": {
         "url": "https://mcp.calendly.com"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "gamma",
-      "name": "Gamma",
-      "vendor": "Gamma",
-      "server": {
-        "url": "https://mcp.gamma.app/mcp"
       },
       "transport": "http",
       "auth": {

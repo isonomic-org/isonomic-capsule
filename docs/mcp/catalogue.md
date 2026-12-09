@@ -96,7 +96,7 @@ Each file under `crates/connections/catalogue/` and what is in it.
 
 ### Analytics, meetings and money (`analytics-meetings-and-money.json`)
 
-Analytics, monitoring, meeting notes, scheduling, presentations, payments and spend, automation, media and files.
+Analytics, monitoring, scheduling, payments and spend, automation, media and files.
 
 | Key | Name | Vendor | Address | Transport | Auth |
 | --- | --- | --- | --- | --- | --- |
@@ -104,12 +104,7 @@ Analytics, monitoring, meeting notes, scheduling, presentations, payments and sp
 | `posthog` | PostHog | PostHog | US `https://mcp.posthog.com/mcp`, EU `https://mcp-eu.posthog.com/mcp` | `http` | `register` |
 | `mixpanel` | Mixpanel | Mixpanel | US `https://mcp.mixpanel.com/mcp`, EU `https://mcp-eu.mixpanel.com/mcp`, India `https://mcp-in.mixpanel.com/mcp` | `http` | `register` |
 | `datadog` | Datadog | Datadog | US1 `https://mcp.datadoghq.com/api/unstable/mcp-server/mcp`, US3 `https://mcp.us3.datadoghq.com/api/unstable/mcp-server/mcp`, US5 `https://mcp.us5.datadoghq.com/api/unstable/mcp-server/mcp`, EU `https://mcp.datadoghq.eu/api/unstable/mcp-server/mcp`, AP1 `https://mcp.ap1.datadoghq.com/api/unstable/mcp-server/mcp`, AP2 `https://mcp.ap2.datadoghq.com/api/unstable/mcp-server/mcp` | `http` | `register` |
-| `granola` | Granola | Granola | `https://mcp.granola.ai/mcp` | `http` | `register` |
-| `fireflies` | Fireflies | Fireflies.ai | `https://api.fireflies.ai/mcp` | `http` | `register` |
-| `fathom` | Fathom | Fathom | `https://api.fathom.ai/mcp` | `http` | `register` |
-| `otter` | Otter | Otter.ai | `https://mcp.otter.ai/mcp` | `http` | `register` |
 | `calendly` | Calendly | Calendly | `https://mcp.calendly.com` | `http` | `register` |
-| `gamma` | Gamma | Gamma | `https://mcp.gamma.app/mcp` | `http` | `register` |
 | `paypal` | PayPal | PayPal | `https://mcp.paypal.com/mcp` | `http` | `register` |
 | `square` | Square | Block | `https://mcp.squareup.com/mcp` | `http` | `register` |
 | `ramp` | Ramp | Ramp | `https://ramp-mcp-remote.ramp.com/mcp` | `http` | `register` |
