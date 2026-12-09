@@ -61,7 +61,7 @@ impl Sent {
 
     /// Every send, once the stream has made them all.
     async fn all(&self) -> Vec<bool> {
-        self.done.notified().await;
+        test_support::bound::within("the stream to make all its sends", self.done.notified()).await;
         self.sends.lock().unwrap().clone()
     }
 }

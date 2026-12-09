@@ -140,7 +140,9 @@ async fn many_apps_write_their_own_schemas_at_once_over_the_socket() {
         }));
     }
     for task in tasks {
-        task.await.unwrap();
+        test_support::bound::within("an app's writes and reads", task)
+            .await
+            .unwrap();
     }
 
     // The live count catches up with every write of app 0.

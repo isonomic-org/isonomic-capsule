@@ -5,6 +5,7 @@ use isonomic_proto::manifest::ModelAccess;
 use isonomic_proto::Capabilities;
 
 use super::*;
+use test_support::bound::{join_within, spin_until, BOUND};
 
 fn manifest() -> Manifest {
     Manifest {
@@ -226,7 +227,7 @@ fn no_lookup_answers_with_an_earlier_manifest_once_an_approval_is_done() {
     }
     done.store(true, std::sync::atomic::Ordering::SeqCst);
     for reader in readers {
-        reader.join().unwrap();
+        join_within("a reader to stop", reader);
     }
 }
 
@@ -287,7 +288,7 @@ fn a_lookup_does_not_wait_on_an_approval_being_written() {
             Ok(())
         })
     });
-    holding.recv().unwrap();
+    holding.recv_timeout(BOUND).expect("the write to be held");
     let before = apps.resolved().approvals;
     let granting = {
         let apps = Arc::clone(&apps);
@@ -298,13 +299,13 @@ fn a_lookup_does_not_wait_on_an_approval_being_written() {
         })
     };
     // The approval has dropped what was kept and waits on its write.
-    while apps.resolved().approvals == before {
-        std::thread::yield_now();
-    }
+    spin_until("the approval to drop what was kept", || {
+        apps.resolved().approvals != before
+    });
     assert_eq!(apps.manifest(&token).unwrap().version, "0.1.0");
     release.send(()).unwrap();
-    holder.join().unwrap().unwrap();
-    granting.join().unwrap().unwrap();
+    join_within("the held write to end", holder).unwrap();
+    join_within("the approval to be written", granting).unwrap();
     assert_eq!(apps.manifest(&token).unwrap().version, "0.2.0");
 }
 

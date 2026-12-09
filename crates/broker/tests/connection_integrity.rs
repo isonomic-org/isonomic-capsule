@@ -181,7 +181,9 @@ async fn a_stopped_accept_loop_refuses_new_connections_and_serves_the_open_ones(
 
     stop.send(()).unwrap();
     // The loop is over: it hands back the single-engine lock.
-    let lock = server.await.unwrap();
+    let lock = test_support::bound::within("the accept loop to end", server)
+        .await
+        .unwrap();
 
     // No new connection: the socket file is still there, and nothing
     // listens on it.
