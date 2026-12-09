@@ -23,7 +23,7 @@ use isonomic_proto::{
     Call, ErrorCode, Event, Manifest, Reply, Rows, ServerMessage, SqlValue, WireError,
     MAX_FRAME_BYTES,
 };
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
 /// Room left in a frame for everything around the rows.
@@ -221,7 +221,7 @@ impl LiveQuery {
     /// changes, and send `rows_changed` on `subscription` when the result
     /// differs, until either side goes away or the app may no longer read
     /// the schema.
-    pub fn start(self, subscription: u64, outbox: mpsc::Sender<ServerMessage>) -> JoinHandle<()> {
+    pub fn start(self, subscription: u64, outbox: crate::Outbox) -> JoinHandle<()> {
         let LiveQuery {
             db,
             mut approval,

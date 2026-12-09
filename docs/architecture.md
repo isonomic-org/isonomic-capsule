@@ -76,7 +76,7 @@ No PRAGMA is set (only `quick_check` at start-up). So the journal is the default
 
 ### Concurrency
 
-- **Runtime.** One multi-thread tokio runtime. Per connection: a read loop plus a writer task behind a bounded outbox (256). Broadcasts are bounded (256 or 64). There are no unbounded channels.
+- **Runtime.** One multi-thread tokio runtime. Per connection: a read loop plus a writer task behind an outbox held to a byte budget (`broker::limits::OUTBOX_BYTES`, a quarter of it kept for replies). Broadcasts are bounded (256 or 64). The outbox's queue is the one channel without a count limit: every frame on it holds its share of the byte budget, so it is bounded by bytes instead.
 - **Requests run one at a time per connection.** A slow `models.stream` start, `sessions.send`, keychain call or SQL query holds up `models.cancel` and unsubscribes behind it. Finished subscriptions stay in the connection's maps until disconnect.
 - **Blocking work on runtime threads:**
   - every `SessionStore` call (`ready(...)` around synchronous SQLite with full syncs; up to a 5 s busy wait);

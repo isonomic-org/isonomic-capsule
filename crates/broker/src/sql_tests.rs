@@ -9,7 +9,6 @@ use appdb::StandIn;
 use isonomic_proto::manifest::{Schema, SqlAccess};
 use isonomic_proto::sql::Column;
 use isonomic_proto::{Call, Capabilities, Event, Manifest, Rows, ServerMessage, SqlValue};
-use tokio::sync::mpsc;
 
 use super::{Answer, Sql};
 
@@ -71,7 +70,7 @@ async fn a_live_query_ends_when_its_app_may_no_longer_read_the_schema() {
     let sql = Sql::new(db.clone());
     let reader = manifest("reader", &["reader"], &["notes"]);
     let live = subscribe(&sql, &reader, "notes").await;
-    let (tx, mut rx) = mpsc::channel(8);
+    let (tx, mut rx) = crate::Outbox::new(1 << 20);
     let task = live.start(1, tx);
 
     // The new approval lists no `notes`: the live query ends at once,
@@ -101,7 +100,7 @@ async fn a_live_query_runs_again_under_the_new_approval() {
     let reader = manifest("reader", &["reader"], &["notes"]);
     db.respond(QUERY, count(1));
     let live = subscribe(&sql, &reader, "notes").await;
-    let (tx, mut rx) = mpsc::channel(8);
+    let (tx, mut rx) = crate::Outbox::new(1 << 20);
     let _task = live.start(1, tx);
 
     // Approved again, still reading `notes` and now `inbox` too.
@@ -148,6 +147,6 @@ async fn a_query_opened_under_an_old_approval_follows_the_new_one() {
     // query starting: the live query still ends.
     let live = subscribe(&sql, &old, "notes").await;
     sql.granted(&manifest("reader", &["reader"], &[]));
-    let (tx, _rx) = mpsc::channel(8);
+    let (tx, _rx) = crate::Outbox::new(1 << 20);
     live.start(1, tx).await.unwrap();
 }

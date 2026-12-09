@@ -26,6 +26,11 @@ use rusqlite::{params, OptionalExtension};
 /// The engine's own limit on one blob, on top of each manifest's: 64 MiB.
 pub const DEFAULT_LIMIT: u64 = 64 * 1024 * 1024;
 
+/// The most bytes one app may store in blobs, all its blobs together:
+/// 2 GiB. A blob counts at the size it was created with, written or not.
+/// The shell has no such limit.
+pub const APP_QUOTA: u64 = 2 * 1024 * 1024 * 1024;
+
 pub struct Blobs {
     dir: PathBuf,
     store: Store,
@@ -34,6 +39,7 @@ pub struct Blobs {
     /// registry store's threads.
     order: Mutex<()>,
     limit: u64,
+    quota: u64,
 }
 
 struct Row {
@@ -63,6 +69,7 @@ impl Blobs {
             store: Store::open(db).map_err(internal)?,
             order: Mutex::new(()),
             limit: DEFAULT_LIMIT,
+            quota: APP_QUOTA,
         })
     }
 
@@ -70,6 +77,38 @@ impl Blobs {
     pub fn with_limit(mut self, limit: u64) -> Self {
         self.limit = limit;
         self
+    }
+
+    /// Replace the per-app quota (tests).
+    pub fn with_quota(mut self, quota: u64) -> Self {
+        self.quota = quota;
+        self
+    }
+
+    /// Refuse a new blob of `size` bytes that would take `app` past its
+    /// quota, counting every blob it has at its created size.
+    fn within_quota(&self, app: Option<&str>, size: u64) -> Result<(), WireError> {
+        let Some(app) = app else { return Ok(()) };
+        let owner = app.to_string();
+        let used: i64 = self
+            .store
+            .read_blocking(move |conn| {
+                conn.prepare_cached("SELECT COALESCE(SUM(size), 0) FROM blobs WHERE owner = ?1")?
+                    .query_row(params![owner], |row| row.get(0))
+            })
+            .map_err(internal)?;
+        let used = u64::try_from(used).unwrap_or(u64::MAX);
+        if used.saturating_add(size) > self.quota {
+            let quota = self.quota;
+            return Err(WireError::new(
+                ErrorCode::TooLarge,
+                format!(
+                    "{app} stores {used} bytes of blobs, and {size} more would pass its \
+                     limit of {quota}; delete some first"
+                ),
+            ));
+        }
+        Ok(())
     }
 
     fn lock(&self) -> MutexGuard<'_, ()> {
@@ -106,11 +145,13 @@ impl Blobs {
                 if size > max {
                     return Err(too_large(size, max));
                 }
+                self.within_quota(app, size)?;
                 let info = self.create(app, content_type, size)?;
                 self.write(app, &info.handle, 0, data).map(Reply::Blob)
             }
             Call::BlobsCreate { size, .. } if size > self.limit => Err(too_large(size, self.limit)),
             Call::BlobsCreate { content_type, size } => {
+                self.within_quota(app, size)?;
                 self.create(app, content_type, size).map(Reply::Blob)
             }
             Call::BlobsWrite {
