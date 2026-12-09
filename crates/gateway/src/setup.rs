@@ -69,7 +69,8 @@ impl Gateway {
 
     /// `models.remove`: delete an installed model's file. A model whose
     /// worker runs is unloaded first; a chat that needs it again gets
-    /// `model_unavailable` until it is downloaded again.
+    /// `model_unavailable` until it is downloaded again. A model not
+    /// installed whose download was cancelled has its part deleted.
     pub async fn remove(&self, id: &str) -> Result<(), WireError> {
         let entry: &ModelEntry = self
             .catalogue()
@@ -80,8 +81,7 @@ impl Gateway {
             return Err(WireError::new(ErrorCode::DownloadRunning, message));
         }
         if !self.catalogue().installed(entry) {
-            let message = format!("{id} is not installed");
-            return Err(WireError::new(ErrorCode::NotInstalled, message));
+            return self.remove_part(entry).await;
         }
         // From here until the file is gone no worker is made for it; one a
         // call already holds is stopped by that call (`unless_gone`).
@@ -101,6 +101,34 @@ impl Gateway {
         })?;
         capsule_core::log::line(&format!("models: removed {id}"));
         Ok(())
+    }
+
+    /// What a cancelled or failed download left of `entry`, deleted once
+    /// no run holds it; `not_installed` when there is none.
+    async fn remove_part(&self, entry: &ModelEntry) -> Result<(), WireError> {
+        let id = entry.meta.id.as_str();
+        let part = crate::fetch::part_path(self.catalogue().dir(), &(self.source)(entry));
+        let not_installed = || {
+            let message = format!("{id} is not installed");
+            WireError::new(ErrorCode::NotInstalled, message)
+        };
+        if !part.exists() {
+            return Err(not_installed());
+        }
+        let _held = self.downloads.part(id).lock_owned().await;
+        // A download started again meanwhile waits for the part; it then
+        // starts from nothing.
+        match std::fs::remove_file(&part) {
+            Ok(()) => {
+                capsule_core::log::line(&format!("models: removed the partial download of {id}"));
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(not_installed()),
+            Err(e) => Err(WireError::new(
+                ErrorCode::Internal,
+                format!("could not delete the partial download of {id}: {e}"),
+            )),
+        }
     }
 
     fn lock_removing(&self) -> std::sync::MutexGuard<'_, std::collections::HashSet<String>> {

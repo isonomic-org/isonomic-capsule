@@ -173,12 +173,14 @@ impl Gateway {
                 } else {
                     let dir = self.catalogue().dir().to_path_buf();
                     let spec = (self.source)(entry);
-                    // A download already running has its room.
+                    // A download already running has its room; a new one
+                    // needs its own beside what the others still write.
                     if self.downloads.received(&d.model).is_none() {
                         let left = entry
                             .meta
                             .size_bytes
-                            .saturating_sub(crate::fetch::part_len(&dir, &spec));
+                            .saturating_sub(crate::fetch::part_len(&dir, &spec))
+                            .saturating_add(self.downloads.still_needed(&d.model));
                         let name = entry.meta.name.as_str();
                         crate::disk::check(self.disk.as_ref(), &dir, name, left)?;
                     }
