@@ -14,7 +14,7 @@ use harness_core::kits::files_errors as code;
 use harness_core::AppId;
 use harness_toolkit::files::Place;
 
-use super::walk::{walk, Spot, VCS_NAMES};
+use super::walk::{walk, Spot, MAX_RETRIES, VCS_NAMES};
 
 const SECRET: &str = "TOP SECRET";
 
@@ -165,7 +165,17 @@ fn version_control_metadata_is_closed_by_name_and_by_what_was_opened() {
         assert_eq!(t.read(path), Err(code::PROTECTED), "{path}");
     }
     assert_eq!(t.read("up/.git/hooks"), Err(code::PROTECTED));
-    // A second name for a metadata file is the same file: closed too.
+    // A metadata name that is itself a link, to a folder that is not
+    // metadata, is closed by its name.
+    std::fs::create_dir_all(t.root.join("gd")).unwrap();
+    std::fs::write(t.root.join("gd/HEAD"), "ref: main").unwrap();
+    std::fs::create_dir_all(t.root.join("r2")).unwrap();
+    symlink("../gd", t.root.join("r2/.git")).unwrap();
+    for path in ["r2/.git/HEAD", "r2/.git", "r2/.Git/HEAD"] {
+        assert_eq!(t.read(path), Err(code::PROTECTED), "{path}");
+    }
+    assert_eq!(t.read("gd/HEAD").as_deref(), Ok("ref: main"));
+    // A second name beside the metadata file is the same file: closed too.
     let sub = t.root.join("sub");
     std::fs::write(sub.join(".git"), "gitdir: elsewhere").unwrap();
     std::fs::hard_link(sub.join(".git"), sub.join("plain")).unwrap();
@@ -220,24 +230,34 @@ fn a_file_swapped_for_a_link_after_the_check_does_not_lead_out() {
     assert!(swapped.get());
 }
 
-/// A step that keeps changing under the walk gives up, and reads nothing.
+/// A step that keeps changing under the walk gives up after so many
+/// tries, and reads nothing: each look sees a folder, each open a file.
 #[test]
 fn a_step_that_never_settles_reads_nothing() {
     let t = Table::new();
-    let outside = t.base().join("outside");
     let icons = t.root.join("icons");
     std::fs::rename(&icons, t.root.join("icons-away")).unwrap();
     std::fs::create_dir(&icons).unwrap();
-    // Each look sees a folder, and each open finds a link.
+    let calls = std::cell::Cell::new(0usize);
+    // Called after each look (a folder: make it a file) and after each
+    // failed open (a file: make it a folder again).
     let flip = |name: &str| {
-        if name == "icons" {
-            let _ = std::fs::remove_dir(&icons);
-            let _ = std::fs::remove_file(&icons);
-            symlink(&outside, &icons).unwrap();
+        if name != "icons" {
+            return;
+        }
+        calls.set(calls.get() + 1);
+        if icons.is_dir() {
+            std::fs::remove_dir(&icons).unwrap();
+            std::fs::write(&icons, "now a file").unwrap();
+        } else {
+            std::fs::remove_file(&icons).unwrap();
+            std::fs::create_dir(&icons).unwrap();
         }
     };
-    let got = t.with("icons/secret.txt", &flip);
-    assert!(got.is_err(), "{got:?}");
+    let got = t.with("icons/home.svg", &flip);
+    assert_eq!(got, Err(code::NOT_FOUND));
+    // One look and one failed open for each try, the first included.
+    assert_eq!(calls.get(), 2 * (MAX_RETRIES + 1));
 }
 
 /// A pipe is not opened as a file to wait on.

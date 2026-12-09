@@ -108,6 +108,48 @@ fn a_revoked_folder_is_refused_at_once() {
     assert_eq!(wait(a.b.files.read(&archive, 99)).as_deref(), Ok("old\n"));
 }
 
+/// A revoke while a search runs stops it: the folder is checked again on
+/// entering each folder, and the search answers nothing. The revoke comes
+/// at a fixed check, the one on entering `one/two`.
+#[test]
+fn a_revoke_during_a_search_stops_it() {
+    let a = arranged();
+    for sub in ["one", "one/two"] {
+        a.b.put("Design", &format!("{sub}/match.md"), b"x\n");
+    }
+    let permissions = a.b.permissions.clone();
+    let scope = Scope {
+        kind: ScopeKind::Folder,
+        id: a.design.clone(),
+        label: "Design".into(),
+    };
+    let checks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&checks);
+    // The call's own check, the root, `.git` is skipped, `icons`, `one`,
+    // then `one/two`.
+    let files = agents::EngineFiles::new(permissions.clone()).at_each_check(move || {
+        let n = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        if n == 5 {
+            permissions.revoke_on(CHAT, &scope).unwrap();
+        }
+    });
+    let root = at(CHAT, &a.design, "Design", "");
+    let before = wait(a.b.files.search(&root, "match", false)).unwrap();
+    assert_eq!(before.len(), 2);
+    assert_eq!(
+        err(wait(files.search(&root, "match", false))),
+        code::NOT_LINKED
+    );
+    assert_eq!(checks.load(std::sync::atomic::Ordering::SeqCst), 5);
+    assert_eq!(
+        err(wait(
+            a.b.files
+                .read(&at(CHAT, &a.design, "Design", "notes.md"), 99)
+        )),
+        code::NOT_LINKED
+    );
+}
+
 /// Changing files is not available yet: every folder is offered for
 /// reading only, every change is refused, and nothing is changed.
 #[test]

@@ -9,11 +9,13 @@
 //!
 //! Every call starts again from the person's grants: the folder must be
 //! linked for the place's app now, its read grant must allow the read at
-//! this moment (`Permissions::act`; reads never ask, so a revoked folder
-//! is refused at once), and the folder is opened afresh as a handle that
+//! this moment (`Permissions::standing`; reads never ask, so a revoked
+//! folder is refused at once), and the folder is opened afresh as a handle that
 //! is the very folder that was linked (`Permissions::folder`). The path
 //! inside it is then walked step by step from that handle (`walk`), and
-//! what the walk opened is what the call reads.
+//! what the walk opened is what the call reads. A search checks the
+//! folder's link and grant again as it enters each folder and before it
+//! answers, so a revoke stops it.
 
 mod search;
 pub mod walk;
@@ -26,26 +28,43 @@ use std::sync::Arc;
 use harness_core::access::{GrantAnswer, Scope};
 use harness_core::future::{ready, BoxFuture};
 use harness_core::kits::files_errors as code;
-use harness_core::{AppId, CallId, Effect, ScopeKind, SessionId};
+use harness_core::{AppId, Effect, ScopeKind, SessionId};
 use harness_toolkit::files::{ChangeId, Entry, FileSystem, FsError, FsResult, Hit, Linked, Place};
 use identity::permissions::Permissions;
 
-pub use search::{MAX_DEPTH, MAX_ENTRIES, MAX_TEXT};
+pub use search::{MAX_DEPTH, MAX_ENTRIES, MAX_HITS, MAX_TEXT};
 use walk::{walk, Spot, Walked};
 
-/// The most entries one listing gives.
+/// The most entries one listing gives: the first by name.
 pub const MAX_LISTED: usize = 100_000;
 
 /// What a change is answered while changing files is not available.
 pub const NOT_YET: &str = "Changing files in linked folders is not available yet.";
 
+type Hook = Arc<dyn Fn() + Send + Sync>;
+
 /// The files service over the person's linked folders. Cheap to clone.
 #[derive(Clone)]
-pub struct EngineFiles(Arc<Permissions>);
+pub struct EngineFiles {
+    permissions: Arc<Permissions>,
+    /// Called before each check of a folder's link and grant.
+    hook: Option<Hook>,
+}
 
 impl EngineFiles {
     pub fn new(permissions: Permissions) -> Self {
-        Self(Arc::new(permissions))
+        Self {
+            permissions: Arc::new(permissions),
+            hook: None,
+        }
+    }
+
+    /// The same service, calling `hook` before each check of a folder's
+    /// link and grant: tests revoke a folder at a chosen check.
+    #[doc(hidden)]
+    pub fn at_each_check(mut self, hook: impl Fn() + Send + Sync + 'static) -> Self {
+        self.hook = Some(Arc::new(hook));
+        self
     }
 }
 
@@ -114,12 +133,14 @@ fn blocking<'a, T: Send + 'static>(
 }
 
 impl EngineFiles {
-    /// The folder `at` is in, if it may be read now: linked for the app,
-    /// its read grant allowing it at this moment, and opened afresh. Then
-    /// the walk to `at.path`.
-    fn walked(&self, at: &Place) -> FsResult<Walked> {
-        let app = at.app.as_str();
-        let linked = self.0.linked(app);
+    /// The folder `at` is in, if it is linked for the app now and its read
+    /// grant allows a read at this moment. A read is outside any session's
+    /// call, so it is the standing grant's answer alone.
+    fn allowed(&self, at: &Place) -> FsResult<identity::permissions::Linked> {
+        if let Some(hook) = &self.hook {
+            hook();
+        }
+        let linked = self.permissions.linked(at.app.as_str());
         let folder = linked.into_iter().find(|f| f.id == at.folder);
         let folder = folder.ok_or_else(|| not_linked(at))?;
         let scope = Scope {
@@ -127,13 +148,20 @@ impl EngineFiles {
             id: folder.id.clone(),
             label: folder.name.clone(),
         };
-        // No session and no call: a read is the standing grant's alone.
-        let (none, call) = (SessionId::from(""), CallId::from(""));
         let read = Effect::ReadsPrivateData;
-        if self.0.act(&at.app, &none, &read, &scope, &call) != GrantAnswer::Allow {
-            return Err(not_linked(at));
+        match self.permissions.standing(&at.app, &read, &scope) {
+            GrantAnswer::Allow => Ok(folder),
+            _ => Err(not_linked(at)),
         }
-        let root = self.0.folder(app, &at.folder).ok_or_else(|| {
+    }
+
+    /// The folder `at` is in, if it may be read now: linked for the app,
+    /// its read grant allowing it at this moment, and opened afresh. Then
+    /// the walk to `at.path`.
+    fn walked(&self, at: &Place) -> FsResult<Walked> {
+        let app = at.app.as_str();
+        let folder = self.allowed(at)?;
+        let root = self.permissions.folder(app, &at.folder).ok_or_else(|| {
             FsError::new(
                 code::NOT_FOUND,
                 format!("{} cannot be reached now.", folder.name),
@@ -181,14 +209,21 @@ impl EngineFiles {
                 format!("{} cannot be listed: {e}.", at.logical()),
             )
         })?;
-        let mut out: Vec<Entry> = read
-            .filter_map(Result::ok)
-            .take(MAX_LISTED)
-            .map(|e| {
-                let facts = e.metadata().map(|m| Facts::of(&m));
-                entry(&walk::shown(&e.file_name()), facts.unwrap_or_default())
-            })
-            .collect();
+        // The first names in order, however many there are: the largest
+        // kept goes whenever one more would be too many.
+        let mut first = std::collections::BinaryHeap::new();
+        for e in read.filter_map(Result::ok) {
+            first.push(e.file_name());
+            if first.len() > MAX_LISTED {
+                first.pop();
+            }
+        }
+        let out = first.into_sorted_vec().into_iter().map(|name| {
+            let facts = dir.symlink_metadata(&name).map(|m| Facts::of(&m));
+            entry(&walk::shown(&name), facts.unwrap_or_default())
+        });
+        let mut out: Vec<Entry> = out.collect();
+        // Names shown in their lossy form may sort differently.
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
     }
@@ -246,7 +281,11 @@ impl EngineFiles {
     fn search_now(&self, at: &Place, query: &str, text: bool) -> FsResult<Vec<Hit>> {
         let walked = self.walked(at)?;
         match walked.spot {
-            Spot::Dir(dir) => Ok(search::search(&dir, at, &walked.real, query, text)),
+            Spot::Dir(dir) => {
+                let still = || self.allowed(at).is_ok();
+                search::search(&dir, at, &walked.real, (query, text), &still)
+                    .ok_or_else(|| not_linked(at))
+            }
             Spot::Missing => Err(missing(at)),
             _ => Err(FsError::new(
                 code::NOT_FOUND,
@@ -257,7 +296,7 @@ impl EngineFiles {
 
     /// A change: refused, once the folder is known to be linked.
     fn change(&self, at: &Place) -> FsResult<()> {
-        let linked = self.0.linked(at.app.as_str());
+        let linked = self.permissions.linked(at.app.as_str());
         if !linked.iter().any(|f| f.id == at.folder) {
             return Err(not_linked(at));
         }
@@ -274,7 +313,7 @@ fn missing_or(at: &Place, e: &std::io::Error) -> FsError {
 
 impl FileSystem for EngineFiles {
     fn linked(&self, app: &AppId) -> Vec<Linked> {
-        let linked = self.0.linked(app.as_str()).into_iter();
+        let linked = self.permissions.linked(app.as_str()).into_iter();
         // Changing files is not available yet: every folder reads only.
         linked
             .map(|f| Linked {

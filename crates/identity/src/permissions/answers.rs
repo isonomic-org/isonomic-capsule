@@ -194,6 +194,12 @@ impl Permissions {
         scope: &Scope,
         how: &Remember,
     ) {
+        // The empty session id is no session's: the standing grants are
+        // asked under it (`Permissions::standing`), so nothing is held
+        // for it.
+        if session.as_str().is_empty() {
+            return;
+        }
         let _ = self.open().map(|mut kept| {
             let open = kept.as_mut().expect("opened above");
             match how {

@@ -220,3 +220,23 @@ fn an_app_is_refused_grant_and_revoke_at_the_service() {
         isonomic_proto::permissions::KitState::NotAsked
     );
 }
+
+/// The empty session id is no session's: nothing is remembered or
+/// approved once under it, so the standing grants' answer is theirs alone.
+#[test]
+fn nothing_is_held_for_the_empty_session() {
+    let world = World::new();
+    let p = world.service().permissions();
+    let held = link(&p, CHAT, &world.folder("Design"), FolderAccess::ReadWrite).unwrap();
+    let id = held.folders[0].id.clone();
+    let (app, none) = (AppId::from(CHAT), session(""));
+    let scope = folder_scope(&id);
+    p.remember(&app, &none, &WRITE, &scope, &Remember::Session);
+    assert_eq!(p.standing(&app, &WRITE, &scope), GrantAnswer::Ask);
+    let call = isonomic_proto::agents::CallId::from("cal_0001");
+    let once = p.approve_once(&app, &none, &WRITE, &scope, &call).unwrap();
+    assert!(once.is_none());
+    assert_eq!(p.standing(&app, &WRITE, &scope), GrantAnswer::Ask);
+    assert_eq!(p.standing(&app, &READ, &scope), GrantAnswer::Allow);
+    assert!(list(&p, CHAT).approvals.is_empty());
+}

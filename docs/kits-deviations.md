@@ -93,7 +93,7 @@ the SDK records them.
     by the person. On a computer with no key store the engine can make no
     ID, so linking a folder or turning web access on answers
     `identity_unavailable`. Ending a grant needs no key.
-12. **Invariant 4 uses the property-testing crate the design names;**
+12. **Invariant 4 uses a property-testing crate;**
     the harness walks its closed sets instead (its deviation 6). Here the
     sequences of approvals, forks and purges are generated.
 13. **The usage texts are a module, not a property list.** The engine has
@@ -144,10 +144,11 @@ reference behaviour; its contract suite is the measure.
    as the suite has it, over real folders. A harness entry point for the
    read rows alone would let the suite itself run here.
 3. **A read's grant is checked without a session.** The trait's read
-   calls carry no session or call, so `Permissions::act` is asked with
-   the empty session, which no session has: the standing grant's answer
-   alone. A read grant never asks first, so nothing a session approved
-   is lost.
+   calls carry no session or call, so the service asks
+   `Permissions::standing`: the standing grant's answer alone, as `act`
+   gives it under the empty session id. Nothing is ever remembered or
+   approved once for that id, so no session's answer can reach it. A read
+   grant never asks first, so nothing a session approved is lost.
 4. **The walk is the engine's own.** Neither the harness nor the
    capability-handle crate gives a walk that both follows links inside a
    folder and tells the path they really reach (the crate refuses every
@@ -163,3 +164,22 @@ reference behaviour; its contract suite is the measure.
    setup exists in the engine yet: generated paths (from `files::resolve`
    to the service) run as a property test instead, and fuzz targets for
    the walk and the matcher wait for one.
+7. **What the walk does not catch.** It resolves names and links; it
+   cannot tell where a file's data really lives.
+   - A hard link inside the folder to a file outside it, or to a metadata
+     file elsewhere in the folder, is read as the file it names. A second
+     name is caught only beside the metadata it names.
+   - Bind mounts and other mounts inside the folder are followed like
+     folders.
+   - A folder that another program moves out of the linked folder while
+     the walk holds it open is still read through the handle the walk
+     already has.
+   - Files that are slow or fetched on demand (network mounts, files that
+     download when opened) can make a read wait. They are out of scope.
+8. **A search answers at most 10,000 hits,** the first in its order, and
+   checks the folder's link and grant again on entering each folder and
+   before it answers: a search whose folder was revoked meanwhile answers
+   `files.not_linked`. The trait's answer is a list, so hits past the cap
+   are not counted; the tool counts the rest of what it was given.
+9. **A listing answers the first 100,000 names in order,** however many
+   the folder holds; the trait has no way to say more were left out.

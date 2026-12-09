@@ -36,7 +36,7 @@ use harness_toolkit::files::{FsError, FsResult, Place};
 /// The most links one path may pass through.
 pub const MAX_LINKS: usize = 40;
 /// The most times one step is tried again when it changed under the walk.
-const MAX_RETRIES: usize = 8;
+pub const MAX_RETRIES: usize = 8;
 
 /// Version-control metadata folders, by the names a step is compared to
 /// by what it opened. Every one is `Place::in_vcs` (a test holds it).
@@ -183,7 +183,8 @@ fn is_swap(e: &io::Error) -> bool {
 
 /// Walk `at.path` from `root`, the folder linked at `root_path`.
 /// `between` is called with each step's name after it was looked at and
-/// before it is opened (tests swap a step there).
+/// before it is opened, and again after an open that found the step
+/// changed (tests swap a step there).
 pub fn walk(root: &Dir, root_path: &Path, at: &Place, between: &dyn Fn(&str)) -> FsResult<Walked> {
     let mut todo: VecDeque<String> = steps(&at.path).into();
     // The folders opened below the root, with the names that reached them.
@@ -215,6 +216,15 @@ pub fn walk(root: &Dir, root_path: &Path, at: &Place, between: &dyn Fn(&str)) ->
             }
             continue;
         }
+        // A metadata name is closed before anything is looked up, also
+        // when the name is a link to a folder somewhere else.
+        let named = Place {
+            path: name.clone(),
+            ..at.clone()
+        };
+        if named.in_vcs() {
+            return Err(protected());
+        }
         let here = stack.last().map_or(root, |(_, d)| d);
         let last = todo.is_empty();
         let meta = match here.symlink_metadata(&name) {
@@ -227,6 +237,7 @@ pub fn walk(root: &Dir, root_path: &Path, at: &Place, between: &dyn Fn(&str)) ->
         let kind = meta.file_type();
         between(&name);
         let again = |todo: &mut VecDeque<String>, retries: &mut usize, e: &io::Error| {
+            between(&name);
             *retries += 1;
             if *retries > MAX_RETRIES || !is_swap(e) {
                 return Err(failed(at, e));
@@ -240,6 +251,12 @@ pub fn walk(root: &Dir, root_path: &Path, at: &Place, between: &dyn Fn(&str)) ->
                 return Err(outside(at));
             }
             let link = here.read_link_contents(&name).map_err(|e| failed(at, &e))?;
+            if link.as_os_str().is_empty() {
+                return Err(FsError::new(
+                    code::NOT_FOUND,
+                    format!("{} is a link to nothing.", real(&stack, Some(&name))),
+                ));
+            }
             let (from_root, next) = target(root_path, &link).ok_or_else(|| outside(at))?;
             if from_root {
                 stack.clear();

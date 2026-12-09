@@ -91,7 +91,13 @@ fn inside(root: &Path, path: &Path) -> bool {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 64, failure_persistence: None, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig {
+        cases: 64,
+        failure_persistence: None,
+        // The same cases on every run: a failure shows again on a rerun.
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x1505_2026),
+        ..ProptestConfig::default()
+    })]
 
     #[test]
     fn a_read_returns_only_the_file_the_path_names_inside_the_folder(

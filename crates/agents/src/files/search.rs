@@ -6,7 +6,12 @@
 //! through the handles it opened, one folder at a time, never through a
 //! link and never into version-control metadata. It is bounded: so many
 //! entries, so deep, and so much text read in all; past a bound, what was
-//! found so far is the answer.
+//! found so far is the answer. At most [`MAX_HITS`] hits are kept: the
+//! first in the answer's order, whatever was found after them.
+//!
+//! The folder's link and grant are checked again on entering each folder
+//! and before the answer: a search whose folder was revoked meanwhile
+//! answers nothing.
 
 use std::io::Read;
 
@@ -22,6 +27,8 @@ pub const MAX_ENTRIES: usize = 100_000;
 pub const MAX_DEPTH: usize = 64;
 /// The most text one search reads, over all its files.
 pub const MAX_TEXT: u64 = 64 << 20;
+/// The most hits one search answers.
+pub const MAX_HITS: usize = 10_000;
 
 /// A forgiving name match: every character of `query`, in order, without
 /// case. More when the characters run together and start early; `None`
@@ -56,6 +63,9 @@ fn join(dir: &str, name: &str) -> String {
 
 struct Search<'a> {
     at: &'a Place,
+    /// Whether the folder may still be read.
+    still: &'a dyn Fn() -> bool,
+    stopped: bool,
     query: &'a str,
     needle: String,
     text: bool,
@@ -66,7 +76,18 @@ struct Search<'a> {
 
 impl Search<'_> {
     fn spent(&self) -> bool {
-        self.seen >= MAX_ENTRIES || self.read >= MAX_TEXT
+        self.stopped || self.seen >= MAX_ENTRIES || self.read >= MAX_TEXT
+    }
+
+    /// Keep one hit. Past twice the cap, only the first [`MAX_HITS`] in the
+    /// answer's order stay, so memory stays bounded and the answer is the
+    /// same as if every hit had been kept.
+    fn keep(&mut self, score: u32, hit: Hit) {
+        self.ranked.push((score, hit));
+        if self.ranked.len() >= 2 * MAX_HITS {
+            order(&mut self.ranked);
+            self.ranked.truncate(MAX_HITS);
+        }
     }
 
     fn file(&mut self, dir: &Dir, name: &str, shown: String) {
@@ -92,36 +113,42 @@ impl Search<'_> {
         for (number, piece) in matching_lines(&body, &self.needle) {
             let line = Some((number, piece));
             let path = shown.clone();
-            self.ranked.push((
-                0,
-                Hit {
-                    path,
-                    dir: false,
-                    line,
-                },
-            ));
+            let hit = Hit {
+                path,
+                dir: false,
+                line,
+            };
+            self.keep(0, hit);
         }
     }
 
     fn name(&mut self, name: &str, shown: String, dir: bool) {
         if let Some(score) = score(name, self.query) {
-            self.ranked.push((
-                score,
-                Hit {
-                    path: shown,
-                    dir,
-                    line: None,
-                },
-            ));
+            let hit = Hit {
+                path: shown,
+                dir,
+                line: None,
+            };
+            self.keep(score, hit);
         }
     }
 
     /// Everything in `dir`, named under `shown`, in name order.
     fn folder(&mut self, dir: &Dir, shown_dir: &str, depth: usize) {
+        if self.spent() {
+            return;
+        }
+        if !(self.still)() {
+            self.stopped = true;
+            return;
+        }
         let Ok(entries) = dir.entries() else {
             return;
         };
+        // No more names are read than the entries still to look at.
+        let budget = MAX_ENTRIES.saturating_sub(self.seen);
         let mut names: Vec<(String, cap_std::fs::FileType)> = entries
+            .take(budget)
             .filter_map(Result::ok)
             .filter_map(|e| Some((e.file_name().to_str()?.to_owned(), e.file_type().ok()?)))
             .collect();
@@ -163,11 +190,26 @@ impl Search<'_> {
     }
 }
 
+/// Best score first, then by path; equal ones keep their order.
+fn order(ranked: &mut [(u32, Hit)]) {
+    ranked.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.path.cmp(&y.path)));
+}
+
 /// Search the folder `dir`, which `at` names and which really is `real`
-/// inside the linked folder. Hits are named the way `at` was asked for.
-pub fn search(dir: &Dir, at: &Place, real: &str, query: &str, text: bool) -> Vec<Hit> {
+/// inside the linked folder, for `query` in names or (`text`) in lines.
+/// Hits are named the way `at` was asked for. `None` when `still` says the
+/// folder may no longer be read, on entering a folder or at the end.
+pub fn search(
+    dir: &Dir,
+    at: &Place,
+    real: &str,
+    (query, text): (&str, bool),
+    still: &dyn Fn() -> bool,
+) -> Option<Vec<Hit>> {
     let mut s = Search {
         at,
+        still,
+        stopped: false,
         query,
         needle: query.to_lowercase(),
         text,
@@ -181,7 +223,15 @@ pub fn search(dir: &Dir, at: &Place, real: &str, query: &str, text: bool) -> Vec
         s.name(own, asked.to_owned(), true);
     }
     s.folder(dir, asked, 0);
+    if s.stopped || !still() {
+        return None;
+    }
     let mut ranked = s.ranked;
-    ranked.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.path.cmp(&y.path)));
-    ranked.into_iter().map(|(_, h)| h).collect()
+    order(&mut ranked);
+    ranked.truncate(MAX_HITS);
+    Some(ranked.into_iter().map(|(_, h)| h).collect())
 }
+
+#[cfg(test)]
+#[path = "search_tests.rs"]
+mod tests;
