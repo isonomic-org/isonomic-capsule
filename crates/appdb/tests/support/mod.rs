@@ -16,7 +16,9 @@
 //! - `denied`: always refused for want of a privilege;
 //! - `die`: the server drops the connection;
 //! - `insert`, `update`, `delete`, `create`: a write, with no rows;
-//! - a catalogue read (`pg_`): no rows;
+//! - the question which app's role owns a schema (`rolsuper`): the role
+//!   the test set in `Seen::owner`, else no rows;
+//! - any other catalogue read (`pg_`): no rows;
 //! - anything else: one row with one text column.
 
 use std::collections::HashMap;
@@ -41,6 +43,10 @@ pub struct Seen {
     pub ran: Mutex<Vec<(String, String)>>,
     /// Connections opened, by role.
     pub opened: Mutex<HashMap<String, usize>>,
+    /// The start-up `options` each role's connections asked for.
+    pub options: Mutex<HashMap<String, String>>,
+    /// The role answered for the question which app's role owns a schema.
+    pub owner: Mutex<Option<String>>,
     /// Statements now waiting to be released.
     pub waiting: AtomicUsize,
     pub stale: AtomicBool,
@@ -214,14 +220,19 @@ impl Conn {
         let mut startup = vec![0; len - 4];
         self.stream.read_exact(&mut startup).await?;
         let mut rest = &startup[4..];
+        let mut options = String::new();
         while !rest.is_empty() && rest[0] != 0 {
             let (key, after) = text(rest);
             let (value, after) = text(after);
             if key == "user" {
                 self.role = value;
+            } else if key == "options" {
+                options = value;
             }
             rest = after;
         }
+        let asked = (self.role.clone(), options);
+        self.seen.options.lock().unwrap().insert(asked.0, asked.1);
         *self
             .seen
             .opened
@@ -366,6 +377,13 @@ impl Conn {
         } else if is_write(&sql) {
             self.wrote = true;
             self.send(message(b'C', b"INSERT 0 1\0")).await?;
+        } else if let Some(owner) = sql
+            .contains("rolsuper")
+            .then(|| self.seen.owner.lock().unwrap().clone())
+            .flatten()
+        {
+            self.send(data_row(owner.as_bytes())).await?;
+            self.send(message(b'C', b"SELECT 1\0")).await?;
         } else if sql.contains("pg_") {
             self.send(message(b'C', b"SELECT 0\0")).await?;
         } else {

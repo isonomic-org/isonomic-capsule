@@ -23,7 +23,7 @@ Engine lifecycle: `Host::new(Deps, HostConfig)` at start, `recover()` before the
 
 ## Dependencies and CI
 
-- `harness-host` and `harness-core` come from isonomic-harness. The crate must declare them with the identical URL and rev the SDK uses (`ssh://git@github.com/isonomic-org/isonomic-harness.git`, rev as pinned in the SDK's workspace `Cargo.toml`), or cargo builds two copies of harness-core and the types do not match.
+- `harness-host` and `harness-core` come from isonomic-harness. The crate must declare them with the identical URL and rev the SDK uses (`https://github.com/isonomic-org/isonomic-harness.git`, rev as pinned in the SDK's workspace `Cargo.toml`), or cargo builds two copies of harness-core and the types do not match.
 - CI passes `harness: true` to the shared workflow; it needs the `HARNESS_DEPLOY_KEY` secret visible to this repo.
 
 ## Order of work

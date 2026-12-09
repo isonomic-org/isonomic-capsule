@@ -288,8 +288,8 @@ impl EngineAgents {
                 done(stopped)?
             }
             Call::SessionsPurge(p) => {
-                // `proto::auth` lets only the shell name another app, and
-                // refuses the shell's unnamed purge.
+                // `proto::auth` refuses every app's purge; the shell must
+                // name the app.
                 let app = match (p.app, who.scope.app()) {
                     (Some(app), _) => app,
                     (None, Some(own)) => own.clone(),

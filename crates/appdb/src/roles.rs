@@ -8,8 +8,16 @@
 //! schemas its manifest declares. For each schema listed under
 //! `capabilities.sql.schemas` it gets usage and select, on the tables there
 //! now and on those the schema's owner creates later; a schema the manifest
-//! no longer lists is taken back. Nobody but owners reaches the `public`
-//! schema.
+//! no longer lists is taken back. Only an app's schema can be listed: the
+//! system's own (`pg_*`, `information_schema`, `public`) and any schema no
+//! app's role owns are refused, and read access to them is taken back.
+//! Nobody but owners reaches the `public` schema.
+//!
+//! The window's statements never run as the engine's own role: in a schema
+//! an app owns they run as that app's role, so whatever the app left there
+//! (a view, a function, a trigger) runs with no more than the app's own
+//! rights; anywhere else they run as [`SHELL_ROLE`], which owns nothing and
+//! is granted nothing.
 
 use isonomic_proto::Manifest;
 use sha2::{Digest, Sha256};
@@ -25,9 +33,18 @@ pub fn role_name(app: &str) -> String {
     format!("app_{hex}")
 }
 
+/// The role the window's statements run as outside any app's schemas: it
+/// logs in but owns nothing, is granted nothing, and is no superuser.
+pub const SHELL_ROLE: &str = "shell";
+
 /// A literal string for the database: single quotes, doubled inside.
 fn literal(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
+}
+
+/// Whether `schema` is one of the database's own, never an app's.
+fn is_system_schema(schema: &str) -> bool {
+    schema.starts_with("pg_") || schema == "information_schema" || schema == "public"
 }
 
 /// How far an app's setup got.
@@ -39,15 +56,51 @@ pub(crate) enum Setup {
     Waiting,
 }
 
-/// The database-wide rules, once: only owners reach `public`.
+/// The attributes of every role the engine creates for others: it logs in,
+/// and nothing more.
+const PLAIN: &str = "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS";
+
+/// The database-wide rules, once: only owners reach `public`, and the
+/// window's own role exists with nothing but the right to connect. A role
+/// by that name made earlier is set back to those attributes.
 pub(crate) async fn lock_down(admin: &Client, database: &str) -> Result<(), tokio_postgres::Error> {
+    let shell = quote(SHELL_ROLE);
+    let exists = admin
+        .query_opt("SELECT 1 FROM pg_roles WHERE rolname = $1", &[&SHELL_ROLE])
+        .await?
+        .is_some();
+    let make = if exists { "ALTER" } else { "CREATE" };
     admin
         .batch_execute(&format!(
             "REVOKE ALL ON SCHEMA public FROM PUBLIC;
-             REVOKE ALL ON DATABASE {db} FROM PUBLIC;",
+             REVOKE ALL ON DATABASE {db} FROM PUBLIC;
+             {make} ROLE {shell} {PLAIN};
+             GRANT CONNECT ON DATABASE {db} TO {shell};",
             db = quote(database)
         ))
         .await
+}
+
+/// The app role that owns `schema`, if an app's role does: one the engine
+/// made for an app, never a superuser.
+pub(crate) async fn app_owner(admin: &Client, schema: &str) -> Result<Option<String>, String> {
+    let row = admin
+        .query_opt(
+            "SELECT r.rolname::text FROM pg_namespace n JOIN pg_roles r ON r.oid = n.nspowner
+             WHERE n.nspname = $1 AND NOT r.rolsuper",
+            &[&schema],
+        )
+        .await
+        .map_err(|e| crate::pg::message(&e))?;
+    Ok(row
+        .map(|row| row.get::<_, String>(0))
+        .filter(|role| is_app_role(role)))
+}
+
+/// Whether `role` has the shape of an app's role (`role_name`).
+fn is_app_role(role: &str) -> bool {
+    role.strip_prefix("app_")
+        .is_some_and(|hex| hex.len() == 20 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// Set up `manifest`'s role, schemas and read access, as the engine's own
@@ -66,10 +119,7 @@ pub(crate) async fn provision(
         .is_some();
     if !exists {
         admin
-            .batch_execute(&format!(
-                "CREATE ROLE {r} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION",
-                r = quote(&role)
-            ))
+            .batch_execute(&format!("CREATE ROLE {r} {PLAIN}", r = quote(&role)))
             .await
             .map_err(db_error)?;
     }
@@ -83,6 +133,12 @@ pub(crate) async fn provision(
         .map_err(db_error)?;
 
     for schema in &manifest.schemas {
+        if is_system_schema(&schema.name) {
+            return Err(format!(
+                "schema {} is the database's own, not an app's",
+                literal(&schema.name)
+            ));
+        }
         let owner: Option<String> = admin
             .query_opt(
                 "SELECT pg_get_userbyid(nspowner)::text FROM pg_namespace WHERE nspname = $1",
@@ -117,8 +173,32 @@ pub(crate) async fn provision(
         .flat_map(|sql| &sql.schemas)
         .collect();
 
-    // Read access the manifest no longer lists is taken back: every schema
-    // this role was granted usage on but does not own.
+    // Which listed schemas may be read: an app's, as far as they exist.
+    let mut setup = Setup::Complete;
+    let mut readable: Vec<(&String, String)> = Vec::new();
+    let mut refused: Option<&String> = None;
+    for schema in listed {
+        if is_system_schema(schema) {
+            refused = refused.or(Some(schema));
+            continue;
+        }
+        let owner: Option<String> = admin
+            .query_opt(
+                "SELECT pg_get_userbyid(nspowner)::text FROM pg_namespace WHERE nspname = $1",
+                &[schema],
+            )
+            .await
+            .map_err(db_error)?
+            .map(|row| row.get(0));
+        match owner {
+            None => setup = Setup::Waiting,
+            Some(owner) if is_app_role(&owner) => readable.push((schema, owner)),
+            Some(_) => refused = refused.or(Some(schema)),
+        }
+    }
+
+    // Read access it may not have is taken back: every schema this role
+    // was granted usage on but does not own, that is not readable now.
     let granted = admin
         .query(
             "SELECT n.nspname::text, pg_get_userbyid(n.nspowner)::text
@@ -131,7 +211,7 @@ pub(crate) async fn provision(
         .map_err(db_error)?;
     for row in granted {
         let (schema, owner): (String, String) = (row.get(0), row.get(1));
-        if listed.contains(&&schema) {
+        if readable.iter().any(|(s, _)| **s == schema) {
             continue;
         }
         admin
@@ -146,21 +226,14 @@ pub(crate) async fn provision(
             .await
             .map_err(db_error)?;
     }
+    if let Some(schema) = refused {
+        return Err(format!(
+            "schema {} is not an app's, so it cannot be listed for reading",
+            literal(schema)
+        ));
+    }
 
-    let mut setup = Setup::Complete;
-    for schema in listed {
-        let owner: Option<String> = admin
-            .query_opt(
-                "SELECT pg_get_userbyid(nspowner)::text FROM pg_namespace WHERE nspname = $1",
-                &[schema],
-            )
-            .await
-            .map_err(db_error)?
-            .map(|row| row.get(0));
-        let Some(owner) = owner else {
-            setup = Setup::Waiting;
-            continue;
-        };
+    for (schema, owner) in readable {
         admin
             .batch_execute(&format!(
                 "GRANT USAGE ON SCHEMA {s} TO {r};
@@ -187,6 +260,30 @@ mod tests {
         assert!(a.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
         assert_ne!(role_name("com.isonomic.a-b"), role_name("com.isonomic.a.b"));
         assert_eq!(a, role_name("com.isonomic.chat"));
+        assert!(is_app_role(&a));
+    }
+
+    #[test]
+    fn only_an_app_roles_shape_counts_as_an_app_role() {
+        for not in [
+            SHELL_ROLE,
+            "isonomic",
+            "app_",
+            "app_zz",
+            "app_0123456789abcdef012x",
+        ] {
+            assert!(!is_app_role(not), "{not}");
+        }
+    }
+
+    #[test]
+    fn the_databases_own_schemas_are_never_an_apps() {
+        for system in ["pg_catalog", "pg_toast", "information_schema", "public"] {
+            assert!(is_system_schema(system), "{system}");
+        }
+        for app in ["notes", "chat", "pgx", "publications"] {
+            assert!(!is_system_schema(app), "{app}");
+        }
     }
 
     #[test]
