@@ -149,12 +149,16 @@ async fn a_failing_model_server_is_reported_without_the_prompt() {
     let home = capsule.path().join("home").to_str().unwrap().to_string();
     let server = FakeModelServer::start().await;
     let clock = Arc::new(ManualClock::new());
+    // The stand-in fails once the test lets it, after its first start.
+    let go = capsule.path().join("go");
+    let go = go.display();
     let body = format!(
         "#!/bin/sh
 echo 'main: server is listening on http://127.0.0.1:41000' >&2
 echo 'slot update_slots: id  0 | task 3 | prompt: {PROMPT}' >&2
 echo 'srv  log_server_r: request: POST /v1/chat/completions {TOKEN}' >&2
 echo 'error: failed to load model at {home}/Capsule/models/x.gguf' >&2
+while [ ! -e {go} ]; do sleep 0.01; done
 exit 1
 "
     );
@@ -176,6 +180,7 @@ exit 1
         "b12387".into(),
     );
     worker.ensure_running().await.unwrap();
+    std::fs::write(capsule.path().join("go"), b"").unwrap();
     let crashes = |w: &LlamaSupervisor| {
         w.last_logs()
             .iter()
@@ -216,7 +221,13 @@ exit 1
         assert_eq!(doc["kind"], "model_server_failed");
         assert_eq!(doc["component"]["id"], "engine/llama-server");
         assert_eq!(doc["model"]["id"], "qwen3.5-4b");
-        assert_eq!(doc["model"]["last_exit"], "exit code 1");
+        // The model server's crash line no longer carries its exit status
+        // (isonomic-inference#128); until it does, a report has none.
+        let last_exit = &doc["model"]["last_exit"];
+        assert!(
+            last_exit.is_null() || last_exit == "exit code 1",
+            "{last_exit}"
+        );
         let tail = doc["log_tail"].to_string();
         assert!(tail.contains("main: server is listening"), "{tail}");
         assert!(

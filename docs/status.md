@@ -16,6 +16,14 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
 
+## 2026-12-09 · Built on SDK e49e3d5, harness 5418771 and inference feafa26
+
+- **Pins:** `SDK_REF` `e49e3d5`, the harness at `5418771` (the SDK's), `INFERENCE_REF` `feafa26`. The host now writes a session's row before its events reach a subscriber, and cleans titles of thinking.
+- **A model server's error reaches the person.** When the local model server ends a reply with an error, or the reply ends before the server marks it complete, the model client now says so; the turn fails with that reason (transient, so the host may try again) instead of only "the stream ended early".
+- **A title asks for no thinking**, whatever its step's parameters say, so a small model gives the title straight away.
+- **A model worker on its way out counts as stopped**; the next request starts it again.
+- **Known gap:** a crashed model server's log line no longer carries its exit status, so its problem report has no last exit until the model library adds it back (isonomic-inference#128).
+
 ## 2026-12-09 · Continue after a stop in the reasoning
 
 - **A reply stopped before its first words is asked for afresh on Continue** (`agents::model_request`). When only the model's reasoning had come, the reply left to continue is empty. A local model server asked to continue an empty reply starts inside the model's reasoning: some models then put the rest of the reasoning and its closing tag into the answer, and some refuse the request mid-stream, which ended the turn as "The model stream ended early". The request now leaves the empty reply out, so the model answers in full, its reasoning and text apart; a reply that had words is still continued from them. Closes #116 and #120.

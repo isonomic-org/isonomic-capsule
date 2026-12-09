@@ -362,7 +362,11 @@ impl Gateway {
             return ModelState::Stopped;
         };
         match worker.supervisor().state() {
-            isonomic_llama::ServiceState::Stopped => ModelState::Stopped,
+            // A worker on its way out counts as stopped: the next request
+            // starts it again.
+            isonomic_llama::ServiceState::Stopped | isonomic_llama::ServiceState::Stopping => {
+                ModelState::Stopped
+            }
             isonomic_llama::ServiceState::Starting => ModelState::Starting,
             isonomic_llama::ServiceState::Healthy => ModelState::Ready,
             isonomic_llama::ServiceState::Degraded => ModelState::Degraded,

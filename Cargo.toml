@@ -59,11 +59,11 @@ isonomic-conformance = { path = "../isonomic-sdk/crates/conformance" }
 isonomic-reports = { path = "../isonomic-sdk/crates/reports" }
 # The harness, at the URL and rev the SDK pins, so cargo builds one copy of
 # harness-core and the event types match the SDK's.
-harness-core = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "91b1c17a78342fd5f899079b3046378e0568574a" }
-harness-host = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "91b1c17a78342fd5f899079b3046378e0568574a" }
-harness-preset = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "91b1c17a78342fd5f899079b3046378e0568574a" }
-harness-toolkit = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "91b1c17a78342fd5f899079b3046378e0568574a" }
-harness-log = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "91b1c17a78342fd5f899079b3046378e0568574a" }
+harness-core = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "5418771c786dfa09d209a05400385d9cf5ae09a4" }
+harness-host = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "5418771c786dfa09d209a05400385d9cf5ae09a4" }
+harness-preset = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "5418771c786dfa09d209a05400385d9cf5ae09a4" }
+harness-toolkit = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "5418771c786dfa09d209a05400385d9cf5ae09a4" }
+harness-log = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "5418771c786dfa09d209a05400385d9cf5ae09a4" }
 # Local models, from the isonomic-inference sibling checkout at INFERENCE_REF.
 isonomic-inference-core = { path = "../isonomic-inference/crates/inference-core" }
 isonomic-inference-testkit = { path = "../isonomic-inference/crates/testkit" }
