@@ -11,7 +11,8 @@
 //!   the totals as they are when it runs, so a late write never puts back
 //!   older numbers.
 //! - **A book that cannot be parsed** is moved aside, to
-//!   `remote-usage.json.bad-<seconds>`, and a new one is started. One that
+//!   `remote-usage.json.bad-<seconds>` (`-2`, `-3`, ... after it when
+//!   that name is taken), and a new one is started. One that
 //!   cannot be read at all, or moved, is left as it is; usage then counts
 //!   in memory for that run.
 //! - **Only ids and numbers** are in it, never a key.
@@ -74,7 +75,7 @@ impl UsageBook {
                     let seconds = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(0, |d| d.as_secs());
-                    let aside = dir.join(format!("{USAGE_FILE}.bad-{seconds}"));
+                    let aside = free_name(dir, &format!("{USAGE_FILE}.bad-{seconds}"));
                     if let Err(moved) = std::fs::rename(&path, &aside) {
                         log(&format!("{USAGE_FILE} could not be parsed ({e}) or moved aside ({moved}); it is left as it is"));
                         return Self::default();
@@ -169,6 +170,18 @@ fn save(path: &Path, file: &File) -> std::io::Result<()> {
     Ok(())
 }
 
+/// `name` in `dir`, or the first of `name-2`, `name-3`, ... not taken.
+fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    (2u32..)
+        .map(|n| dir.join(format!("{name}-{n}")))
+        .find(|path| !path.exists())
+        .unwrap_or(first)
+}
+
 fn entries(totals: &Totals) -> Vec<UsageEntry> {
     let line =
         |((key, model), (replies, spent)): (&(UsageKey, String), &(u64, Spent))| UsageEntry {
@@ -235,5 +248,38 @@ mod tests {
             "not json"
         );
         assert_eq!(UsageBook::open(dir.path()).entries().len(), 1);
+    }
+
+    #[test]
+    fn a_second_unparsable_book_never_replaces_the_first_moved_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let taken = format!("{USAGE_FILE}.bad-7");
+        std::fs::write(dir.path().join(&taken), "first").unwrap();
+        assert_eq!(
+            free_name(dir.path(), &taken),
+            dir.path().join(format!("{taken}-2"))
+        );
+        std::fs::write(dir.path().join(format!("{taken}-2")), "second").unwrap();
+        assert_eq!(
+            free_name(dir.path(), &taken),
+            dir.path().join(format!("{taken}-3"))
+        );
+        let free = format!("{USAGE_FILE}.bad-8");
+        assert_eq!(free_name(dir.path(), &free), dir.path().join(&free));
+
+        // Two in a row, whatever the clock says: both kept.
+        for body in ["one", "two"] {
+            std::fs::write(dir.path().join(USAGE_FILE), body).unwrap();
+            drop(UsageBook::open(dir.path()));
+            std::fs::remove_file(dir.path().join(USAGE_FILE)).ok();
+        }
+        let mut aside: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.file_name().unwrap().to_str().unwrap() != USAGE_FILE)
+            .map(|p| std::fs::read_to_string(p).unwrap())
+            .collect();
+        aside.sort();
+        assert_eq!(aside, ["first", "one", "second", "two"]);
     }
 }

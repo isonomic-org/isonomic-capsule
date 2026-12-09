@@ -2,6 +2,12 @@
 
 Newest first. The providers a person connects with their own key (`gateway::providers`, `gateway::remote`), and sessions on their models. Moved here from `docs/status.md` and from [Gateway](gateway.md).
 
+## 2026-12-09 · The usage book at shutdown; set-aside books kept apart
+
+- **`Gateway::shutdown` writes the usage book last,** after the workers stop, so a count recorded just before (its write still queued on a blocking thread) is on disk after it.
+- **A book that cannot be parsed is moved aside under the first free name:** `remote-usage.json.bad-<seconds>`, then `-2`, `-3`, ... Before, a second one in the same second replaced the first.
+- **Tests:** `gateway/tests/remote_usage.rs` (a count recorded just before the shutdown is on disk after it; a messages-format provider's finish is handed on at once with a long hold set, with the reply's connection left open), `remote_hold_tests.rs` (the keep-alive test now fails at a paused-clock bound instead of hanging, and checks that keep-alives were sent during the hold), and a unit test in `usage_book.rs`.
+
 ## 2026-12-09 · What remote models used, per app and project
 
 - **A remote reply's usage is read** from the provider's own stream (`gateway::remote_usage`): input, output, reasoning and cached input tokens, each figure as last reported. The chat format (which the engine asks for usage, `include_usage`) sends it after the finish reason, so there the chunk with the finish reason is held until the reply's stream ends, for at most 2 seconds from when it came (`gateway::remote_hold`; one deadline, which bytes coming meanwhile, a keep-alive say, never move). Past it, the finish goes on without the usage, and what was reported counts. The messages format reports usage before its stop, so its finish is handed on at once, as before. A finish that has come wins over the remote switch: turned off during the hold, the hold ends and the reply ends whole, with all its text. The hold's length can be set (`Providers::with_hold`).
