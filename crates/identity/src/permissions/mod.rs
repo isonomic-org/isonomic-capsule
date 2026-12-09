@@ -171,11 +171,13 @@ impl Open {
             return Err(saved(e));
         }
         let grants = &self.grants;
-        self.approvals.retain(|a| {
-            grants
-                .iter()
-                .any(|g| g.app == a.app && g.effect == a.effect && covers(&g.scope, &a.scope))
-        });
+        // An approval a revoked grant covered goes, even when another grant
+        // still covers its scope: the person asks again there.
+        let on = |g: &Held, a: &SessionApproval| {
+            g.app == a.app && g.effect == a.effect && covers(&g.scope, &a.scope)
+        };
+        self.approvals
+            .retain(|a| !out.iter().any(|g| on(g, a)) && grants.iter().any(|g| on(g, a)));
         Ok(())
     }
 }
@@ -228,6 +230,15 @@ impl Permissions {
         let mut kept = self.open()?;
         let open = kept.as_mut().expect("opened above");
         self.issue_in(open, app, effect, scope, None, (ask_first, false))
+    }
+
+    /// Revoke `app`'s standing grants on `scope`, whatever their effect,
+    /// with the session approvals that rested on them.
+    pub fn revoke_on(&self, app: &str, scope: &Scope) -> Result<(), IdentityError> {
+        let mut kept = self.open()?;
+        let open = kept.as_mut().expect("opened above");
+        let on = |g: &Held| g.app == app && g.scope.kind == scope.kind && g.scope.id == scope.id;
+        open.revoke(&self.0, on)
     }
 
     fn issue_in(
