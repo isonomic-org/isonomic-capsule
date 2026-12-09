@@ -14,7 +14,7 @@ use isonomic_proto::{
     Call, ErrorCode, Event, Manifest, MemoryRefusal, Reply, ServerMessage, WireError,
 };
 use isonomic_provider::ChatStream;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 
 use crate::catalogue::{detail, info};
 use crate::{failure, Gateway};
@@ -65,9 +65,7 @@ fn last(stop: StopReason, error: Option<WireError>) -> ModelChunk {
 /// Forward `stream`'s chunks until it ends, fails or is cancelled.
 fn forward(mut stream: ChatStream) -> StreamStarter {
     Box::new(
-        move |subscription: u64,
-              outbox: mpsc::Sender<ServerMessage>,
-              mut cancel: oneshot::Receiver<()>| {
+        move |subscription: u64, outbox: broker::Outbox, mut cancel: oneshot::Receiver<()>| {
             tokio::spawn(async move {
                 let send = |chunk: ModelChunk| ServerMessage::Event {
                     subscription,

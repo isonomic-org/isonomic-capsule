@@ -2,6 +2,18 @@
 
 Newest first.
 
+## 2026-12-09 · Broker: how much one socket serves at once
+
+The engine socket now keeps to limits, all engine constants in `crates/broker/src/limits.rs` (and `blobs::APP_QUOTA`). A request over a limit is answered `too_large` with the limit in its message, and its connection goes on.
+
+- **Connections:** at most 256 open at once, plus 4 places kept for the shell: a connection that finds the 256 taken may stay only if its first request is the shell's (no token), so the window can always connect again; if its first request carries an app's token it is answered `too_large` and closed. One past all of them is sent a single `too_large` frame and closed. At most 32 connections may act for any one app; the 33rd connection that sends the app's token is refused for that app (it still serves the shell and other apps).
+- **Subscriptions:** each caller on a connection may hold at most 128 open (status feeds, event listeners, live queries, session and model streams, downloads together), of which at most 32 live queries. Callers count apart: the shell, and each app by the token it calls with. Apps share the window's connection, so an app at its limit leaves the shell and every other app on it their own room. Checked before any work starts; ending one makes room.
+- **Messages in:** a declared length past the frame limit is refused before anything is read, and a body's memory grows only as its bytes arrive. A connection may wait as long as it likes between messages, but once a message has started, all of it must arrive within 30 s, or the connection is closed.
+- **Messages out:** a connection holds at most 8 frames' worth of bytes (about 8 MiB) of replies and events its peer has not read, each frame counted with a little for the queue itself. Replies have a quarter of that to themselves; the events of every caller on the connection share the rest and wait for it in the order they came. Past that, senders wait, so a slow reader slows only its own subscriptions, and however busy an app's subscriptions are, a reply (the shell's or any app's) waits only for the frames already ahead of it. Frames are made when they are queued; a reply too large to frame still becomes an error for its request, and an event too large to frame still closes the connection.
+- **Blobs:** at most 4 blob calls are worked on at once, across every connection and caller (shared, in the order they came); the rest wait their turn without holding a thread. Each app may store at most 2 GiB of blobs in all, counted at each blob's created size; a create or put past that is refused `too_large`, and deleting makes room. The shell has no quota.
+- `broker::serve_limited` serves under chosen `Limits`; `serve` and `serve_until` use the defaults. The outbox is now `broker::Outbox`, which subscriptions in the gateway and the agents host send through.
+- **Checked:** a flood of connections past the limit, and a freed place given back; the shell's places, which an app's first request cannot keep; one app's share of connections; a flood of subscriptions and live queries; one app at its subscription limit while the shell and another app on the same connection still subscribe; events filling their part while a reply still goes in; frame headers with bad lengths; a message that stops arriving, on a paused clock, while an idle connection is still served; the outbox budget holding a sender until a frame is written; an app over its blob quota; many blob calls at once, only a few on the pool.
+
 ## 2026-12-09 · An app's functions run for nobody else unless it says so
 
 - **`EXECUTE` is taken from `PUBLIC` on every function in an app's schemas** (`appdb::roles`), for the functions there when the app is set up and, through default privileges, for those it makes later. Another app can run one, for instance one that runs with its owner's rights, only when the owner grants it (to that app's role, or to everyone until the app is next set up). The owner runs its own functions as before. A view or row policy that calls an app's own function is readable by another app only once the owner grants `EXECUTE` on that function to the reader's role; views using only the database's own functions read as before. Tested against a real server (`appdb --test real_read_only`).
@@ -62,75 +74,4 @@ Newest first.
   - stamps read as UTC;
   - the fuzz run above.
 
-## 2026-11-15 · Engine: stays headless as apps get their UI through the SDK
-
-- Decision: apps reach Isonomic UI, and later the shared toolkits (an editor and a node-graph toolkit), through the SDK, compiled into the window once. The engine is unaffected: it serves the wire interfaces and knows nothing about windows (rule 9). Its `UI_REF` exists only so cargo can read the SDK workspace's manifests; nothing here builds the UI.
-
-## 2026-11-15 · Broker and `appdb`: app databases (SDK request R5)
-
-- The five `sql` methods. New crate `appdb`: the apps' database on the Capsule's own server, over its Unix socket, in one database (`apps`) created on first use.
-- **The roles are the guard.** Each app gets a login role (`app_` and a digest of its id; no superuser, no role or database creation) that owns the schemas its manifest declares and has usage and select on the schemas it lists (current tables, and those their owner creates later). Its statements run on a connection logged in as that role, so no statement can step outside it (`set role` is refused). Nobody but owners reaches `public`. Only an app's schema can be listed for reading or declared as an app's own: the database's own (`pg_*`, `information_schema`, `public`) and any schema no app's role owns are refused, and read access to them is taken back. The shell's statements run as the role of the app that owns the schema they name, else as `shell`, a login role that owns nothing and is granted nothing; never as the engine's own role, which only sets things up and searches `pg_catalog` alone. `proto::auth::authorize_schema` picks the schema first.
-- Setup is lazy: an app's role and schemas are made before its first statement, and again after each `apps.grant`. A listed schema that does not exist yet is granted once it does. A schema another app owns is refused.
-- Each call is one transaction with the search path set for it alone. Placeholders use the extended protocol, so one call is one statement. A batch is one transaction. Values: null, boolean, integers, floats, text, bytes; uuid, json, jsonb, date and timestamps arrive as text; other types (numeric, intervals, arrays) answer `sql_error` asking for a cast. Columns report the database's own type names (`int8`, `text`, `timestamptz`).
-- Live queries listen before their first run and run again after every committed write through the interface; the subscriber gets the whole new result only when it changed. A result larger than one frame answers `sql_error`.
-- **Verified on a real server:** `appdb`'s `real_database` test and the conformance suite's opt-in run both start PostgreSQL 16 through the engine's own setup and supervisor (Linux, as a non-root user). The conformance suite passes **22 of 22** there. The hermetic CI run uses a stand-in database below the schema rules and also passes 22 of 22.
-- Deviations (both closed since): a read-only schema removed from a manifest kept its grant; writes outside this interface did not wake live queries.
-
-## 2026-11-15 · Broker: app events (SDK request R4)
-
-- `events.publish`, `events.subscribe` and `events.unsubscribe`. One broadcast channel per scope (an app's id, or the shell's), shared by every connection, so an app's tabs and windows hear each other. The shell may name an app's scope; `proto::auth` keeps apps in their own.
-- Live, at most once: nothing is stored; a subscriber more than 256 events behind misses events instead of slowing the publisher. `data` is passed through untouched and never logged. Bad topics answer `bad_request`. An event over 64 KiB as JSON (topic, data and sender) answers `too_large`; a scope keeps one copy of each event however many listen, so it holds at most 256 × 64 KiB for subscribers that fall behind.
-- The `listening` reply goes out before the first event: the subscriber listens before the reply and forwards only after it.
-- Every subscription (system ones too) remembers the token that opened it; only that caller may end it (`unknown_subscription` otherwise). A closed connection ends its subscriptions.
-- Conformance: 21 of 22. Only `sql.schemas` (R5) remains.
-
-## 2026-11-15 · Broker: blob storage (SDK request R3)
-
-- The six `blobs` methods. Each blob is a file in `<capsule>/blobs` (user-only), named by a random handle, with a row in the registry database: owner, content type, size, bytes written.
-- Persist, then answer: a write's bytes are synced to disk before the row counts them, and the row is committed before the reply, so a client that saw `written: n` resumes at `n` after a restart. Bytes past the count (a crash mid-write) are dropped at the next write.
-- Limits: the manifest's `max_bytes` (through `proto::auth`), then the engine's own 64 MiB, then `CHUNK_BYTES` per call and the declared size per write. Another app's handle answers `unknown_blob`; the shell reaches every blob. Blob calls run off the async runtime.
-- Conformance: 17 of 22. The blobs checks and `wire.unknown_fields` now pass; events (R4) and sql (R5) remain.
-
-## 2026-11-15 · Broker: capability tokens and `apps.grant` (SDK request R1)
-
-- `apps.grant` (shell only) validates the manifest (`invalid_manifest`), records the approval and the token in the registry, then answers `granted { app, token }`.
-- A token is `tok-` and an HMAC-SHA256 of the app id and its approved capabilities, under a 32-byte secret in `secrets/token.key` (user-only, created once from the system's random source, never replaced). The same approval gives the same token after a restart; the registry stores only a SHA-256 digest of each token.
-- Granting an app again replaces its manifest and keeps every earlier token valid, on the new manifest.
-- Every request: no token is the shell; a token is looked up (`unknown_token` if never issued), then `proto::auth::authorize` runs before any work. Tokens appear in no log line or error message.
-- Conformance (isonomic-sdk `crates/conformance`, run by `crates/broker/tests/conformance.rs` against a test engine in a temporary Capsule): 12 of 22 checks pass, every `wire.` and `tokens.` check except `wire.unknown_fields`, which probes with `blobs.info` and waits on R3. The blobs, events, subscriptions and sql checks wait on R3 to R5. The test fails if a listed check starts passing, so the list only shrinks.
-- CI checks out isonomic-ui at `4c912f6` (`UI_REF`): the SDK workspace names it, so cargo needs it to read manifests. Nothing here builds it.
-
-## 2026-11-15 · Broker: the SDK pin moves to isonomic-sdk main
-
-- `SDK_REF` is `7c488c2` (isonomic-sdk #15, `system.retry`). The broker builds against it.
-- Requests are read with `io::read_frame` and decoded leniently: a newer window's unknown method is answered `unknown_method` with its own id, not id 0; a frame that is not a request is answered with id 0. Errors are built with `WireError::new`.
-- A request with a token is refused `unknown_token` (no app has been granted one yet; tokens arrive with R1). The message never repeats the token.
-- Methods the engine does not serve yet (`system.retry`, `apps`, `models`, `blobs`, `events`, `sql`) are answered `unknown_method`.
-
-## 2026-11-14 (later) · System interface built; local only, not yet on GitHub
-
-**Built**
-
-- `broker`: a Unix socket server speaking the v0 wire format. Version negotiation, then `system.status`, `system.subscribe`, `system.unsubscribe`, `system.logs`, `system.profile` and `system.shutdown`.
-- One writer task per connection owns the write half, so frames never interleave. A subscription starts listening before it takes its snapshot, so no change falls between the two. A subscriber that falls behind is resent every service's current status.
-- Single instance: an advisory lock on `engine.lock` beside the socket. The kernel drops it when its holder dies, so a crashed engine never blocks the next one and a live one always does. The socket file is user-only.
-- `StackSystem`: the adapter that presents the supervisor's stack, the registry and the hardware profile in wire types. The status light is derived from the same readings as the service list.
-- `bin/isonomic-capsule`: binds the socket first, logs where each bundled binary resolved and whether it is executable, runs PostgreSQL first-time setup, starts tier 1, logs the cold-start time, serves until `system.shutdown`, SIGTERM or SIGINT, then stops everything in reverse order and removes the socket. A failed start does not end the engine: it keeps serving status.
-
-**Verified**
-
-- Hermetic tests over a real Unix socket with a fake engine, plus one that drives the real supervisor with a stand-in service: a force-kill is seen by a subscriber as starting, then healthy with the restart counted. 58 tests in the engine workspace, 60 consecutive green runs.
-- The real binary against a real PostgreSQL 16 on Linux, driven over the socket by a small script: welcome, subscribe during startup, healthy; force-kill of the server gave a `starting` event at once and `healthy` with one restart 6.0 s later; `system.shutdown` was acknowledged, the engine exited 0, no process was left and the socket was gone. A second engine on the same Capsule was refused.
-
-**Deviations**
-
-- The first single-instance check probed the socket by connecting to it. A test showed that is unreliable (a descriptor briefly copied by a starting child keeps a dead socket answering), so it was replaced by the lock before anything shipped.
-- The rule for where bundled binaries live (`bundle/` beside the engine, or `ISONOMIC_BUNDLE_DIR`) sits in the binary for now. It moves to the `packaging` crate when that is ported.
-
-**Deferred**
-
-- Sessions and capability tokens: the app model, Milestone 4. Any local process running as the user can call `system` today. Still so in version 1: see the known limitations in `docs/status.md`.
-- Recording calls for the Activity tab.
-- The previous protocol version: there is only one so far.
-
-## 2026-11-14 · Not started
+Earlier entries (15 November and before): [engine-broker-earlier.md](engine-broker-earlier.md).

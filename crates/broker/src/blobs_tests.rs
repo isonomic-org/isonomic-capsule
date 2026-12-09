@@ -185,3 +185,39 @@ fn a_reopened_store_resumes_where_the_count_says_and_drops_stray_bytes() {
     write(&blobs, &info.handle, 3, b"def").unwrap();
     assert_eq!(get(&blobs, APP, &info.handle, 0).unwrap(), b"abcdef");
 }
+
+#[test]
+fn an_app_over_its_quota_is_refused_and_deleting_makes_room() {
+    let s = store();
+    let blobs = s.blobs.with_quota(10);
+    let first = create(&blobs, 6).unwrap();
+    // Created sizes count, written or not.
+    assert_eq!(create(&blobs, 5), Err(ErrorCode::TooLarge));
+    let call = Call::BlobsPut {
+        content_type: "text/plain".into(),
+        data: Bytes(b"hello".to_vec()),
+    };
+    let refused = blobs.answer(APP, call).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::TooLarge);
+    assert!(
+        refused.message.contains("limit of 10"),
+        "{}",
+        refused.message
+    );
+    assert!(create(&blobs, 4).is_ok());
+
+    // Each app has its own quota, and the shell none.
+    let other = Call::BlobsCreate {
+        content_type: "image/png".into(),
+        size: 10,
+    };
+    assert!(blobs.answer(OTHER, other.clone()).is_ok());
+    assert!(blobs.answer(None, other.clone()).is_ok());
+    assert!(blobs.answer(None, other).is_ok());
+
+    let delete = Call::BlobsDelete {
+        handle: first.handle,
+    };
+    blobs.answer(APP, delete).unwrap();
+    assert!(create(&blobs, 5).is_ok());
+}
