@@ -16,6 +16,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
 
+## 2026-12-09 · A refused pasted token says so
+
+- **A connection whose pasted access token the server refuses fails in words** (`connections`). A 401 or 403, or a 400 whose challenge says `invalid_token`, to a pasted token is `failed` with "The server did not accept this access token. Paste a new one.", not `needs_sign_in` with no error, and the token is not kept. A connection added without a token keeps asking for a sign-in, and a signed-in one still refreshes first. Closes #115.
+
 ## 2026-12-09 · Model downloads: the disk check on a new Capsule, files larger than the catalogue
 
 - **The free-space check runs on a Capsule that has never held a model** (`gateway::disk::SystemDisk`). It read the `models` folder, which does not exist before the first download, and an unreadable volume was not refused; it now reads the nearest folder that exists. A first download that cannot fit is refused with `too_large` and how much to free, instead of filling the disk. Closes #113.

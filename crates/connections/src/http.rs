@@ -31,6 +31,10 @@ pub trait Bearer: Send + Sync {
     fn token(&self) -> Option<String>;
     /// Try to get a fresh token after a refusal; true if there is one.
     fn refresh(&self) -> BoxFuture<'_, bool>;
+    /// Whether the person pasted this token, rather than signing in.
+    fn pasted(&self) -> bool {
+        false
+    }
 }
 
 /// A token the person pasted: it never refreshes.
@@ -43,6 +47,15 @@ impl Bearer for Pasted {
     fn refresh(&self) -> BoxFuture<'_, bool> {
         Box::pin(async { false })
     }
+    fn pasted(&self) -> bool {
+        true
+    }
+}
+
+/// Whether a challenge says the token itself was refused.
+fn invalid_token(headers: &HeaderMap) -> bool {
+    let challenge = headers.get(WWW_AUTHENTICATE).and_then(|v| v.to_str().ok());
+    challenge.is_some_and(|c| c.contains("invalid_token"))
 }
 
 pub struct Http {
@@ -129,7 +142,15 @@ impl Http {
                 .send()
                 .await
                 .map_err(|e| unreachable(&self.url, e))?;
+            let pasted = self.bearer.as_ref().is_some_and(|b| b.pasted());
             match response.status() {
+                // A pasted token cannot be refreshed or signed in again.
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN if pasted => {
+                    return Err(Failure::TokenRefused);
+                }
+                StatusCode::BAD_REQUEST if pasted && invalid_token(response.headers()) => {
+                    return Err(Failure::TokenRefused);
+                }
                 StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
                     if !refreshed {
                         if let Some(bearer) = &self.bearer {

@@ -80,6 +80,31 @@ async fn a_pasted_token_is_sent_as_a_bearer_and_tools_are_called() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_refused_pasted_token_fails_in_words_and_is_not_kept() {
+    let server = fake::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Arc::new(MemoryVault::default());
+    let list = Connections::open(dir.path(), vault.clone(), Options::default()).unwrap();
+    let added = list
+        .add(remote(server.url(), Some("not-a-real-token")))
+        .unwrap();
+    // The server answers 401 with a sign-in challenge: with a pasted token
+    // that is a refused token, not a sign-in to offer.
+    until(&list, &added.id, State::Failed).await;
+    let failed = list.get(&added.id).unwrap();
+    assert_eq!(
+        failed.error.as_deref(),
+        Some("The server did not accept this access token. Paste a new one.")
+    );
+    assert!(vault.get(&format!("{}:token", added.id)).unwrap().is_none());
+
+    // Without a token the same server still asks for a sign-in.
+    let unsigned = list.add(remote(server.url(), None)).unwrap();
+    until(&list, &unsigned.id, State::NeedsSignIn).await;
+    assert_eq!(list.get(&unsigned.id).unwrap().error, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_browser_sign_in_registers_finishes_and_refreshes() {
     let server = fake::start().await;
     let dir = tempfile::tempdir().unwrap();
