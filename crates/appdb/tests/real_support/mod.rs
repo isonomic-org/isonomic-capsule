@@ -68,6 +68,20 @@ impl Real {
         }
     }
 
+    /// A connection of the engine's own role to the apps' database, for
+    /// what a test does by hand.
+    pub async fn superuser(&self) -> tokio_postgres::Client {
+        let mut config = tokio_postgres::Config::new();
+        config
+            .host_path(&self.socket_dir)
+            .port(postgres::SOCKET_PORT)
+            .user(postgres::SUPERUSER)
+            .dbname(appdb::APPS_DATABASE);
+        let (client, connection) = config.connect(tokio_postgres::NoTls).await.unwrap();
+        tokio::spawn(connection);
+        client
+    }
+
     /// The engine's client of the apps' database on this server.
     pub fn database(&self) -> PgDatabase {
         PgDatabase::new(

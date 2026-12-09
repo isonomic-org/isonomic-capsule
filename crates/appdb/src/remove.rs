@@ -4,9 +4,12 @@
 //! Taking an app's data out of one database: its schemas with everything
 //! in them, whatever else its role owns or was granted there, and the role.
 //!
-//! Every step can run again: run after a crash part way, it finds what is
-//! left and finishes; run once more, it finds the role gone and does
-//! nothing. The drops themselves are one transaction, all or none.
+//! The drops themselves are one transaction, all or none. A removal that
+//! fails or is refused after the role was kept from logging in lets it
+//! log in again, and the app's next setup does so too (`roles::provision`),
+//! so an app whose removal stopped part way, a crash included, keeps
+//! working until it is removed. Run again, a removal starts over from
+//! what is left; once the role is gone it does nothing.
 //!
 //! Nothing of another app's goes with them unasked: what other apps made
 //! that depends on the app's objects (a view over its table, a function
@@ -33,27 +36,34 @@ pub(crate) const OWNED: &str = "SELECT n.nspname::text FROM pg_namespace n
 const END_SESSIONS: &str =
     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1";
 
-/// What other apps made that depends on something in the role's schemas,
-/// as `<kind> <description>`: `view` (a view or materialized view, its
-/// rows made from the app's), `function`, or `other` (a column of the
-/// app's type, a constraint, a default, a trigger: what holds another
-/// app's data or shape). Views and functions are followed further, as a
-/// forced removal drops what depends on them too. Objects are placed by
-/// the schema they live in, through their table where they have no schema
-/// of their own (a view's rule, a trigger, a default, a policy), and default
-/// rights by the schema they are for; one placed
-/// nowhere counts as another app's.
-pub(crate) const DEPENDENTS: &str = "WITH RECURSIVE inside AS (
-  SELECT s.oid FROM pg_catalog.pg_namespace s
-   WHERE s.nspowner = (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = $1)
+/// What other apps made that depends on something of the app's, as
+/// `<kind> <description>`: `view` (a view or materialized view, its rows
+/// made from the app's), `function`, or `other` (a column of the app's
+/// type, a constraint, a default, a trigger: what holds another app's data
+/// or shape). The app's is everything in the schemas its role owns and
+/// everything its role owns anywhere, as `DROP OWNED` takes both. Views and
+/// functions are followed further, as a forced removal drops what depends
+/// on them too. A dependent is the app's own when it lives in one of its
+/// schemas or its role owns it, through its table where it has no schema
+/// or owner of its own (a view's rule, a trigger, a default, a policy, a
+/// constraint), and default rights by the schema they are for and the role
+/// they belong to; one placed nowhere counts as another app's.
+pub(crate) const DEPENDENTS: &str = "WITH RECURSIVE me AS (
+  SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = $1
+), inside AS (
+  SELECT s.oid FROM pg_catalog.pg_namespace s WHERE s.nspowner = (SELECT oid FROM me)
 ), referenced(classid, objid) AS (
   SELECT 'pg_catalog.pg_class'::pg_catalog.regclass::oid, c.oid FROM pg_catalog.pg_class c
-   WHERE c.relnamespace IN (SELECT oid FROM inside)
-  UNION ALL SELECT 'pg_catalog.pg_type'::pg_catalog.regclass::oid, t.oid FROM pg_catalog.pg_type t
-   WHERE t.typnamespace IN (SELECT oid FROM inside)
-  UNION ALL SELECT 'pg_catalog.pg_proc'::pg_catalog.regclass::oid, p.oid FROM pg_catalog.pg_proc p
-   WHERE p.pronamespace IN (SELECT oid FROM inside)
-  UNION ALL SELECT 'pg_catalog.pg_namespace'::pg_catalog.regclass::oid, oid FROM inside
+   WHERE c.relnamespace IN (SELECT oid FROM inside) OR c.relowner = (SELECT oid FROM me)
+  UNION SELECT 'pg_catalog.pg_type'::pg_catalog.regclass::oid, t.oid FROM pg_catalog.pg_type t
+   WHERE t.typnamespace IN (SELECT oid FROM inside) OR t.typowner = (SELECT oid FROM me)
+  UNION SELECT 'pg_catalog.pg_proc'::pg_catalog.regclass::oid, p.oid FROM pg_catalog.pg_proc p
+   WHERE p.pronamespace IN (SELECT oid FROM inside) OR p.proowner = (SELECT oid FROM me)
+  UNION SELECT 'pg_catalog.pg_namespace'::pg_catalog.regclass::oid, oid FROM inside
+  UNION SELECT h.classid, h.objid FROM pg_catalog.pg_shdepend h
+   WHERE h.deptype = 'o' AND h.refobjid = (SELECT oid FROM me)
+     AND h.refclassid = 'pg_catalog.pg_authid'::pg_catalog.regclass::oid
+     AND h.dbid = (SELECT oid FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database())
 ), edge AS (
   SELECT d.refclassid, d.refobjid,
          CASE WHEN w.oid IS NULL THEN d.classid ELSE 'pg_catalog.pg_class'::pg_catalog.regclass::oid END AS classid,
@@ -63,35 +73,53 @@ pub(crate) const DEPENDENTS: &str = "WITH RECURSIVE inside AS (
     LEFT JOIN pg_catalog.pg_rewrite w
       ON d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass::oid AND w.oid = d.objid
    WHERE d.deptype IN ('n', 'a')
-), placed AS (
-  SELECT e.refclassid, e.refobjid, e.classid, e.objid, e.objsubid,
+), whose AS (
+  SELECT e.*, (SELECT relnamespace FROM pg_catalog.pg_class WHERE oid = x.rel) AS nsp,
+    COALESCE(x.owner, (SELECT relowner FROM pg_catalog.pg_class WHERE oid = x.rel)) AS owner,
+    x.own_nsp
+  FROM edge e CROSS JOIN LATERAL (SELECT
     CASE e.classid
-      WHEN 'pg_catalog.pg_class'::pg_catalog.regclass::oid THEN (SELECT relnamespace FROM pg_catalog.pg_class WHERE oid = e.objid)
+      WHEN 'pg_catalog.pg_class'::pg_catalog.regclass::oid THEN e.objid
+      WHEN 'pg_catalog.pg_trigger'::pg_catalog.regclass::oid THEN (SELECT tgrelid FROM pg_catalog.pg_trigger WHERE oid = e.objid)
+      WHEN 'pg_catalog.pg_attrdef'::pg_catalog.regclass::oid THEN (SELECT adrelid FROM pg_catalog.pg_attrdef WHERE oid = e.objid)
+      WHEN 'pg_catalog.pg_policy'::pg_catalog.regclass::oid THEN (SELECT polrelid FROM pg_catalog.pg_policy WHERE oid = e.objid)
+      WHEN 'pg_catalog.pg_constraint'::pg_catalog.regclass::oid THEN (SELECT NULLIF(conrelid, 0) FROM pg_catalog.pg_constraint WHERE oid = e.objid)
+    END AS rel,
+    CASE e.classid
+      WHEN 'pg_catalog.pg_proc'::pg_catalog.regclass::oid THEN (SELECT proowner FROM pg_catalog.pg_proc WHERE oid = e.objid)
+      WHEN 'pg_catalog.pg_type'::pg_catalog.regclass::oid THEN (SELECT typowner FROM pg_catalog.pg_type WHERE oid = e.objid)
+      WHEN 'pg_catalog.pg_operator'::pg_catalog.regclass::oid THEN (SELECT oprowner FROM pg_catalog.pg_operator WHERE oid = e.objid)
+      WHEN 'pg_catalog.pg_statistic_ext'::pg_catalog.regclass::oid THEN (SELECT stxowner FROM pg_catalog.pg_statistic_ext WHERE oid = e.objid)
+      WHEN 'pg_catalog.pg_default_acl'::pg_catalog.regclass::oid THEN (SELECT defaclrole FROM pg_catalog.pg_default_acl WHERE oid = e.objid)
+      WHEN 'pg_catalog.pg_constraint'::pg_catalog.regclass::oid THEN (SELECT t.typowner FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_type t ON t.oid = k.contypid WHERE k.oid = e.objid)
+    END AS owner,
+    CASE e.classid
       WHEN 'pg_catalog.pg_proc'::pg_catalog.regclass::oid THEN (SELECT pronamespace FROM pg_catalog.pg_proc WHERE oid = e.objid)
       WHEN 'pg_catalog.pg_type'::pg_catalog.regclass::oid THEN (SELECT typnamespace FROM pg_catalog.pg_type WHERE oid = e.objid)
       WHEN 'pg_catalog.pg_constraint'::pg_catalog.regclass::oid THEN (SELECT connamespace FROM pg_catalog.pg_constraint WHERE oid = e.objid)
       WHEN 'pg_catalog.pg_operator'::pg_catalog.regclass::oid THEN (SELECT oprnamespace FROM pg_catalog.pg_operator WHERE oid = e.objid)
       WHEN 'pg_catalog.pg_statistic_ext'::pg_catalog.regclass::oid THEN (SELECT stxnamespace FROM pg_catalog.pg_statistic_ext WHERE oid = e.objid)
-      WHEN 'pg_catalog.pg_default_acl'::pg_catalog.regclass::oid THEN (SELECT defaclnamespace FROM pg_catalog.pg_default_acl WHERE oid = e.objid)
-      WHEN 'pg_catalog.pg_trigger'::pg_catalog.regclass::oid THEN (SELECT c.relnamespace FROM pg_catalog.pg_trigger g JOIN pg_catalog.pg_class c ON c.oid = g.tgrelid WHERE g.oid = e.objid)
-      WHEN 'pg_catalog.pg_attrdef'::pg_catalog.regclass::oid THEN (SELECT c.relnamespace FROM pg_catalog.pg_attrdef f JOIN pg_catalog.pg_class c ON c.oid = f.adrelid WHERE f.oid = e.objid)
-      WHEN 'pg_catalog.pg_policy'::pg_catalog.regclass::oid THEN (SELECT c.relnamespace FROM pg_catalog.pg_policy y JOIN pg_catalog.pg_class c ON c.oid = y.polrelid WHERE y.oid = e.objid)
-    END AS nsp,
+      WHEN 'pg_catalog.pg_default_acl'::pg_catalog.regclass::oid THEN (SELECT NULLIF(defaclnamespace, 0) FROM pg_catalog.pg_default_acl WHERE oid = e.objid)
+    END AS own_nsp) x
+), placed AS (
+  SELECT w.refclassid, w.refobjid, w.classid, w.objid, w.objsubid,
+    (COALESCE(w.nsp, w.own_nsp) IN (SELECT oid FROM inside)
+      OR w.owner = (SELECT oid FROM me)) IS TRUE AS mine,
     CASE
-      WHEN e.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass::oid THEN 'function'
-      WHEN e.classid = 'pg_catalog.pg_class'::pg_catalog.regclass::oid AND e.objsubid = 0
-       AND (SELECT relkind FROM pg_catalog.pg_class WHERE oid = e.objid) IN ('v', 'm') THEN 'view'
+      WHEN w.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass::oid THEN 'function'
+      WHEN w.classid = 'pg_catalog.pg_class'::pg_catalog.regclass::oid AND w.objsubid = 0
+       AND (SELECT relkind FROM pg_catalog.pg_class WHERE oid = w.objid) IN ('v', 'm') THEN 'view'
       ELSE 'other'
     END AS kind
-  FROM edge e
+  FROM whose w
 ), outside(classid, objid, objsubid, kind) AS (
   SELECT p.classid, p.objid, p.objsubid, p.kind FROM placed p JOIN referenced r
       ON p.refclassid = r.classid AND p.refobjid = r.objid
-   WHERE p.nsp IS NULL OR p.nsp NOT IN (SELECT oid FROM inside)
+   WHERE NOT p.mine
   UNION
   SELECT p.classid, p.objid, p.objsubid, p.kind FROM placed p JOIN outside o
       ON p.refclassid = o.classid AND p.refobjid = o.objid
-   WHERE o.kind <> 'other' AND (p.nsp IS NULL OR p.nsp NOT IN (SELECT oid FROM inside))
+   WHERE o.kind <> 'other' AND NOT p.mine
 )
 SELECT o.kind || ' ' || pg_catalog.pg_describe_object(o.classid, o.objid, o.objsubid)
   FROM outside o ORDER BY 1";
@@ -166,6 +194,20 @@ pub(crate) async fn remove(
         .batch_execute(&format!("ALTER ROLE {r} NOLOGIN"))
         .await
         .map_err(db_error)?;
+    let done = drop_all(admin, role, force).await;
+    if done.is_err() {
+        // Not removed: the app logs in again (as its next setup would make
+        // it anyway), and the first error is the one told.
+        let _ = admin.batch_execute(&format!("ALTER ROLE {r} LOGIN")).await;
+    }
+    done
+}
+
+/// Past `NOLOGIN`: end the role's sessions, then look again and drop, in
+/// one transaction.
+async fn drop_all(admin: &mut Client, role: &str, force: bool) -> Result<Removed, Refusal> {
+    let db_error = |e: tokio_postgres::Error| Refusal::Database(crate::pg::message(&e));
+    let r = quote(role);
     admin
         .query(END_SESSIONS, &[&role])
         .await

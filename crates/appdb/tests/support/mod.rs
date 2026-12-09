@@ -59,8 +59,10 @@ pub struct Seen {
     pub options: Mutex<HashMap<String, String>>,
     /// The role answered for the question which app's role owns a schema.
     pub owner: Mutex<Option<String>>,
-    /// Rows answered for any statement holding the text.
+    /// Rows answered for any statement holding the text; those in
+    /// `rows_in_tx` only inside a transaction, and before `rows`.
     pub rows: Mutex<Vec<(String, Vec<String>)>>,
+    pub rows_in_tx: Mutex<Vec<(String, Vec<String>)>>,
     /// Text that has a statement refused while it is set.
     pub refuse: Mutex<Option<String>>,
     /// Every statement run and plain command sent: role, database, text.
@@ -230,6 +232,11 @@ impl Conn {
 
     /// The rows a test set for a statement holding their text.
     fn scripted(&self, sql: &str) -> Option<Vec<String>> {
+        let in_tx = self.seen.rows_in_tx.lock().unwrap();
+        let found = in_tx.iter().find(|(text, _)| sql.contains(text.as_str()));
+        if let Some((_, rows)) = found.filter(|_| self.tx == Tx::Open) {
+            return Some(rows.clone());
+        }
         let rows = self.seen.rows.lock().unwrap();
         let found = rows.iter().find(|(text, _)| sql.contains(text.as_str()));
         found.map(|(_, rows)| rows.clone())

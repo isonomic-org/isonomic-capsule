@@ -22,7 +22,7 @@ const WRITE: &str = "insert into items (body) values ('x')";
 const ROLE_EXISTS: &str = "FROM pg_roles WHERE rolname = $1";
 const OWNED: &str = "WHERE n.nspowner = (SELECT oid";
 /// The start of the question what other apps made over its objects.
-const DEPENDENTS: &str = "WITH RECURSIVE inside";
+const DEPENDENTS: &str = "WITH RECURSIVE me AS";
 /// The question what a write changed.
 const TOUCHED: &str = "pg_stat_xact_user_tables";
 
@@ -181,7 +181,7 @@ async fn an_apps_data_is_removed_in_steps_that_can_run_again() {
     db.query(Runner::Shell, "notes", READ, &[]).await.unwrap();
     assert_eq!(lookups(&server), asked);
 
-    // Run again, it finishes the job.
+    // Run again, it starts over from what is left and completes.
     *server.seen.refuse.lock().unwrap() = None;
     let failed = admin_ran(&server).len();
     db.remove_app(&notes.id, false).await.unwrap();
@@ -215,9 +215,12 @@ async fn an_apps_data_is_removed_in_steps_that_can_run_again() {
     ];
     let end = admin_ran(&server).len();
     assert_eq!(steps(failed, end), expected);
-    // The failed run took the same steps up to the drops, and no further.
+    // The failed run took the same steps up to the drops, and no further,
+    // and then let the role log in again.
     let last = expected.len() - 1;
-    assert_eq!(steps(before, failed), expected[..last]);
+    let mut failed_steps = expected[..last].to_vec();
+    failed_steps.push(format!("ALTER ROLE {r} LOGIN"));
+    assert_eq!(steps(before, failed), failed_steps);
     // Readers of its schemas are told, so their live queries run again.
     let removed = Written::App {
         app: notes.id.clone(),
@@ -299,4 +302,35 @@ async fn what_other_apps_made_over_its_objects_is_never_dropped_unasked() {
     assert_eq!(drops(&server), 1);
     // Other apps' objects went too: any live query may see the change.
     assert_eq!(written.recv().await.unwrap(), Written::Any);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_refused_by_its_second_look_lets_the_app_log_in_again() {
+    let notes = app("notes", &["notes"]);
+    let (_dir, server, db) = rig(std::slice::from_ref(&notes));
+    db.execute(Runner::App(&notes), "notes", WRITE, &[])
+        .await
+        .unwrap();
+    *server.seen.rows.lock().unwrap() = vec![
+        (OWNED.into(), vec!["notes".into()]),
+        (ROLE_EXISTS.into(), vec!["1".into()]),
+    ];
+    // Something made over its objects between the two looks.
+    let late = vec!["view view reader.late".to_string()];
+    *server.seen.rows_in_tx.lock().unwrap() = vec![(DEPENDENTS.into(), late)];
+    let before = admin_ran(&server).len();
+    let refused = db.remove_app(&notes.id, false).await.unwrap_err();
+    assert!(refused.message.contains("view reader.late"), "{refused:?}");
+    let sent: Vec<String> = admin_ran(&server)[before..]
+        .iter()
+        .map(|(_, sql)| sql.clone())
+        .collect();
+    let r = format!("\"{}\"", role_name(&notes.id));
+    let at = |what: &str| sent.iter().position(|sql| *sql == what);
+    let (off, on) = (
+        at(&format!("ALTER ROLE {r} NOLOGIN")),
+        at(&format!("ALTER ROLE {r} LOGIN")),
+    );
+    assert!(off.unwrap() < on.unwrap(), "{sent:?}");
+    assert!(!sent.iter().any(|sql| sql.contains("DROP")), "{sent:?}");
 }

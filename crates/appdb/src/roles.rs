@@ -117,12 +117,13 @@ pub(crate) async fn provision(
         .await
         .map_err(db_error)?
         .is_some();
-    if !exists {
-        admin
-            .batch_execute(&format!("CREATE ROLE {r} {PLAIN}", r = quote(&role)))
-            .await
-            .map_err(db_error)?;
-    }
+    // A role made earlier is set back to those attributes, as the window's
+    // is (`lock_down`): one a removal stopped part way logs in again.
+    let make = if exists { "ALTER" } else { "CREATE" };
+    admin
+        .batch_execute(&format!("{make} ROLE {r} {PLAIN}", r = quote(&role)))
+        .await
+        .map_err(db_error)?;
     admin
         .batch_execute(&format!(
             "GRANT CONNECT ON DATABASE {db} TO {r}",

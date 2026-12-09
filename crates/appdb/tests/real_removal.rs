@@ -164,3 +164,103 @@ async fn what_other_apps_made_over_an_apps_objects_is_never_dropped_unasked() {
 
     real.stack.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
+async fn what_an_app_owns_in_another_apps_schema_is_guarded_too() {
+    let real = Real::start().await;
+    let host = app("host", &["host"], &[]);
+    let notes = app("notes", &["notes"], &[]);
+    let db = real.database();
+    let (h, n) = (Runner::App(&host), Runner::App(&notes));
+    db.execute(n, "notes", "create table mine (id int8)", &[])
+        .await
+        .unwrap();
+    // The host lends its schema; the app makes a table there and lets the
+    // host build on it.
+    let (host_role, notes_role) = (role_name(&host.id), role_name(&notes.id));
+    let lend = format!("grant usage, create on schema host to \"{notes_role}\"");
+    db.execute(h, "host", &lend, &[]).await.unwrap();
+    for sql in [
+        "create table host.lent (id int8 primary key)".to_string(),
+        "insert into host.lent values (1)".to_string(),
+        format!("grant select, references on host.lent to \"{host_role}\""),
+    ] {
+        db.execute(n, "notes", &sql, &[]).await.unwrap();
+    }
+    for sql in [
+        "create view over_lent as select id from lent",
+        "create table refs (id int8 references lent (id))",
+        "insert into refs values (1)",
+    ] {
+        db.execute(h, "host", sql, &[]).await.unwrap();
+    }
+
+    // Unforced: both are named, and nothing is gone.
+    let refused = db.remove_app(&notes.id, false).await.unwrap_err();
+    assert!(
+        refused.message.contains("view host.over_lent"),
+        "{refused:?}"
+    );
+    assert!(refused.message.contains("refs"), "{refused:?}");
+    // Forced: the foreign key still refuses.
+    let refused = db.remove_app(&notes.id, true).await.unwrap_err();
+    assert!(refused.message.contains("refs"), "{refused:?}");
+    assert!(!refused.message.contains("over_lent"), "{refused:?}");
+    let rows = db
+        .query(h, "host", "select count(*) from over_lent", &[])
+        .await;
+    assert_eq!(rows.unwrap().rows, [[SqlValue::Int(1)]]);
+
+    // Without the foreign key, forced: the view goes, named; the host's
+    // own table and its row stay.
+    let drop = "alter table refs drop constraint refs_id_fkey";
+    db.execute(h, "host", drop, &[]).await.unwrap();
+    let removed = db.remove_app(&notes.id, true).await.unwrap();
+    assert_eq!(removed.dropped, ["view host.over_lent"]);
+    let rows = db.query(h, "host", "select count(*) from refs", &[]).await;
+    assert_eq!(rows.unwrap().rows, [[SqlValue::Int(1)]]);
+    let gone = db.query(h, "host", "select count(*) from lent", &[]).await;
+    assert!(gone.unwrap_err().message.contains("does not exist"));
+
+    real.stack.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
+async fn a_role_kept_from_logging_in_logs_in_again_at_its_next_setup() {
+    let real = Real::start().await;
+    let notes = app("notes", &["notes"], &[]);
+    let db = real.database();
+    let n = Runner::App(&notes);
+    db.execute(n, "notes", "create table items (id int8)", &[])
+        .await
+        .unwrap();
+    // As a removal that stopped part way leaves it: no logging in.
+    let admin = real.superuser().await;
+    let role = role_name(&notes.id);
+    admin
+        .batch_execute(&format!("ALTER ROLE \"{role}\" NOLOGIN"))
+        .await
+        .unwrap();
+    let login = "select rolcanlogin from pg_roles where rolname = $1";
+    let can = |row: tokio_postgres::Row| row.get::<_, bool>(0);
+    assert!(!can(admin.query_one(login, &[&role]).await.unwrap()));
+
+    // Its next statement after its setup is forgotten sets it up again,
+    // and it logs in.
+    db.forget(&notes.id);
+    let rows = db
+        .query(n, "notes", "select count(*) from items", &[])
+        .await;
+    assert_eq!(rows.unwrap().rows, [[SqlValue::Int(0)]]);
+    assert!(can(admin.query_one(login, &[&role]).await.unwrap()));
+    // A connection opened afresh (another engine run, say) logs in.
+    let fresh = real.database();
+    let rows = fresh
+        .query(n, "notes", "select count(*) from items", &[])
+        .await;
+    assert_eq!(rows.unwrap().rows, [[SqlValue::Int(0)]]);
+
+    real.stack.shutdown().await;
+}
