@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use broker::agents::{AgentsAnswer, BoxFuture, Starter};
-use harness_core::{AppId, CallId, Event as LogEvent, SessionId};
+use harness_core::{AppId, SessionId};
 use harness_host::{
     AnswerInput, AppKind, Caller, ClientOutcome, CreateOptions, Host, HostError, Input,
     Subscription, Update, UserActionToken,
@@ -185,26 +185,6 @@ impl EngineAgents {
         &self.host
     }
 
-    /// Whether `call` is a tool call of `session`, per its log.
-    async fn has_call(&self, session: &SessionId, call: &CallId) -> bool {
-        let mut after = 0;
-        loop {
-            let Ok(page) = self.store.read(session, after, 512).await else {
-                return false;
-            };
-            let Some(last) = page.last() else {
-                return false;
-            };
-            after = last.seq;
-            let found = page
-                .iter()
-                .any(|e| matches!(&e.event, LogEvent::ToolCall(c) if &c.call == call));
-            if found {
-                return true;
-            }
-        }
-    }
-
     async fn reply(
         &self,
         manifest: Option<&Manifest>,
@@ -298,7 +278,9 @@ impl EngineAgents {
                         return Err(WireError::new(ErrorCode::BadRequest, message));
                     }
                 };
-                Reply::Purged(convert::purge(host.purge(who, &app).await.map_err(err)?))
+                let purged = host.purge(who, &app).await.map_err(err)?;
+                self.clients.forget(&app);
+                Reply::Purged(convert::purge(purged))
             }
             Call::SessionsSubscribe(s) => {
                 let sub = host.subscribe(who, &s.session, s.from_seq).await;
@@ -350,9 +332,11 @@ impl EngineAgents {
             Call::ToolsResult(r) => {
                 // The caller must reach the session, and the call must be its.
                 host.open_session(who, &r.session).await.map_err(err)?;
-                if !self.has_call(&r.session, &r.call).await {
+                let log = crate::clients::in_log(&*self.store, &r.session, &r.call).await;
+                if !log.made {
                     return Err(convert::error(HostError::NotFound));
                 }
+                self.clients.handed(&r.session, &r.call, &log).await;
                 let outcome = match r.error {
                     Some(error) => ClientOutcome::Error(error, r.content),
                     None => ClientOutcome::Ok(r.content),
