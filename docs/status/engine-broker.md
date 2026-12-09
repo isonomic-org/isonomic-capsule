@@ -2,6 +2,11 @@
 
 Newest first.
 
+## 2026-12-09 · Blobs: a row without the file; files with no row swept
+
+- **`Blobs::whole_row`** gives what `whole` gives without reading the file: the owner and row of a whole blob an app owns.
+- **`Blobs::sweep_unlisted`** deletes the blob files that have no row, under the store's lock: only regular files named as blob files (`blob-` and 32 lowercase hex digits); anything else in the folder stays. The agents host runs it at start.
+
 ## 2026-12-09 · Broker: replies answered in place are logged, ended streams are forgotten
 
 - **A reply too large for a frame**, already answered `too_large` with its request's id, is now logged once too, with its kind, request id and size, never its content, like an event left out.
