@@ -129,17 +129,29 @@ async fn kill_9_restarts_and_registry_counts_it() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn breaker_trips_to_degraded_and_registry_reflects_it() {
+    // The first launch stays up until the test kills it, so the first
+    // start is ready whatever the load; every launch after it exits at once.
     let dir = tempfile::tempdir().unwrap();
-    let bin = write_script(
-        dir.path(),
-        "flaky-service",
-        "#!/bin/sh\necho starting\nsleep 0.2\nexit 1\n",
+    let marker = dir.path().join("launched");
+    let script = format!(
+        "#!/bin/sh\necho starting\nif [ -e '{m}' ]; then exit 1; fi\n: > '{m}'\nexec sleep 3600\n",
+        m = marker.display()
     );
+    let bin = write_script(dir.path(), "flaky-service", &script);
     let (addr, _pong) = spawn_pong_server().await;
     let (config, registry) = test_config(bin, addr.port(), true);
     let registry = registry.unwrap();
     let sup = ServiceSupervisor::new(config, Some(Arc::clone(&registry)));
     sup.start().await.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !marker.exists() {
+        assert!(Instant::now() < deadline, "the first launch never ran");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let pid = sup.pid().await.unwrap();
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGKILL);
+    }
     wait_for_state(&sup, ServiceState::Degraded, Duration::from_secs(30)).await;
     assert!(!sup.last_logs().is_empty());
     assert_eq!(registry.get("cache").unwrap().unwrap().state, "degraded");

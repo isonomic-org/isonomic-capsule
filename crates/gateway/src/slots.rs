@@ -15,8 +15,9 @@
 //! sent. The server then gives it the slot whose cache matches it best:
 //! the conversation's.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use capsule_core::clock::{Clock, SystemClock};
 use isonomic_llama::Endpoint;
 
 /// The longest a reply waits for the server's slots.
@@ -50,9 +51,15 @@ pub fn busy(slots: &serde_json::Value) -> Option<bool> {
 
 /// Ask `endpoint`'s slot list until no slot is working, at most `limit`.
 pub async fn wait_idle(endpoint: &Endpoint, limit: Duration) -> SlotWait {
+    wait_idle_by(endpoint, limit, &SystemClock).await
+}
+
+/// [`wait_idle`], measuring the wait on `clock`'s monotonic time.
+pub async fn wait_idle_by(endpoint: &Endpoint, limit: Duration, clock: &dyn Clock) -> SlotWait {
     let client = reqwest::Client::new();
     let url = format!("{}/slots", endpoint.base_url());
-    let started = Instant::now();
+    let started = clock.monotonic();
+    let elapsed = || clock.monotonic().saturating_sub(started);
     loop {
         let mut request = client.get(&url).timeout(limit);
         if let Some(key) = &endpoint.api_key {
@@ -64,8 +71,8 @@ pub async fn wait_idle(endpoint: &Endpoint, limit: Duration) -> SlotWait {
             Err(e) => return SlotWait::Unavailable(e.to_string()),
         };
         match answer.ok().as_ref().and_then(busy) {
-            Some(false) => return SlotWait::Idle(started.elapsed()),
-            Some(true) if started.elapsed() >= limit => return SlotWait::StillBusy,
+            Some(false) => return SlotWait::Idle(elapsed()),
+            Some(true) if elapsed() >= limit => return SlotWait::StillBusy,
             Some(true) => tokio::time::sleep(EVERY).await,
             None => return SlotWait::Unavailable("not a slot list".into()),
         }
