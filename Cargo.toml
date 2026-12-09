@@ -16,6 +16,8 @@ members = [
     "xtask",
     "bin/isonomic-capsule",
 ]
+# The fuzz targets build on their own, with a nightly toolchain.
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.9.0"

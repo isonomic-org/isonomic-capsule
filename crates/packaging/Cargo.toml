@@ -14,5 +14,9 @@ sha2.workspace = true
 tar.workspace = true
 thiserror.workspace = true
 
+[features]
+# Entry points for the fuzz targets in `fuzz/`; not part of the API.
+fuzzing = []
+
 [dev-dependencies]
 tempfile.workspace = true
