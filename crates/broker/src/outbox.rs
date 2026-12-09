@@ -14,11 +14,16 @@
 //! however busy an app's subscriptions keep the event part, the read loop
 //! is never held up queueing a reply, the shell's or anyone's: a reply
 //! waits only for the frames already ahead of it to be written.
+//!
+//! No single message stops a connection: what does not fit in one frame
+//! is never written, and the frames after it still go.
 
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 
 use isonomic_proto::frame::{self, FrameError};
-use isonomic_proto::{ErrorCode, ServerMessage};
+use isonomic_proto::models::{ModelChunk, StopReason};
+use isonomic_proto::{ErrorCode, Event, ServerMessage, WireError, MAX_FRAME_BYTES};
 use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 
 use crate::writer::error;
@@ -27,18 +32,14 @@ use crate::writer::error;
 /// frames keep the queue's memory within the budget.
 const PER_FRAME: usize = 64;
 
-/// The connection is gone: nothing more can be sent on it.
+/// Nothing more can be sent: the connection has closed, or the outbox
+/// ended this subscription itself (a model stream whose chunk did not fit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the connection has closed")]
 pub struct Closed;
 
-pub(crate) enum Queued {
-    /// One frame, holding its share of the byte budget until it is written.
-    Frame(Vec<u8>, OwnedSemaphorePermit),
-    /// An event that could not be framed: close the connection rather
-    /// than leave a silent gap in a subscription.
-    Close,
-}
+/// One frame, holding its share of the byte budget until it is written.
+pub(crate) struct Queued(pub(crate) Vec<u8>, pub(crate) OwnedSemaphorePermit);
 
 /// The sending side, shared by a connection's read loop and every
 /// subscription it runs.
@@ -47,6 +48,9 @@ pub struct Outbox {
     queue: mpsc::UnboundedSender<Queued>,
     replies: Budget,
     events: Budget,
+    /// Model streams ended here with an error chunk: later chunks on them
+    /// are not sent.
+    ended: Arc<Mutex<HashSet<u64>>>,
 }
 
 /// One part of the byte budget; a frame larger than it takes all of it.
@@ -84,20 +88,24 @@ impl Outbox {
             queue,
             replies: Budget::new(replies),
             events: Budget::new(events),
+            ended: Arc::default(),
         };
         (outbox, OutboxReceiver { queue: receiver })
     }
 
-    /// Queue `message`, waiting while the budget is spent. A reply that
-    /// cannot be framed is sent as an error for the same request, so its
-    /// caller is always answered.
+    /// Queue `message`, waiting while the budget is spent. No message
+    /// stops the connection: a reply that cannot be framed is sent as an
+    /// error for the same request, so its caller is always answered, and an
+    /// event that cannot be framed is left out (see [`frame_for`]).
     pub async fn send(&self, message: ServerMessage) -> Result<(), Closed> {
         let budget = match message {
             ServerMessage::Event { .. } => &self.events,
             _ => &self.replies,
         };
-        let Some(frame) = frame_for(&message) else {
-            return self.queue.send(Queued::Close).map_err(|_| Closed);
+        let frame = match self.frame_for(&message) {
+            Framed::Frame(frame) => frame,
+            Framed::LeftOut => return Ok(()),
+            Framed::Ended => return Err(Closed),
         };
         let share = (frame.len() + PER_FRAME).min(budget.bytes);
         let share = u32::try_from(share).unwrap_or(u32::MAX);
@@ -106,8 +114,11 @@ impl Outbox {
             permit = permits.acquire_many_owned(share) => permit.map_err(|_| Closed)?,
             _ = self.queue.closed() => return Err(Closed),
         };
-        let queued = Queued::Frame(frame, permit);
-        self.queue.send(queued).map_err(|_| Closed)
+        self.queue.send(Queued(frame, permit)).map_err(|_| Closed)
+    }
+
+    fn ended(&self) -> std::sync::MutexGuard<'_, HashSet<u64>> {
+        self.ended.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Resolves once the writer has stopped: the peer went away, or a
@@ -128,44 +139,111 @@ impl OutboxReceiver {
         self.queue.recv().await
     }
 
-    /// The next message, decoded again; `None` once the outbox has closed
-    /// or an event could not be sent.
+    /// The next message, decoded again; `None` once the outbox has closed.
     pub async fn recv(&mut self) -> Option<ServerMessage> {
-        match self.queue.recv().await? {
-            Queued::Frame(frame, _) => frame::decode(&frame[4..]).ok(),
-            Queued::Close => None,
-        }
+        let Queued(frame, _) = self.queue.recv().await?;
+        frame::decode(&frame[4..]).ok()
     }
 
     /// The next message if one is queued already.
     pub fn try_recv(&mut self) -> Option<ServerMessage> {
-        match self.queue.try_recv().ok()? {
-            Queued::Frame(frame, _) => frame::decode(&frame[4..]).ok(),
-            Queued::Close => None,
-        }
+        let Queued(frame, _) = self.queue.try_recv().ok()?;
+        frame::decode(&frame[4..]).ok()
     }
 }
 
-/// The frame for `message`. A reply that cannot be framed becomes an error
-/// for the same request. An event that cannot be framed has no request to
-/// answer: `None`, and the connection closes, which its subscriber sees.
-fn frame_for(message: &ServerMessage) -> Option<Vec<u8>> {
-    let failure = match frame::encode(message) {
-        Ok(frame) => return Some(frame),
-        Err(failure) => failure,
-    };
-    let ServerMessage::Response { id, .. } = message else {
+/// What goes out for one message.
+enum Framed {
+    Frame(Vec<u8>),
+    /// An event that cannot be framed, left out.
+    LeftOut,
+    /// An event on a model stream this outbox has already ended.
+    Ended,
+}
+
+impl Outbox {
+    /// The frame for `message`. A reply that cannot be framed becomes an
+    /// error for the same request. An event that cannot be framed has no
+    /// request to answer, and is left out without closing the connection:
+    /// a durable session event's absence shows its reader a gap at its
+    /// seq, a live delta is replaced by the durable event that follows, a
+    /// live query's next result replaces the whole of this one, and other
+    /// events go stale until the next one that fits. A model chunk is
+    /// replaced by a last chunk, `stop: error` with `too_large`, and the
+    /// stream sends nothing more. Each event left out is logged once with
+    /// its subscription, kind and size, never its content.
+    fn frame_for(&self, message: &ServerMessage) -> Framed {
+        if let ServerMessage::Event { subscription, .. } = message {
+            if self.ended().contains(subscription) {
+                return Framed::Ended;
+            }
+        }
+        let failure = match frame::encode(message) {
+            Ok(frame) => return Framed::Frame(frame),
+            Err(failure) => failure,
+        };
+        let (subscription, event) = match message {
+            ServerMessage::Event {
+                subscription,
+                event,
+            } => (*subscription, event),
+            ServerMessage::Response { id, .. } => {
+                let code = match failure {
+                    FrameError::TooLarge(_) => ErrorCode::TooLarge,
+                    _ => ErrorCode::Internal,
+                };
+                let text = format!("the reply could not be sent: {failure}");
+                let reply = frame::encode(&error(*id, code, text));
+                return reply.map_or(Framed::LeftOut, Framed::Frame);
+            }
+            // `welcome` is a few fields and always fits.
+            _ => return Framed::LeftOut,
+        };
+        let why = match failure {
+            FrameError::TooLarge(bytes) => {
+                format!("is {bytes} bytes, over the {MAX_FRAME_BYTES}-byte frame limit")
+            }
+            _ => "could not be encoded".to_string(),
+        };
         capsule_core::log::line(&format!(
-            "broker: an event could not be sent ({failure}); closing the connection"
+            "broker: a {} event on subscription {subscription} {why}; left out",
+            kind(event)
         ));
-        return None;
-    };
-    let code = match failure {
-        FrameError::TooLarge(_) => ErrorCode::TooLarge,
-        _ => ErrorCode::Internal,
-    };
-    let text = format!("the reply could not be sent: {failure}");
-    frame::encode(&error(*id, code, text)).ok()
+        let Event::ModelChunk(_) = event else {
+            return Framed::LeftOut;
+        };
+        self.ended().insert(subscription);
+        let code = match failure {
+            FrameError::TooLarge(_) => ErrorCode::TooLarge,
+            _ => ErrorCode::Internal,
+        };
+        let chunk = ModelChunk {
+            stop: Some(StopReason::Error),
+            error: Some(WireError::new(code, format!("a chunk {why}"))),
+            ..ModelChunk::default()
+        };
+        let last = ServerMessage::Event {
+            subscription,
+            event: Event::ModelChunk(chunk),
+        };
+        frame::encode(&last).map_or(Framed::LeftOut, Framed::Frame)
+    }
+}
+
+/// An event's wire name, as `event` carries it.
+fn kind(event: &Event) -> &'static str {
+    match event {
+        Event::ServiceStatus(_) => "service_status",
+        Event::ModelChunk(_) => "model_chunk",
+        Event::DownloadProgress(_) => "download_progress",
+        Event::AppEvent(_) => "app_event",
+        Event::RowsChanged(_) => "rows_changed",
+        Event::SessionEvent(_) => "session_event",
+        Event::LiveDelta(_) => "live_delta",
+        Event::SessionEnded(_) => "session_ended",
+        Event::Connection(_) => "connection",
+        _ => "unrecognized",
+    }
 }
 
 #[cfg(test)]
@@ -270,5 +348,90 @@ mod tests {
         drop(receiver);
         assert_eq!(waiting.await.unwrap(), Err(Closed));
         assert_eq!(outbox.send(event(1)).await, Err(Closed));
+    }
+
+    #[tokio::test]
+    async fn an_event_too_large_to_frame_is_left_out_and_logged_without_its_content() {
+        let (outbox, mut receiver) = Outbox::new(4096);
+        let mut huge = event(1);
+        if let ServerMessage::Event {
+            subscription,
+            event: Event::ServiceStatus(status),
+        } = &mut huge
+        {
+            *subscription = 41;
+            status.name = "secret".repeat(MAX_FRAME_BYTES / 6 + 1);
+        }
+        outbox.send(huge).await.unwrap();
+        outbox.send(event(3)).await.unwrap();
+        // Only the event after it is queued, and the outbox stays open.
+        assert_eq!(receiver.try_recv(), Some(event(3)));
+        assert_eq!(receiver.try_recv(), None);
+        outbox.send(reply(2)).await.unwrap();
+        assert_eq!(receiver.try_recv(), Some(reply(2)));
+        let tail = capsule_core::log::tail();
+        let line = tail
+            .iter()
+            .find(|line| line.contains("subscription 41"))
+            .expect("the event left out is logged");
+        assert!(line.contains("service_status"), "{line}");
+        assert!(line.contains("bytes, over the"), "{line}");
+        assert!(!line.contains("secret"), "{line}");
+    }
+
+    fn chunk(subscription: u64, text: String) -> ServerMessage {
+        ServerMessage::Event {
+            subscription,
+            event: Event::ModelChunk(ModelChunk::text(text)),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_model_chunk_too_large_ends_its_stream_with_an_error_chunk() {
+        let (outbox, mut receiver) = Outbox::new(4096);
+        outbox.send(chunk(5, "a".into())).await.unwrap();
+        outbox
+            .send(chunk(5, "b".repeat(MAX_FRAME_BYTES + 1)))
+            .await
+            .unwrap();
+        assert_eq!(receiver.try_recv(), Some(chunk(5, "a".into())));
+        let Some(ServerMessage::Event {
+            subscription: 5,
+            event: Event::ModelChunk(last),
+        }) = receiver.try_recv()
+        else {
+            panic!("no last chunk")
+        };
+        assert_eq!(last.stop, Some(StopReason::Error));
+        assert_eq!(last.error.unwrap().code, ErrorCode::TooLarge);
+        assert!(last.text.is_empty());
+        // The stream is over: its later chunks are refused, so its sender
+        // stops, while other subscriptions and replies still go.
+        assert_eq!(outbox.send(chunk(5, "c".into())).await, Err(Closed));
+        outbox.send(chunk(6, "d".into())).await.unwrap();
+        outbox.send(reply(9)).await.unwrap();
+        assert_eq!(receiver.try_recv(), Some(chunk(6, "d".into())));
+        assert_eq!(receiver.try_recv(), Some(reply(9)));
+        assert_eq!(receiver.try_recv(), None);
+    }
+
+    #[tokio::test]
+    async fn an_app_event_too_large_is_dropped_and_the_next_goes() {
+        let (outbox, mut receiver) = Outbox::new(4096);
+        let app_event = |data: String| ServerMessage::Event {
+            subscription: 3,
+            event: Event::AppEvent(isonomic_proto::AppEvent {
+                topic: "notes.saved".into(),
+                data: isonomic_proto::Json(serde_json::json!(data)),
+                sender: None,
+            }),
+        };
+        outbox
+            .send(app_event("y".repeat(MAX_FRAME_BYTES)))
+            .await
+            .unwrap();
+        outbox.send(app_event("small".into())).await.unwrap();
+        assert_eq!(receiver.try_recv(), Some(app_event("small".into())));
+        assert_eq!(receiver.try_recv(), None);
     }
 }

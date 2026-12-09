@@ -18,18 +18,15 @@ pub(crate) fn error(id: u64, code: ErrorCode, message: impl Into<String>) -> Ser
     }
 }
 
-/// Write every queued frame until the outbox closes, the peer goes away
-/// or an event could not be framed. Returning drops the write half, which
+/// Write every queued frame until the outbox closes or the peer goes
+/// away. Returning drops the write half, which
 /// closes the connection for the peer; the read loop watches for it. Each
 /// frame's share of the byte budget is released once it is written.
 pub(crate) async fn write_loop<W>(mut writer: W, mut outbox: OutboxReceiver)
 where
     W: AsyncWrite + Unpin,
 {
-    while let Some(queued) = outbox.next().await {
-        let Queued::Frame(frame, permit) = queued else {
-            return;
-        };
+    while let Some(Queued(frame, permit)) = outbox.next().await {
         if writer.write_all(&frame).await.is_err() || writer.flush().await.is_err() {
             return;
         }
