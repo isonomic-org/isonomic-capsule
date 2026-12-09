@@ -74,7 +74,10 @@ pub fn reserve_file(path: &Path) -> std::io::Result<()> {
 
 /// Require an existing `dir` to be a real directory of this user's that
 /// only this user can reach (mode 0700), looked at without following a
-/// link. Nothing is changed: anything else is refused as it is.
+/// link. One that other users can only read or enter (0755, 0711) is set
+/// to 0700 through the handle already open, so no link swapped in its
+/// place is changed. One that others can write to, or with special mode
+/// bits, is refused and left as it is: what is in it may not be ours.
 #[cfg(unix)]
 pub fn require_user_only_dir(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -92,16 +95,22 @@ pub fn require_user_only_dir(dir: &Path) -> std::io::Result<()> {
     if meta.uid() != user_id() {
         return Err(refused(dir, "belongs to another user"));
     }
-    if meta.mode() & 0o7777 != 0o700 {
-        return Err(refused(
-            dir,
-            &format!(
-                "can be reached by other users (mode {:o}, not 700); remove it to go on",
-                meta.mode() & 0o7777
-            ),
-        ));
-    }
-    Ok(())
+    let mode = meta.mode() & 0o7777;
+    let why = if mode & 0o022 != 0 {
+        "can be changed by other users"
+    } else if mode & 0o7000 != 0 {
+        "has special mode bits set"
+    } else {
+        if mode != 0o700 {
+            use std::os::unix::fs::PermissionsExt;
+            handle.set_permissions(std::fs::Permissions::from_mode(0o700))?;
+        }
+        return Ok(());
+    };
+    Err(refused(
+        dir,
+        &format!("{why} (mode {mode:o}, not 700); remove it to go on"),
+    ))
 }
 
 #[cfg(not(unix))]
@@ -272,16 +281,28 @@ mod tests {
     }
 
     #[test]
-    fn only_a_user_only_directory_of_its_own_is_taken_as_it_is() {
+    fn a_directory_of_its_own_others_cannot_change_is_made_user_only() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("run");
         std::fs::create_dir(&dir).unwrap();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         require_user_only_dir(&dir).unwrap();
-        for open in [0o755, 0o711, 0o770, 0o1700] {
+        for readable in [0o755, 0o711, 0o750, 0o500] {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(readable)).unwrap();
+            require_user_only_dir(&dir).unwrap();
+            let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o7777;
+            assert_eq!(mode, 0o700, "{readable:o} is made user-only");
+        }
+        let refusals = [
+            (0o770, "can be changed by other users (mode 770, not 700)"),
+            (0o702, "can be changed by other users (mode 702, not 700)"),
+            (0o1700, "has special mode bits set (mode 1700, not 700)"),
+            (0o2700, "has special mode bits set (mode 2700, not 700)"),
+        ];
+        for (open, says) in refusals {
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(open)).unwrap();
             let error = require_user_only_dir(&dir).unwrap_err();
-            assert!(error.to_string().contains("other users"), "{error}");
+            assert!(error.to_string().contains(says), "{error}");
             let kept = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o7777;
             assert_eq!(kept, open, "left as it was");
         }

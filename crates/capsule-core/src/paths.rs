@@ -106,9 +106,10 @@ impl CapsulePaths {
     /// always made user-only. It must be a real directory of this user's:
     /// a symlink in its place, or one that belongs to someone else, is
     /// refused. Its short form sits in the shared temporary folder, so one
-    /// found there already must also be reachable by this user only (mode
-    /// 0700), looked at without following a link; otherwise it is refused
-    /// and left as it is.
+    /// found there already is looked at without following a link: one that
+    /// other users can only read or enter is made user-only (mode 0700);
+    /// one they can change, or with special mode bits, is refused and left
+    /// as it is.
     pub fn create_dirs(&self) -> Result<(), CoreError> {
         for dir in [
             self.root.clone(),
@@ -247,11 +248,15 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let deep = tmp.path().join("d".repeat(150));
-        let paths = CapsulePaths::new(&deep);
+        assert!(CapsulePaths::new(&deep).run_is_shared(), "a long root's");
+        // The shared form, but inside this test's own temporary folder, so
+        // nothing is left in the real one whatever the outcome.
+        let paths = CapsulePaths {
+            root: deep,
+            run: tmp.path().join("shared").join("isonomic-run"),
+        };
         assert!(paths.run_is_shared());
         let run = paths.run_dir().to_path_buf();
-        let _ = std::fs::remove_dir_all(&run);
-        let _ = std::fs::remove_file(&run);
         let mode = |p: &Path| std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777;
 
         paths.create_dirs().unwrap();
@@ -262,6 +267,10 @@ mod tests {
         let refused = paths.create_dirs().unwrap_err();
         assert!(refused.to_string().contains("other users"), "{refused}");
         assert_eq!(mode(&run), 0o777, "left as it was");
+
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+        paths.create_dirs().unwrap();
+        assert_eq!(mode(&run), 0o700, "one others could only read is closed");
         std::fs::remove_dir(&run).unwrap();
 
         let elsewhere = tmp.path().join("elsewhere");
