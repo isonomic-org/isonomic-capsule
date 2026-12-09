@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A run started by hand also runs the macOS job.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}

@@ -249,4 +249,28 @@ mod tests {
         set(&mut info, 1, TSI_S_LISTEN, 6333);
         assert_eq!(tcp_listen_port(&info), None, "not TCP");
     }
+
+    /// The bytes as the system lays them out (`<sys/proc_info.h>`, 64-bit):
+    /// the socket description starts 24 bytes in, its kind is 232 bytes
+    /// into it and its protocol part 240; in that part the local port is 4
+    /// bytes in (network order) and the TCP state 80. Read through the
+    /// declared types, those bytes name the listener's port.
+    #[test]
+    fn the_declared_layout_reads_the_systems_bytes() {
+        let mut bytes = [0u8; 792];
+        let psi = 24;
+        let proto = psi + 240;
+        bytes[psi + 232..psi + 236].copy_from_slice(&SOCKINFO_TCP.to_ne_bytes());
+        bytes[proto + 80..proto + 84].copy_from_slice(&TSI_S_LISTEN.to_ne_bytes());
+        bytes[proto + 4..proto + 6].copy_from_slice(&6333u16.to_be_bytes());
+        assert_eq!(std::mem::size_of::<SocketFdinfo>(), bytes.len());
+        // SAFETY: the type is made of plain integers, so any 792 bytes are
+        // a valid value; the read is unaligned-safe.
+        let info: SocketFdinfo = unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast()) };
+        assert_eq!(tcp_listen_port(&info), Some(6333));
+        bytes[proto + 80..proto + 84].copy_from_slice(&4i32.to_ne_bytes());
+        // SAFETY: as above.
+        let info: SocketFdinfo = unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast()) };
+        assert_eq!(tcp_listen_port(&info), None, "not listening");
+    }
 }
