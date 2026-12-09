@@ -36,6 +36,17 @@ async fn shutdown_stops_the_running_worker_and_no_later_stream_starts_one() {
         stops.extend(chunk.unwrap().stop);
     }
     assert_eq!(stops, [StopReason::End]);
+    // The model server answers on its own, so the reply can end before
+    // the stand-in worker's program has written its process id: wait for
+    // it (an upper bound only; the line decides).
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    while worker_pids(dir.path()).is_empty() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the worker never started"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     let started = worker_pids(dir.path());
     assert_eq!(started.len(), 1, "{started:?}");
     assert!(alive(started[0]));
