@@ -157,3 +157,135 @@ fn a_lookup_through_a_link_must_stay_inside() {
     let error = resolve_inside(&root, &root.join("bin/outer")).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
 }
+
+#[test]
+fn a_hard_link_names_an_earlier_file() {
+    let earlier = "a hard link must name a file earlier in the archive";
+    // A hard link to a link would copy the link itself to a place where it
+    // leads somewhere else: here, from `pkg/` three levels up, out.
+    refused(
+        &[
+            ("pkg/", Kind::Dir),
+            ("pkg/d/", Kind::Dir),
+            ("pkg/d/e/", Kind::Dir),
+            ("pkg/d/e/up", Kind::Symlink("../../..")),
+            ("pkg/out", Kind::HardLink("pkg/d/e/up")),
+        ],
+        earlier,
+    );
+    refused(
+        &[
+            ("pkg/copy", Kind::HardLink("pkg/file")),
+            ("pkg/file", Kind::File(b"x")),
+        ],
+        earlier,
+    );
+    refused(
+        &[("pkg/", Kind::Dir), ("pkg/copy", Kind::HardLink("pkg"))],
+        earlier,
+    );
+    refused(&[("pkg/self", Kind::HardLink("pkg/self"))], earlier);
+    // A file that a later entry replaced with a link is no longer a file.
+    refused(
+        &[
+            ("pkg/a", Kind::File(b"x")),
+            ("pkg/a", Kind::Symlink("b")),
+            ("pkg/copy", Kind::HardLink("pkg/a")),
+        ],
+        earlier,
+    );
+    // A hard link to a hard link to a file is fine.
+    let (tmp, result) = unpack(&[
+        ("pkg/file", Kind::File(b"x")),
+        ("pkg/one", Kind::HardLink("pkg/file")),
+        ("./pkg/two", Kind::HardLink("pkg/one")),
+    ]);
+    result.unwrap();
+    assert_eq!(
+        std::fs::read(tmp.path().join("work/pkg/two")).unwrap(),
+        b"x"
+    );
+}
+
+/// Unpack without the first pass, as when a file system makes two names one
+/// in a way the first pass did not foresee: only the walk afterwards stands.
+fn walked(entries: &[(&str, Kind)]) -> (tempfile::TempDir, Result<(), String>) {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("outside"), b"kept").unwrap();
+    let work = tmp.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let result = unpack_and_walk(&raw(entries), &work);
+    (tmp, result)
+}
+
+#[test]
+fn the_walk_afterwards_refuses_a_link_that_leads_out() {
+    let cases: &[&[(&str, Kind)]] = &[
+        &[("pkg/", Kind::Dir), ("pkg/lib", Kind::Symlink("../.."))],
+        &[("lib", Kind::Symlink("/etc"))],
+        &[("pkg/", Kind::Dir), ("pkg/x", Kind::Symlink("d/../.."))],
+        // The same hard link to a link as above, now caught by the walk.
+        &[
+            ("pkg/", Kind::Dir),
+            ("pkg/d/", Kind::Dir),
+            ("pkg/d/e/", Kind::Dir),
+            ("pkg/d/e/up", Kind::Symlink("../../..")),
+            ("pkg/f", Kind::File(b"x")),
+            ("pkg/out", Kind::HardLink("pkg/d/e/up")),
+        ],
+    ];
+    for entries in cases {
+        let (tmp, result) = walked(entries);
+        let error = result.expect_err("refused");
+        assert!(error.contains("outside the archive's folder"), "{error}");
+        // What was unpacked is gone again; nothing outside was touched.
+        let work = tmp.path().join("work");
+        assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0, "{error}");
+        assert_eq!(std::fs::read(tmp.path().join("outside")).unwrap(), b"kept");
+    }
+}
+
+#[test]
+fn the_walk_afterwards_keeps_links_that_stay_inside() {
+    let (tmp, result) = walked(&[
+        ("pkg/", Kind::Dir),
+        ("pkg/lib/", Kind::Dir),
+        ("pkg/lib/libx.1.so", Kind::File(b"lib")),
+        ("pkg/lib/libx.so", Kind::Symlink("libx.1.so")),
+        ("pkg/bin/", Kind::Dir),
+        ("pkg/bin/lib", Kind::Symlink("../lib")),
+        ("pkg/root", Kind::Symlink("..")),
+        ("pkg/dangling", Kind::Symlink("../nothing/here")),
+    ]);
+    result.unwrap();
+    let work = tmp.path().join("work");
+    assert!(work.join("pkg/root").is_symlink());
+    assert_eq!(
+        std::fs::read(work.join("pkg/bin/lib/libx.so")).unwrap(),
+        b"lib"
+    );
+}
+
+/// On a file system that ignores case, `q/D` and `q/d` are one name, so a
+/// link written below `q/d` is written through the link `q/D`.
+#[cfg(target_os = "macos")]
+#[test]
+fn names_that_differ_only_in_case_are_one_name_on_macos() {
+    refused(
+        &[
+            ("q/", Kind::Dir),
+            ("q/D", Kind::Symlink("..")),
+            ("q/d/L", Kind::Symlink("../..")),
+        ],
+        "it sits below a link in the same archive",
+    );
+    let (tmp, result) = walked(&[
+        ("q/", Kind::Dir),
+        ("q/D", Kind::Symlink("..")),
+        ("q/d/L", Kind::Symlink("../..")),
+    ]);
+    // Either the unpacker or the walk afterwards refuses it.
+    result.expect_err("refused");
+    let work = tmp.path().join("work");
+    assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0);
+}

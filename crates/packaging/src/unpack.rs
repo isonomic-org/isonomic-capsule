@@ -10,23 +10,122 @@
 //!   written through one;
 //! - a symbolic link points inside the folder: relative, with `..` only as
 //!   leading steps and never more of them than the link is deep;
-//! - a hard link names another entry by a plain relative path;
+//! - a hard link names a file (or a hard link to one) that came earlier in
+//!   the same archive, never a directory or a symbolic link;
 //! - only files, directories and links are unpacked (no devices or pipes).
 //!
-//! One bad entry refuses the whole archive. Afterwards, anything read or
-//! moved out of the folder is looked up with `resolve_inside`, which refuses
-//! a path that leads outside it.
+//! On macOS, names are compared ignoring case, as its file systems do.
+//!
+//! Then the unpacked tree is walked without following any link, and every
+//! symbolic link in it is resolved from the folder it really sits in. One
+//! that leads outside refuses the archive too, so a file system that folds
+//! or rewrites names in a way the first pass does not foresee cannot carry a
+//! link out of the folder.
+//!
+//! One bad entry refuses the whole archive, and whatever was unpacked is
+//! removed again. Afterwards, anything read or moved out of the folder is
+//! looked up with `resolve_inside`, which refuses a path that leads outside
+//! it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use tar::EntryType;
 
-/// Unpack a gzipped tar archive into `dest`, or say which entry is refused.
+/// Unpack a gzipped tar archive into `dest`, an empty folder, or say which
+/// entry is refused.
 pub(crate) fn unpack_tar_gz(payload: &[u8], dest: &Path) -> Result<(), String> {
     check_entries(payload)?;
+    unpack_and_walk(payload, dest)
+}
+
+/// Unpack, then walk what was unpacked; on any failure, empty `dest` again.
+fn unpack_and_walk(payload: &[u8], dest: &Path) -> Result<(), String> {
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(payload));
-    archive.unpack(dest).map_err(|error| error.to_string())
+    let result = archive
+        .unpack(dest)
+        .map_err(|error| error.to_string())
+        .and_then(|()| links_stay_inside(dest));
+    if result.is_err() {
+        empty(dest);
+    }
+    result
+}
+
+/// Remove everything inside `dir`, without following a link.
+fn empty(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        let _ = if is_dir {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+    }
+}
+
+/// Every symbolic link below `dest` resolved from the folder it really sits
+/// in, without following any link on the way: each must lead inside `dest`.
+fn links_stay_inside(dest: &Path) -> Result<(), String> {
+    let io = |error: std::io::Error| error.to_string();
+    let root = dest.canonicalize().map_err(io)?;
+    let mut dirs = vec![root.clone()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).map_err(io)? {
+            let path = entry.map_err(io)?.path();
+            let kind = std::fs::symlink_metadata(&path).map_err(io)?.file_type();
+            if kind.is_dir() {
+                dirs.push(path);
+            } else if kind.is_symlink() {
+                let target = std::fs::read_link(&path).map_err(io)?;
+                let parent = path.parent().unwrap_or(&dir).canonicalize().map_err(io)?;
+                if !resolves_inside(&root, &parent, &target) {
+                    let shown = path.strip_prefix(&root).unwrap_or(&path).display();
+                    return Err(format!(
+                        "refused entry \"{shown}\": it links to \"{}\", outside the archive's folder",
+                        target.display()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether `target`, read from a link in the real folder `parent`, leads
+/// inside `root`. Only leading `..` steps are taken, each from a real
+/// folder; a `..` after a name could go anywhere a link there leads, so it
+/// counts as out. The names after them stay inside: each link among them is
+/// itself checked.
+fn resolves_inside(root: &Path, parent: &Path, target: &Path) -> bool {
+    let mut at = parent.to_path_buf();
+    let mut forward = false;
+    for component in target.components() {
+        match component {
+            Component::ParentDir if !forward => {
+                if !at.pop() {
+                    return false;
+                }
+            }
+            Component::Normal(_) => forward = true,
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return false,
+        }
+    }
+    at.starts_with(root)
+}
+
+/// A name as the file system compares it: ignoring case on macOS.
+fn folded(part: &str) -> String {
+    if cfg!(target_os = "macos") {
+        part.to_lowercase()
+    } else {
+        part.to_string()
+    }
 }
 
 /// A path as plain components: `None` when it is absolute or climbs out.
@@ -34,7 +133,7 @@ fn plain(path: &Path) -> Option<Vec<String>> {
     let mut parts = Vec::new();
     for component in path.components() {
         match component {
-            Component::Normal(part) => parts.push(part.to_string_lossy().to_string()),
+            Component::Normal(part) => parts.push(folded(&part.to_string_lossy())),
             Component::CurDir => {}
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
         }
@@ -63,6 +162,8 @@ fn check_entries(payload: &[u8]) -> Result<(), String> {
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(payload));
     let mut links = BTreeSet::new();
     let mut paths = Vec::new();
+    // What each path holds so far: a file (or a hard link to one) or not.
+    let mut is_file: BTreeMap<Vec<String>, bool> = BTreeMap::new();
     let entries = archive.entries().map_err(|error| error.to_string())?;
     for entry in entries {
         let entry = entry.map_err(|error| error.to_string())?;
@@ -95,6 +196,15 @@ fn check_entries(payload: &[u8]) -> Result<(), String> {
                 EntryType::Symlink => link_stays_inside(&parts, &target),
                 _ => plain(&target).is_some_and(|target| !target.is_empty()),
             };
+            if inside && kind == EntryType::Link {
+                let named = plain(&target).unwrap_or_default();
+                if named == parts || is_file.get(&named) != Some(&true) {
+                    return refused(&format!(
+                        "a hard link must name a file earlier in the archive, not \"{}\"",
+                        target.display()
+                    ));
+                }
+            }
             if !inside {
                 return refused(&format!(
                     "it links to \"{}\", outside the archive's folder",
@@ -105,6 +215,11 @@ fn check_entries(payload: &[u8]) -> Result<(), String> {
                 links.insert(parts.clone());
             }
         }
+        let file = matches!(
+            kind,
+            EntryType::Regular | EntryType::Continuous | EntryType::Link
+        );
+        is_file.insert(parts.clone(), file);
         paths.push((shown, parts));
     }
     // Nothing may be written through a link, whichever comes first.
