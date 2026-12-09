@@ -147,7 +147,10 @@ fn answer(sock: TcpStream, state: &State) -> std::io::Result<()> {
     let mut reader = BufReader::new(sock.try_clone()?);
     let mut line = String::new();
     reader.read_line(&mut line)?;
-    let request = line.rsplit_once(' ').map_or("", |(left, _)| left).to_string();
+    let request = line
+        .rsplit_once(' ')
+        .map_or("", |(left, _)| left)
+        .to_string();
     let mut length = 0usize;
     let mut authorization = None;
     loop {
@@ -230,7 +233,9 @@ fn chat(
     let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
     sock.write_all(head.as_bytes())?;
     if let Some(reasoning) = script.reasoning.as_deref().filter(|_| kept.is_none()) {
-        sock.write_all(event(serde_json::json!({"reasoning_content": reasoning}), None).as_bytes())?;
+        sock.write_all(
+            event(serde_json::json!({"reasoning_content": reasoning}), None).as_bytes(),
+        )?;
     }
     for (sent, word) in words(text).into_iter().enumerate() {
         if hold == Some(sent) {

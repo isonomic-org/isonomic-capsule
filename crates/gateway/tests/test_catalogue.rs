@@ -157,7 +157,10 @@ async fn a_model_from_this_computer_downloads_and_its_checksum_still_decides() {
         done.error
     );
     assert_eq!(done.received_bytes, BODY as u64);
-    assert_eq!(models.info("tiny").await.unwrap().state, ModelState::Stopped);
+    assert_eq!(
+        models.info("tiny").await.unwrap().state,
+        ModelState::Stopped
+    );
 
     let refused = last(&mut models.download("wrong").await.unwrap()).await;
     assert_eq!(refused.outcome, Some(DownloadOutcome::Failed));
@@ -173,7 +176,10 @@ async fn a_lower_floor_gives_a_small_machine_a_model_and_only_when_set() {
     let lowered = rig(8 * GIB, Some(GIB)).await;
     let models = lowered.shell.models();
     let first = models.recommended(None).await.unwrap();
-    assert_eq!((first.model.as_str(), first.profile.as_str()), ("tiny", "standard"));
+    assert_eq!(
+        (first.model.as_str(), first.profile.as_str()),
+        ("tiny", "standard")
+    );
     let entries = models.catalogue().await.unwrap();
     let tiny = entries.iter().find(|e| e.detail.info.id == "tiny").unwrap();
     assert!(tiny.fits, "{:?}", tiny.fit_reason);

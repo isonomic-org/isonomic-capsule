@@ -14,8 +14,13 @@
 //! `cargo xtask connectors-check` asks each connector catalogue entry's
 //! server what it takes, over the network: by hand only, never in tests or
 //! CI (see `connectors.rs`).
+//!
+//! `cargo xtask model-server-standin <dir> [--reply=<file>]` makes a bundle
+//! folder for a test of the whole engine, with a stand-in model server
+//! (see `standin.rs`).
 
 mod connectors;
+mod standin;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -138,9 +143,11 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("fetch-sidecars") => fetch_sidecars(&args[1..]),
         Some("connectors-check") => connectors::check(&repo_root()),
+        Some("model-server-standin") => standin::run(&repo_root(), &args[1..]),
         _ => Err(concat!(
             "usage: cargo xtask fetch-sidecars [--check] [--record] [--target=<triple>]\n",
-            "       cargo xtask connectors-check"
+            "       cargo xtask connectors-check\n",
+            "       cargo xtask model-server-standin <dir> [--reply=<file>]"
         )
         .to_string()),
     };

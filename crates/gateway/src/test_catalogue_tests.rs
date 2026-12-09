@@ -57,21 +57,29 @@ fn the_built_in_rules_never_take_an_address_on_this_computer() {
     }
     // The built-in manifest's sources are all https, and are fetched there.
     for entry in Manifest::builtin().entries() {
-        assert!(entry.source_url.starts_with("https://"), "{}", entry.meta.id);
+        assert!(
+            entry.source_url.starts_with("https://"),
+            "{}",
+            entry.meta.id
+        );
     }
 }
 
 #[test]
 fn every_other_rule_of_the_manifest_holds() {
     let bad_hash = catalogue("http://127.0.0.1:1/t.gguf").replace(&"a".repeat(64), "ABC");
-    assert!(TestCatalogue::parse(&bad_hash).unwrap_err().contains("sha256"));
+    assert!(TestCatalogue::parse(&bad_hash)
+        .unwrap_err()
+        .contains("sha256"));
     assert!(TestCatalogue::parse("{}").is_err());
     assert!(TestCatalogue::parse("not json").is_err());
     let split = catalogue("http://127.0.0.1:1/t.gguf").replace(
         r#""capabilities""#,
         r#""files":[{"file_name":"a.gguf","source_url":"https://x.invalid/a","sha256":"b","size_bytes":1}],"capabilities""#,
     );
-    assert!(TestCatalogue::parse(&split).unwrap_err().contains("several files"));
+    assert!(TestCatalogue::parse(&split)
+        .unwrap_err()
+        .contains("several files"));
 }
 
 #[test]

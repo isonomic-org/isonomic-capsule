@@ -124,7 +124,9 @@ fn it_prints_a_version_the_engine_reads() {
 
 #[test]
 fn it_streams_the_scripted_reply_behind_its_key() {
-    let server = Server::start(Some(r#"{"reply":"One, two, three.","reasoning":"Counting."}"#));
+    let server = Server::start(Some(
+        r#"{"reply":"One, two, three.","reasoning":"Counting."}"#,
+    ));
     let health = server.whole("GET", "/health", "", None);
     assert!(health.starts_with("HTTP/1.1 200 OK"), "{health}");
 
@@ -152,7 +154,10 @@ fn a_held_reply_ends_when_the_client_stops_and_continues_from_what_was_kept() {
     let body = chat(serde_json::json!([{"role": "user", "content": "Count"}]));
     let mut held = server.send("POST", "/v1/chat/completions", &body, Some(KEY));
     // The first word comes, then nothing until the client closes.
-    assert_eq!(next_line(&mut server.stderr), "standin: holding the reply after 1 word(s)");
+    assert_eq!(
+        next_line(&mut server.stderr),
+        "standin: holding the reply after 1 word(s)"
+    );
     let mut seen = Vec::new();
     let mut chunk = [0u8; 4096];
     while !String::from_utf8_lossy(&seen).contains("One, ") {
@@ -162,7 +167,10 @@ fn a_held_reply_ends_when_the_client_stops_and_continues_from_what_was_kept() {
     }
     assert!(!String::from_utf8_lossy(&seen).contains("[DONE]"));
     drop(held);
-    assert_eq!(next_line(&mut server.stderr), "standin: the client closed a held reply");
+    assert_eq!(
+        next_line(&mut server.stderr),
+        "standin: the client closed a held reply"
+    );
 
     // Continue: the reply so far is the last, assistant, message.
     let body = chat(serde_json::json!([
