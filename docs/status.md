@@ -16,6 +16,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
 
+## 2026-12-09 · Built on SDK 5cc7f6b and harness 91b1c17
+
+- **`SDK_REF` moves to `5cc7f6b` and the harness crates to `91b1c17`**, the commit that SDK pins, so one harness is built. The engine follows the host's new contracts: an invalid input from the host answers `bad_request`; the engine's grants pass the new revoking contract (`identity::Permissions::revoke_on`): revoking a grant clears every session approval it covered, also where another grant still covers that scope, so the person is asked again there; the web and shell kits are not served yet (`web` default, `exec` none), and neither the files kit nor skills are, so the skill store and files contracts do not apply yet. Client tool calls now time out after the host's client timeout even while the app is connected.
+
 ## 2026-12-09 · A model's title is cleaned before it is used
 
 - **A title the model writes is made fit to show before the harness takes it** (`agents::title_text`). A small model asked for a title can answer with its chat template's turn header, a thinking block, quotes, markdown or several lines; the engine keeps one short line (at most 80 characters) and drops a thinking block, closed or not. A reply with nothing left, such as one still thinking when its 64 tokens ran out, sends no text, so the chat gets its quick title from the first prompt as before. The title step's reasoning is never shown. Part of #119; that the session's summary carries the title by the time its `title` event arrives belongs to the harness host.
