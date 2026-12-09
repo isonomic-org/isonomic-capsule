@@ -21,6 +21,7 @@ pub mod settle;
 mod start;
 mod stop_gate;
 mod store;
+mod title_text;
 mod tool_calls;
 mod turn_model;
 
