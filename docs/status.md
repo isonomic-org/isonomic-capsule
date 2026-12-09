@@ -20,6 +20,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - **A `tools.result` that arrives before the host starts waiting for it is held, not dropped** (`agents::ConnectedApps::handed`). The host writes a client tool call to the session's log a moment before it hands the call over; an app that read the call and answered at once could land in between, and the host dropped the answer as late, so the turn never ended. The answer now waits for the handover, at most 5 s. It goes straight on when the session's log shows the host holding the call for an app that was away (the host never hands those over), or the call closed already.
 
+## 2026-12-09 · Events have a size limit
+
+- **`events.publish` refuses an event over 64 KiB as JSON** (topic, data and sender) with `too_large`; larger content belongs in a blob or the app's database, with the event naming it. A scope keeps one shared copy of each event for all its subscribers, so what it holds for subscribers that fall behind is bounded (256 events × 64 KiB).
+
 ## 2026-12-09 · Built on SDK c40e613
 
 - **`SDK_REF` moves to `c40e613`**, and the harness crates come from its public HTTPS address at the same commit (`d9511fb`), as the SDK's do, so one harness is built, not two. Purging sessions is the shell's alone now: an app's `sessions.purge` answers `capability_denied` (checked by `proto::auth`); the tests and the one-turn example purge from the shell, naming the app.
