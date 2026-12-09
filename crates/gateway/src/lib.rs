@@ -24,6 +24,8 @@ mod disk;
 mod downloads;
 pub mod fetch;
 mod fit;
+pub mod provider_keys;
+mod provider_rules;
 pub mod providers;
 mod reasons;
 pub mod redirects;
