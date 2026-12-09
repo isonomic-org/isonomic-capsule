@@ -289,3 +289,17 @@ fn names_that_differ_only_in_case_are_one_name_on_macos() {
     let work = tmp.path().join("work");
     assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_new_file_replaces_a_link_and_leaves_its_target_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let target = tmp.path().join("target");
+    std::fs::write(&target, b"kept").unwrap();
+    let path = tmp.path().join("written");
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    write_new(&path, "new").unwrap();
+    assert!(!path.is_symlink());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
+}

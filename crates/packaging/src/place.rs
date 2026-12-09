@@ -17,7 +17,9 @@
 //! An archive is unpacked only if none of its entries leads outside its
 //! folder (`unpack`), and whatever is read, copied or made executable
 //! afterwards is looked up inside that folder: a link that leads out of it
-//! is refused, never followed.
+//! is refused, never followed. A directory install is checked again with
+//! `pathInArchive` (or the built tree) as the root, before and after it
+//! moves, and the files written into an install never follow a link.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -26,7 +28,7 @@ use serde_json::Value;
 
 use crate::install::{contents, InstallError};
 use crate::manifest::{Sidecar, Target};
-use crate::unpack::{resolve_inside, unpack_tar_gz};
+use crate::unpack::{links_stay_inside, resolve_inside, unpack_tar_gz, write_new};
 
 /// The architecture name compilers and `lipo` use for a target triple.
 pub fn arch_name(triple: &str) -> &str {
@@ -58,12 +60,12 @@ pub(crate) fn place(
     };
     let member = work.join(&wanted);
     let program = sidecar.program(target);
-    let license = license_text(sidecar, work, &member, label)?;
+    let license = license_text(sidecar, &member, label)?;
     place_shape(
         sidecar, target, triple, label, work, &member, &wanted, &program, dest,
     )?;
     if let Some(text) = license {
-        std::fs::write(dest.join(crate::install::LICENSE), text)?;
+        write_new(&dest.join(crate::install::LICENSE), text)?;
     }
     Ok(())
 }
@@ -72,7 +74,6 @@ pub(crate) fn place(
 /// moves; `None` when the manifest names none or the download is bare.
 fn license_text(
     sidecar: &Sidecar,
-    work: &Path,
     member: &Path,
     label: &str,
 ) -> Result<Option<String>, InstallError> {
@@ -87,7 +88,7 @@ fn license_text(
         if path.symlink_metadata().is_err() {
             continue;
         }
-        let path = resolve_inside(work, &path)
+        let path = resolve_inside(member, &path)
             .map_err(|error| InstallError::Archive(label.to_string(), error.to_string()))?;
         if let Ok(text) = std::fs::read_to_string(path) {
             return Ok(Some(text));
@@ -181,8 +182,16 @@ fn place_directory(
             "binaryInDir \"{program}\" not found. Directory contains:\n  {found}"
         )));
     }
+    // Links are checked against the tree that moves, not the whole unpack
+    // folder: after the move, a link that climbed out of it would lead
+    // beside the install. Checked again where the tree lands.
+    links_stay_inside(member).map_err(archive_error)?;
     let _ = std::fs::remove_dir_all(dest);
     std::fs::rename(member, dest)?;
+    if let Err(error) = links_stay_inside(dest) {
+        let _ = std::fs::remove_dir_all(dest);
+        return Err(archive_error(error));
+    }
 
     // Bundle only the programs the engine runs.
     if let Some(keep) = &sidecar.keep_in_bin {

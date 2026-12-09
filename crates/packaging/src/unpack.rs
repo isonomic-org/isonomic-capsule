@@ -70,7 +70,7 @@ fn empty(dir: &Path) {
 
 /// Every symbolic link below `dest` resolved from the folder it really sits
 /// in, without following any link on the way: each must lead inside `dest`.
-fn links_stay_inside(dest: &Path) -> Result<(), String> {
+pub(crate) fn links_stay_inside(dest: &Path) -> Result<(), String> {
     let io = |error: std::io::Error| error.to_string();
     let root = dest.canonicalize().map_err(io)?;
     let mut dirs = vec![root.clone()];
@@ -246,6 +246,24 @@ pub(crate) fn resolve_inside(root: &Path, path: &Path) -> std::io::Result<PathBu
         std::io::ErrorKind::PermissionDenied,
         format!("{} leads outside {}", path.display(), root.display()),
     ))
+}
+
+/// Write `bytes` as a new file at `path`, never through a link: whatever
+/// entry is there already is removed first, and the file is created only
+/// if nothing takes its place in between.
+pub(crate) fn write_new(path: &Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+    use std::io::Write;
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path)?,
+        Ok(_) => std::fs::remove_file(path)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(bytes.as_ref())
 }
 
 #[cfg(test)]
