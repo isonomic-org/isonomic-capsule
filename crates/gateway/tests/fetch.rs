@@ -28,7 +28,15 @@ enum Mode {
     CutAtHalf,
     /// Send the first half of the file, then go silent.
     SilentAtHalf,
+    /// Announce and send a file longer than the model.
+    Longer,
+    /// Send a file longer than the model with no length announced, then
+    /// close the connection.
+    LongerUnannounced,
 }
+
+/// How much longer the `Longer` modes' file is.
+const EXTRA: usize = 4096;
 
 struct Server {
     port: u16,
@@ -82,9 +90,15 @@ async fn server(mode: Mode) -> Server {
                     (Mode::IgnoreRange, _) | (_, None) => 0,
                     (_, Some(r)) => r.parse::<usize>().unwrap(),
                 };
-                let body = body();
-                let head = if start == 0 {
-                    format!("HTTP/1.1 200 OK\r\nContent-Length: {LEN}\r\n\r\n")
+                let mut body = body();
+                if matches!(mode, Mode::Longer | Mode::LongerUnannounced) {
+                    body.extend(std::iter::repeat_n(7u8, EXTRA));
+                }
+                let len = body.len();
+                let head = if mode == Mode::LongerUnannounced {
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_string()
+                } else if start == 0 {
+                    format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\n\r\n")
                 } else {
                     format!(
                         "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\n\
@@ -96,7 +110,7 @@ async fn server(mode: Mode) -> Server {
                 let _ = socket.write_all(head.as_bytes()).await;
                 let end = match mode {
                     Mode::CutAtHalf | Mode::SilentAtHalf => LEN / 2,
-                    _ => LEN,
+                    _ => len,
                 };
                 let _ = socket.write_all(&body[start..end.max(start)]).await;
                 let _ = socket.flush().await;
@@ -221,4 +235,39 @@ async fn a_whole_part_left_before_its_rename_installs_without_a_request() {
     get(&server, dir.path(), &never()).await.unwrap();
     assert!(installed(dir.path()));
     assert!(server.ranges.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_file_announced_longer_than_the_model_is_refused_before_anything_is_written() {
+    let server = server(Mode::Longer).await;
+    let dir = tempfile::tempdir().unwrap();
+    match get(&server, dir.path(), &never()).await {
+        Err(FetchError::Offered { offered, expected }) => {
+            assert_eq!((offered, expected), ((LEN + EXTRA) as u64, LEN as u64));
+        }
+        other => panic!("expected a refusal before the transfer, got {other:?}"),
+    }
+    assert_eq!(part(dir.path(), server.port), None, "something was written");
+    assert!(!installed(dir.path()));
+}
+
+#[tokio::test]
+async fn a_file_that_runs_past_the_model_is_cut_off_and_its_part_removed() {
+    let server = server(Mode::LongerUnannounced).await;
+    let dir = tempfile::tempdir().unwrap();
+    match get(&server, dir.path(), &never()).await {
+        Err(FetchError::Size { received, expected }) => {
+            assert!(received > expected, "{received} {expected}");
+            assert_eq!(expected, LEN as u64);
+        }
+        other => panic!("expected the transfer to be cut off, got {other:?}"),
+    }
+    assert_eq!(part(dir.path(), server.port), None, "the part was kept");
+    assert!(!installed(dir.path()));
+
+    // The next try starts from nothing, not from a wrong file's part.
+    *server.mode.lock().unwrap() = Mode::Whole;
+    get(&server, dir.path(), &never()).await.unwrap();
+    assert!(installed(dir.path()));
+    assert_eq!(server.ranges.lock().unwrap().last().unwrap(), &None);
 }
