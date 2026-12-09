@@ -24,6 +24,7 @@ pub mod postgres;
 pub mod probe;
 pub mod service;
 mod spawn;
+mod state;
 pub mod stack;
 pub mod vector;
 

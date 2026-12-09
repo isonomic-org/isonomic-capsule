@@ -8,7 +8,7 @@
 //!
 //! Spec: architecture section 4.2. Spawning lives in `spawn.rs`, one launch
 //! (spawn, readiness, clean-up) in `launch.rs`, the crash and hang monitors
-//! in `monitor.rs`, tests in `service_tests.rs`, `recovery_tests.rs`,
+//! in `monitor.rs`, state changes in `state.rs`, tests in `service_tests.rs`, `recovery_tests.rs`,
 //! `retry_tests.rs`, `overlap_tests.rs`, `cancel_tests.rs` and
 //! `pump_tests.rs`: one responsibility per file, every file small.
 
@@ -209,6 +209,11 @@ pub(crate) struct Shared {
     /// The running child's guardian (`guardian`): it stops the child if
     /// the engine dies without doing so itself.
     pub(crate) guardian: std::sync::Mutex<Option<crate::guardian::Guardian>>,
+    /// Held by each state change from its registry write to its publish
+    /// (`state`), so changes are kept and told in order.
+    pub(crate) state_turn: Arc<Mutex<()>>,
+    #[cfg(test)]
+    pub(crate) write_hook: std::sync::Mutex<Option<crate::state::WriteHook>>,
 }
 
 /// `Shared::monitor_gen` before any monitor has run.
@@ -231,43 +236,6 @@ impl Shared {
     }
 }
 
-impl Shared {
-    /// Callers hold the control lock, so the row is written and synced on
-    /// a blocking thread: the runtime thread is never held up by the disk.
-    pub(crate) async fn set_state(&self, state: ServiceState) {
-        // Registry first, watch second: anyone woken by the watch must never
-        // observe a stale registry row (a test caught exactly this race).
-        if let Some(registry) = &self.registry {
-            let (registry, name) = (Arc::clone(registry), self.config.name.clone());
-            let written = tokio::task::spawn_blocking(move || {
-                if state == ServiceState::Healthy {
-                    registry.record_healthy(&name)
-                } else {
-                    registry.record_state(&name, state.as_str())
-                }
-            })
-            .await;
-            let result = match written {
-                Ok(result) => result.map_err(|error| error.to_string()),
-                Err(lost) => Err(lost.to_string()),
-            };
-            if let Err(error) = result {
-                self.logs.append(&format!("registry write failed: {error}"));
-            }
-        }
-        self.state_tx.send_replace(state);
-    }
-
-    pub(crate) fn note_restart(&self) {
-        self.restart_total.fetch_add(1, Ordering::SeqCst);
-        if let Some(registry) = &self.registry {
-            if let Err(error) = registry.record_restart(&self.config.name) {
-                self.logs.append(&format!("registry write failed: {error}"));
-            }
-        }
-    }
-}
-
 pub(crate) struct ControlState {
     pub(crate) pid: Option<u32>,
     pub(crate) addr: Option<Endpoint>,
@@ -276,7 +244,7 @@ pub(crate) struct ControlState {
 /// Supervises one service. Dropping the supervisor tears the process group down
 /// (parent-death watchdog: nothing survives supervisor exit).
 pub struct ServiceSupervisor {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
     control: Arc<Mutex<ControlState>>,
     /// One `start` at a time. Held through the readiness wait, which the
     /// control lock no longer is, so `stop` never queues behind a start.
@@ -312,6 +280,9 @@ impl ServiceSupervisor {
                 probe_now: Semaphore::new(0),
                 monitor_gen: AtomicU64::new(NO_MONITOR),
                 guardian: std::sync::Mutex::new(None),
+                state_turn: Arc::new(Mutex::new(())),
+                #[cfg(test)]
+                write_hook: std::sync::Mutex::new(None),
             }),
             control: Arc::new(Mutex::new(ControlState {
                 pid: None,
