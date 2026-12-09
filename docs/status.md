@@ -16,6 +16,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
 
+## 2026-12-09 · Continue after a stop in the reasoning
+
+- **A reply stopped before its first words is asked for afresh on Continue** (`agents::model_request`). When only the model's reasoning had come, the reply left to continue is empty. A local model server asked to continue an empty reply starts inside the model's reasoning: some models then put the rest of the reasoning and its closing tag into the answer, and some refuse the request mid-stream, which ended the turn as "The model stream ended early". The request now leaves the empty reply out, so the model answers in full, its reasoning and text apart; a reply that had words is still continued from them. Closes #116 and #120.
+
 ## 2026-12-09 · A preset's models: the manifest's rule first, for all of them
 
 - **An app's own preset is checked against the manifest for every model it names before the gateway is asked about any** (`agents::service::check_preset_model`). A reply model the manifest allows but the gateway does not know no longer hides a title model outside the manifest: the app gets `capability_denied`, not `unknown_model`, whatever else the preset names. Closes #114.
