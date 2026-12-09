@@ -6,16 +6,19 @@
 //! reaches the host.
 //!
 //! A blob an app attaches stays the app's: the same file and registry row,
-//! counted in its quota. `session_blobs` records which sessions it is
-//! attached to. The link is written before the host takes the message, so
-//! a session that was sent an attachment can read it back after a
-//! restart, and removed again if the host refuses the message. A crash in
-//! between leaves at worst a link to a message that was never taken.
+//! counted in its quota. A session reads it back, after a restart too,
+//! because the blob itself persists; nothing about reading depends on a
+//! link. `session_blobs` records which sessions it is attached to, so a
+//! purge knows when the last session lets go of a blob the host stored
+//! (see [`crate::blob_links`]).
 //!
 //! A purge removes the purged sessions' links and leaves the app's own
 //! blobs alone: the app may use them elsewhere. It deletes only the blobs
-//! the host stored itself (`put`, marked `made` on their link) for those
-//! sessions, once no other session links them.
+//! the host stored itself (`put`, marked `made` on their links), once no
+//! other session links them. Choosing them, removing the links and
+//! deleting their rows is one registry transaction, so a send that links
+//! such a blob from another session comes either before (the blob stays)
+//! or after (the send answers `not_found`).
 
 use std::sync::Arc;
 
@@ -26,8 +29,9 @@ use harness_log::StoreError;
 use isonomic_proto::blobs::CHUNK_BYTES;
 use isonomic_proto::{BlobInfo, Bytes, Call, ErrorCode, Reply, WireError};
 use registry::Store;
-use rusqlite::params;
+use rusqlite::{params, Transaction, TransactionBehavior};
 
+use crate::blob_links::{self, Held};
 use crate::convert;
 
 /// The owner of a session the window made for the person itself. Blobs
@@ -73,54 +77,66 @@ impl EngineBlobs {
         }
     }
 
-    /// Link `handles` to `session`; returns the links that are new.
-    pub async fn link(&self, session: &str, handles: Vec<String>) -> rusqlite::Result<Vec<String>> {
-        self.link_as(session, handles, false).await
-    }
-
-    /// The same; `made` marks blobs the host stored itself for `session`.
-    async fn link_as(
-        &self,
-        session: &str,
-        handles: Vec<String>,
-        made: bool,
-    ) -> rusqlite::Result<Vec<String>> {
-        let session = session.to_string();
-        self.store
-            .write(move |conn| {
-                let tx = conn.transaction()?;
-                let mut new = Vec::new();
-                for handle in handles {
-                    let added = tx.execute(
-                        "INSERT OR IGNORE INTO session_blobs (session, handle, made)
-                         VALUES (?1, ?2, ?3)",
-                        params![session, handle, made],
-                    )?;
-                    if added == 1 {
-                        new.push(handle);
-                    }
-                }
-                tx.commit()?;
-                Ok(new)
-            })
-            .await
-    }
-
-    /// Remove the links of `handles` to `session`.
-    pub async fn unlink(&self, session: &str, handles: Vec<String>) -> rusqlite::Result<()> {
+    /// Link `handles` to `session`, as a message the host took would.
+    #[cfg(test)]
+    pub(crate) async fn link(&self, session: &str, handles: Vec<String>) -> rusqlite::Result<()> {
         let session = session.to_string();
         self.store
             .write(move |conn| {
                 let tx = conn.transaction()?;
                 for handle in handles {
                     tx.execute(
-                        "DELETE FROM session_blobs WHERE session = ?1 AND handle = ?2",
+                        "INSERT OR IGNORE INTO session_blobs (session, handle) VALUES (?1, ?2)",
                         params![session, handle],
                     )?;
                 }
                 tx.commit()
             })
             .await
+    }
+
+    /// Hold the links of `handles` to `session` for a send of `app`'s
+    /// ([`blob_links::hold`]).
+    async fn hold(
+        &self,
+        app: &str,
+        session: &str,
+        handles: Vec<String>,
+    ) -> rusqlite::Result<Option<Vec<Held>>> {
+        let (app, session) = (app.to_string(), session.to_string());
+        self.store
+            .write(move |conn| {
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let held = blob_links::hold(&tx, &app, &session, &handles)?;
+                if held.is_some() {
+                    tx.commit()?;
+                }
+                Ok(held)
+            })
+            .await
+    }
+
+    /// The host took the send that holds `held`.
+    async fn taken(&self, session: &str, held: Vec<Held>) -> rusqlite::Result<()> {
+        let session = session.to_string();
+        self.store
+            .write(move |conn| {
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                blob_links::taken(&tx, &session, &held)?;
+                tx.commit()
+            })
+            .await
+    }
+
+    /// The host refused the send that holds `held`: let go of its links,
+    /// and delete a host blob no session links any more.
+    async fn refused(&self, session: &str, held: Vec<Held>) -> Result<u64, StoreError> {
+        let (blobs, session) = (self.blobs.clone(), session.to_string());
+        blocking(move || {
+            let pick = move |tx: &Transaction| blob_links::refused(tx, &session, &held);
+            blobs.delete_picked(pick).map_err(|e| backend(e.message))
+        })
+        .await
     }
 
     /// The sessions `handle` is attached to, oldest link first.
@@ -137,40 +153,52 @@ impl EngineBlobs {
             .await
     }
 
-    /// Store `bytes` as a new blob of `owner`, in chunks.
+    /// The first step of `put`: a new blob of `owner`, linked to `session`
+    /// in the transaction that makes its row, so no crash leaves a host
+    /// blob that no purge would delete. Its bytes come after.
+    fn begin_put(
+        &self,
+        owner: &str,
+        session: &str,
+        media_type: &str,
+        size: u64,
+    ) -> Result<String, WireError> {
+        let session = session.to_string();
+        let link = move |tx: &Transaction, handle: &str| blob_links::made(tx, &session, handle);
+        let info = self
+            .blobs
+            .create_with(Some(owner), media_type.to_string(), size, link)?;
+        Ok(info.handle)
+    }
+
+    /// Store `bytes` as a new blob of `owner` for `session`, in chunks. A
+    /// failed write deletes the blob and its link together.
     fn put_blocking(
         &self,
         owner: &str,
+        session: &str,
         media_type: &str,
         bytes: Vec<u8>,
     ) -> Result<String, WireError> {
-        let create = Call::BlobsCreate {
-            content_type: media_type.to_string(),
-            size: bytes.len() as u64,
-        };
-        let Reply::Blob(info) = self.blobs.answer(Some(owner), create)? else {
-            return Err(WireError::new(
-                ErrorCode::Internal,
-                "blobs.create answered no blob",
-            ));
-        };
+        let handle = self.begin_put(owner, session, media_type, bytes.len() as u64)?;
         let mut offset = 0;
         for chunk in bytes.chunks(CHUNK_BYTES as usize) {
             let write = Call::BlobsWrite {
-                handle: info.handle.clone(),
+                handle: handle.clone(),
                 offset,
                 data: Bytes(chunk.to_vec()),
             };
             if let Err(e) = self.blobs.answer(Some(owner), write) {
-                let delete = Call::BlobsDelete {
-                    handle: info.handle.clone(),
-                };
-                let _ = self.blobs.answer(Some(owner), delete);
+                let key = handle.clone();
+                let _ = self.blobs.delete_picked(move |tx| {
+                    tx.execute("DELETE FROM session_blobs WHERE handle = ?1", params![key])?;
+                    Ok(vec![key])
+                });
                 return Err(e);
             }
             offset += chunk.len() as u64;
         }
-        Ok(info.handle)
+        Ok(handle)
     }
 }
 
@@ -190,15 +218,11 @@ impl BlobStore for EngineBlobs {
             media_type.to_string(),
         );
         Box::pin(async move {
-            let writer = me.clone();
             let handle = blocking(move || {
-                writer
-                    .put_blocking(&owner, &media_type, bytes)
+                me.put_blocking(&owner, &s, &media_type, bytes)
                     .map_err(|e| backend(e.message))
             })
             .await?;
-            let linked = me.link_as(&s, vec![handle.clone()], true).await;
-            linked.map_err(backend)?;
             Ok(BlobId::new(handle))
         })
     }
@@ -224,72 +248,18 @@ impl BlobStore for EngineBlobs {
         })
     }
 
-    /// Delete the blobs the host stored for these sessions that no other
-    /// session links, then the sessions' links. An app's own blob is never
-    /// deleted here. A crash in between leaves only links to blobs that
-    /// are gone.
+    /// Remove the sessions' links and delete the blobs the host stored for
+    /// them that no other session links, rows in the same transaction,
+    /// files after. An app's own blob is never deleted here. A rerun after
+    /// a crash finds nothing left to delete.
     fn delete_for(&self, sessions: &[SessionId]) -> BoxFuture<'static, Result<u64, StoreError>> {
-        let me = self.clone();
+        let blobs = self.blobs.clone();
         let ids: Vec<String> = sessions.iter().map(|s| s.as_str().to_string()).collect();
-        Box::pin(async move {
-            let purged = ids.clone();
-            let only_theirs: Vec<String> = me
-                .store
-                .read(move |conn| only_linked_by(conn, &purged))
-                .await
-                .map_err(backend)?;
-            let blobs = me.blobs.clone();
-            let deleted = blocking(move || {
-                let mut deleted = 0;
-                for handle in only_theirs {
-                    match blobs.answer(None, Call::BlobsDelete { handle }) {
-                        Ok(_) => deleted += 1,
-                        Err(e) if e.code == ErrorCode::UnknownBlob => {}
-                        Err(e) => return Err(backend(e.message)),
-                    }
-                }
-                Ok(deleted)
-            })
-            .await?;
-            me.store
-                .write(move |conn| {
-                    let tx = conn.transaction()?;
-                    for s in &ids {
-                        tx.execute("DELETE FROM session_blobs WHERE session = ?1", params![s])?;
-                    }
-                    tx.commit()
-                })
-                .await
-                .map_err(backend)?;
-            Ok(deleted)
-        })
+        Box::pin(blocking(move || {
+            let pick = move |tx: &Transaction| blob_links::purge(tx, &ids);
+            blobs.delete_picked(pick).map_err(|e| backend(e.message))
+        }))
     }
-}
-
-/// The blobs the host stored for one of `sessions`, linked to no session
-/// outside them.
-fn only_linked_by(
-    conn: &rusqlite::Connection,
-    sessions: &[String],
-) -> rusqlite::Result<Vec<String>> {
-    let mut linked =
-        conn.prepare_cached("SELECT handle FROM session_blobs WHERE session = ?1 AND made = 1")?;
-    let mut all = conn.prepare_cached("SELECT session FROM session_blobs WHERE handle = ?1")?;
-    let mut found = Vec::new();
-    for s in sessions {
-        let handles: Vec<String> = linked
-            .query_map(params![s], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
-        for handle in handles {
-            let users: Vec<String> = all
-                .query_map(params![handle], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
-            if users.iter().all(|u| sessions.contains(u)) && !found.contains(&handle) {
-                found.push(handle);
-            }
-        }
-    }
-    Ok(found)
 }
 
 fn mismatch(
@@ -305,8 +275,8 @@ fn mismatch(
 }
 
 /// `sessions.send`: each attachment must be a whole blob of the session's
-/// app whose size and media type are the ones the block gives. The new
-/// links are written before the host takes the message and removed if it
+/// app whose size and media type are the ones the block gives. The links
+/// are written before the host takes the message and let go of if it
 /// refuses it. Without `blobs`, the host's own store answers.
 pub(crate) async fn send(
     host: &Host,
@@ -353,6 +323,7 @@ pub(crate) async fn send(
     }
     linked(
         blobs,
+        owner.as_str(),
         session.as_str(),
         handles,
         host.send(who, session, input),
@@ -360,20 +331,31 @@ pub(crate) async fn send(
     .await
 }
 
-/// Link `handles` to `session`, then `send`; if it is refused, remove the
-/// links this call made (a link an earlier message made stays).
+/// Link `handles` to `session` for `app`, then `send`. A handle that is no
+/// longer a whole blob of the app by then answers `not_found` and sends
+/// nothing. If the host refuses the message, this send lets go of the links
+/// it holds: one an earlier message made, or another send took, stays.
 pub(crate) async fn linked<T>(
     blobs: &EngineBlobs,
+    app: &str,
     session: &str,
     handles: Vec<String>,
     send: impl std::future::Future<Output = Result<T, HostError>>,
 ) -> Result<T, WireError> {
     let internal = |e: rusqlite::Error| WireError::new(ErrorCode::Internal, e.to_string());
-    let new = blobs.link(session, handles).await.map_err(internal)?;
+    let held = blobs.hold(app, session, handles).await.map_err(internal)?;
+    let Some(held) = held else {
+        return Err(convert::error(HostError::NotFound));
+    };
     match send.await {
-        Ok(sent) => Ok(sent),
+        Ok(sent) => {
+            // Records left by a failure here only keep links that stay anyway.
+            let _ = blobs.taken(session, held).await;
+            Ok(sent)
+        }
         Err(refused) => {
-            blobs.unlink(session, new).await.map_err(internal)?;
+            let lost = blobs.refused(session, held).await;
+            lost.map_err(|e| WireError::new(ErrorCode::Internal, e.to_string()))?;
             Err(convert::error(refused))
         }
     }

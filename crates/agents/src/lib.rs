@@ -8,6 +8,7 @@
 //! Built so far: the session log and registry on SQLite, and the token
 //! resolver with user-action tokens.
 
+mod blob_links;
 mod blobs;
 mod cancel;
 mod clients;
