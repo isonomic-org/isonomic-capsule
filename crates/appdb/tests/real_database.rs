@@ -167,6 +167,25 @@ async fn each_apps_role_is_the_real_guard() {
         .unwrap();
     assert_eq!(count.rows, [[SqlValue::Int(1)]]);
 
+    // Even with a commit in the middle: it is refused, and nothing is kept.
+    let mut with_commit = batch.to_vec();
+    with_commit.insert(
+        1,
+        Statement {
+            sql: "/* now */ COMMIT".into(),
+            params: vec![],
+        },
+    );
+    refused(db.batch(n, "notes", &with_commit).await, "transaction");
+    for sql in ["rollback", "savepoint a", "set transaction read write"] {
+        refused(db.execute(n, "notes", sql, &[]).await, "transaction");
+    }
+    let count = db
+        .query(n, "notes", "select count(*) as n from items", &[])
+        .await
+        .unwrap();
+    assert_eq!(count.rows, [[SqlValue::Int(1)]]);
+
     // Two statements in one call are refused, as are types with no wire value.
     refused(
         db.execute(n, "notes", "select 1; drop table items", &[])

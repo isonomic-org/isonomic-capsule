@@ -16,6 +16,8 @@
 //! [`PgDatabase`] is the real database over the Capsule's Unix socket;
 //! [`StandIn`] answers without one, for hermetic tests of the layers above.
 
+mod control;
+mod link;
 mod pg;
 mod pool;
 mod roles;
@@ -30,7 +32,7 @@ use isonomic_proto::sql::Statement;
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 
 pub use pg::PgDatabase;
-pub use pool::MAX_OPEN;
+pub use pool::{MAX_OPEN, RESERVED};
 pub use roles::{role_name, SHELL_ROLE};
 pub use standin::StandIn;
 

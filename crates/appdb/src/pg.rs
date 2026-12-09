@@ -23,13 +23,19 @@ use isonomic_proto::sql::{Column, Statement};
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 use tokio::sync::{broadcast, Mutex, OnceCell};
 use tokio_postgres::types::ToSql;
-use tokio_postgres::{Client, Config, NoTls, SimpleQueryMessage, Transaction};
+use tokio_postgres::{Client, Config, SimpleQueryMessage, Transaction};
 
+use crate::link::{self, Canceller};
 use crate::pool::{Lease, Pools};
 use crate::roles::{self, role_name, Setup};
 use crate::statements::{Conn, Refused};
 use crate::values::{Cell, Param};
-use crate::{quote, sql_error, BoxFuture, Database, Runner};
+use crate::{control, quote, sql_error, BoxFuture, Database, Runner};
+
+/// Every role but the engine's own: a statement is stopped after a minute,
+/// and so is a transaction left open and idle for as long. A call given up
+/// part way has its statement stopped at once (`Conn::busy`).
+const APP_LIMITS: &str = "-c statement_timeout=60s -c idle_in_transaction_session_timeout=60s";
 
 /// The database that holds every app's schemas.
 pub const APPS_DATABASE: &str = "apps";
@@ -111,29 +117,35 @@ impl PgDatabase {
         }
     }
 
-    async fn connect(&self, role: &str, database: &str) -> Result<Client, WireError> {
+    /// A connection as `role` to `database`; `held` is dropped once the
+    /// server has closed it. Every role but the engine's own has its
+    /// statements and its idle transactions cut short ([`APP_LIMITS`]).
+    async fn connect(
+        &self,
+        role: &str,
+        database: &str,
+        held: impl Send + 'static,
+    ) -> Result<(Client, Canceller), WireError> {
         let mut config = Config::new();
         config
-            .host_path(&self.socket_dir)
-            .port(self.port)
             .user(role)
             .dbname(database)
             .application_name("isonomic-capsule");
-        if role == self.admin {
-            config.options("-c search_path=pg_catalog");
-        }
-        let (client, connection) = config.connect(NoTls).await.map_err(unavailable)?;
-        tokio::spawn(async move {
-            let _ = connection.await;
-        });
-        Ok(client)
+        match role == self.admin {
+            true => config.options("-c search_path=pg_catalog"),
+            false => config.options(APP_LIMITS),
+        };
+        let socket = link::socket(&self.socket_dir, self.port);
+        link::open(&socket, &config, held)
+            .await
+            .map_err(unavailable)
     }
 
     /// The apps' database exists and only owners reach `public`.
     async fn ensure_created(&self) -> Result<(), WireError> {
         self.created
             .get_or_try_init(|| async {
-                let boot = self.connect(&self.admin, &self.bootstrap).await?;
+                let (boot, _) = self.connect(&self.admin, &self.bootstrap, ()).await?;
                 let found = boot
                     .query_opt(
                         "SELECT 1 FROM pg_database WHERE datname = $1",
@@ -156,10 +168,15 @@ impl PgDatabase {
 
     /// A connection logged in as `role`, for one call: one of the role's
     /// own that is free and still open, else a new one. Waiting for it
-    /// holds nothing another role needs.
+    /// holds nothing another role needs. The engine's own role and the
+    /// window's may take the places kept from the apps.
     async fn lease(&self, role: &str) -> Result<Lease<Conn>, WireError> {
-        let open = || async { Ok(Conn::new(self.connect(role, APPS_DATABASE).await?)) };
-        self.pools.lease(role, open).await
+        let open = |slot| async move {
+            let (client, canceller) = self.connect(role, APPS_DATABASE, slot).await?;
+            Ok(Conn::new(client, canceller))
+        };
+        let engine = role == self.admin || role == roles::SHELL_ROLE;
+        self.pools.lease(role, engine, open).await
     }
 
     /// The role a runner's statements in `schema` run as, set up first if
@@ -205,11 +222,14 @@ impl PgDatabase {
     ) -> Result<Answer, WireError> {
         let role = self.role_for(runner, schema).await?;
         let mut conn = self.lease(&role).await?;
+        // Left set if this call is given up part way (`Conn::busy`).
+        conn.busy = true;
         let mut done = attempt(&mut conn, schema, &call).await;
         if let Err(Refused::Kept(_)) = &done {
             conn.kept.forget();
             done = attempt(&mut conn, schema, &call).await;
         }
+        conn.busy = false;
         match done {
             Ok((answer, wrote)) => {
                 if wrote {
@@ -311,6 +331,24 @@ fn refuse_nul(call: &Call<'_>) -> Result<(), Refused> {
     }
 }
 
+/// A statement that would begin, end or change the call's transaction is
+/// refused (`control`): every call is one transaction already.
+fn refuse_control(call: &Call<'_>) -> Result<(), Refused> {
+    let found = match *call {
+        Call::Query(sql, _, _) | Call::Execute(sql, _) => control::controls_transaction(sql),
+        Call::Batch(statements) => statements
+            .iter()
+            .any(|s| control::controls_transaction(&s.sql)),
+    };
+    match found {
+        true => Err(Refused::Call(sql_error(
+            "a statement may not begin, end or change the transaction: \
+             each call runs in a transaction of its own, all or nothing",
+        ))),
+        false => Ok(()),
+    }
+}
+
 /// One try at a call: a transaction with the search path set to `schema`
 /// for it alone, the statements, and whether they wrote. Leaving early
 /// drops the transaction, which rolls it back.
@@ -325,7 +363,8 @@ async fn attempt(
     call: &Call<'_>,
 ) -> Result<(Answer, bool), Refused> {
     refuse_nul(call)?;
-    let Conn { client, kept } = conn;
+    refuse_control(call)?;
+    let Conn { client, kept, .. } = conn;
     let read_only = matches!(call, Call::Query(_, _, true));
     let tx = client
         .build_transaction()
