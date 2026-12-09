@@ -101,10 +101,10 @@ impl isonomic_inference_core::RamGate for WorkerGate {
         };
         let running = crate::fit::running_bytes(bytes);
         let starting = capsule_core::while_starting(worker.state.clone(), ServiceState::Starting);
-        let this = self.made.fetch_add(1, Ordering::SeqCst) + 1;
         self.ledger
             .reserve(&self.model, bytes, running, worker.limit, starting)
             .map_err(denial)?;
+        let this = self.made.fetch_add(1, Ordering::SeqCst) + 1;
         let (ledger, model, made) = (
             Arc::clone(&self.ledger),
             self.model.clone(),
