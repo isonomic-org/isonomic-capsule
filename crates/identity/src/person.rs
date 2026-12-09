@@ -30,7 +30,7 @@ use id_keys::{KeyError, KeyHandle, KeyStore, StoredKey};
 use crate::directory::Logs;
 use crate::recovery::{new_seed, recovery_public_key, SEED_BYTES};
 use crate::secret::Seed;
-use crate::secrets::Secrets;
+use vault::Vault;
 
 mod aside;
 
@@ -38,7 +38,7 @@ mod aside;
 #[derive(Clone)]
 pub struct Backend {
     pub keys: Arc<dyn KeyStore>,
-    pub secrets: Arc<dyn Secrets>,
+    pub secrets: Arc<dyn Vault>,
 }
 
 /// Opens the backend the first time an ID is made, not at engine start, so
@@ -297,7 +297,7 @@ impl Person {
         let fresh = new_seed().map_err(|_| IdentityError::KeyStore("no random bytes".into()))?;
         backend
             .secrets
-            .put(&label("recovery-seed"), fresh.as_slice())
+            .put_once(&label("recovery-seed"), fresh.as_slice())
             .map_err(IdentityError::KeyStore)?;
         let signing = key(&backend.keys, &label("device-signing"), KeyAlg::P256)?;
         let rotation = key(&backend.keys, &label("device-rotation"), KeyAlg::P256)?;
@@ -354,14 +354,14 @@ impl Person {
     }
 
     /// The recovery seed: kept before anything commits to it.
-    fn seed(&self, secrets: &dyn Secrets) -> Result<Seed, IdentityError> {
+    fn seed(&self, secrets: &dyn Vault) -> Result<Seed, IdentityError> {
         let name = self.label("recovery-seed");
         if let Some(kept) = secrets.get(&name).map_err(IdentityError::KeyStore)? {
             return as_seed(kept);
         }
         let seed = new_seed().map_err(|_| IdentityError::KeyStore("no random bytes".into()))?;
         secrets
-            .put(&name, seed.as_slice())
+            .put_once(&name, seed.as_slice())
             .map_err(IdentityError::KeyStore)?;
         Ok(seed)
     }

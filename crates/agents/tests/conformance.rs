@@ -81,7 +81,7 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
         connections: Arc::new(connections::wire::Wire(
             connections::Connections::open(
                 paths.root(),
-                Arc::new(connections::MemoryVault::default()),
+                Arc::new(vault::MemoryVault::default()),
                 connections::Options::default(),
             )
             .unwrap(),

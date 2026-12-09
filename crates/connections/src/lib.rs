@@ -33,14 +33,13 @@ pub mod sse;
 pub mod stdio;
 mod store;
 mod template;
-mod vault;
 pub mod wire;
 
 pub use loopback::SignInListener;
 pub use options::Options;
 pub use record::{Connection, NewConnection, Server, State, ToolInfo};
 pub use rpc::CallOutcome;
-pub use vault::{MacVault, MemoryVault, Vault};
+use vault::Vault;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -195,7 +194,8 @@ impl Connections {
         let id = self.mint();
         let had_token = new.token.is_some();
         if let Some(token) = &new.token {
-            self.vault.set(&vault::token_name(&id), token.as_bytes())?;
+            self.vault
+                .set(&vault::names::connection_token(&id), token.as_bytes())?;
         }
         let record = Record {
             id: id.clone(),
@@ -212,7 +212,7 @@ impl Connections {
             // connection names.
             if let Err(e) = self.store.save(&records) {
                 if had_token {
-                    let _ = self.vault.delete(&vault::token_name(&id));
+                    let _ = self.vault.delete(&vault::names::connection_token(&id));
                 }
                 return Err(e);
             }
@@ -249,8 +249,8 @@ impl Connections {
             live.remove(at).session
         };
         self.kept.remove(id, || {
-            let _ = self.vault.delete(&vault::token_name(id));
-            let _ = self.vault.delete(&vault::sign_in_name(id));
+            let _ = self.vault.delete(&vault::names::connection_token(id));
+            let _ = self.vault.delete(&vault::names::connection_sign_in(id));
         });
         if let Some(session) = session {
             session.close().await;
@@ -313,7 +313,7 @@ impl Connections {
     /// The server refused the pasted token: it is not kept, and the
     /// connection fails saying so, until the person pastes a new one.
     fn token_refused(&self, id: &str) {
-        let _ = self.vault.delete(&vault::token_name(id));
+        let _ = self.vault.delete(&vault::names::connection_token(id));
         self.set_state(id, State::Failed, Some(rpc::TOKEN_REFUSED.into()), None);
     }
 
@@ -375,7 +375,7 @@ impl Connections {
     /// sign-in that finishes after a remove keeps no credential.
     fn keep_sign_in(&self, id: &str, grant: &oauth::Grant) -> Result<(), String> {
         let bytes = serde_json::to_vec(grant).map_err(|e| e.to_string())?;
-        let name = vault::sign_in_name(id);
+        let name = vault::names::connection_sign_in(id);
         match self.kept.sign_in(id, || self.vault.set(&name, &bytes))? {
             true => Ok(()),
             false => Err(format!("There is no connection {id}.")),
@@ -431,14 +431,14 @@ impl Connections {
         id: &str,
         entry: Option<&catalogue::Entry>,
     ) -> Result<Option<Arc<dyn http::Bearer>>, String> {
-        if let Some(token) = self.vault.get(&vault::token_name(id))? {
+        if let Some(token) = self.vault.get(&vault::names::connection_token(id))? {
             let token = String::from_utf8(token).map_err(|_| "a token that is not text")?;
             return Ok(Some(match entry {
                 Some(entry) => entry.pasted(token),
                 None => Arc::new(http::Pasted(token)),
             }));
         }
-        let name = vault::sign_in_name(id);
+        let name = vault::names::connection_sign_in(id);
         let (generation, read) = self.kept.read(id, || self.vault.get(&name));
         let Some(bytes) = read? else {
             return Ok(None);
@@ -545,7 +545,7 @@ impl Connections {
         };
         if refused {
             // A superseded attempt returned above without deleting anything.
-            let _ = self.vault.delete(&vault::token_name(id));
+            let _ = self.vault.delete(&vault::names::connection_token(id));
         }
         let _ = self.events.send(view);
     }

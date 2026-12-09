@@ -44,6 +44,7 @@ dependencies = [
  "tempfile",
  "test-support",
  "tokio",
+ "vault",
 ]
 
 [[package]]
@@ -331,13 +332,13 @@ dependencies = [
  "libc",
  "reqwest",
  "ring",
- "security-framework 3.7.0",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "test-support",
  "tokio",
+ "vault",
 ]
 
 [[package]]
@@ -758,6 +759,7 @@ dependencies = [
  "test-support",
  "thiserror",
  "tokio",
+ "vault",
 ]
 
 [[package]]
@@ -1263,7 +1265,6 @@ dependencies = [
  "registry",
  "ring",
  "rusqlite",
- "security-framework 3.7.0",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1271,6 +1272,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "vault",
  "zeroize",
 ]
 
@@ -1358,6 +1360,7 @@ dependencies = [
  "tempfile",
  "test-support",
  "tokio",
+ "vault",
 ]
 
 [[package]]
@@ -2868,6 +2871,14 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
+
+[[package]]
+name = "vault"
+version = "0.9.0"
+dependencies = [
+ "security-framework 3.7.0",
+ "zeroize",
+]
 
 [[package]]
 name = "vcpkg"

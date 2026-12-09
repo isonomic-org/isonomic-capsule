@@ -11,7 +11,8 @@ mod fake;
 use std::sync::Arc;
 use std::time::Duration;
 
-use connections::{Connections, MemoryVault, NewConnection, Options, Server, State, Vault};
+use connections::{Connections, NewConnection, Options, Server, State};
+use vault::{MemoryVault, Vault};
 
 async fn until(connections: &Connections, id: &str, state: State) {
     // Woken by the list's own changes, not by a timer: subscribed before

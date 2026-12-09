@@ -11,7 +11,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use connections::{Connections, MemoryVault, NewConnection, Options, Server, State};
+use connections::{Connections, NewConnection, Options, Server, State};
+use vault::MemoryVault;
 
 const SERVER: &str = r#"#!/bin/sh
 env > "$0.env"

@@ -7,6 +7,7 @@ license = "AGPL-3.0-or-later"
 publish.workspace = true
 
 [dependencies]
+vault.workspace = true
 broker.workspace = true
 capsule-core.workspace = true
 futures-util.workspace = true
@@ -23,9 +24,6 @@ libc.workspace = true
 
 [build-dependencies]
 serde_json.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-security-framework.workspace = true
 
 [dev-dependencies]
 test-support.workspace = true

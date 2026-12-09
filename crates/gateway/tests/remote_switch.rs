@@ -17,7 +17,7 @@ use std::sync::Arc;
 use broker::models::ModelsAnswer;
 use broker::Models;
 use futures_util::StreamExt;
-use gateway::providers::{MemoryKeys, Providers};
+use gateway::providers::Providers;
 use gateway::{Gateway, REMOTE_ENDED, REMOTE_OFF};
 use isonomic_proto::auth::Caller;
 use isonomic_proto::connections::ConnectionSecret;
@@ -26,6 +26,7 @@ use isonomic_proto::providers::{AddProvider, ProviderFormat};
 use isonomic_proto::{Call, ErrorCode, Reply};
 use test_support::model_server::{ScriptedModelServer, HELLO, WORLD_AND_FINISH};
 use test_support::provider::{Answer, ScriptedProvider, CHAT_END, CHAT_MODELS, CHAT_START};
+use vault::MemoryVault;
 
 const KEY: &str = "test-key-2b8e-do-not-print";
 const CHAT: &str = "POST /v1/chat/completions";
@@ -33,7 +34,7 @@ const CHAT: &str = "POST /v1/chat/completions";
 /// A gateway with the local model `chat-small` on `port` and the scripted
 /// provider connected as `example`.
 async fn gateway(root: &std::path::Path, port: u16, provider: &ScriptedProvider) -> Gateway {
-    let providers = Providers::open(root, Arc::new(MemoryKeys::default())).unwrap();
+    let providers = Providers::open(root, Arc::new(MemoryVault::default())).unwrap();
     let gateway = support::local_gateway(root, port).with_providers(Arc::new(providers));
     provider.route("/v1/models", 200, CHAT_MODELS);
     let call = Call::ModelsProviderAdd(AddProvider {

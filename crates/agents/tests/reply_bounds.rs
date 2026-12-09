@@ -13,7 +13,7 @@ use std::time::Duration;
 use agents::GatewayModel;
 use broker::models::ModelsAnswer;
 use broker::Models;
-use gateway::providers::{MemoryKeys, Providers};
+use gateway::providers::Providers;
 use gateway::reply_bounds::{ARGUMENT_BYTES, TOOL_CALLS};
 use gateway::Gateway;
 use harness_host::{CancelToken, ModelClient};
@@ -23,11 +23,12 @@ use isonomic_proto::providers::{AddProvider, ProviderFormat};
 use isonomic_proto::{Call, Reply};
 use support::{catalogue, Open};
 use test_support::provider::{Answer, ScriptedProvider, CHAT_MODELS};
+use vault::MemoryVault;
 
 /// A gateway with the scripted provider connected as `example`; no local
 /// model is asked.
 async fn gateway(root: &std::path::Path, provider: &ScriptedProvider) -> Arc<Gateway> {
-    let providers = Providers::open(root, Arc::new(MemoryKeys::default())).unwrap();
+    let providers = Providers::open(root, Arc::new(MemoryVault::default())).unwrap();
     let gateway = Gateway::new(
         catalogue(),
         root.join("models"),

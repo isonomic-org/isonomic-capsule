@@ -23,6 +23,7 @@ Section 1 describes the engine at commit `2b992bc`, with `SDK_REF` acacbbb, `INF
 | `gateway` | Local models: catalogue, fit, downloads, chat workers, slot settle. |
 | `identity` | The person's ID, apps' IDs and grants, the check on every call, the recovery kit. |
 | `connections` | Tool-server connections, sign-ins, their secrets, `connections.json`. |
+| `vault` | Small secrets by name (connections' secrets, provider keys, the recovery seed, remote host keys): the login keychain on a Mac, memory elsewhere. |
 | `appdb` | App databases over the bundled database's socket (`sql` interface). |
 | `reports`, `packaging` | Problem reports and the log ring; bundled services and the app bundle. |
 

@@ -185,12 +185,8 @@ async fn run() -> Result<(), AnyError> {
     // The person's remote model providers, their keys beside the
     // connections' secrets. An unreadable list serves none and is left as
     // it is.
-    let providers = gateway::providers::Providers::open(
-        paths.root(),
-        Arc::new(ProviderKeys(connections::wire::engine_vault(
-            marker.scratch,
-        ))),
-    );
+    let providers =
+        gateway::providers::Providers::open(paths.root(), vault::engine(marker.scratch));
     // The built-in model catalogue, or a test's (`catalogue`).
     let chosen = catalogue::choose(|name| std::env::var(name).ok())?;
     for note in &chosen.notes {
@@ -447,21 +443,4 @@ fn main() -> ExitCode {
     };
     lifecycle::leave(runtime, lifecycle::LEFTOVER_WORK);
     code
-}
-
-/// The gateway's provider keys, kept where the connections' secrets are.
-struct ProviderKeys(Arc<dyn connections::Vault>);
-
-impl gateway::providers::Keys for ProviderKeys {
-    fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
-        self.0.get(name)
-    }
-
-    fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
-        self.0.set(name, value)
-    }
-
-    fn delete(&self, name: &str) -> Result<(), String> {
-        self.0.delete(name)
-    }
 }
