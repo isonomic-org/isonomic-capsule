@@ -5,8 +5,9 @@
 //! the model server's place for it is freed: when the host drops the
 //! step's stream while the reply sends only tool-call pieces (nothing the
 //! step passes on), and when the step is cancelled while the server has
-//! not answered at all. Against a scripted provider that keeps its side
-//! of each connection open.
+//! not answered at all, and when the step is cancelled while the host
+//! holds its stream unread and full. Against a scripted provider that
+//! keeps its side of each connection open.
 
 mod support;
 
@@ -104,6 +105,33 @@ async fn a_cancelled_step_lets_go_of_a_server_that_has_not_answered() {
     tokio::task::spawn_blocking(move || provider_wait.wait_open(0))
         .await
         .unwrap();
+    cancel.cancel();
+    closed(&provider).await;
+}
+
+/// One piece of text: the step passes it on.
+const TEXT_PIECE: &str = "data: {\"id\":\"c\",\"model\":\"small\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"tea \"}}]}\n\n";
+
+#[tokio::test]
+async fn a_cancelled_step_lets_go_of_a_reply_the_host_stopped_reading() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Arc::new(ScriptedProvider::start());
+    let gateway = gateway(dir.path(), &provider).await;
+    // More pieces than the step's stream holds, then the connection left
+    // open: the step waits on the host with the request still open.
+    let pieces = TEXT_PIECE.repeat(200);
+    provider.script("/v1/chat/completions", &[Answer::Quiet(pieces)]);
+    let cancel = CancelToken::default();
+    let _unread = GatewayModel::new(gateway).stream(request(), cancel.clone());
+    let provider_wait = Arc::clone(&provider);
+    tokio::task::spawn_blocking(move || provider_wait.wait_open(0))
+        .await
+        .unwrap();
+    // Every piece written is in the engine's socket: on a paused clock the
+    // runtime is idle only once the step has filled its stream and waits.
+    tokio::time::pause();
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    tokio::time::resume();
     cancel.cancel();
     closed(&provider).await;
 }

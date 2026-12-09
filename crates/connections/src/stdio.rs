@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::rpc::{answer_server, id_of, is_response, BoxFuture, Failure, Transport};
@@ -29,7 +29,20 @@ pub const MAX_LINE: usize = crate::http::MAX_BODY;
 /// The requests waiting on an answer; `None` once the server is gone, so
 /// no request made after that waits.
 type Pending = Arc<Mutex<Option<HashMap<String, oneshot::Sender<Value>>>>>;
-type Stdin = Arc<tokio::sync::Mutex<Option<ChildStdin>>>;
+type Stdin = Arc<Input>;
+
+/// The server's standard input, and whether the server is being closed. A
+/// write stuck on a full pipe (a helper that left the group may still hold
+/// its other end, never reading) gives up once `closed` is set, so neither
+/// it nor `close` waits forever.
+struct Input {
+    pipe: tokio::sync::Mutex<Option<ChildStdin>>,
+    closed: watch::Sender<bool>,
+}
+
+fn stopped() -> Failure {
+    Failure::failed("The tool server stopped.")
+}
 
 /// The server's process group: it and whatever it started, as one.
 #[derive(Clone, Copy)]
@@ -127,7 +140,10 @@ impl StdioServer {
         let group = Group(child.id());
         let stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
-        let stdin: Stdin = Arc::new(tokio::sync::Mutex::new(Some(stdin)));
+        let stdin: Stdin = Arc::new(Input {
+            pipe: tokio::sync::Mutex::new(Some(stdin)),
+            closed: watch::channel(false).0,
+        });
         let pending: Pending = Arc::new(Mutex::new(Some(HashMap::new())));
         let (reader_pending, reader_stdin) = (Arc::clone(&pending), Arc::clone(&stdin));
         let reader = tokio::spawn(async move {
@@ -183,24 +199,46 @@ impl Drop for StdioServer {
     }
 }
 
-async fn write_line(
-    stdin: &tokio::sync::Mutex<Option<ChildStdin>>,
-    message: &Value,
-) -> Result<(), Failure> {
+/// The input, held by one write. Dropped once the server is closed (the
+/// write gave up, or was itself dropped mid-write), it closes the input:
+/// `close` could not take it while it was held.
+struct Held<'a> {
+    pipe: tokio::sync::MutexGuard<'a, Option<ChildStdin>>,
+    closed: &'a watch::Sender<bool>,
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        if *self.closed.borrow() {
+            self.pipe.take();
+        }
+    }
+}
+
+async fn write_line(input: &Input, message: &Value) -> Result<(), Failure> {
     let mut line = serde_json::to_vec(message).map_err(|e| Failure::failed(e.to_string()))?;
     line.push(b'\n');
-    let mut stdin = stdin.lock().await;
-    let stdin = stdin
-        .as_mut()
-        .ok_or_else(|| Failure::failed("The tool server stopped."))?;
-    stdin
-        .write_all(&line)
-        .await
-        .map_err(|_| Failure::failed("The tool server stopped."))?;
-    stdin
-        .flush()
-        .await
-        .map_err(|_| Failure::failed("The tool server stopped."))
+    let mut closed = input.closed.subscribe();
+    // A close comes first: a write started after it never reaches the pipe.
+    let pipe = tokio::select! {
+        biased;
+        _ = closed.wait_for(|c| *c) => return Err(stopped()),
+        pipe = input.pipe.lock() => pipe,
+    };
+    let mut held = Held {
+        pipe,
+        closed: &input.closed,
+    };
+    let stdin = held.pipe.as_mut().ok_or_else(stopped)?;
+    let written = async {
+        stdin.write_all(&line).await?;
+        stdin.flush().await
+    };
+    tokio::select! {
+        biased;
+        _ = closed.wait_for(|c| *c) => Err(stopped()),
+        written = written => written.map_err(|_| stopped()),
+    }
 }
 
 impl Transport for StdioServer {
@@ -233,15 +271,20 @@ impl Transport for StdioServer {
 
     fn close(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
+            // Its output no longer read, every waiting request failed and
+            // every write told to give up, before anything else.
+            self.reader.abort();
+            lock(&self.pending).take();
+            self.stdin.closed.send_replace(true);
             if let Some(mut child) = self.child.lock().await.take() {
-                // The whole group, then the leader reaped; its input closed
-                // and its output no longer read.
+                // The whole group, then the leader reaped.
                 self.group.kill();
                 let _ = child.kill().await;
             }
-            self.stdin.lock().await.take();
-            self.reader.abort();
-            lock(&self.pending).take();
+            // Its input closed; a write that holds it closes it itself.
+            if let Ok(mut pipe) = self.stdin.pipe.try_lock() {
+                pipe.take();
+            }
         })
     }
 }
