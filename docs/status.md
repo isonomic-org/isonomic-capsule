@@ -22,6 +22,17 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **Supervisor:** a start's move to Starting now happens in the start's own task, with the launch. Before, a caller that stopped waiting just after Starting was told, and before the launch began, left the service Starting with nothing running: a gated service's RAM reservation then stood until its time limit, and the lazy start never settled. Now the launch always follows, settles, and ends the reservation.
 - **Tests:** the RAM reservation tests bound their waits, so a start that never settles fails the test instead of holding the run.
 
+## 2026-12-09 · Built on SDK adfdc03 and harness 25a19d8: an undo the person confirmed may overwrite
+
+- **Pins:** `SDK_REF` `adfdc03`, the harness crates at `25a19d8` (the SDK's). No wire change.
+- **Files, an undo told to overwrite** (harness #160, `undo_with`): once the person confirms after `files.undo_conflict`, what is in the way goes to the Trash, never away, a removed folder above is made again, and the change is put back; the undo is noted with what it moved (`EngineFiles::overwritten`). A folder above that is now a file, a protected place, a later change and the permission checks still refuse it, changing nothing ([Agents](status/agents.md), `docs/kits-deviations-files.md`).
+- **Files, moved folders:** an undo no longer wrongly answers `files.undo_conflict` after the engine's own changes when a folder an undo made was removed after the moved folder was noted, or when the engine moved the folder, or one above it, again.
+- **Docs:** the file service's changing deviations moved to `docs/kits-deviations-files.md`.
+
+## 2026-12-09 · Agents: client tools follow an app's own session streams; title replies tested
+
+- An app counts as connected for client tool calls while it holds a live session stream, not while a connection it called on is open: an app on a shared connection that goes mid-call now leaves the call to end `client.gone` at its deadline. Title replies from a small model (turn header and thinking, cut off, empty) are tested end to end. See [agents](status/agents.md).
+
 ## 2026-12-09 · Built on SDK 263987f and harness ffbc903: changes over the kept limit, undo conflicts
 
 - **Pins:** `SDK_REF` `263987f`, the harness crates at `ffbc903` (the SDK's). No wire change.

@@ -52,7 +52,7 @@ pub(crate) async fn handle(
     let mut cancels: HashMap<u64, oneshot::Sender<()>> = HashMap::new();
     let mut next_subscription: u64 = 1;
     let mut greeted = false;
-    let mut apps = AppsHere::new(Arc::clone(&services), Arc::clone(&shared));
+    let mut apps = AppsHere::new(Arc::clone(&shared));
     let within = shared.limits.frame_read_timeout;
     // On a place kept for the shell, the first request must be the shell's.
     let mut shell_only = slot.shell_only;
@@ -139,7 +139,7 @@ pub(crate) async fn handle(
             },
         };
         if let Some(manifest) = &manifest {
-            if let Err(error) = apps.arrive(&manifest.id).await {
+            if let Err(error) = apps.arrive(&manifest.id) {
                 let outcome = Outcome::Error(error);
                 let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
                 continue;
@@ -386,6 +386,6 @@ pub(crate) async fn handle(
     }
     drop(outbox);
     let _ = writer_task.await;
-    apps.release().await;
+    apps.release();
     drop(slot);
 }

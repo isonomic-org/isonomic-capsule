@@ -20,6 +20,7 @@ mod model;
 mod model_events;
 mod model_request;
 mod once;
+mod presence;
 mod preset_order;
 mod privacy;
 mod scopes;
