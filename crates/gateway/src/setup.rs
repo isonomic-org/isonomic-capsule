@@ -39,6 +39,8 @@ impl Gateway {
             .filter(|e| {
                 e.meta.supports(Capability::Chat) || e.meta.supports(Capability::Embeddings)
             })
+            // A model that could not answer on this machine is not offered.
+            .filter(|e| crate::Gateway::answers_here(e))
             .map(|e| {
                 let id = e.meta.id.as_str();
                 let chat = e.meta.supports(Capability::Chat);

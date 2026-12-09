@@ -202,8 +202,14 @@ impl ModelClient for GatewayModel {
             return Box::pin(Events(rx));
         }
         let model_id = model.clone();
-        let request = crate::model_request::request(model, &req);
+        let mut request = crate::model_request::request(model, &req);
         let titling = is_title(&req);
+        // A model that always reasons cannot answer with reasoning off: its
+        // title asks with no choice, and the title is cleaned of thinking.
+        let reasons = (model_id.as_deref()).and_then(|id| self.gateway.catalogue().get(id));
+        if titling && reasons.is_some_and(|e| e.always_reasons) {
+            request.reasoning = None;
+        }
         let quiet = self.title_quiet.filter(|_| titling);
         let replied = Arc::clone(&self.replied);
         tokio::spawn(async move {
