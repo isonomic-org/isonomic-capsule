@@ -25,6 +25,7 @@ mod downloads;
 pub mod fetch;
 mod fit;
 pub mod providers;
+mod reasons;
 pub mod redirects;
 mod remote;
 mod remote_models;
@@ -50,6 +51,9 @@ use isonomic_provider::{ChatStream, GatewayError, InferenceProvider, LocalLlama}
 pub use catalogue::{Catalogue, SLOW_CHAT_MODEL};
 pub use chat_worker::{CHAT_SAMPLING, CHAT_SLOTS, SLOT_CONTEXT};
 pub use disk::{DiskSpace, FixedDisk, SystemDisk, DISK_HEADROOM};
+pub use isonomic_provider::ReasoningPolicy;
+pub(crate) use reasons::cannot_answer_here;
+pub use reasons::{answers_under, CANNOT_ANSWER_HERE};
 pub use remote_models::REMOTE_CONTEXT;
 pub use remote_switch::{remote_models_from, REMOTE_ENDED, REMOTE_MODELS_ENV, REMOTE_OFF};
 
@@ -204,6 +208,14 @@ impl Gateway {
         self
     }
 
+    /// Whether a request may turn reasoning on here: this machine's own
+    /// policy by default. The workers run with it, and a model that always
+    /// reasons is not picked, offered or downloaded where it is always off.
+    pub fn with_reasoning_policy(mut self, policy: ReasoningPolicy) -> Self {
+        self.catalogue.set_reasoning(policy);
+        self
+    }
+
     pub fn with_machine(mut self, machine: Machine) -> Self {
         self.machine = machine;
         self
@@ -294,6 +306,9 @@ impl Gateway {
             let message = format!("{id} cannot do {kind}");
             return Err(WireError::new(ErrorCode::Unsupported, message));
         }
+        if !self.answers_here(entry) {
+            return Err(cannot_answer_here(id));
+        }
         Ok(entry)
     }
 
@@ -330,6 +345,7 @@ impl Gateway {
         gate.watch(&supervisor);
         (self.on_worker)(&id, &supervisor);
         let worker = LocalLlama::for_model(supervisor, &entry.meta)
+            .with_reasoning_policy(self.catalogue.reasoning())
             .with_always_reasons(entry.always_reasons);
         let worker = Arc::new(worker);
         workers.insert(id, Arc::clone(&worker));
@@ -338,11 +354,8 @@ impl Gateway {
 
     /// Whether `entry` can answer at all on this machine: a model that
     /// always reasons cannot where reasoning is always off.
-    pub fn answers_here(entry: &ModelEntry) -> bool {
-        answers_under(
-            entry,
-            isonomic_provider::ReasoningPolicy::for_this_machine(),
-        )
+    pub fn answers_here(&self, entry: &ModelEntry) -> bool {
+        self.catalogue.answers(entry)
     }
 
     /// What `entry`'s worker is launched with in `mode`; `None` without the
@@ -461,9 +474,4 @@ fn message(m: isonomic_proto::models::Message) -> ChatMessage {
         tool_calls: m.tool_calls.into_iter().map(tools::call).collect(),
         tool_call_id: m.tool_call_id,
     }
-}
-
-/// Whether `entry` can answer under `policy` (see [`Gateway::answers_here`]).
-pub fn answers_under(entry: &ModelEntry, policy: isonomic_provider::ReasoningPolicy) -> bool {
-    !(entry.always_reasons && policy == isonomic_provider::ReasoningPolicy::AlwaysOff)
 }

@@ -4,7 +4,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - [Broker](status/engine-broker.md): the socket server and the wire interfaces (tokens, blobs, events, sql); older entries in [its earlier file](status/engine-broker-earlier.md).
 - [Agents](status/agents.md): agent sessions over the harness host.
-- [Gateway](status/gateway.md): local models, the catalogue, downloads and the chat workers.
+- [Gateway](status/gateway.md): local models, the catalogue, downloads and the chat workers; older entries in [its earlier file](status/gateway-earlier.md).
 - [Remote model providers](status/providers.md): providers connected with the person's own key.
 - [Registry](status/engine-registry.md): observed state, grants.
 - [Engine core and supervisor](status/engine-supervisor.md): profiles, the lazy tier, the RAM gate.

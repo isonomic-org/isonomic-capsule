@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use isonomic_inference_core::{Capability, ModelRef};
 use isonomic_model_library::{Manifest, ModelEntry};
 use isonomic_proto::models::{ModelDetail, ModelInfo, ModelState};
+use isonomic_provider::ReasoningPolicy;
 
 /// The chat model for slow machines (Intel Macs, the low profile): the
 /// smallest that answers usably. The 0.8B model is faster but invents
@@ -21,6 +22,9 @@ pub struct Catalogue {
     /// A machine where the manifest's default chat model is too slow to
     /// talk to: pick the smallest installed one instead.
     slow: bool,
+    /// Whether a request may turn reasoning on here: a model that always
+    /// reasons cannot answer where it is always off.
+    reasoning: ReasoningPolicy,
 }
 
 impl Catalogue {
@@ -29,7 +33,31 @@ impl Catalogue {
             manifest,
             dir,
             slow,
+            reasoning: ReasoningPolicy::for_this_machine(),
         }
+    }
+
+    /// Replace this machine's reasoning policy (tests, or an engine that
+    /// knows the hardware better).
+    pub fn with_reasoning(mut self, policy: ReasoningPolicy) -> Self {
+        self.reasoning = policy;
+        self
+    }
+
+    pub(crate) fn set_reasoning(&mut self, policy: ReasoningPolicy) {
+        self.reasoning = policy;
+    }
+
+    /// The reasoning policy the gateway's workers run with.
+    pub fn reasoning(&self) -> ReasoningPolicy {
+        self.reasoning
+    }
+
+    /// Whether `entry` can answer at all on this machine: a model that
+    /// always reasons cannot where reasoning is always off. Such a model
+    /// is never picked, offered or downloaded here.
+    pub fn answers(&self, entry: &ModelEntry) -> bool {
+        crate::answers_under(entry, self.reasoning)
     }
 
     /// Whether this is a slow machine: models run on the processor alone,
@@ -51,19 +79,25 @@ impl Catalogue {
     /// The model to recommend first: [`SLOW_CHAT_MODEL`] on a slow machine
     /// or the low profile (the smallest chat model when the manifest has
     /// no such entry), else the manifest's default. Installed or not.
+    /// A model that could not answer here is passed over.
     pub fn first_model(&self, small: bool) -> &ModelEntry {
-        if !(small || self.slow) {
-            return self.manifest.default_chat();
-        }
+        let default = self.manifest.default_chat();
         let smallest = self
             .manifest
             .entries()
             .iter()
-            .filter(|e| e.meta.supports(Capability::Chat))
+            .filter(|e| e.meta.supports(Capability::Chat) && self.answers(e))
             .min_by_key(|e| e.meta.size_bytes);
+        if !(small || self.slow) {
+            return Some(default)
+                .filter(|e| self.answers(e))
+                .or(smallest)
+                .unwrap_or(default);
+        }
         self.get(SLOW_CHAT_MODEL)
+            .filter(|e| self.answers(e))
             .or(smallest)
-            .unwrap_or_else(|| self.manifest.default_chat())
+            .unwrap_or(default)
     }
 
     /// Where a model's file is, installed or not.
@@ -85,29 +119,37 @@ impl Catalogue {
         self.manifest.entries().iter().filter(|e| self.installed(e))
     }
 
-    /// The smallest installed model that can do `capability`.
+    /// The installed models that can answer on this machine.
+    pub fn usable_entries(&self) -> impl Iterator<Item = &ModelEntry> {
+        self.installed_entries().filter(|e| self.answers(e))
+    }
+
+    /// The smallest installed model that can do `capability` and answer
+    /// here.
     pub fn smallest(&self, capability: Capability) -> Option<&ModelEntry> {
-        self.installed_entries()
+        self.usable_entries()
             .filter(|e| e.meta.supports(capability))
             .min_by_key(|e| e.meta.size_bytes)
     }
 
-    /// The user's default model for `capability`, among the installed ones.
+    /// The user's default model for `capability`, among the installed ones
+    /// that can answer here.
     pub fn default_for(&self, capability: Capability) -> Option<&ModelEntry> {
         let preferred = match capability {
             Capability::Chat => Some(self.manifest.default_chat()),
             _ => self.manifest.default_embeddings(),
         };
         let candidates = || {
-            self.installed_entries()
+            self.usable_entries()
                 .filter(move |e| e.meta.supports(capability))
         };
+        let usable = |e: &&ModelEntry| self.installed(e) && self.answers(e);
         if capability == Capability::Chat && self.slow {
-            let slow = self.get(SLOW_CHAT_MODEL).filter(|e| self.installed(e));
+            let slow = self.get(SLOW_CHAT_MODEL).filter(usable);
             return slow.or_else(|| self.smallest(capability));
         }
         match preferred {
-            Some(p) if self.installed(p) => Some(p),
+            Some(p) if usable(&p) => Some(p),
             _ => candidates().next(),
         }
     }

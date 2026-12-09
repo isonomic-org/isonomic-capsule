@@ -133,7 +133,8 @@ impl Gateway {
                 };
                 let mut models: Vec<_> = self
                     .catalogue()
-                    .installed_entries()
+                    // A model that cannot answer here is not offered.
+                    .usable_entries()
                     .filter(|e| permits(e.meta.id.as_str(), false))
                     .map(|e| info(e, recommended.as_deref() == Some(e.meta.id.as_str())))
                     .collect();
@@ -164,6 +165,9 @@ impl Gateway {
                 let entry = self.catalogue().get(&d.model).ok_or_else(|| {
                     WireError::new(ErrorCode::UnknownModel, format!("no model {}", d.model))
                 })?;
+                if !self.answers_here(entry) {
+                    return Err(crate::cannot_answer_here(&d.model));
+                }
                 let (total_bytes, start) = if self.catalogue().installed(entry) {
                     crate::downloads::already_installed(entry)
                 } else {
