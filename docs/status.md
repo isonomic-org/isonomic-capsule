@@ -20,6 +20,15 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - **A reply stopped before its first words is asked for afresh on Continue** (`agents::model_request`). When only the model's reasoning had come, the reply left to continue is empty. A local model server asked to continue an empty reply starts inside the model's reasoning: some models then put the rest of the reasoning and its closing tag into the answer, and some refuse the request mid-stream, which ended the turn as "The model stream ended early". The request now leaves the empty reply out, so the model answers in full, its reasoning and text apart; a reply that had words is still continued from them. Closes #116 and #120.
 
+## 2026-12-09 · A model's title is cleaned before it is used
+
+- **A title the model writes is made fit to show before the harness takes it** (`agents::title_text`). A small model asked for a title can answer with its chat template's turn header, a thinking block, quotes, markdown or several lines; the engine keeps one short line (at most 80 characters) and drops a thinking block, closed or not. A reply with nothing left, such as one still thinking when its 64 tokens ran out, sends no text, so the chat gets its quick title from the first prompt as before. The title step's reasoning is never shown. Part of #119; that the session's summary carries the title by the time its `title` event arrives belongs to the harness host.
+
+## 2026-12-09 · `system.retry`
+
+- **The shell can retry a degraded service** (`system.retry`, `supervisor::Stack::retry`). The engine clears the service's restart window and starts it again in the background, a lazy one through the RAM gate, and answers `retrying {}`; the outcome (`starting`, then `healthy` or `degraded`) arrives as `service_status` events. A retry already under way answers `retrying` and starts no second one. Clearing the window stops the service first, so subscribers see `stopped` before `starting`. A name the engine does not run answers `unknown_service`, a service that is not degraded `not_degraded`. Closes #112.
+- The `system` calls that need nothing of their connection (status, logs, profile, retry) are answered in `broker::system_calls`.
+
 ## 2026-12-09 · A preset's models: the manifest's rule first, for all of them
 
 - **An app's own preset is checked against the manifest for every model it names before the gateway is asked about any** (`agents::service::check_preset_model`). A reply model the manifest allows but the gateway does not know no longer hides a title model outside the manifest: the app gets `capability_denied`, not `unknown_model`, whatever else the preset names. Closes #114.

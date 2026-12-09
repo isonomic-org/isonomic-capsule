@@ -29,9 +29,15 @@ pub enum Failure {
     /// The server wants a sign-in. Carries the protected-resource metadata
     /// address its refusal named, if it named one.
     SignIn(Option<String>),
+    /// The server refused the access token the person pasted: a sign-in
+    /// would not help, a new token would.
+    TokenRefused,
     /// Anything else, in plain words to show the person.
     Failed(String),
 }
+
+/// What the person is told when a pasted token is refused.
+pub const TOKEN_REFUSED: &str = "The server did not accept this access token. Paste a new one.";
 
 impl Failure {
     pub fn failed(message: impl Into<String>) -> Self {
