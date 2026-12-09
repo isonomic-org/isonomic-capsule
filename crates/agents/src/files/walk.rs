@@ -55,10 +55,13 @@ pub enum Spot {
 }
 
 /// The walk's result: where it led, and the path inside the folder it
-/// really names (links resolved), `/`-separated.
+/// really names (links resolved), `/`-separated. For a path that leads
+/// to nothing, `real` names the first step that is missing and `rest` the
+/// steps after it, not walked.
 pub struct Walked {
     pub spot: Spot,
     pub real: String,
+    pub rest: Vec<String>,
 }
 
 fn outside(at: &Place) -> FsError {
@@ -203,7 +206,11 @@ pub fn walk(root: &Dir, root_path: &Path, at: &Place, between: &dyn Fn(&str)) ->
         if named.in_vcs() {
             return Err(protected());
         }
-        Ok(Walked { spot, real })
+        Ok(Walked {
+            spot,
+            real,
+            rest: Vec::new(),
+        })
     };
     while let Some(name) = todo.pop_front() {
         // Only a folder's handle is ever on the stack.
@@ -230,7 +237,9 @@ pub fn walk(root: &Dir, root_path: &Path, at: &Place, between: &dyn Fn(&str)) ->
         let meta = match here.symlink_metadata(&name) {
             Ok(meta) => meta,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return done(Spot::Missing, real(&stack, Some(&name)));
+                let mut walked = done(Spot::Missing, real(&stack, Some(&name)))?;
+                walked.rest = todo.into();
+                return Ok(walked);
             }
             Err(e) => return Err(failed(at, &e)),
         };

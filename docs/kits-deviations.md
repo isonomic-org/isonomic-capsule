@@ -128,8 +128,8 @@ the SDK records them.
     only for the call's own scope. A restart forgets the hold, and the
     person is asked again. A kit's service calls `Permissions::act` as it
     acts, which verifies the approval and records it as used before the
-    check allows the call. The file service calls it at every read
-    (#89).
+    check allows the call. The file service asks the standing grant at
+    every read and calls `act` at every change (#89).
 
 ## The file service, reading (#89)
 
@@ -137,16 +137,14 @@ The harness's `FileSystem` over the person's linked folders
 (`agents::files`). The harness's files kit at the pinned commit is the
 reference behaviour; its contract suite is the measure.
 
-1. **Changing files is not available yet.** The service reads only:
-   every folder is offered as linked for reading only, whatever its link
-   allows, so the change tools refuse before asking anyone, and a change
-   that reaches the service answers `files.read_only`. Undo and forget
-   find nothing kept. The write half follows.
-2. **The contract suite runs as its read rows.** The harness exposes the
-   suite as one function over every row, writes included, and a service
-   that cannot write fails it. `tests/files_read.rs` runs each read row
-   as the suite has it, over real folders. A harness entry point for the
-   read rows alone would let the suite itself run here.
+1. **Changing files needs somewhere to keep what a change replaces.**
+   A service made without the engine's blob store and Trash
+   (`EngineFiles::new` alone) offers every folder for reading only and
+   answers a change `files.read_only`. The engine binary gives it both.
+2. **The whole contract suite runs** against the real service
+   (`tests/files_contract.rs`), over folders linked through
+   `permissions.grant`. The suite names its own apps and folder ids; the
+   bench maps them to the engine's, both ways.
 3. **A read's grant is checked without a session.** The trait's read
    calls carry no session or call, so the service asks
    `Permissions::standing`: the standing grant's answer alone, as `act`
@@ -163,11 +161,11 @@ reference behaviour; its contract suite is the measure.
 5. **A link that steps out and back in stays out.** `sub/../../Design/x`
    from inside `Design` leaves the folder on the way and is refused, even
    though it would name a place inside again.
-6. **Invariant 7 and the matcher belong to the write half.** Changes and
-   their undos, and `edit_file`'s match ladder, come with writing. No fuzz
-   setup exists in the engine yet: generated paths (from `files::resolve`
-   to the service) run as a property test instead, and fuzz targets for
-   the walk and the matcher wait for one.
+6. **No fuzz setup exists in the engine yet:** generated paths (from
+   `files::resolve` to the service) and generated changes run as property
+   tests instead (invariants 6 and 7), and fuzz targets for the walk and
+   the matcher wait for one. The matcher (`edit_file`'s ladder) is the
+   harness's; the service only reads and writes whole files.
 7. **What the walk does not catch.** It resolves names and links; it
    cannot tell where a file's data really lives.
    - A hard link inside the folder to a file outside it, or to a metadata
@@ -187,3 +185,89 @@ reference behaviour; its contract suite is the measure.
    are not counted; the tool counts the rest of what it was given.
 9. **A listing answers the first 100,000 names in order,** however many
    the folder holds; the trait has no way to say more were left out.
+
+## The file service, changing (#89)
+
+Writes, moves, moves to the Trash, undo and forget (`agents::files`).
+
+1. **A file over the kept limit is not changed.** A write keeps what it
+   replaces, up to 16 MiB; a larger file is refused with
+   `files.too_large` and left as it is. The design has such a change go
+   ahead with `reversible: false`, so the person is asked once. The
+   harness asks `reversible` of a folder, before the service sees the
+   path, so the approval would say the change can be undone; making the
+   ask say otherwise needs the harness to ask about the place
+   (`reversible(&Place)` or an answer from `access`). Moves and the
+   Trash keep no content and have no limit.
+2. **The undo record lives in memory.** After a restart an undo finds
+   nothing and changes nothing; the kept content stays in the blob store
+   until the session is purged. At most 4,096 changes are kept; past
+   that the oldest is let go, and its undo answers `files.not_found`,
+   saying it can no longer be undone (the contract has no code for it).
+3. **An undo leaves what another program changed since.** Besides the
+   contract's rule on later changes, an undo is refused with
+   `files.changed_since` when its place is not as the change left it: a
+   write's file by the digest of what was written, a moved or trashed
+   item by its file numbers and, for a file, its time of writing and
+   size. An undo of a new file removes it (its content is exactly what
+   was written) rather than trashing it: the file opened and checked
+   must be the one named, it is moved aside under a fresh name without
+   replacing anything, checked again there and only then removed; a file
+   that arrived at the name in between is moved back. An undo of a move
+   is refused (`files.protected`) when the name it moves back to, or a
+   folder it moves back, is or holds a protected place now. The undo itself needs the
+   folder linked for changes now, and asks no grant: the person asked
+   for it.
+4. **A change acts only on an allow at its moment.** `Permissions::act`
+   for the call's session and call: on "ask first" the call's one-use
+   approval is taken then. No approval, or a deny, refuses with
+   `grant.revoked` and changes nothing. The host's own check at run lets
+   a grant switched to "ask first" since the verdict pass; here such a
+   change is refused.
+5. **The Trash.** On Linux, the desktop trash rules' home trash only,
+   with the record written first; its date is in UTC, where the rules
+   say local time. An item on another disk than the Trash is refused
+   (`files.not_found`, saying so), never copied and deleted. On macOS,
+   the person's Trash folder by name, with no record for putting back
+   from the system's own Trash window; it is not exercised here (it needs a Mac).
+6. **Whole writes.** The new content goes to a temporary file beside the
+   old (`.<name>.<random>-<n>.isonomic-partial`), reaches the disk, and
+   is renamed over the name; folders made on the way reach the disk in
+   their parent first. A stop in between leaves the old file and possibly
+   the temporary one, which nothing removes yet. The replaced file's
+   permission bits are kept, never its set-user-id or set-group-id bits;
+   its owner, extended attributes and other names (hard links) are not:
+   another name of the old file keeps the old content.
+7. **The last moment.** Between the last look at a name and the rename
+   over it, a file changed in place by another program loses that
+   change. A name swapped for a link then is itself replaced, never what
+   it names.
+8. **Protected spellings** are compared folded: lower case over all of
+   Unicode, and the long s, dotless i, Kelvin and Angstrom signs folded
+   to their letters. A name that reaches the same file as a protected
+   name beside it (a second name, a file system without case) is
+   protected too; a new file the file system takes for one is removed
+   again. Other character forms are left to the Mac tier, not run here.
+   A folder that is moved or trashed is first checked for protected
+   places, to at most 100,000 entries (more: `files.too_large`).
+9. **Changes go one at a time** in a service, undos and forgets with
+   them; reads do not wait for them.
+10. **What a write replaces is the app's blob,** linked to the session
+    as one the host made: in the app's quota (a change whose content
+    cannot be kept is refused with `files.too_large`), deleted by the
+    undo, by `forget`, or with the session's other host blobs on purge.
+11. **Not here:** fuzz targets (entry 6), and the timed three-step task
+    on the Intel Mac tier, for which neither the engine nor the harness
+    at its pin defines a command yet.
+12. **Links as the last step.** A write follows a link at the last step
+    while it stays inside the folder, as the contract does: the file it
+    names changes and the link stays. A move (its source and its
+    destination) and the Trash take the last name as written: a link is
+    moved or trashed as itself, and nothing is moved onto one. Links on
+    the way to the last name are followed inside the folder for every
+    change.
+13. **No-replace moves need the file system's support.** Where the
+    no-replace rename is not supported (the call answers `EINVAL`), a
+    move, a move to the Trash and a write of a new file are refused,
+    saying so; a plain rename, which could replace what appeared at the
+    destination, is never used instead.

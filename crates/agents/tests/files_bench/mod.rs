@@ -4,7 +4,9 @@
 //! Real linked folders for the file service's tests: a Capsule and a home
 //! folder in one temporary directory, two approved apps, the identity
 //! library's in-memory key store and a fixed clock. Folders are linked
-//! through the same `permissions.grant` call the window makes.
+//! through the same `permissions.grant` call the window makes. Changes
+//! keep what they replace in the Capsule's blob store, and trashed items
+//! go to the desktop trash in a data folder of the same directory.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -13,7 +15,8 @@ use std::sync::Arc;
 use agents::EngineFiles;
 use broker::{Apps, TokenKey};
 use capsule_core::ManualClock;
-use harness_core::AppId;
+use harness_core::access::Scope;
+use harness_core::{AppId, Effect, ScopeKind};
 use harness_toolkit::files::Place;
 use identity::permissions::Permissions;
 use identity::{memory_backend, IdentityService, Person};
@@ -49,6 +52,8 @@ pub struct Bench {
     pub dir: tempfile::TempDir,
     pub permissions: Permissions,
     pub files: EngineFiles,
+    pub blobs: broker::Blobs,
+    pub attachments: agents::EngineBlobs,
 }
 
 impl Bench {
@@ -56,7 +61,7 @@ impl Bench {
     pub fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let base = std::fs::canonicalize(dir.path()).unwrap();
-        for sub in ["capsule", "home", "outside"] {
+        for sub in ["capsule", "home", "outside", "data"] {
             std::fs::create_dir_all(base.join(sub)).unwrap();
         }
         std::fs::write(base.join("outside/secret.txt"), SECRET).unwrap();
@@ -75,12 +80,76 @@ impl Bench {
             .with_apps(apps)
             .with_home(&base.join("home"));
         let permissions = service.permissions();
-        let files = EngineFiles::new(permissions.clone());
+        let db = base.join("capsule/registry.db");
+        let blobs = broker::Blobs::open(&base.join("capsule/blobs"), &db).unwrap();
+        let attachments =
+            agents::EngineBlobs::new(blobs.clone(), registry::Store::open(&db).unwrap());
+        let files = Self::service(&base, &permissions, &attachments);
         Self {
             dir,
             permissions,
             files,
+            blobs,
+            attachments,
         }
+    }
+
+    /// A service over the same folders, blobs and Trash.
+    fn service(base: &Path, permissions: &Permissions, blobs: &agents::EngineBlobs) -> EngineFiles {
+        let trash = agents::files::Trash::Desktop(base.join("data/Trash"));
+        let clock = Arc::new(ManualClock::at(1_800_000_000));
+        EngineFiles::new(permissions.clone()).with_changes(blobs.clone(), trash, clock)
+    }
+
+    /// Another service over the same folders, blobs and Trash.
+    pub fn another(&self) -> EngineFiles {
+        Self::service(&self.base(), &self.permissions, &self.attachments)
+    }
+
+    /// The desktop trash.
+    pub fn trash(&self) -> PathBuf {
+        self.base().join("data/Trash")
+    }
+
+    /// Let `app` change files in the folder `id` without asking first.
+    pub fn allow_changes(&self, app: &str, id: &str, label: &str) {
+        let scope = Scope {
+            kind: ScopeKind::Folder,
+            id: id.into(),
+            label: label.into(),
+        };
+        let write = Effect::ModifiesData;
+        self.permissions.issue(app, &write, &scope, false).unwrap();
+    }
+
+    /// Every path in the folder `label`, with its bytes (`None` for a
+    /// folder or a link), in path order.
+    pub fn snapshot(&self, label: &str) -> Vec<(String, Option<Vec<u8>>)> {
+        let root = self.folder(label);
+        let mut out = Vec::new();
+        let mut todo = vec![String::new()];
+        while let Some(dir) = todo.pop() {
+            for e in std::fs::read_dir(root.join(&dir)).unwrap() {
+                let e = e.unwrap();
+                let name = e.file_name().to_string_lossy().into_owned();
+                let path = if dir.is_empty() {
+                    name
+                } else {
+                    format!("{dir}/{name}")
+                };
+                let kind = e.file_type().unwrap();
+                if kind.is_dir() {
+                    todo.push(path.clone());
+                    out.push((path, None));
+                } else if kind.is_file() {
+                    out.push((path.clone(), Some(std::fs::read(root.join(&path)).unwrap())));
+                } else {
+                    out.push((path, None));
+                }
+            }
+        }
+        out.sort();
+        out
     }
 
     pub fn base(&self) -> PathBuf {
