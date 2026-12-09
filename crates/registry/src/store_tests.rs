@@ -18,6 +18,7 @@ const TABLES: [&str; 12] = [
     "id_kit_switches",
     "id_resources",
     "services",
+    "session_blob_sends",
     "session_blobs",
     "session_events",
     "sessions",

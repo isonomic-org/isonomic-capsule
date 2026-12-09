@@ -237,9 +237,9 @@ impl Gateway {
             return Err(WireError::new(ErrorCode::BadRequest, message));
         }
         let total = self.machine.total_memory_bytes;
-        if total < crate::MEMORY_FLOOR {
+        if total < self.memory_floor {
             return Err(WireError::memory(MemoryRefusal {
-                required_bytes: crate::MEMORY_FLOOR,
+                required_bytes: self.memory_floor,
                 // The machine's total memory: the floor is about the
                 // machine, not what is free now.
                 available_bytes: total,

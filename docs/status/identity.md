@@ -4,7 +4,7 @@ Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check
 
 ## 2026-12-09 · Used one-use approvals are kept
 
-- **A record of used approvals** (`identity::approvals::UsedApprovals`), in `registry.db` (`id_approvals_used`, schema step 4, added without a format change). `record` is one insert-if-absent: the call that inserts the approval's id may act on it, once; any other gets `Refused::Used`. The row is committed before `record` answers, so a use is on disk before anything acts on it. It implements `id_check::Approvals`, so `verify_approval` refuses an approval already used, also after a restart.
+- **A record of used approvals** (`identity::approvals::UsedApprovals`), in `registry.db` (`id_approvals_used`, schema step 5, added without a format change). `record` is one insert-if-absent: the call that inserts the approval's id may act on it, once; any other gets `Refused::Used`. The row is committed before `record` answers, so a use is on disk before anything acts on it. It implements `id_check::Approvals`, so `verify_approval` refuses an approval already used, also after a restart.
 - **Rows are kept until the approval expires**, then swept when the record opens, by the engine's injected clock.
 - **It fails closed.** When the record cannot be opened, read or written, `record` refuses (`Refused::Store`) and `is_used` answers "used": an approval is never allowed because its use could not be checked or kept.
 - **What these approvals do and do not protect.** The engine both signs and checks them. So they bind an approval exactly to its caller, action, resource and grant chain, expire, cannot be used twice and leave a record; they give no protection against a compromised engine, which holds the keys that sign them.

@@ -17,6 +17,13 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
 
+## 2026-12-09 · The engine binary in a test of the whole engine
+
+- **The commands stay as they are:** `cargo run --bin isonomic-capsule` and `cargo xtask fetch-sidecars` are unchanged. New beside them: `cargo xtask model-server-standin <dir> [--reply=<file>]` makes a bundle folder with a stand-in model server in place of the bundled one, and every service already fetched into `sidecars/` linked in beside it (`sidecars/` itself is not touched). Start the engine with `ISONOMIC_BUNDLE_DIR=<dir>`.
+- **Two variables for such a test** (details in [Gateway](status/gateway.md)): `ISONOMIC_MODEL_MANIFEST=<absolute path>`, a model catalogue read in place of the built-in one, whose models may come from a plain address on this computer; and `ISONOMIC_MODEL_MEMORY_FLOOR=<bytes>`, a lower memory floor, read only together with a test catalogue.
+- **What a test may leave out:** nothing has to be on Linux any more: the database, the cache, the vector database and the model server all fetch for x86_64 and arm64 Linux. The vector database starts on first use only. A test that gives the database and the cache stand-ins that exit sees `core services did not start` in the log, by design: the engine serves on, and models, downloads and agent sessions (kept in the registry) work without them; only `sql` calls need the database. The database refuses to run as root.
+- **Tested:** `bin/isonomic-capsule/tests/model_turn.rs` starts the engine binary on a scratch Capsule with a test catalogue served by the test, a floor of zero and the stand-in server, then over the SDK's client: `models.recommended`, `models.download`, a turn stopped after its first word and continued to `done`, the continued request ending with the reply kept, and shutdown. It needs nothing fetched.
+
 ## 2026-12-09 · Built on SDK 19046b1 and harness 78b8f36
 
 - **Pins:** `SDK_REF` `19046b1`, the harness crates at `78b8f36` (the SDK's). The host now lets only the shell or the app that owns a session answer its questions (`not_allowed_to_decide` otherwise, nothing written); an "allow for this session" answer covers the same tool on the same folder or site only, and never comes back once its grant is revoked; the host reads standing grants with an empty session id, which the engine's grants answer from standing grants alone (the harness's grants contract passes).

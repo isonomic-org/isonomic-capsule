@@ -21,6 +21,7 @@ use supervisor::postgres::{self, PostgresLayout};
 use supervisor::vector::{self, VectorLayout};
 use supervisor::ChildEnv;
 
+mod catalogue;
 mod lifecycle;
 mod memory;
 mod problems;
@@ -216,14 +217,20 @@ async fn run() -> Result<(), AnyError> {
             marker.scratch,
         ))),
     );
+    // The built-in model catalogue, or a test's (`catalogue`).
+    let chosen = catalogue::choose(|name| std::env::var(name).ok())?;
+    for note in &chosen.notes {
+        log(note);
+    }
+    let mut models = memory.gateway(chosen.manifest, paths.models_dir(), server, slow);
+    if let Some(source) = chosen.source {
+        models = models.with_source(source);
+    }
+    if let Some(floor) = chosen.memory_floor {
+        models = models.with_memory_floor(floor);
+    }
     let gateway = Arc::new(
-        memory
-            .gateway(
-                isonomic_model_library::Manifest::builtin(),
-                paths.models_dir(),
-                server,
-                slow,
-            )
+        models
             .with_machine(gateway::Machine {
                 profile: profile.to_string(),
                 total_memory_bytes,

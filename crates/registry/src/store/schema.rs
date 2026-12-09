@@ -113,9 +113,9 @@ pub const STEPS: &[Step] = &[
             signed BLOB NOT NULL
         );",
     },
-    // Which sessions an app's blob is attached to, so the agents host
-    // reads it back after a restart. `made` marks a blob the host stored
-    // itself for the session: the only kind a purge deletes.
+    // Which sessions an app's blob is attached to, so a purge knows which
+    // blobs no other session still uses. `made` marks a blob the host
+    // stored itself for the session: the only kind a purge deletes.
     Step {
         format: 1,
         sql: "CREATE TABLE IF NOT EXISTS session_blobs (
@@ -125,6 +125,19 @@ pub const STEPS: &[Step] = &[
             PRIMARY KEY (session, handle)
         );
         CREATE INDEX IF NOT EXISTS session_blobs_by_handle ON session_blobs (handle);",
+    },
+    // The sends whose message the host has not yet taken, for each link of
+    // `session_blobs` one of them made. A refused send removes the link
+    // only when no other such send holds it; a taken one clears them all.
+    Step {
+        format: 1,
+        sql: "CREATE TABLE IF NOT EXISTS session_blob_sends (
+            n INTEGER PRIMARY KEY AUTOINCREMENT,
+            session TEXT NOT NULL,
+            handle TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS session_blob_sends_by_link
+            ON session_blob_sends (session, handle);",
     },
     // The one-use approvals already used, by approval id, kept until they
     // expire so a used approval is never accepted again.
