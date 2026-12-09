@@ -250,12 +250,6 @@ impl LiveQuery {
                 if let Wake::End = wake(&mut written, &mut approval).await {
                     return;
                 }
-                // The run below sees every write committed so far, so the
-                // writes already waiting need no run of their own.
-                while matches!(
-                    written.try_recv(),
-                    Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_))
-                ) {}
                 let current = approval
                     .as_mut()
                     .map(|a| Arc::clone(&a.borrow_and_update()));
