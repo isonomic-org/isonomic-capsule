@@ -201,3 +201,70 @@ fn a_kept_folder_goes_when_the_changes_holding_it_are_forgotten() {
     wait(fs.forget(&[SessionId::from("s2")])).unwrap();
     assert!(!b.folder("Design").join("new").exists());
 }
+
+/// A folder the engine moved, then a write inside that made a folder:
+/// undone, the folder it made goes before the moved folder is noted
+/// again, so the move's own undo goes through.
+#[test]
+fn a_folder_an_undo_made_goes_before_the_moved_folder_is_noted() {
+    let (b, id) = design();
+    let fs = &b.files;
+    let app = AppId::from(CHAT);
+    let before = b.snapshot("Design");
+    wait(fs.rename(&icons_of(&id), &at(CHAT, &id, "Design", "art"), &call(1))).unwrap();
+    let x = at(CHAT, &id, "Design", "art/new/x.md");
+    wait(fs.write(&x, "x", false, &call(2))).unwrap();
+    wait(fs.undo(&app, &call(2))).unwrap();
+    wait(fs.undo(&app, &call(1))).unwrap();
+    assert_eq!(b.snapshot("Design"), before);
+}
+
+/// A folder the engine moved again, itself or a folder above it, is
+/// followed to where it is now: changes inside it are noted there.
+#[test]
+fn a_folder_the_engine_moved_again_is_followed() {
+    for (first, (from, to), inner) in [
+        ("art", ("art", "pics"), "pics/home.svg"),
+        ("box/art", ("box", "crate"), "crate/art/home.svg"),
+    ] {
+        let (b, id) = design();
+        let fs = &b.files;
+        let app = AppId::from(CHAT);
+        let before = b.snapshot("Design");
+        let place = |p: &str| at(CHAT, &id, "Design", p);
+        wait(fs.rename(&icons_of(&id), &place(first), &call(1))).unwrap();
+        wait(fs.rename(&place(from), &place(to), &call(2))).unwrap();
+        wait(fs.write(&place(inner), "<new/>", false, &call(3))).unwrap();
+        for n in [3, 2, 1] {
+            wait(fs.undo(&app, &call(n))).unwrap();
+        }
+        assert_eq!(b.snapshot("Design"), before, "{inner}");
+    }
+}
+
+/// Followed or not, a change made outside a folder the engine moved again
+/// is still caught: before the second move's undo, or after it.
+#[test]
+fn an_outside_change_in_a_folder_moved_again_still_counts() {
+    for after_second in [false, true] {
+        let (b, id) = design();
+        let fs = &b.files;
+        let app = AppId::from(CHAT);
+        let place = |p: &str| at(CHAT, &id, "Design", p);
+        wait(fs.rename(&icons_of(&id), &place("art"), &call(1))).unwrap();
+        wait(fs.rename(&place("art"), &place("pics"), &call(2))).unwrap();
+        wait(fs.write(&place("pics/home.svg"), "<new/>", false, &call(3))).unwrap();
+        wait(fs.undo(&app, &call(3))).unwrap();
+        if after_second {
+            wait(fs.undo(&app, &call(2))).unwrap();
+            b.put("Design", "art/theirs.svg", b"<theirs/>");
+        } else {
+            b.put("Design", "pics/theirs.svg", b"<theirs/>");
+            assert_eq!(err(wait(fs.undo(&app, &call(2)))), code::UNDO_CONFLICT);
+            continue;
+        }
+        let before = b.snapshot("Design");
+        assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::UNDO_CONFLICT);
+        assert_eq!(b.snapshot("Design"), before);
+    }
+}
