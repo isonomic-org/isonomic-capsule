@@ -112,6 +112,20 @@ Analytics, monitoring, scheduling, payments and spend, automation, media and fil
 | `cloudinary` | Cloudinary | Cloudinary | `https://asset-management.mcp.cloudinary.com/mcp` | `http` | `register` |
 | `egnyte` | Egnyte | Egnyte | `https://mcp-server.egnyte.com/mcp` | `http` | `register` |
 
+### Finance and science (`finance-and-science.json`)
+
+Market and company data, scholarly literature and life-science datasets. What each returns depends on the person's own subscription.
+
+| Key | Name | Vendor | Address | Transport | Auth |
+| --- | --- | --- | --- | --- | --- |
+| `morningstar` | Morningstar | Morningstar | `https://mcp.morningstar.com/mcp` | `http` | `register` |
+| `factset` | FactSet | FactSet | `https://mcp.factset.com/mcp` | `http` | `register` |
+| `pitchbook` | PitchBook | PitchBook | `https://mcp.pitchbook.com/mcp` | `http` | `register` |
+| `daloopa` | Daloopa | Daloopa | `https://mcp.daloopa.com/server/mcp` | `http` | `register` |
+| `spglobal` | S&P Global | S&P Global | `https://kfinance.kensho.com/integrations/mcp` | `http` | `register` |
+| `synapse` | Synapse | Sage Bionetworks | `https://mcp.synapse.org/mcp` | `http` | `register` |
+| `scholar-gateway` | Scholar Gateway | Wiley | `https://connector.scholargateway.ai/mcp` | `http` | `register` |
+
 ## Registered clients
 
 `oauth-clients.json` at the root of the repository lists the apps registered ahead of time with a vendor's sign-in server. It is compiled in and checked like a catalogue file, and it may be empty. Client ids are public; no client secret is ever in it.

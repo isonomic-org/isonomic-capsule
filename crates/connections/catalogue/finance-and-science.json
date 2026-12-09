@@ -1,0 +1,91 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "morningstar",
+      "name": "Morningstar",
+      "vendor": "Morningstar",
+      "server": {
+        "url": "https://mcp.morningstar.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "factset",
+      "name": "FactSet",
+      "vendor": "FactSet",
+      "server": {
+        "url": "https://mcp.factset.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pitchbook",
+      "name": "PitchBook",
+      "vendor": "PitchBook",
+      "server": {
+        "url": "https://mcp.pitchbook.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "daloopa",
+      "name": "Daloopa",
+      "vendor": "Daloopa",
+      "server": {
+        "url": "https://mcp.daloopa.com/server/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "spglobal",
+      "name": "S&P Global",
+      "vendor": "S&P Global",
+      "server": {
+        "url": "https://kfinance.kensho.com/integrations/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "synapse",
+      "name": "Synapse",
+      "vendor": "Sage Bionetworks",
+      "server": {
+        "url": "https://mcp.synapse.org/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "scholar-gateway",
+      "name": "Scholar Gateway",
+      "vendor": "Wiley",
+      "server": {
+        "url": "https://connector.scholargateway.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}
