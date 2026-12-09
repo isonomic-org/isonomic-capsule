@@ -22,7 +22,13 @@
 //! - `insert`, `update`, `delete`, `create`: a write, with no rows;
 //! - the question which app's role owns a schema (`rolsuper`): the role
 //!   the test set in `Seen::owner`, else no rows;
+//! - a statement or plain query holding text the test set in
+//!   `Seen::rows`: those rows, one text column each;
 //! - any other catalogue read (`pg_`): no rows;
+//!
+//! A statement holding text set in `Seen::refuse` is refused, run or sent
+//! as a plain command. Every statement run and every plain command is
+//! recorded with the database it ran in (`Seen::ran_in`).
 //! - anything else: one row with one text column.
 
 use std::collections::HashMap;
@@ -53,6 +59,14 @@ pub struct Seen {
     pub options: Mutex<HashMap<String, String>>,
     /// The role answered for the question which app's role owns a schema.
     pub owner: Mutex<Option<String>>,
+    /// Rows answered for any statement holding the text; those in
+    /// `rows_in_tx` only inside a transaction, and before `rows`.
+    pub rows: Mutex<Vec<(String, Vec<String>)>>,
+    pub rows_in_tx: Mutex<Vec<(String, Vec<String>)>>,
+    /// Text that has a statement refused while it is set.
+    pub refuse: Mutex<Option<String>>,
+    /// Every statement run and plain command sent: role, database, text.
+    pub ran_in: Mutex<Vec<(String, String, String)>>,
     /// Statements now waiting to be released, and every one that ever
     /// started to wait.
     pub waiting: AtomicUsize,
@@ -91,6 +105,7 @@ impl FakeDatabase {
                     seen: Arc::clone(&all),
                     released: released.clone(),
                     role: String::new(),
+                    database: String::new(),
                     statements: HashMap::new(),
                     bound: None,
                     tx: Tx::Idle,
@@ -147,6 +162,7 @@ struct Conn {
     seen: Arc<Seen>,
     released: watch::Receiver<bool>,
     role: String,
+    database: String,
     statements: HashMap<String, String>,
     bound: Option<String>,
     tx: Tx,
@@ -209,6 +225,38 @@ fn data_row(value: &[u8]) -> Vec<u8> {
 }
 
 impl Conn {
+    fn record(&self, sql: &str) {
+        let ran = (self.role.clone(), self.database.clone(), sql.to_string());
+        self.seen.ran_in.lock().unwrap().push(ran);
+    }
+
+    /// The rows a test set for a statement holding their text.
+    fn scripted(&self, sql: &str) -> Option<Vec<String>> {
+        let in_tx = self.seen.rows_in_tx.lock().unwrap();
+        let found = in_tx.iter().find(|(text, _)| sql.contains(text.as_str()));
+        if let Some((_, rows)) = found.filter(|_| self.tx == Tx::Open) {
+            return Some(rows.clone());
+        }
+        let rows = self.seen.rows.lock().unwrap();
+        let found = rows.iter().find(|(text, _)| sql.contains(text.as_str()));
+        found.map(|(_, rows)| rows.clone())
+    }
+
+    async fn answer(&mut self, rows: &[String]) -> std::io::Result<()> {
+        for row in rows {
+            self.send(data_row(row.as_bytes())).await?;
+        }
+        let tag = format!("SELECT {}\0", rows.len());
+        self.send(message(b'C', tag.as_bytes())).await
+    }
+
+    fn refused(&self, sql: &str) -> bool {
+        let refuse = self.seen.refuse.lock().unwrap();
+        refuse
+            .as_ref()
+            .is_some_and(|text| sql.contains(text.as_str()))
+    }
+
     async fn serve(mut self) {
         let Ok(startup) = self.startup().await else {
             return;
@@ -268,6 +316,8 @@ impl Conn {
             let (value, after) = text(after);
             if key == "user" {
                 self.role = value;
+            } else if key == "database" {
+                self.database = value;
             } else if key == "options" {
                 options = value;
             }
@@ -330,6 +380,7 @@ impl Conn {
     /// The start and end of a transaction, the question whether it has
     /// written, and anything else as a plain command.
     async fn simple(&mut self, sql: &str) -> std::io::Result<()> {
+        self.record(sql);
         let verb = sql.trim().to_ascii_uppercase();
         if verb == "BEGIN" || verb.starts_with("START TRANSACTION") {
             (self.tx, self.wrote) = (Tx::Open, false);
@@ -340,7 +391,17 @@ impl Conn {
             self.send(error("25P02", says)).await?;
             return self.send(self.ready()).await;
         }
-        if sql.contains(WROTE) {
+        if self.refused(sql) {
+            if self.tx == Tx::Open {
+                self.tx = Tx::Failed;
+            }
+            self.send(error("XX000", "refused by the test")).await?;
+            return self.send(self.ready()).await;
+        }
+        if let Some(rows) = self.scripted(sql) {
+            self.send(row_description(TEXT)).await?;
+            self.answer(&rows).await?;
+        } else if sql.contains(WROTE) {
             self.send(row_description(BOOL)).await?;
             let answer = if self.wrote { b"t" } else { b"f" };
             self.send(data_row(answer)).await?;
@@ -401,6 +462,8 @@ impl Conn {
         }
         let ran = (self.role.clone(), sql.clone());
         self.seen.ran.lock().unwrap().push(ran);
+        self.record(&sql);
+        let scripted = self.scripted(&sql);
         if sql.contains("die") {
             return Ok(false);
         }
@@ -428,7 +491,11 @@ impl Conn {
             self.send(severe("FATAL", "25P03", says)).await?;
             return Ok(false);
         }
-        if sql.contains("denied") {
+        if self.refused(&sql) {
+            self.fail("XX000", "refused by the test").await?;
+        } else if let Some(rows) = scripted {
+            self.answer(&rows).await?;
+        } else if sql.contains("denied") {
             self.fail("42501", "permission denied").await?;
         } else if sql.contains("overtime") {
             let says = "canceling statement due to statement timeout";

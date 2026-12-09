@@ -2,6 +2,17 @@
 
 Newest first.
 
+## 2026-12-09 · App databases: where each schema lives, scoped live-query reruns (built, off), removing an app's data (engine-internal)
+
+No wire change and no change to the Capsule's format.
+
+- **Placement** (`appdb::Placement`): each schema maps to the database it lives in and the role that owns it. It is fed from the engine's records at start (each approved app's manifest, `PgDatabase::placed`) and from every app set up since. Every app is placed in `apps` (`appdb::APPS_DATABASE`) for now. Connections are pooled by role and database (`pool::Key`); the limits are unchanged and count every database together.
+- **The window's owner lookup** answers from the placement once the schema's app has been set up during this run, so a window statement in an app's schema no longer costs an engine connection and a catalogue query each time. Before then, and for a schema no app is placed in, the database is asked as before; a schema no app owns still runs as `shell`.
+- **Scoped live-query reruns are built but off** (`appdb::SCOPED_RERUNS` is `false`): every write still runs every live query again, as before, until an app that reads another's schema through a right granted at run time, not listed in its manifest, is followed too. What is built (`appdb::Written`, `Written::concerns_scoped`): each committed write says whose schemas it may have changed: the writing app's placed schemas plus any other schema it changed rows in through rights another app granted it (counted by the database in the write's own transaction, `attempt::TOUCHED`, asked only after a write), then the schemas of every placed app that lists one of those for reading, and so on until no more come, as a view such an app made over them shows the change (`Placement::read_through`). It is anything when that is not known: the `shell` role's writes, and every write by a role that holds a right whose changes are not counted (`TRUNCATE` on a table or `CREATE` on a schema it does not own, or `EXECUTE` on another app's function that runs with its owner's rights, granted to it or to everyone). Switched on, an app's live query would run again after a write by its own app, or one in a schema it lists for reading, judged by its approval as it stands then; the window's after any write. How a live query runs again is otherwise unchanged.
+- **Removing an app's data** (`PgDatabase::remove_app(app, force)`), engine-internal and waiting for an uninstall call: nothing on the wire or outside `appdb` can reach it (its own tests turn on the `test-removal` feature). It first looks for what other apps made over the app's objects (a view over its table, a function taking its type, a column of its type, a constraint, a trigger), followed through views and functions over those. The app's objects are everything in its schemas and everything its role owns anywhere (a table it made in a schema another app lent it, say), as `DROP OWNED` takes both; if there is any, it refuses with `sql_error`, naming each, and changes nothing. With `force`, other apps' views and functions over it are dropped along and named in the answer, but anything else (a column holding another app's data, say) still refuses. Otherwise it stops the app's role logging in and ends its sessions, then in one transaction looks again, and drops each schema the role owns with all it holds (other apps' read access to them goes with them), `DROP OWNED BY` for whatever else it owns or was granted (default rights included) and `DROP ROLE`; then it forgets the app's place and pooled connections, has every app set up again at its next statement (readers of the removed schemas wait for them, as for a schema not made yet), and tells live queries over its schemas to run again. A removal that fails or is refused after the role was kept from logging in lets it log in again, and the app's next setup does so too, so an app whose removal stopped part way (a crash included) keeps working; run again, a removal starts over from what is left, and once the role is gone it does nothing more. **App setup now sets an existing app role back to its attributes (`ALTER ROLE … LOGIN NOSUPERUSER …`), as the window's role already was: a behaviour change of a ported module (`appdb::roles`).** Its caller is to stop the app's calls first and forget the app's records only once it has answered.
+- `appdb::pg` is split: each call's transaction is in `appdb::attempt`; the removal's statements in `appdb::remove`.
+- **Tests:** on a real server: a reader's live query over another app's view of a third app's table runs again when that table is written (`broker/tests/real_granted_writes.rs`); a table an app made in another app's lent schema, with the host's view and foreign key over it, refusing the removal (`tests/real_removal.rs`); a role set to `NOLOGIN` by hand logging in again at the app's next setup (`tests/real_removal.rs`). Over the fake server: a removal refused by its second look lets the role log in again (`tests/placement.rs`). What a write through a granted insert, a granted truncate and a granted function says it changed, against a real server (`appdb/tests/real_written.rs`); the owner's live query running again after another app's write through a granted insert (`broker/tests/real_granted_writes.rs`); a dependent view refusing unforced, a typed column refusing even forced, and forced removal dropping only the view while the reader's own data stays, on a real server (`tests/real_removal.rs`) and over the fake server (`tests/placement.rs`); the window's live query running again after any app's write, and one that fell behind still sending the latest result (`sql_tests.rs`). Pools in two databases under the injected clock, and closing a role's connections in every database (`pool_tests.rs`); placement rules (`placement.rs` unit tests); over the fake server, which now records the database each statement ran in: the window's statements need no lookup once the app is set up and every statement ran in `apps`, what each write says it changed, and the removal's exact statements, a failed run finished by the next and a run after the role is gone doing nothing (`tests/placement.rs`); while scoped reruns are off, a write by one app reruns another's live query over its own schema (`broker/src/sql_tests.rs`, with the scoped test ignored until they are on, and the scoped rule tested directly in `appdb`). On a real server (`tests/real_removal.rs`, ignored by default, run with `ISONOMIC_TEST_POSTGRES_BIN` set to the bundled PostgreSQL 18): the role and schemas are gone, no right names a dropped role, the reader waits for the schema, the removal runs again, and another app can take the schema's name.
+
 ## 2026-12-09 · Broker: approvals never hold up calls; each unsubscribe ends only its own kind
 
 - **An approval no longer holds up every app's calls** (`Apps::grant`): what tokens resolve to is dropped just before the grant is written and again just after it, and the write no longer runs under the lock every call's token lookup takes. Approvals still go one at a time (their own lock), so two cannot both take one schema. No call answers from an earlier manifest once `apps.grant` has answered.
@@ -37,87 +48,4 @@ Newest first.
 - `broker::Outbox` is split: frame-limit decisions in `outbox/limit.rs`, tests in `outbox/tests.rs`.
 - **Checked:** a reply too large is answered `too_large` and its log line names the request and size without the content; a finished stream's entry goes and a running one's stays; another subscription's chunks still go after one is forgotten.
 
-## 2026-12-09 · Broker: no single event stops a connection
-
-What does not fit in one frame is never written, and the frames after it still go (`broker::Outbox`). Replies were already answered `too_large`; events now follow the same rule instead of closing the connection:
-
-- **A durable session event** too large for a frame is left out. The next event's seq jumps past it, which the client shows as `SessionUpdate::Gap { after, next }`, then that event; the stream, the session's later events and the connection go on. A stream opened again from before it meets the same gap.
-- **A live delta** that large is dropped; the `assistant` event replaces it.
-- **A model chunk** that large is replaced by a last chunk, `stop: error` with `too_large`; the stream's later chunks are refused to its sender, which stops the model.
-- **Any other event** (`app_event`, `rows_changed`, `service_status`, `connection`, `download_progress`) that large is dropped; what it would have changed waits for the next one that fits. App events and live query results are already held below a frame when they are made.
-- Each event left out is logged once, with its kind, subscription and size, never its content.
-- **Checked:** over a real socket with the client apps use, a session event too large is a gap and the events after it arrive, a delta too large is dropped and the next one arrives, a model chunk too large ends its stream with `too_large`, a status change too large is dropped, and the connection answers calls after each; in the outbox, an app event too large is dropped and the log line names the subscription and size without the content.
-
-## 2026-12-09 · Broker: how much one socket serves at once
-
-The engine socket now keeps to limits, all engine constants in `crates/broker/src/limits.rs` (and `blobs::APP_QUOTA`). A request over a limit is answered `too_large` with the limit in its message, and its connection goes on.
-
-- **Connections:** at most 256 open at once, plus 4 places kept for the shell: a connection that finds the 256 taken may stay only if its first request is the shell's (no token), so the window can always connect again; if its first request carries an app's token it is answered `too_large` and closed. One past all of them is sent a single `too_large` frame and closed. At most 32 connections may act for any one app; the 33rd connection that sends the app's token is refused for that app (it still serves the shell and other apps).
-- **Subscriptions:** each caller on a connection may hold at most 128 open (status feeds, event listeners, live queries, session and model streams, downloads together), of which at most 32 live queries. Callers count apart: the shell, and each app by the token it calls with. Apps share the window's connection, so an app at its limit leaves the shell and every other app on it their own room. Checked before any work starts; ending one makes room.
-- **Messages in:** a declared length past the frame limit is refused before anything is read, and a body's memory grows only as its bytes arrive. A connection may wait as long as it likes between messages, but once a message has started, all of it must arrive within 30 s, or the connection is closed.
-- **Messages out:** a connection holds at most 8 frames' worth of bytes (about 8 MiB) of replies and events its peer has not read, each frame counted with a little for the queue itself. Replies have a quarter of that to themselves; the events of every caller on the connection share the rest and wait for it in the order they came. Past that, senders wait, so a slow reader slows only its own subscriptions, and however busy an app's subscriptions are, a reply (the shell's or any app's) waits only for the frames already ahead of it. Frames are made when they are queued; a reply too large to frame still becomes an error for its request. (An event too large to frame closed the connection then; since the entry above it is left out and the connection goes on.)
-- **Blobs:** at most 4 blob calls are worked on at once, across every connection and caller (shared, in the order they came); the rest wait their turn without holding a thread. Each app may store at most 2 GiB of blobs in all, counted at each blob's created size; a create or put past that is refused `too_large`, and deleting makes room. The shell has no quota.
-- `broker::serve_limited` serves under chosen `Limits`; `serve` and `serve_until` use the defaults. The outbox is now `broker::Outbox`, which subscriptions in the gateway and the agents host send through.
-- **Checked:** a flood of connections past the limit, and a freed place given back; the shell's places, which an app's first request cannot keep; one app's share of connections; a flood of subscriptions and live queries; one app at its subscription limit while the shell and another app on the same connection still subscribe; events filling their part while a reply still goes in; frame headers with bad lengths; a message that stops arriving, on a paused clock, while an idle connection is still served; the outbox budget holding a sender until a frame is written; an app over its blob quota; many blob calls at once, only a few on the pool.
-
-## 2026-12-09 · An app's functions run for nobody else unless it says so
-
-- **`EXECUTE` is taken from `PUBLIC` on every function in an app's schemas** (`appdb::roles`), for the functions there when the app is set up and, through default privileges, for those it makes later. Another app can run one, for instance one that runs with its owner's rights, only when the owner grants it (to that app's role, or to everyone until the app is next set up). The owner runs its own functions as before. A view or row policy that calls an app's own function is readable by another app only once the owner grants `EXECUTE` on that function to the reader's role; views using only the database's own functions read as before. Tested against a real server (`appdb --test real_read_only`).
-
-## 2026-12-09 · Reads that change nothing, a fresh session for every call
-
-- **A read where an app may only read runs in a read-only transaction** (`appdb`): an app's `sql.query` in a schema it lists but does not own, and every run of every live query, the app's own schemas included. The database refuses any write there whatever the statement, on top of the role, which holds no right to change a listed schema (no `CREATE`, no row rights, no temporary tables, nothing through `PUBLIC`).
-- **Each call starts with the session as it was**: settings an earlier call on the same connection made, what it listened for and the advisory locks it held are reset first.
-- **Text holding a NUL character is refused** before it reaches the database, as statement or as value.
-- **An app's database rights are set up again whenever its approval changes**, even when a call made under the earlier approval set them up in between.
-- Tested against a real server (`appdb --test real_read_only`, ignored by default), PostgreSQL 15 or later.
-
-## 2026-12-09 · Broker: live queries follow the app's current approval
-
-- **Every run of a live query** (`sql.subscribe`) uses its app's approval as it stands then, not the one the query was opened under (`broker::sql`). A new approval also runs the query again at once.
-- **When the new approval no longer lets the app read the query's schema,** the live query ends: nothing more is sent on it, and nothing runs as the app in that schema again. The wire has no event that says a subscription ended; the client sees no further results.
-- **Tests:** `broker/src/sql_tests.rs`, over the stand-in database (which now records the approval each statement ran under): a live query ends when its app loses the schema, without waiting for a write; a run after a new approval uses it; a query opened just before an approval change follows the new one.
-
-## 2026-12-06 · Engine: the way down
-
-- **Signals.** SIGTERM and SIGINT are handled from the engine's first line, and the tier start runs beside the wait for a stop, so a stop during a slow start is heard at once.
-- **Order:** no new connections (the open ones are still served, so a client hears how its work ended), the agents host, the model workers, the services by tier, the socket file. The single-engine lock is held to the end.
-- **Nothing starts again on an open connection.**
-  - Every agents call passes a gate that the shutdown closes. Closing waits for the calls in flight; then the host cancels its turns and writes them down; every later call is refused (`internal`, "the engine is stopping").
-  - The gateway makes no worker once it is stopping. A call that already had its worker stops it again and is refused (`model_unavailable`).
-- **Every step has a limit:** the agents host 10 s, the model workers 30 s, a start that is still running 30 s, the services 60 s.
-  - A step still going at its limit is logged (`shutdown: … did not finish in N s; going on without it`) and the next one runs, so the socket file is always removed.
-  - A start that has not settled at its limit is given up, and what it started is stopped. The ported supervisor is unchanged.
-  - A child left behind by a step that ran out of time is ended by its guardian when the engine exits.
-  - The process then exits within 5 s even if a step left a blocking call behind, such as a registry write that never returns.
-- **Checked:**
-  - a worker running, or still starting, at the gateway's shutdown is stopped, and no later stream starts one;
-  - a stopped accept loop refuses new connections, keeps the lock and serves the open connections;
-  - a call in flight holds the agents gate open, and one that arrives during the close is refused; prompts sent around a shutdown are refused or their turns are ended and written;
-  - each stuck step, on a paused clock: the later steps run and the socket file goes;
-  - a blocking call that never returns does not keep the process;
-  - a stop signal during a slow start, on the real binary: the log's order, both services' processes gone, the socket file removed, the lock free.
-
-## 2026-11-16 · Engine core and broker: a damaged registry is set aside; the socket under hostile input
-
-- **A damaged `registry.db` no longer stops the engine.** Before anything opens it, the engine runs SQLite's `quick_check` (`registry::check`). The check opens the file read-only and immutable, so it writes nothing and leaves `-wal` and `-shm` as they were.
-- **When the file fails the check,** it is moved whole, never deleted, into the Capsule's `unreadable/` folder, as `registry-<UTC stamp>.db` with its `-wal` and `-shm` beside it. The engine then starts with an empty registry and logs plainly what that means:
-  - apps must be approved again;
-  - their data in the database and their files are kept;
-  - the chats from before stay in the set-aside copy and are not shown.
-  Re-approval gives an app the same token, since tokens are derived from `token.key`.
-- **The socket under hostile input** (`crates/agents/tests/wire_fuzz.rs`). The test engine is sent:
-  - random bytes before any greeting;
-  - lengths of 0, 1, just over the limit and `u32::MAX`;
-  - a frame cut short and held open, and a connection that never greets;
-  - JSON nested 100,000 deep;
-  - 400 client requests from the SDK's frozen fixtures, mutated on four connections at once (flipped bytes, cut short, spliced junk, huge values).
-  The engine never panicked, answered at least nine in ten of the mutated requests (every frame with an intact length is answered), and a well-behaved client kept getting answers throughout. It is seeded, so every run sends the same input.
-- **Checked:**
-  - a healthy or missing registry is left alone, and the check touches nothing;
-  - a damaged one is moved aside byte for byte with its `-wal`;
-  - a path with spaces, `#` and `%` is checked where it is;
-  - stamps read as UTC;
-  - the fuzz run above.
-
-Earlier entries (15 November and before): [engine-broker-earlier.md](engine-broker-earlier.md).
+Earlier entries of 9 December: [engine-broker-2026-12-09.md](engine-broker-2026-12-09.md). Entries from 16 November to 6 December: [engine-broker-2026-11.md](engine-broker-2026-11.md). Earlier ones (15 November and before): [engine-broker-earlier.md](engine-broker-earlier.md).

@@ -117,12 +117,13 @@ pub(crate) async fn provision(
         .await
         .map_err(db_error)?
         .is_some();
-    if !exists {
-        admin
-            .batch_execute(&format!("CREATE ROLE {r} {PLAIN}", r = quote(&role)))
-            .await
-            .map_err(db_error)?;
-    }
+    // A role made earlier is set back to those attributes, as the window's
+    // is (`lock_down`): one a removal stopped part way logs in again.
+    let make = if exists { "ALTER" } else { "CREATE" };
+    admin
+        .batch_execute(&format!("{make} ROLE {r} {PLAIN}", r = quote(&role)))
+        .await
+        .map_err(db_error)?;
     admin
         .batch_execute(&format!(
             "GRANT CONNECT ON DATABASE {db} TO {r}",
@@ -168,7 +169,10 @@ pub(crate) async fn provision(
 
     // Functions an app makes run for nobody else unless it says so: no
     // `EXECUTE` through `PUBLIC`, for the functions there now and those it
-    // makes later, so no reader can run one with the owner's rights.
+    // makes later, so no reader can run one with the owner's rights. One it
+    // does grant, if it runs with its owner's rights, makes every write by
+    // the grantee one that may have changed anything (`attempt::TOUCHED`):
+    // what it writes is the owner's, and is not counted as the grantee's.
     let mut closed = format!(
         "ALTER DEFAULT PRIVILEGES FOR ROLE {r} REVOKE EXECUTE ON ROUTINES FROM PUBLIC;",
         r = quote(&role)

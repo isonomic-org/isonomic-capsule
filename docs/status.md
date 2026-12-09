@@ -2,7 +2,7 @@
 
 Newest first. This file is the engine's status from now on. The history of each area, moved here from `isonomic-desktop/docs/architecture/<area>/status.md` at that repo's commit `eb30c136`, is in `docs/status/`:
 
-- [Broker](status/engine-broker.md): the socket server and the wire interfaces (tokens, blobs, events, sql); older entries in [its earlier file](status/engine-broker-earlier.md).
+- [Broker](status/engine-broker.md): the socket server and the wire interfaces (tokens, blobs, events, sql); older entries in [earlier 9 December](status/engine-broker-2026-12-09.md), [16 November to 6 December](status/engine-broker-2026-11.md) and [its earliest file](status/engine-broker-earlier.md).
 - [Agents](status/agents.md): agent sessions over the harness host.
 - [Gateway](status/gateway.md): local models, the catalogue, downloads and the chat workers; older entries in [its earlier file](status/gateway-earlier.md).
 - [Remote model providers](status/providers.md): providers connected with the person's own key.
@@ -20,6 +20,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 ## 2026-12-09 · Vault v0: one store for the engine's secrets
 
 - **Vault:** a new `vault` crate holds the engine's small secrets by name: connections' tokens and sign-ins, remote model providers' keys and the ID's recovery seed, through one trait (`get`, `set`, `delete`, `put_once`). The Mac keychain back end moved over unchanged, with the same service and account names, so an existing install reads what it kept; a test pins them. Elsewhere secrets stay in memory and do not survive a restart, as before. A typed helper keeps remote host keys under the Capsule's id and refuses a missing one in plain words; nothing calls it yet. No change for apps or the window. See [Vault and later modules](status/engine-later.md), which now also lists which reserved crates exist.
+
+## 2026-12-09 · App databases: where each schema lives, scoped reruns built (off), removing an app's data
+
+- **App databases:** each schema is placed in the database it lives in with the role that owns it, the window's statements find their owner without a lookup once it is set up, running an app's live queries again only for writes they may see is built but off (every write still runs every live query), and an engine-internal function removes an app's data, refusing while other apps' objects depend on it (nothing calls it yet) ([Broker](status/engine-broker.md)). No wire change.
 
 ## 2026-12-09 · Recovery kit: words compared in constant time and cleared after use; a failed restore puts the ID back
 
