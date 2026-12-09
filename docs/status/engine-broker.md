@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 2026-12-09 · Broker: live queries follow the app's current approval
+
+- **Every run of a live query** (`sql.subscribe`) uses its app's approval as it stands then, not the one the query was opened under (`broker::sql`). A new approval also runs the query again at once.
+- **When the new approval no longer lets the app read the query's schema,** the live query ends: nothing more is sent on it, and nothing runs as the app in that schema again. The wire has no event that says a subscription ended; the client sees no further results.
+- **Tests:** `broker/src/sql_tests.rs`, over the stand-in database (which now records the approval each statement ran under): a live query ends when its app loses the schema, without waiting for a write; a run after a new approval uses it; a query opened just before an approval change follows the new one.
+
 ## 2026-12-06 · Engine: the way down
 
 - **Signals.** SIGTERM and SIGINT are handled from the engine's first line, and the tier start runs beside the wait for a stop, so a stop during a slow start is heard at once.

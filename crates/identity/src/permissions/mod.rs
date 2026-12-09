@@ -24,6 +24,8 @@
 //! verified chains and resources already in memory: it reads nothing from
 //! disk.
 
+#[cfg(test)]
+mod at_once;
 mod folder;
 pub mod places;
 mod store;
@@ -79,7 +81,22 @@ pub(crate) struct State {
     home: Mutex<Option<std::path::PathBuf>>,
     open: Mutex<Option<Open>>,
     chains: ChainCache,
+    /// Called at each point of a grant, to interleave one in tests.
+    #[cfg(test)]
+    hook: Mutex<Option<Hook>>,
 }
+
+/// The points of a grant a test can stop at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Point {
+    /// About to take the permissions lock.
+    Waiting,
+    /// Under the lock, the kit judged against the current manifest.
+    Judged,
+}
+
+#[cfg(test)]
+type Hook = Arc<dyn Fn(Point) + Send + Sync>;
 
 impl State {
     pub(crate) fn new(capsule: &std::path::Path) -> Self {
@@ -88,6 +105,8 @@ impl State {
             home: Mutex::new(None),
             open: Mutex::new(None),
             chains: ChainCache::new(),
+            #[cfg(test)]
+            hook: Mutex::new(None),
         }
     }
 
@@ -211,6 +230,17 @@ impl Permissions {
         let open = kept.as_mut().expect("opened above");
         Ok(f(open))
     }
+
+    #[cfg(test)]
+    fn at(&self, point: Point) {
+        let hook = self.0.permissions.hook.lock().unwrap().clone();
+        if let Some(hook) = hook {
+            hook(point);
+        }
+    }
+
+    #[cfg(not(test))]
+    fn at(&self, _: Point) {}
 
     fn places(&self) -> Places {
         let places = &self.0.permissions.places;
@@ -405,6 +435,15 @@ impl Permissions {
         let _ = self.open().map(|mut kept| {
             let open = kept.as_mut().expect("opened above");
             match how {
+                // One approval per session, app, effect and scope, so
+                // revoking it by id ends it.
+                Remember::Session
+                    if open.approvals.iter().any(|a| {
+                        a.session == *session
+                            && a.app == app.as_str()
+                            && a.effect == *effect
+                            && same(&a.scope, scope)
+                    }) => {}
                 Remember::Session => {
                     open.next_approval += 1;
                     open.approvals.push(SessionApproval {

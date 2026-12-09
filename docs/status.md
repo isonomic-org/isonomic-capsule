@@ -12,6 +12,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Packaging](status/packaging.md): bundled services and the app bundle.
 - [Connections](status/connections.md): the person's tool servers, their sign-ins and tools.
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
+- [Identity, 16 Nov and earlier](status/identity-earlier.md): its older entries.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
