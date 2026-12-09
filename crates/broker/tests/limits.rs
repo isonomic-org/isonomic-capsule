@@ -166,7 +166,12 @@ async fn a_flood_of_connections_past_the_limit_is_told_and_closed() {
             versions: vec![0],
             client: "limits".into(),
         };
-        write_message(&mut again.0, &hello).await.unwrap();
+        // A connection refused while the old one is still counted may be
+        // closed before the hello is written: try again.
+        if write_message(&mut again.0, &hello).await.is_err() {
+            tokio::task::yield_now().await;
+            continue;
+        }
         if matches!(again.next().await, Some(ServerMessage::Welcome { .. })) {
             served = true;
             break;
@@ -344,7 +349,12 @@ async fn places_kept_for_the_shell_serve_only_the_shell() {
             versions: vec![0],
             client: "limits".into(),
         };
-        write_message(&mut again.0, &hello).await.unwrap();
+        // A connection refused while the old one is still counted may be
+        // closed before the hello is written: try again.
+        if write_message(&mut again.0, &hello).await.is_err() {
+            tokio::task::yield_now().await;
+            continue;
+        }
         if matches!(again.next().await, Some(ServerMessage::Welcome { .. })) {
             reserved = Some(again);
             break;
