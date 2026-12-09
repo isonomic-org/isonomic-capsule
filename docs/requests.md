@@ -4,7 +4,7 @@ What the window's apps need from the engine, filed by the SDK session. Newest fi
 
 ## R7 · Identity: the Isonomic ID, grants and the check function
 
-**Status:** open. **From:** isonomic-account (formerly isonomic-id). **`ID_REF`:** `b16468e63743a1a854acf754332624d164b5c6b5` (updated 9 Dec 2026 from `d39a507`; version 1 is unchanged, everything since is additive). **Spec:** isonomic-account `docs/spec.md` (version 1, frozen); reference bytes in `vectors/v1/vectors.txt`.
+**Status:** open. **From:** isonomic-account (formerly isonomic-id). **`ID_REF`:** `b16468e63743a1a854acf754332624d164b5c6b5` (updated 9 Dec 2026 from `d39a507`; version 1 bytes verify unchanged, one key-log rule was clarified after the freeze: a key committed under both roles signs as a recovery key, pinned by the `dual` lines in `vectors/v1/vectors.txt`; everything else since is additive). **Spec:** isonomic-account `docs/spec.md` (version 1, frozen); reference bytes in `vectors/v1/vectors.txt`.
 
 The window's protocol does not change: app tokens stay as R1 describes. What changes is what stands behind them.
 
@@ -17,7 +17,7 @@ The window's protocol does not change: app tokens stay as R1 describes. What cha
 7. **Moving an agent or app to a new owner.** The log records the move; `id_core::transfer::verify_ownership` shows whether both owners agreed, from their signed consents. Check a move when it is first seen and keep the answer.
 8. **Optional: signed checkpoints for stored data.** `id-stream` chains rows by digest and signs a checkpoint over a stream's head, so session logs and document changes can be synced and verified later without rewriting them.
 
-**Check:** isonomic-id `crates/id-check/tests/identities.rs` (a person, an agent and a subagent over real logs; a lost device recovered) and `tests/vectors.rs`, which an engine build can run against its own decoder.
+**Check:** isonomic-account `crates/id-check/tests/identities.rs` (a person, an agent and a subagent over real logs; a lost device recovered) and `crates/id-check/tests/vectors.rs`, which an engine build can run against its own decoder.
 
 ## R6 · Run the conformance checks
 
