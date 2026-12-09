@@ -17,6 +17,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-09 · Remote model providers: keys by handle, a provider test, orphaned keys deleted again
+
+- **Gateway:** the providers file keeps each provider's key handle (`provider:<id>`, the name the key was always kept under) and the key is read by it for every request; a key the vault will not delete is kept as an orphaned handle and deleted again later; `Providers::test` lists a provider's models with its handle's key; a refused change names the field and the rule only. No wire change. See [Remote model providers](status/providers.md).
+
 ## 2026-12-09 · App databases: what a write reaches follows readers granted access at run time
 
 - **App databases:** each write now works out which apps it reaches through any right granted at run time on a schema or on anything in it, as well as through manifest read lists, transitively, asked in the write's own transaction; a right everyone holds or a role no placed app has, a large object written, or a change to the catalogue's schemas, tables, columns, functions or default rights (a revoke, a drop) makes it reach everything, and so does removing an app's data. Scoped live-query reruns stay off: every write still runs every live query again, as before. A measurement of what reruns cost, run by hand on a real server, is added (part of #215; [Broker](status/engine-broker.md)). **Supervisor:** two doc comments fixed. No wire change.
