@@ -237,13 +237,19 @@ async fn a_refresh_that_finishes_after_a_remove_keeps_nothing() {
     let list = Arc::clone(&s.list);
     let id = s.id.clone();
     let call = tokio::spawn(async move { list.call(&id, "search", json!({"q": "x"})).await });
-    arrived.notified().await;
+    test_support::bound::within(
+        "the refresh to reach the token endpoint",
+        arrived.notified(),
+    )
+    .await;
 
     s.list.remove(&s.id).await.unwrap();
     assert!(s.vault.get(&format!("{}:sign-in", s.id)).unwrap().is_none());
     // The refresh answers only now, after the connection is gone.
     release.notify_one();
-    let _ = call.await.unwrap();
+    let _ = test_support::bound::within("the call to be answered", call)
+        .await
+        .unwrap();
     assert_eq!(s.server.state().refreshed, 1, "the server did refresh");
     assert!(s.vault.get(&format!("{}:sign-in", s.id)).unwrap().is_none());
     let log = s.server.state().log.clone();

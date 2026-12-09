@@ -56,7 +56,10 @@ async fn two_restores_at_once_make_one_recovery_entry_and_the_reply_matches_the_
             })
         })
         .collect();
-    let mut answers: Vec<_> = restores.into_iter().map(|t| t.join().unwrap()).collect();
+    let mut answers: Vec<_> = restores
+        .into_iter()
+        .map(|t| test_support::bound::join_within("a restore to finish", t))
+        .collect();
     answers.sort_by_key(|a| a.is_err());
     let restored = answers.remove(0).expect("one restore is made");
     assert!(
@@ -99,7 +102,7 @@ async fn the_kits_status_keeps_every_change_when_calls_come_at_once() {
         })
         .collect();
     for call in calls {
-        call.join().unwrap();
+        test_support::bound::join_within("a kit call to finish", call);
     }
     let status = service.kit_status();
     assert!(status.exported_at.is_some());
@@ -218,7 +221,8 @@ async fn an_export_reads_the_id_inside_the_lock_a_restore_waits_for() {
 
     let exported = fresh.kit_export(true).unwrap();
     let started = restore.lock().unwrap().take().expect("a restore started");
-    let restored = started.join().unwrap().expect("the restore is made");
+    let restored = test_support::bound::join_within("the restore to finish", started)
+        .expect("the restore is made");
 
     assert_eq!(exported.id, own, "the kit of the ID read");
     assert_eq!(restored.id, kit.id);

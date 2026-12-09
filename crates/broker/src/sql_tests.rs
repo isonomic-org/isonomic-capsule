@@ -11,6 +11,7 @@ use isonomic_proto::sql::Column;
 use isonomic_proto::{Call, Capabilities, Event, Manifest, Rows, ServerMessage, SqlValue};
 
 use super::{Answer, Sql};
+use test_support::bound::within;
 
 const QUERY: &str = "select count(*) as n from items";
 
@@ -76,8 +77,9 @@ async fn a_live_query_ends_when_its_app_may_no_longer_read_the_schema() {
     // The new approval lists no `notes`: the live query ends at once,
     // without waiting for a write.
     sql.granted(&manifest("reader", &["reader"], &[]));
-    task.await.unwrap();
-    assert!(rx.recv().await.is_none(), "the ended live query sent more");
+    within("the live query to end", task).await.unwrap();
+    let rest = within("the outbox to close", rx.recv()).await;
+    assert!(rest.is_none(), "the ended live query sent more");
     let before = runs(&db);
 
     // A later write runs nothing as the app in that schema.
@@ -118,7 +120,7 @@ async fn a_live_query_runs_again_under_the_new_approval() {
     let Some(ServerMessage::Event {
         subscription,
         event,
-    }) = rx.recv().await
+    }) = within("the live query to run again", rx.recv()).await
     else {
         panic!("the live query ended");
     };
@@ -163,7 +165,7 @@ async fn write(sql: &Sql, writer: &Manifest) {
 
 /// The next result a live query sent.
 async fn next(rx: &mut crate::OutboxReceiver) -> Rows {
-    match rx.recv().await {
+    match within("a live query's next result", rx.recv()).await {
         Some(ServerMessage::Event {
             event: Event::RowsChanged(rows),
             ..

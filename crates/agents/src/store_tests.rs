@@ -7,6 +7,7 @@
 use harness_log::MemoryStore;
 
 use super::*;
+use test_support::bound::within;
 
 fn session(id: &str) -> SessionId {
     serde_json::from_value(serde_json::json!(id)).unwrap()
@@ -202,7 +203,7 @@ async fn sessions_appended_at_once_each_keep_their_order_on_disk() {
         })
         .collect();
     for task in tasks {
-        task.await.unwrap();
+        within("a writer to finish", task).await.unwrap();
     }
     drop(store);
     let store = SqliteSessionStore::open(&path).unwrap();

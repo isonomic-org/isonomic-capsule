@@ -146,7 +146,8 @@ async fn turning_it_off_ends_a_remote_reply_part_way() {
 
     let request = hello(Some("example/small"));
     let (_, mut stream) = gateway.chat(Caller::Shell, request).await.unwrap();
-    let first = stream.next().await.unwrap().unwrap();
+    let first = test_support::bound::within("the first piece", stream.next()).await;
+    let first = first.unwrap().unwrap();
     assert_eq!(first.delta, "Hel");
 
     gateway.set_remote_models(false);

@@ -244,17 +244,11 @@ async fn an_app_that_opens_its_stream_again_is_back_and_answers_the_call() {
 const ROOMS: &str = "com.isonomic.rooms";
 
 /// Wait until the app has `n` live streams: a stream's end is counted
-/// once the broker has stopped it. The limit only catches a hang.
+/// once the broker has stopped it. The bound only catches a hang.
 async fn streams(e: &Engine, n: usize) {
     let app = harness_core::AppId::from(ROOMS);
-    let wait = async {
-        while e.clients.streams(&app) != n {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(30), wait)
-        .await
-        .unwrap_or_else(|_| panic!("the app never had {n} streams"));
+    let what = format!("the app to have {n} streams");
+    test_support::bound::until(&what, || e.clients.streams(&app) == n).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

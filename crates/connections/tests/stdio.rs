@@ -87,7 +87,9 @@ async fn a_local_server_starts_lists_calls_and_comes_back_after_a_restart() {
     // Persisted before it was published.
     let file = std::fs::read_to_string(dir.path().join("connections.json")).unwrap();
     assert!(file.contains(&added.id));
-    assert_eq!(changes.recv().await.unwrap().id, added.id);
+    let change =
+        test_support::bound::within("the added connection to be published", changes.recv()).await;
+    assert_eq!(change.unwrap().id, added.id);
     until(&list, &added.id, State::Ready).await;
     let tools = list.tools(&added.id).unwrap();
     let names: Vec<_> = tools

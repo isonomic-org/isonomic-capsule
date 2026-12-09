@@ -149,14 +149,13 @@ async fn full_input(dir: &Path) -> (StdioServer, Helper, libc::pid_t) {
     let pipe = pipe(dir);
     let server = start(dir, LEAVES_INPUT_FULL, &pipe);
     let ready = pipe.clone();
-    let helper = tokio::task::spawn_blocking(move || {
+    let helper = test_support::bound::blocking_within("the helper to report its pid", move || {
         let mut line = String::new();
         let file = std::fs::File::open(ready).unwrap();
         std::io::BufRead::read_line(&mut std::io::BufReader::new(file), &mut line).unwrap();
         line.trim().parse::<libc::pid_t>().unwrap()
     })
-    .await
-    .unwrap();
+    .await;
     let helper = Helper(helper);
     let group = std::fs::read_to_string(pipe.with_extension("pipe.group")).unwrap();
     let group: libc::pid_t = group.trim().parse().unwrap();

@@ -302,7 +302,7 @@ fn writes_from_many_threads_all_land_one_at_a_time() {
         })
         .collect();
     for thread in threads {
-        thread.join().unwrap();
+        test_support::bound::join_within("a writer thread to finish", thread);
     }
     let (rows, count): (i64, i64) = store
         .read_blocking(|c| {

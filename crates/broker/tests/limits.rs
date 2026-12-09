@@ -456,6 +456,8 @@ async fn many_blob_calls_at_once_are_all_answered_a_few_at_a_time() {
         }));
     }
     for task in tasks {
-        task.await.unwrap();
+        test_support::bound::within("an app's blob calls", task)
+            .await
+            .unwrap();
     }
 }
