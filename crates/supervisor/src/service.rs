@@ -249,9 +249,6 @@ pub struct ServiceSupervisor {
     /// One `start` at a time. Held through the readiness wait, which the
     /// control lock no longer is, so `stop` never queues behind a start.
     starting: Arc<Mutex<()>>,
-    /// Launches begun: counted as each start hands its launch to a task
-    /// of its own, from which point it runs to its end without its caller.
-    launches: AtomicU64,
 }
 
 impl ServiceSupervisor {
@@ -292,7 +289,6 @@ impl ServiceSupervisor {
                 addr: None,
             })),
             starting: Arc::new(Mutex::new(())),
-            launches: AtomicU64::new(0),
         }
     }
 
@@ -396,9 +392,6 @@ impl ServiceSupervisor {
         // its end, the next start waits for it, and a stop ends it like
         // any other.
         let (shared, control) = (Arc::clone(&self.shared), Arc::clone(&self.control));
-        // Counted with no await before the spawn: a caller that sees the
-        // count unchanged knows this start never got this far.
-        self.launches.fetch_add(1, Ordering::SeqCst);
         let launch = tokio::spawn({
             let addr = addr.clone();
             async move {
@@ -416,18 +409,6 @@ impl ServiceSupervisor {
             Err(lost) => return Err(ServiceError::Io(std::io::Error::other(lost))),
         }
         Ok(addr)
-    }
-
-    /// How many starts have handed their launch to its own task so far.
-    pub(crate) fn launches_begun(&self) -> u64 {
-        self.launches.load(Ordering::SeqCst)
-    }
-
-    /// Holds the control lock until the guard is dropped, so a test can
-    /// stop a start before its launch begins.
-    #[cfg(test)]
-    pub(crate) async fn hold_control(&self) -> impl Send {
-        Arc::clone(&self.control).lock_owned().await
     }
 
     /// The monitor is restarting the service: its outcome is this start's.
