@@ -2,6 +2,11 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-09 · Local tool servers: closing does not wait on a stuck write
+
+- **Closing a local tool server returns promptly even while a write to it is stuck** (`stdio::StdioServer::close`): it first stops reading the server's output, fails every waiting request and tells every write to give up, then stops the group. Its input is closed at once if no write holds it, or by the write itself as it gives up. Before, a helper that left the server's group while holding its input, never reading, left a write on the full pipe waiting forever, and `close` with it.
+- **Tests:** a stand-in that never reads its input, with a helper in a group of its own holding that input, and a request too large for the pipe in progress: `close` returns, the request fails with "The tool server stopped." and the group is gone (`tests/stdio_group.rs`).
+
 ## 2026-12-09 · Local tool servers: stopped whole, lines capped
 
 - **A local tool server runs as the leader of a process group of its own** (`stdio::StdioServer`), and closing it (`remove`, a restart) stops the whole group, so a launcher that forks the real server leaves nothing running. Its input is closed and its output no longer read. A server dropped without a close is stopped the same way.

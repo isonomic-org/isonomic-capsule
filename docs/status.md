@@ -17,6 +17,11 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): entries of 8 Dec and before, moved out of this file.
 
+## 2026-12-09 · Agents and connections: no waits on a reader that stopped
+
+- **Agents:** a model step cancelled while the host holds its stream full and unread ends at once and frees its place on the model server ([Agents](status/agents.md)).
+- **Connections:** closing a local tool server returns promptly even while a write to its full input is stuck ([Connections](status/connections.md)).
+
 ## 2026-12-09 · Supervisor, engine core, packaging and reports: safer stops and writes
 
 - **Supervisor:** a leftover service is stopped only if it started before its pid file was written; a stop kills helpers left in the group; output lines are cut at 16 KiB; services start in their data folder; registry writes for state changes leave the runtime thread ([Engine core and supervisor](status/engine-supervisor.md)).

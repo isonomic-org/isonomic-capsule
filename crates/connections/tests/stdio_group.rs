@@ -5,7 +5,8 @@
 //! one that sends a line too long is stopped. Stand-in scripts: one starts
 //! a helper in the background, as a launcher that forks the real server
 //! does, and the helper holds the only writer of a named pipe the test
-//! reads, so the pipe ends exactly when the helper does.
+//! reads, so the pipe ends exactly when the helper does. Another never
+//! reads its input, which a helper in a group of its own also holds.
 
 use std::ffi::CString;
 use std::io::Read;
@@ -117,4 +118,55 @@ async fn a_line_too_long_stops_the_server() {
         Failure::Failed("The tool server stopped.".into())
     );
     server.close().await;
+}
+
+/// A server that never reads its input, with a helper that leaves its
+/// group (job control gives it one of its own) still holding that input.
+/// The helper's number goes on the named pipe once it has left.
+const LEAVES_INPUT_FULL: &str = r#"#!/bin/sh
+echo $$ > "$ISONOMIC_PIPE.group"
+set -m
+sleep 1000 <&0 > /dev/null &
+echo $! > "$ISONOMIC_PIPE"
+exec sleep 1000
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_a_server_does_not_wait_on_a_write_to_a_full_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let pipe = pipe(dir.path());
+    let server = start(dir.path(), LEAVES_INPUT_FULL, &pipe);
+    let ready = pipe.clone();
+    let helper = tokio::task::spawn_blocking(move || {
+        let mut line = String::new();
+        let file = std::fs::File::open(ready).unwrap();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(file), &mut line).unwrap();
+        line.trim().parse::<libc::pid_t>().unwrap()
+    })
+    .await
+    .unwrap();
+    // A request larger than any pipe holds: polled once, its write has
+    // filled the input and waits, holding it.
+    let big = "a".repeat(4 << 20);
+    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {"a": big}});
+    let mut request = std::pin::pin!(server.request(request));
+    assert!(futures_util::FutureExt::now_or_never(request.as_mut()).is_none());
+    let closed = tokio::time::timeout(Duration::from_secs(30), server.close()).await;
+    let failed = tokio::time::timeout(Duration::from_secs(30), request).await;
+    // SAFETY: a plain system call on the helper this test's script started.
+    unsafe { libc::kill(helper, libc::SIGKILL) };
+    closed.expect("closing waited on the write");
+    let failed = failed.expect("the write was left waiting");
+    assert_eq!(
+        failed.unwrap_err(),
+        Failure::Failed("The tool server stopped.".into())
+    );
+    let group = std::fs::read_to_string(pipe.with_extension("pipe.group")).unwrap();
+    let group: libc::pid_t = group.trim().parse().unwrap();
+    // SAFETY: a signal-less check on the group the server led.
+    assert_eq!(
+        unsafe { libc::kill(-group, 0) },
+        -1,
+        "the group is still running"
+    );
 }
