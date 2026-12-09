@@ -100,8 +100,10 @@ pub struct Gateway {
     /// Counts the person's stops, so a reply being written drops its
     /// request at once rather than at its next token.
     stops: tokio::sync::watch::Sender<u64>,
-    /// When the person last stopped a reply.
-    last_stop: Mutex<Option<std::time::Instant>>,
+    /// When the person last stopped a reply, on `clock`'s monotonic time.
+    last_stop: Mutex<Option<std::time::Duration>>,
+    /// Reads the time since a stop: real time unless a test sets one.
+    clock: Arc<dyn capsule_core::Clock>,
     /// The llama.cpp server program; `None` when the bundle has none.
     server: Option<PathBuf>,
     /// The memory gate, and what it has promised to workers still
@@ -165,6 +167,7 @@ impl Gateway {
             foreground: tokio::sync::watch::Sender::new(0),
             stops: tokio::sync::watch::Sender::new(0),
             last_stop: Mutex::new(None),
+            clock: Arc::new(capsule_core::SystemClock),
             server,
             ledger: Arc::new(capsule_core::RamLedger::new(gate)),
             configure: Box::new(|_| {}),
@@ -227,6 +230,12 @@ impl Gateway {
         self
     }
 
+    /// Where the time since the person's last stop is read (tests).
+    pub fn with_stop_clock(mut self, clock: Arc<dyn capsule_core::Clock>) -> Self {
+        self.clock = clock;
+        self
+    }
+
     pub fn with_machine(mut self, machine: Machine) -> Self {
         self.machine = machine;
         self
@@ -244,7 +253,7 @@ impl Gateway {
 
     /// The person stopped a reply.
     pub fn reply_stopped(&self) {
-        *self.last_stop.lock().unwrap_or_else(|p| p.into_inner()) = Some(std::time::Instant::now());
+        *self.last_stop.lock().unwrap_or_else(|p| p.into_inner()) = Some(self.clock.monotonic());
         self.stops.send_modify(|n| *n = n.wrapping_add(1));
     }
 
@@ -254,7 +263,7 @@ impl Gateway {
     /// no running worker.
     pub async fn settle_after_stop(&self, model: &str) -> Option<slots::SlotWait> {
         let stopped = *self.last_stop.lock().unwrap_or_else(|p| p.into_inner());
-        if stopped?.elapsed() > slots::AFTER_STOP {
+        if self.clock.monotonic().saturating_sub(stopped?) > slots::AFTER_STOP {
             return None;
         }
         let worker = {

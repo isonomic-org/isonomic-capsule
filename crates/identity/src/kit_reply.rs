@@ -64,6 +64,16 @@ pub fn restored_note(kit_made: u64) -> String {
     )
 }
 
+/// What a restore's note adds when the kit's status could not be kept
+/// (`cause`): the new kit is given all the same, so it is saved now, and
+/// showing the kit again afterwards gives the same words to confirm.
+pub fn status_not_kept(cause: &str) -> String {
+    format!(
+        "Isonomic couldn't record that the new kit was given ({cause}). Save the new kit now; \
+         afterwards, show your recovery kit again to confirm it is saved."
+    )
+}
+
 /// Why export or restore was refused.
 #[derive(Debug, thiserror::Error)]
 pub enum RecoveryError {

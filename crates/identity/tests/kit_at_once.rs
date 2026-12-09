@@ -230,9 +230,16 @@ async fn an_export_reads_the_id_inside_the_lock_a_restore_waits_for() {
     assert_eq!(
         steps,
         [
+            (KitStep::ReadWaits, false),
             (KitStep::ExportRead, true),
             (KitStep::RestoreLocked, true),
+            (KitStep::Marked, true),
+            (KitStep::MovedOne, true),
             (KitStep::SetAside, true),
+            (KitStep::Labelled, true),
+            (KitStep::Written, true),
+            (KitStep::Restored, true),
+            (KitStep::Unmarked, true),
         ],
         "the export read inside the lock, and the restore came after it"
     );

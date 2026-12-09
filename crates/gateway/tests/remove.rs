@@ -79,7 +79,11 @@ async fn a_stream_during_a_removal_is_refused_and_starts_no_worker() {
 
     // The model is warm.
     streamed(&shell).await.unwrap();
-    appears(&program.with_extension("pids")).await;
+    let pids = program.with_extension("pids");
+    test_support::bound::until("the worker's whole pid line", || {
+        std::fs::read_to_string(&pids).is_ok_and(|s| s.ends_with('\n'))
+    })
+    .await;
 
     // The removal stops the worker, which holds on.
     let remove = {
