@@ -94,8 +94,12 @@ the SDK records them.
     ID, so linking a folder or turning web access on answers
     `identity_unavailable`. Ending a grant needs no key.
 12. **Invariant 4 uses the property-testing crate the design names;**
-    the harness walks its closed sets instead (its deviation 6). Here the
-    sequences of approvals, forks and purges are generated.
+    the harness walks its closed sets instead (its deviation 6). Invariant
+    4: a session approval for one scope never covers another scope (tool,
+    action, folder or site), a fork, a session after purge, or the same
+    scope after its grant is revoked. Here the sequences of approvals,
+    forks, purges and folders revoked and linked again are generated; the
+    tool part is held by the harness host.
 13. **The usage texts are a module, not a property list.** The engine has
     no app bundle of its own. `packaging::usage` holds the keys and texts
     and renders the fragment; whatever assembles the app's property list
