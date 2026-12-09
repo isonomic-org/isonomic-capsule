@@ -2,6 +2,10 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host. Entries of 15 Nov 2026 and earlier are in [agents-2026-11-15.md](agents-2026-11-15.md).
 
+## 2026-12-09 · A session's preset is the one its models were checked on
+
+- **An app's `presets.put` and `sessions.create` take turns** (`agents::preset_order`): `sessions.create` checks every model the preset names against the app's manifest and the host then creates the session from the preset's latest version, so a version stored in between could have run on models nobody checked. Now the check and the creation see the same version. Other apps and the shell are not held up.
+
 ## 2026-12-09 · Agents: a cancel wakes the replies only for a turn that runs
 
 - **`sessions.cancel`** (`agents::cancel`) first opens the session as the caller. A session that does not exist, or that belongs to another app, answers `not_found` and touches nothing else.
