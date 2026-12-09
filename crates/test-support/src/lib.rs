@@ -10,6 +10,7 @@
 //! file someone may still be writing. Writing from a child keeps the
 //! descriptor out of this process altogether.
 
+pub mod bound;
 pub mod model_server;
 pub mod provider;
 pub mod standin_server;

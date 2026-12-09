@@ -22,5 +22,6 @@ test-removal = []
 # The crate itself, with the removal reachable for its tests.
 appdb = { path = ".", features = ["test-removal"] }
 tempfile.workspace = true
+test-support.workspace = true
 supervisor.workspace = true
 capsule-core.workspace = true
