@@ -3,9 +3,11 @@
 
 //! A remote connection's sign-in as the token it sends: read from the
 //! vault, refreshed shortly before it ends on the engine's clock and after
-//! a refusal, and kept again. A refreshed grant (a refresh token the server
-//! rotated included) is written to the vault before its new access token
-//! is sent; if it cannot be written, the new token is not used.
+//! a refusal, and kept again. A refresh ahead that fails is tried again
+//! only after a short wait on the clock, not before every request. A
+//! refreshed grant (a refresh token the server rotated included) is
+//! written to the vault before its new access token is sent; if it cannot
+//! be written, the new token is not used.
 
 use std::sync::{Arc, Mutex};
 
@@ -17,6 +19,10 @@ use crate::{http, oauth, Vault};
 /// How long before its end an access token is refreshed, in seconds.
 pub const REFRESH_AHEAD: u64 = 60;
 
+/// How long after a refresh ahead fails it is tried again, in seconds:
+/// until then, requests go with the current token and the server decides.
+pub const AHEAD_RETRY: i64 = 15;
+
 pub(crate) struct Granted {
     pub vault: Arc<dyn Vault>,
     pub client: reqwest::Client,
@@ -25,6 +31,8 @@ pub(crate) struct Granted {
     pub name: String,
     pub grant: tokio::sync::Mutex<oauth::Grant>,
     pub token: Mutex<String>,
+    /// When the last refresh ahead failed, on the clock.
+    pub ahead_failed: Mutex<Option<i64>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -45,6 +53,7 @@ impl Granted {
             clock,
             name,
             token: Mutex::new(grant.access_token.clone()),
+            ahead_failed: Mutex::new(None),
             grant: tokio::sync::Mutex::new(grant),
         }
     }
@@ -88,8 +97,15 @@ impl http::Bearer for Granted {
     fn ahead(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             // A failed refresh ahead leaves the current token: the server
-            // decides, and a refusal refreshes again.
-            let _ = self.renew(true).await;
+            // decides, and a refusal refreshes again. It is not tried
+            // again before every request, only once `AHEAD_RETRY` passes.
+            let now = self.clock.now_unix();
+            let last = *lock(&self.ahead_failed);
+            if last.is_some_and(|at| now < at.saturating_add(AHEAD_RETRY)) {
+                return;
+            }
+            let renewed = self.renew(true).await;
+            *lock(&self.ahead_failed) = (!renewed).then_some(now);
         })
     }
 }

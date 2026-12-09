@@ -7,7 +7,9 @@
 //! client id is one of three: an app registered ahead of time (see
 //! [`crate::clients`]), the address of a client id metadata document when
 //! the server takes those, or one the engine gets by registering itself
-//! (dynamic client registration). Times come from the engine's clock.
+//! (dynamic client registration). A sign-in server's description is used
+//! only when the `issuer` it names is the one it was looked up for. Times
+//! come from the engine's clock.
 //! Tokens and client secrets never reach a log, an error or a `Debug`
 //! print.
 
@@ -189,6 +191,15 @@ pub async fn discover(
         }
     }
     let server = server.ok_or_else(|| fail("its sign-in server did not describe itself"))?;
+    // The description must be the issuer's own: the `issuer` it names is
+    // the address it was found under (a trailing `/` aside), or another
+    // server could hand out its endpoints.
+    let named = server.get("issuer").and_then(Value::as_str);
+    if !named.is_some_and(|n| same_issuer(n, &issuer)) {
+        return Err(fail(
+            "its sign-in server's description names another server",
+        ));
+    }
     let field = |name: &str| server.get(name).and_then(Value::as_str).map(str::to_string);
     let methods = server
         .get("code_challenge_methods_supported")
@@ -209,6 +220,12 @@ pub async fn discover(
         resource: resource.to_string(),
         scopes,
     })
+}
+
+/// Whether the `issuer` a description names is the one it was found
+/// for, a trailing `/` aside.
+fn same_issuer(named: &str, issuer: &str) -> bool {
+    named.trim_end_matches('/') == issuer.trim_end_matches('/')
 }
 
 /// Register the engine with the sign-in server, for `redirect`.
@@ -456,6 +473,21 @@ mod tests {
         grant.refresh_token = Some("r".into());
         grant.expires_at = None;
         assert!(!due(&grant, &clock, 60), "no end said");
+    }
+
+    #[test]
+    fn a_description_is_the_issuers_own() {
+        let issuer = "https://auth.example/tenant";
+        assert!(same_issuer("https://auth.example/tenant", issuer));
+        assert!(same_issuer("https://auth.example/tenant/", issuer));
+        for other in [
+            "https://evil.example/tenant",
+            "https://auth.example/other",
+            "https://auth.example",
+            "http://auth.example/tenant",
+        ] {
+            assert!(!same_issuer(other, issuer), "{other}");
+        }
     }
 
     #[test]

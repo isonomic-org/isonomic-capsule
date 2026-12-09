@@ -141,7 +141,7 @@ fn the_engine_knows_the_built_in_entries_by_default() {
     let (key, url) = (options.catalogue.entries().iter())
         .find_map(|e| match &e.server {
             Address::Url(url) => Some((e.key.clone(), url.clone())),
-            Address::Template(_) => None,
+            _ => None,
         })
         .expect("a built-in entry");
     assert!(options.catalogue.get(&key).is_some());

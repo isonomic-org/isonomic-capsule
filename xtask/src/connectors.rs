@@ -5,10 +5,11 @@
 //! what it takes, over the network. Run by hand only; never part of
 //! `cargo test` or CI.
 //!
-//! For each entry with an address it sends `initialize` without a token,
-//! then reads the protected-resource metadata (from the refusal's
-//! `resource_metadata`, beside the server's path, or at its root) and the
-//! authorization server's metadata. It reports:
+//! For each entry's address (each regional one too; a template has none of
+//! its own) it sends `initialize` without a token, then reads the
+//! protected-resource metadata (from the refusal's `resource_metadata`,
+//! beside the server's path, or at its root) and the authorization
+//! server's metadata. It reports:
 //! - registration: whether the sign-in server takes registrations, a client
 //!   id metadata document, both or neither;
 //! - transport: how the server answered a POST (JSON, an event stream, a
@@ -56,21 +57,33 @@ pub fn check(root: &Path) -> Result<(), String> {
         for entry in entries {
             let key = entry["key"].as_str().unwrap_or("?");
             let auth = entry["auth"]["kind"].as_str().unwrap_or("?");
-            let Some(url) = entry["server"]["url"].as_str() else {
-                println!("{key}: a template; nothing to check yet");
-                continue;
+            let server = &entry["server"];
+            // One address, or one per region; a template's are the
+            // person's own, so there is nothing to ask.
+            let addresses: Vec<(String, &str)> = match server["url"].as_str() {
+                Some(url) => vec![(key.to_string(), url)],
+                None => (server["regions"].as_array().into_iter().flatten())
+                    .filter_map(|r| {
+                        Some((format!("{key} {}", r["name"].as_str()?), r["url"].as_str()?))
+                    })
+                    .collect(),
             };
-            let r = probe(&agent, url);
-            let mismatch = auth == "register" && !r.takes_registration;
-            println!(
-                "{key}: transport={} revision={} registration={} auth={auth}{}",
-                r.transport,
-                r.revision,
-                r.registration,
-                if mismatch { "  << does not match" } else { "" }
-            );
-            if mismatch {
-                flagged.push(key.to_string());
+            if addresses.is_empty() {
+                println!("{key}: a template; the address is the person's own");
+            }
+            for (label, url) in addresses {
+                let r = probe(&agent, url);
+                let mismatch = auth == "register" && !r.takes_registration;
+                println!(
+                    "{label}: transport={} revision={} registration={} auth={auth}{}",
+                    r.transport,
+                    r.revision,
+                    r.registration,
+                    if mismatch { "  << does not match" } else { "" }
+                );
+                if mismatch {
+                    flagged.push(label);
+                }
             }
         }
     }

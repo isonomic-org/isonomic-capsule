@@ -3,9 +3,13 @@
 
 //! The page the person's browser comes back to after a sign-in: a listener
 //! on 127.0.0.1 at a port the system picks (or the one the engine is
-//! configured with), owned by the engine for one sign-in only. It takes one return to `/callback` whose `state` matches,
-//! answers with a short page, and hands back the code.
+//! configured with, or one handed to it already bound), owned by the
+//! engine for one sign-in at a time. It takes one return to `/callback`
+//! whose `state` matches, answers with a short page, and hands back the
+//! code.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::Url;
@@ -26,6 +30,47 @@ const MAX_READING: usize = 16;
 pub struct Loopback {
     listener: TcpListener,
     port: u16,
+    /// Held while a sign-in uses a listener handed to the engine.
+    _busy: Option<Busy>,
+}
+
+/// A listener on 127.0.0.1 for the fixed-port sign-in page, bound before
+/// it is handed to the engine. One sign-in uses it at a time.
+#[derive(Clone)]
+pub struct SignInListener {
+    listener: Arc<std::net::TcpListener>,
+    busy: Arc<AtomicBool>,
+}
+
+impl SignInListener {
+    pub fn new(listener: std::net::TcpListener) -> Self {
+        Self {
+            listener: Arc::new(listener),
+            busy: Arc::default(),
+        }
+    }
+
+    /// The port it listens at.
+    pub fn port(&self) -> Option<u16> {
+        self.listener.local_addr().ok().map(|a| a.port())
+    }
+}
+
+impl std::fmt::Debug for SignInListener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SignInListener")
+            .field("port", &self.port())
+            .finish()
+    }
+}
+
+/// Frees a handed listener for the next sign-in when dropped.
+struct Busy(Arc<AtomicBool>);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 const DONE: &str = "<!doctype html><meta charset=utf-8><title>Signed in</title>\
@@ -45,7 +90,30 @@ impl Loopback {
             .local_addr()
             .map_err(|e| format!("The sign-in page could not start: {e}."))?
             .port();
-        Ok(Self { listener, port })
+        Ok(Self {
+            listener,
+            port,
+            _busy: None,
+        })
+    }
+
+    /// Listen on `handed`, a listener bound for the engine, if no other
+    /// sign-in is using it.
+    pub fn on(handed: &SignInListener) -> Result<Self, String> {
+        let fail = |e: std::io::Error| format!("The sign-in page could not start: {e}.");
+        if handed.busy.swap(true, Ordering::SeqCst) {
+            return Err("Another sign-in is using the sign-in page; finish it first.".into());
+        }
+        let busy = Busy(Arc::clone(&handed.busy));
+        let own = handed.listener.try_clone().map_err(fail)?;
+        own.set_nonblocking(true).map_err(fail)?;
+        let port = own.local_addr().map_err(fail)?.port();
+        let listener = TcpListener::from_std(own).map_err(fail)?;
+        Ok(Self {
+            listener,
+            port,
+            _busy: Some(busy),
+        })
     }
 
     /// Where the sign-in server sends the browser back.

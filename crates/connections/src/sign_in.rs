@@ -27,9 +27,10 @@ use crate::{oauth, Options};
 async fn page(options: &Options, redirect: Redirect, service: &str) -> Result<Loopback, String> {
     match redirect {
         Redirect::LoopbackAnyPort => Loopback::bind(0).await,
-        Redirect::LoopbackFixed => match options.sign_in_port {
-            Some(port) => Loopback::bind(port).await,
-            None => Err(format!(
+        Redirect::LoopbackFixed => match (&options.sign_in_listener, options.sign_in_port) {
+            (Some(handed), _) => Loopback::on(handed),
+            (None, Some(port)) => Loopback::bind(port).await,
+            (None, None) => Err(format!(
                 "{service} needs the sign-in page at a fixed port, and none is set."
             )),
         },

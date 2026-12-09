@@ -4,10 +4,12 @@
 //! The connector catalogue: tool servers the engine knows by key, compiled
 //! in from the data files under `crates/connections/catalogue/`.
 //!
-//! An entry names a server's address, its transport, how it is signed in
-//! to (its auth profile) and the scopes to ask for. A connection whose key
-//! is an entry's and whose server is that entry's address (the same
-//! scheme, host, port and path) is signed in to as the entry says. Any
+//! An entry names a server's address (one, one per region, or a template
+//! the person fills in), its transport, how it is signed in to (its auth
+//! profile) and the scopes to ask for. A connection whose key is an
+//! entry's and whose server is one of that entry's addresses (the same
+//! scheme, host, port and path, or the template with each filled part
+//! checked against its pattern) is signed in to as the entry says. Any
 //! other connection, including one with a known key and another address,
 //! is a plain custom connection: an entry's auth details never go to a
 //! host that is not the entry's own.
@@ -22,6 +24,7 @@ use reqwest::Url;
 use serde::Deserialize;
 
 use crate::clients::{Client, Clients};
+pub use crate::template::{Kind, Part, Template};
 use crate::{http, oauth, Server, ToolInfo};
 
 /// The built-in data files, one per group of connectors.
@@ -36,10 +39,38 @@ const FILES: [(&str, &str); 1] = [(
 pub enum Address {
     /// One address for everyone.
     Url(String),
-    /// An address with parts the person fills in, as `{name}`. Kept and
-    /// checked, but not yet matched: a connection to such a server is a
-    /// custom one for now.
-    Template(String),
+    /// Several addresses, one per region (a main one and an EU one, say):
+    /// the person picks one, and any of them is the entry's.
+    Regions(Vec<Region>),
+    /// An address with parts the person fills in (their account or
+    /// workspace), matched against the template (see [`Template`]).
+    Template(Template),
+}
+
+/// One of an entry's regional addresses.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Region {
+    /// What the person picks, such as `US` or `EU`.
+    pub name: String,
+    pub url: String,
+}
+
+impl Address {
+    /// Whether `raw`, a connection's server address, is this one: each
+    /// fixed address compared whole (scheme, host, port and path), a
+    /// template's filled parts checked against their patterns.
+    fn admits(&self, raw: &str) -> bool {
+        let Ok(given) = Url::parse(raw) else {
+            return false;
+        };
+        let at = |known: &str| Url::parse(known).is_ok_and(|k| same_place(&k, &given));
+        match self {
+            Address::Url(known) => at(known),
+            Address::Regions(regions) => regions.iter().any(|r| at(&r.url)),
+            Address::Template(template) => template.matches(raw, &given),
+        }
+    }
 }
 
 /// How the engine speaks to an entry's server.
@@ -48,6 +79,10 @@ pub enum Address {
 pub enum Transport {
     /// Each message a POST, answered with JSON or an event stream.
     Http,
+    /// The older event-stream transport: a GET stream whose first
+    /// `endpoint` event names where to POST, each answer an event on the
+    /// stream (see [`crate::sse`]).
+    Sse,
 }
 
 /// How a connection to an entry's server is signed in to.
@@ -189,16 +224,17 @@ impl Catalogue {
     /// `server` is that entry's address. None means a custom connection.
     pub fn lookup(&self, key: Option<&str>, server: &Server) -> Option<&Entry> {
         let entry = self.get(key?)?;
-        let (Address::Url(known), Server::Remote { url }) = (&entry.server, server) else {
+        let Server::Remote { url } = server else {
             return None;
         };
-        same_place(&Url::parse(known).ok()?, &Url::parse(url).ok()?).then_some(entry)
+        entry.server.admits(url).then_some(entry)
     }
 
     /// The same entries with their addresses, and their registered
     /// clients' issuers, moved to `origin`, which must be
     /// `http://127.0.0.1:<port>`: for tests against servers on this
-    /// computer. Paths stay as they are.
+    /// computer. Paths stay as they are; templates stay where they are,
+    /// since their hosts are the person's.
     pub fn rebased(&self, origin: &str) -> Result<Self, String> {
         let base = Url::parse(origin).map_err(|e| format!("{origin}: {e}"))?;
         let loopback = base.scheme() == "http"
@@ -220,8 +256,14 @@ impl Catalogue {
         };
         let mut entries = self.entries.to_vec();
         for entry in &mut entries {
-            if let Address::Url(url) = &entry.server {
-                entry.server = Address::Url(moved(url)?);
+            match &mut entry.server {
+                Address::Url(url) => *url = moved(url)?,
+                Address::Regions(regions) => {
+                    for region in regions {
+                        region.url = moved(&region.url)?;
+                    }
+                }
+                Address::Template(_) => {}
             }
         }
         Ok(Self {
@@ -326,7 +368,8 @@ fn check(entry: &Entry, clients: &Clients) -> Result<(), String> {
     }
     match &entry.server {
         Address::Url(url) => check_address(url)?,
-        Address::Template(template) => check_address(&fill(template)?)?,
+        Address::Regions(regions) => check_regions(regions)?,
+        Address::Template(template) => template.check()?,
     }
     if let Auth::Token { header, how_to_get } = &entry.auth {
         HeaderName::from_bytes(header.as_bytes()).map_err(|_| format!("{header}: no header"))?;
@@ -347,33 +390,25 @@ fn check(entry: &Entry, clients: &Clients) -> Result<(), String> {
     Ok(())
 }
 
-/// A template with each `{part}` filled with a plain label.
-fn fill(template: &str) -> Result<String, String> {
-    if !template.contains('{') {
-        return Err(format!("{template}: a template has parts in braces"));
+/// At least two regions, each named once, each at its own address.
+fn check_regions(regions: &[Region]) -> Result<(), String> {
+    if regions.len() < 2 {
+        return Err("regions are two or more; one address is a url".into());
     }
-    let mut out = String::new();
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        if rest[..open].contains('}') {
-            return Err(format!("{template}: a stray closing brace"));
+    for (i, region) in regions.iter().enumerate() {
+        if region.name.trim().is_empty() {
+            return Err("a region has a name".into());
         }
-        out.push_str(&rest[..open]);
-        let close = rest[open..]
-            .find('}')
-            .ok_or_else(|| format!("{template}: an unclosed part"))?;
-        let part = &rest[open + 1..open + close];
-        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
-            return Err(format!("{template}: a part is named in lower-case letters"));
+        check_address(&region.url)?;
+        let earlier = &regions[..i];
+        if earlier
+            .iter()
+            .any(|r| r.name == region.name || r.url == region.url)
+        {
+            return Err(format!("{}: a region is listed twice", region.name));
         }
-        out.push_str("part");
-        rest = &rest[open + close + 1..];
     }
-    if rest.contains('}') {
-        return Err(format!("{template}: a stray closing brace"));
-    }
-    out.push_str(rest);
-    Ok(out)
+    Ok(())
 }
 
 #[cfg(test)]

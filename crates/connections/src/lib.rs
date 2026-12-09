@@ -6,9 +6,10 @@
 //! [`Connections`] keeps the list in `connections.json` (no secrets) and
 //! each connection's secrets in a [`Vault`] (the Mac login keychain). It
 //! starts a local server as a command with an allow-listed environment, or
-//! reaches a remote one over HTTP, signs in to a remote one through the
-//! person's browser and a loopback page, and calls tools. Every change of
-//! state is persisted first, then published. [`wire::Wire`] answers the
+//! reaches a remote one over HTTP (or the older event-stream transport,
+//! [`sse`], for a catalogue entry marked so), signs in to a remote one
+//! through the person's browser and a loopback page, and calls tools.
+//! Every change of state is persisted first, then published. [`wire::Wire`] answers the
 //! broker's `connections.*` calls; [`service::Service`] gives the harness
 //! the connected apps. A connection to a server the [`catalogue`] knows is
 //! signed in to as its entry says, with an app registered ahead of time
@@ -21,15 +22,20 @@ mod granted;
 pub mod http;
 mod loopback;
 pub mod oauth;
+mod options;
 mod record;
 pub mod rpc;
 pub mod service;
 mod sign_in;
+pub mod sse;
 pub mod stdio;
 mod store;
+mod template;
 mod vault;
 pub mod wire;
 
+pub use loopback::SignInListener;
+pub use options::Options;
 pub use record::{Connection, NewConnection, Server, State, ToolInfo};
 pub use rpc::CallOutcome;
 pub use vault::{MacVault, MemoryVault, Vault};
@@ -38,49 +44,10 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use capsule_core::clock::{Clock, SystemClock};
 use record::Record;
 use rpc::{Failure, Session};
 use store::Store;
 use tokio::sync::broadcast;
-
-/// How the engine starts and reaches servers.
-#[derive(Clone)]
-pub struct Options {
-    /// The whole environment a local server starts with.
-    pub child_env: Vec<(String, String)>,
-    /// The HTTP client for remote servers and sign-ins.
-    pub client: reqwest::Client,
-    /// The known servers (by default, the built-in ones).
-    pub catalogue: catalogue::Catalogue,
-    /// The clock a sign-in's end is read on.
-    pub clock: Arc<dyn Clock>,
-    /// The port of the sign-in page for a registered client whose
-    /// redirect is `loopback-fixed`, from the engine's configuration.
-    pub sign_in_port: Option<u16>,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            child_env: Vec::new(),
-            client: http::client(),
-            catalogue: catalogue::Catalogue::builtin(),
-            clock: Arc::new(SystemClock),
-            sign_in_port: None,
-        }
-    }
-}
-
-impl std::fmt::Debug for Options {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Options")
-            .field("child_env", &self.child_env)
-            .field("catalogue", &self.catalogue)
-            .field("sign_in_port", &self.sign_in_port)
-            .finish_non_exhaustive()
-    }
-}
 
 struct Live {
     record: Record,
@@ -408,13 +375,17 @@ impl Connections {
             .cloned()
     }
 
+    /// A new connection id, from the engine's clock and a count, never
+    /// one already in the list.
     fn mint(&self) -> String {
-        let n = self.next.fetch_add(1, Ordering::Relaxed);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        format!("conn-{now:x}-{n}")
+        let now = self.options.clock.now_unix();
+        loop {
+            let n = self.next.fetch_add(1, Ordering::Relaxed);
+            let id = format!("conn-{now:x}-{n}");
+            if !lock(&self.live).iter().any(|l| l.record.id == id) {
+                return id;
+            }
+        }
     }
 
     fn set_state(&self, id: &str, state: State, error: Option<String>, hint: Option<String>) {
@@ -477,8 +448,13 @@ impl Connections {
             Server::Remote { url } => {
                 let entry = self.entry(record);
                 let bearer = self.bearer(id, entry.as_ref()).map_err(Failure::Failed)?;
-                let client = self.options.client.clone();
-                Box::new(http::Http::new(client, url.clone(), bearer))
+                let (client, url) = (self.options.client.clone(), url.clone());
+                match entry.map(|e| e.transport) {
+                    Some(catalogue::Transport::Sse) => {
+                        Box::new(sse::Sse::connect(client, url, bearer).await?)
+                    }
+                    _ => Box::new(http::Http::new(client, url, bearer)),
+                }
             }
         };
         Session::open(transport).await

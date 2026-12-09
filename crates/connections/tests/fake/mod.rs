@@ -44,6 +44,9 @@ pub struct State {
     /// The authorization server the resource metadata names, in place of
     /// this one's.
     pub auth_server: Option<String>,
+    /// The issuer the sign-in server's description names, in place of
+    /// its own.
+    pub issuer: Option<String>,
     /// Whether each refresh gives a new refresh token.
     pub rotate: bool,
     /// How many times the engine registered itself.
@@ -194,6 +197,9 @@ async fn serve(mut socket: TcpStream, port: u16, state: Arc<Mutex<State>>) {
                 }
                 if s.metadata_documents {
                     fields.insert("client_id_metadata_document_supported".into(), json!(true));
+                }
+                if let Some(issuer) = &s.issuer {
+                    fields.insert("issuer".into(), json!(issuer));
                 }
             }
             reply(&mut socket, "200 OK", &[json_type], &body.to_string()).await;
