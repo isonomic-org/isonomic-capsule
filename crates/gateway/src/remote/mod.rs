@@ -68,9 +68,10 @@ pub(crate) struct Remote {
 }
 
 impl Remote {
-    /// A client for the provider at `base`, which may go quiet for `quiet`
-    /// ([`QUIET`] in the engine).
-    pub(crate) fn new(format: ProviderFormat, base: &str, key: String, quiet: Duration) -> Self {
+    /// The HTTP client for the provider at `base`, which may go quiet for
+    /// `quiet` ([`QUIET`] in the engine). One per provider, kept with it,
+    /// so its calls share connections instead of each making its own.
+    pub(crate) fn client(base: &str, quiet: Duration) -> reqwest::Client {
         let mut http = reqwest::Client::builder()
             // The key goes to the address the person gave, nowhere else.
             .redirect(reqwest::redirect::Policy::none())
@@ -81,15 +82,29 @@ impl Remote {
             // environment would be handed the key in the clear.
             http = http.no_proxy();
         }
-        let http = http
-            .build()
-            .expect("a client with these settings always builds");
+        http.build()
+            .expect("a client with these settings always builds")
+    }
+
+    /// Calls to the provider at `base` with `key`, through `http`, the
+    /// provider's [`Remote::client`].
+    pub(crate) fn on(
+        format: ProviderFormat,
+        base: &str,
+        key: String,
+        http: reqwest::Client,
+    ) -> Self {
         Self {
             format,
             base: base.trim_end_matches('/').to_string(),
             key,
             http,
         }
+    }
+
+    /// The client its calls go through.
+    pub(crate) fn http(&self) -> &reqwest::Client {
+        &self.http
     }
 
     fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {

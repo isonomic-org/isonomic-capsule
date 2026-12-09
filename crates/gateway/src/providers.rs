@@ -75,6 +75,8 @@ struct Held {
     record: Record,
     /// Why its models could not be listed when last tried.
     error: Option<String>,
+    /// The one HTTP client every call to it goes through.
+    http: reqwest::Client,
 }
 
 impl Held {
@@ -212,6 +214,7 @@ impl Providers {
                 kept
             })
             .map(|record| Held {
+                http: Remote::client(&record.url, crate::remote::QUIET),
                 record,
                 error: None,
             })
@@ -228,6 +231,9 @@ impl Providers {
     /// engine's two minutes: for tests of that limit.
     pub fn with_quiet(mut self, quiet: std::time::Duration) -> Self {
         self.quiet = quiet;
+        for held in self.held.get_mut().unwrap_or_else(|p| p.into_inner()) {
+            held.http = Remote::client(&held.record.url, quiet);
+        }
         self
     }
 
@@ -268,17 +274,17 @@ impl Providers {
     /// gone from the key store.
     pub(crate) fn find(&self, model: &str) -> Option<Found> {
         let (provider, upstream) = model.split_once('/')?;
-        let (record, listed) = {
+        let (record, listed, http) = {
             let held = self.held();
-            let record = &held.iter().find(|h| h.record.id == provider)?.record;
-            let listed = record.models.iter().find(|m| m.id == upstream)?.clone();
-            (record.clone(), listed)
+            let found = held.iter().find(|h| h.record.id == provider)?;
+            let listed = found.record.models.iter().find(|m| m.id == upstream)?.clone();
+            (found.record.clone(), listed, found.http.clone())
         };
         let key = self.keys.get(&key_name(provider)).ok().flatten()?;
         let key = String::from_utf8(key).ok()?;
         Some(Found {
             info: info(provider, &listed),
-            remote: Remote::new(record.format, &record.url, key, self.quiet),
+            remote: Remote::on(record.format, &record.url, key, http),
             upstream: listed.id,
         })
     }
@@ -310,7 +316,8 @@ impl Providers {
         if key.is_empty() {
             return Err(refused("A provider needs a key."));
         }
-        let remote = Remote::new(request.format, &url, key.clone(), self.quiet);
+        let http = Remote::client(&url, self.quiet);
+        let remote = Remote::on(request.format, &url, key.clone(), http);
         let models = remote.models().await.map_err(|Refusal(why)| refused(why))?;
         if models.is_empty() {
             return Err(refused("The provider lists no models for this key."));
@@ -336,6 +343,7 @@ impl Providers {
                 models,
             },
             error: None,
+            http: remote.http().clone(),
         });
         if let Err(e) = self.save(&held) {
             held.pop();
@@ -379,7 +387,7 @@ impl Providers {
                 };
                 let key = self.keys.get(&key_name(&id)).ok().flatten();
                 let key = key.and_then(|k| String::from_utf8(k).ok());
-                key.map(|key| Remote::new(h.record.format, &h.record.url, key, self.quiet))
+                key.map(|key| Remote::on(h.record.format, &h.record.url, key, h.http.clone()))
             };
             let outcome = match remote {
                 Some(remote) => remote.models().await,
