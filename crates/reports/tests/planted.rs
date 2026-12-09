@@ -13,12 +13,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use isonomic_inference_core::{FixedGate, ManualClock};
-use isonomic_inference_testkit::{wait_for_sleepers, wait_until, write_model, FakeModelServer};
+use isonomic_inference_testkit::{write_model, FakeModelServer};
 use isonomic_llama::{LlamaConfig, LlamaSupervisor};
 use reports::store::Store;
 use reports::{Build, Reporter, System};
 use serde_json::Value;
 use supervisor::{Readiness, ServiceConfig, ServiceState, ServiceSupervisor};
+use test_support::bound::until;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const PROMPT: &str = "Plan one day in Lisbon for my sister";
@@ -78,6 +79,11 @@ async fn pong() -> SocketAddr {
 async fn a_failing_database_is_reported_without_what_was_stored() {
     let capsule = tempfile::tempdir().unwrap();
     let home = capsule.path().join("home").to_str().unwrap().to_string();
+    // The first launch stays up until the test lets it fail, so the first
+    // start is ready whatever the load; every launch after it fails at once.
+    let launched = capsule.path().join("launched");
+    let go = capsule.path().join("go");
+    let (m, g) = (launched.display(), go.display());
     let body = format!(
         "#!/bin/sh
 echo '2026-11-16 10:00:00.123 UTC [812] LOG:  database system is ready to accept connections' >&2
@@ -85,7 +91,10 @@ echo '2026-11-16 10:00:01.004 UTC [907] ERROR:  invalid input syntax for type uu
 echo '2026-11-16 10:00:01.004 UTC [907] STATEMENT:  insert into trips (title, note)' >&2
 echo \"\tvalues ('{VALUE}', '{PROMPT}')\" >&2
 echo '2026-11-16 10:00:01.005 UTC [907] FATAL:  could not open file {home}/Capsule/services/postgres/base/1: token {TOKEN}' >&2
-sleep 0.1
+if [ ! -e '{m}' ]; then
+  : > '{m}'
+  while [ ! -e '{g}' ]; do sleep 0.01; done
+fi
 exit 1
 "
     );
@@ -107,6 +116,7 @@ exit 1
         "18.4".into(),
     );
     service.start().await.unwrap();
+    std::fs::write(&go, b"").unwrap();
     let mut rx = service.subscribe();
     tokio::time::timeout(
         Duration::from_secs(30),
@@ -115,7 +125,7 @@ exit 1
     .await
     .expect("the breaker trips")
     .unwrap();
-    wait_until("the report", || !reports(capsule.path()).is_empty()).await;
+    until("the report", || !reports(capsule.path()).is_empty()).await;
     watch.abort();
 
     let docs = reports(capsule.path());
@@ -188,8 +198,8 @@ exit 1
             .count()
     };
     for crash in 1..=5 {
-        wait_until("the crash", || crashes(&worker) == crash).await;
-        wait_for_sleepers(&clock, 2).await;
+        until("the crash", || crashes(&worker) == crash).await;
+        until("tasks to reach their sleep", || clock.sleepers() >= 2).await;
         clock.advance(Duration::from_secs(1));
     }
     let mut rx = worker.subscribe();
@@ -200,7 +210,7 @@ exit 1
     .await
     .expect("the breaker trips")
     .unwrap();
-    wait_until("both reports", || reports(capsule.path()).len() == 2).await;
+    until("both reports", || reports(capsule.path()).len() == 2).await;
     watch.abort();
 
     let docs = reports(capsule.path());
