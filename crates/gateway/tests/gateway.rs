@@ -330,8 +330,12 @@ async fn a_chat_worker_has_a_slot_for_titles_and_keeps_each_slots_context() {
     let chat = app(&rig, &[]).await;
     chat.models().stream(hello(None)).await.unwrap();
     let file = rig.program.with_extension("args");
-    // The worker writes it as it starts; a limit, not a wait for a policy.
-    test_support::bound::until("the worker to write its arguments", || file.exists()).await;
+    // The worker writes one whole line as it starts: wait for the line, not
+    // just the file, which the shell makes before it writes.
+    test_support::bound::until("the worker to write its arguments", || {
+        std::fs::read_to_string(&file).is_ok_and(|s| s.ends_with('\n'))
+    })
+    .await;
     let args = std::fs::read_to_string(&file).unwrap();
     let args: Vec<&str> = args.split_whitespace().collect();
     let after = |flag: &str| args.iter().position(|a| *a == flag).map(|i| args[i + 1]);
