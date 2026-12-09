@@ -10,6 +10,10 @@ Newest first. The person's tool servers (`crates/connections`): kept, signed in 
 - **The first entries:** ten servers, each signed in to by registration over HTTP (listed in [the catalogue](../mcp/catalogue.md)). `cargo xtask connectors-check` (by hand, over the network; never in tests or CI) found each server asking for a sign-in and each sign-in server taking registrations.
 - **Tests:** `catalogue::tests` (the data files parse, keys are unique, addresses are `https://` without credentials, the checks on an entry, lookup, re-basing to loopback only, acting marks) and `tests/catalogue.rs` (fake servers on loopback: a token entry's header and acting marks, the same key at another host left custom, an entry's scopes).
 
+## 2026-12-09 · A refused pasted token says so
+
+- **A connection whose pasted access token the server refuses fails in words** (`connections`). A 401, or a 400 or 403 whose challenge says `invalid_token`, to a pasted token is `failed` with "The server did not accept this access token. Paste a new one.", not `needs_sign_in` with no error, and the token is not kept. Any other 403 (the token may not do that one thing) fails that call and keeps the token. A connection added without a token keeps asking for a sign-in, and a signed-in one still refreshes first. Closes #115.
+
 ## 2026-11-27 · Connected apps in chat sessions
 
 - **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it (d7d8ab6 since; see the later entries). `UI_REF` stays 6e0c4a5.

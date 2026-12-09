@@ -13,6 +13,7 @@
 //! the connected apps. A connection to a server the [`catalogue`] knows is
 //! signed in to as its entry says.
 
+mod address;
 pub mod catalogue;
 pub mod http;
 mod loopback;
@@ -216,7 +217,7 @@ impl Connections {
         }
         match &new.server {
             Server::Remote { url } => {
-                if !(url.starts_with("https://") || is_loopback_url(url)) {
+                if !(url.starts_with("https://") || address::is_loopback_url(url)) {
                     return Err("A tool server's address must start with https://.".into());
                 }
             }
@@ -324,8 +325,19 @@ impl Connections {
                 self.set_state(id, State::NeedsSignIn, None, hint);
                 Err("The connection needs a sign-in again.".into())
             }
+            Err(Failure::TokenRefused) => {
+                self.token_refused(id);
+                Err(rpc::TOKEN_REFUSED.into())
+            }
             Err(Failure::Failed(message)) => Err(message),
         }
+    }
+
+    /// The server refused the pasted token: it is not kept, and the
+    /// connection fails saying so, until the person pastes a new one.
+    fn token_refused(&self, id: &str) {
+        let _ = self.vault.delete(&vault::token_name(id));
+        self.set_state(id, State::Failed, Some(rpc::TOKEN_REFUSED.into()), None);
     }
 
     /// Start a remote server's sign-in: the page to open in the person's
@@ -520,6 +532,7 @@ impl Connections {
     }
 
     fn settle(&self, id: &str, attempt: u64, result: Result<(Session, Vec<ToolInfo>), Failure>) {
+        let refused = matches!(result, Err(Failure::TokenRefused));
         let view = {
             let mut live = lock(&self.live);
             let Some(l) = live.iter_mut().find(|l| l.record.id == id) else {
@@ -540,6 +553,10 @@ impl Connections {
                     l.error = None;
                     l.hint = hint;
                 }
+                Err(Failure::TokenRefused) => {
+                    l.state = State::Failed;
+                    l.error = Some(rpc::TOKEN_REFUSED.into());
+                }
                 Err(Failure::Failed(e)) => {
                     l.state = State::Failed;
                     l.error = Some(e);
@@ -547,22 +564,10 @@ impl Connections {
             }
             l.view()
         };
+        if refused {
+            // A superseded attempt returned above without deleting anything.
+            let _ = self.vault.delete(&vault::token_name(id));
+        }
         let _ = self.events.send(view);
     }
-}
-
-fn host_of(url: &str) -> Option<String> {
-    reqwest::Url::parse(url)
-        .ok()?
-        .host_str()
-        .map(|h| h.to_ascii_lowercase())
-}
-
-/// Plain HTTP only to this computer (the tests' servers, a local proxy).
-fn is_loopback_url(url: &str) -> bool {
-    url.starts_with("http://")
-        && matches!(
-            host_of(url).as_deref(),
-            Some("127.0.0.1") | Some("localhost")
-        )
 }

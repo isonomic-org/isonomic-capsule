@@ -36,6 +36,10 @@ pub trait Bearer: Send + Sync {
     fn header(&self) -> Option<&HeaderName> {
         None
     }
+    /// Whether the person pasted this token, rather than signing in.
+    fn pasted(&self) -> bool {
+        false
+    }
 }
 
 /// A token the person pasted: it never refreshes.
@@ -48,6 +52,15 @@ impl Bearer for Pasted {
     fn refresh(&self) -> BoxFuture<'_, bool> {
         Box::pin(async { false })
     }
+    fn pasted(&self) -> bool {
+        true
+    }
+}
+
+/// Whether a challenge says the token itself was refused.
+fn invalid_token(headers: &HeaderMap) -> bool {
+    let challenge = headers.get(WWW_AUTHENTICATE).and_then(|v| v.to_str().ok());
+    challenge.is_some_and(|c| c.contains("invalid_token"))
 }
 
 /// A pasted token sent as given in a header of its own, as a catalogue
@@ -66,6 +79,9 @@ impl Bearer for InHeader {
     }
     fn header(&self) -> Option<&HeaderName> {
         Some(&self.header)
+    }
+    fn pasted(&self) -> bool {
+        true
     }
 }
 
@@ -159,7 +175,20 @@ impl Http {
                 .send()
                 .await
                 .map_err(|e| unreachable(&self.url, e))?;
+            let pasted = self.bearer.as_ref().is_some_and(|b| b.pasted());
             match response.status() {
+                // A pasted token cannot be refreshed or signed in again. A
+                // 403 refuses the token only when it says so: otherwise the
+                // token is fine and may not do this one thing.
+                StatusCode::UNAUTHORIZED if pasted => return Err(Failure::TokenRefused),
+                StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN
+                    if pasted && invalid_token(response.headers()) =>
+                {
+                    return Err(Failure::TokenRefused);
+                }
+                StatusCode::FORBIDDEN if pasted => {
+                    return Err(Failure::failed("The tool server answered 403."));
+                }
                 StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
                     if !refreshed {
                         if let Some(bearer) = &self.bearer {

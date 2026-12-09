@@ -31,6 +31,8 @@ pub struct State {
     /// When set, tokens are taken only as given in this header (lower
     /// case), never as a bearer.
     pub key_header: Option<String>,
+    /// Tools a call to which is refused 403 for want of a scope.
+    pub forbidden: Vec<String>,
 }
 
 pub struct Fake {
@@ -261,6 +263,18 @@ async fn tool_server(socket: &mut TcpStream, base: &str, req: Request, state: &M
                 {"name": "delete", "description": "Delete a note."}]}});
             let stream = format!(": opened\n\nevent: message\ndata: {body}\n\n");
             reply(socket, "200 OK", &[events], &stream).await;
+        }
+        "tools/call"
+            if (state.lock().unwrap().forbidden).contains(
+                &message["params"]["name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+            ) =>
+        {
+            let challenge = "Bearer error=\"insufficient_scope\"".to_string();
+            let headers = [("WWW-Authenticate", challenge)];
+            reply(socket, "403 Forbidden", &headers, "").await;
         }
         "tools/call" => {
             let arguments = message["params"]["arguments"].clone();
