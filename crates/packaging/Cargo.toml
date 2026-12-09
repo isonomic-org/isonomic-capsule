@@ -7,12 +7,18 @@ license = "AGPL-3.0-or-later"
 publish.workspace = true
 
 [dependencies]
+cap-std.workspace = true
 flate2.workspace = true
+libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tar.workspace = true
 thiserror.workspace = true
+
+[features]
+# Entry points for the fuzz targets in `fuzz/`; not part of the API.
+fuzzing = []
 
 [dev-dependencies]
 tempfile.workspace = true

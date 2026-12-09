@@ -9,6 +9,8 @@ use super::*;
 enum Kind {
     File(&'static [u8]),
     Dir,
+    /// A folder with these permissions.
+    DirMode(u32),
     Symlink(&'static str),
     HardLink(&'static str),
     Fifo,
@@ -25,7 +27,7 @@ fn raw(entries: &[(&str, Kind)]) -> Vec<u8> {
         gnu.name[..path.len()].copy_from_slice(path.as_bytes());
         let (entry_type, link, data): (_, &str, &[u8]) = match kind {
             Kind::File(data) => (EntryType::Regular, "", data),
-            Kind::Dir => (EntryType::Directory, "", b""),
+            Kind::Dir | Kind::DirMode(_) => (EntryType::Directory, "", b""),
             Kind::Symlink(to) => (EntryType::Symlink, to, b""),
             Kind::HardLink(to) => (EntryType::Link, to, b""),
             Kind::Fifo => (EntryType::Fifo, "", b""),
@@ -33,10 +35,10 @@ fn raw(entries: &[(&str, Kind)]) -> Vec<u8> {
         let gnu = header.as_gnu_mut().unwrap();
         gnu.linkname[..link.len()].copy_from_slice(link.as_bytes());
         header.set_entry_type(entry_type);
-        header.set_mode(if entry_type == EntryType::Directory {
-            0o755
-        } else {
-            0o644
+        header.set_mode(match kind {
+            Kind::DirMode(mode) => *mode,
+            Kind::Dir => 0o755,
+            _ => 0o644,
         });
         header.set_size(data.len() as u64);
         header.set_cksum();
@@ -243,6 +245,60 @@ fn the_walk_afterwards_refuses_a_link_that_leads_out() {
         assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0, "{error}");
         assert_eq!(std::fs::read(tmp.path().join("outside")).unwrap(), b"kept");
     }
+}
+
+/// A refused archive is removed again even when it made a folder of its
+/// own that cannot be read or changed.
+#[test]
+fn a_refused_archive_is_removed_with_its_shut_folders() {
+    let (tmp, result) = walked(&[
+        ("pkg/", Kind::Dir),
+        ("pkg/shut/", Kind::Dir),
+        ("pkg/shut/inner/", Kind::Dir),
+        ("pkg/shut/inner/a", Kind::File(b"a")),
+        ("pkg/shut/inner/", Kind::DirMode(0o000)),
+        ("pkg/shut/", Kind::DirMode(0o300)),
+        ("pkg/lib", Kind::Symlink("../..")),
+    ]);
+    result.expect_err("refused");
+    let work = tmp.path().join("work");
+    let left: Vec<_> = std::fs::read_dir(&work).unwrap().collect();
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(std::fs::read(tmp.path().join("outside")).unwrap(), b"kept");
+}
+
+/// A folder swapped for a link to a folder outside after it was looked at
+/// is removed as the link: the folder outside keeps its mode and its files.
+#[test]
+fn emptying_never_follows_a_folder_swapped_for_a_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let outside = tmp.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("kept"), b"kept").unwrap();
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o750)).unwrap();
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(work.join("pkg/inner")).unwrap();
+    std::fs::write(work.join("pkg/inner/a"), b"a").unwrap();
+    let dir = Dir::open_ambient_dir(&work, cap_std::ambient_authority()).unwrap();
+    let swap = |name: &str| {
+        if name == "pkg" {
+            std::fs::rename(work.join("pkg"), tmp.path().join("moved")).unwrap();
+            std::os::unix::fs::symlink(&outside, work.join("pkg")).unwrap();
+        }
+    };
+    empty_in(&dir, &swap);
+    assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0);
+    let mode = std::fs::symlink_metadata(&outside)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o750);
+    assert_eq!(std::fs::read(outside.join("kept")).unwrap(), b"kept");
+    assert_eq!(
+        std::fs::read(tmp.path().join("moved/inner/a")).unwrap(),
+        b"a"
+    );
 }
 
 #[test]

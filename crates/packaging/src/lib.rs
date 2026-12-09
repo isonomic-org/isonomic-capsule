@@ -19,6 +19,9 @@
 //! stop the build: nothing fails open.
 
 pub mod bundle;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing;
 pub mod install;
 #[cfg(test)]
 mod licence_tests;

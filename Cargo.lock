@@ -1679,7 +1679,9 @@ dependencies = [
 name = "packaging"
 version = "0.9.0"
 dependencies = [
+ "cap-std",
  "flate2",
+ "libc",
  "serde",
  "serde_json",
  "sha2 0.10.9",

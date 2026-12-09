@@ -1,0 +1,54 @@
+[package]
+name = "capsule-fuzz"
+description = "Fuzz targets for the Isonomic Capsule engine's path handling and archive unpacking"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: the engine's workspace, its checks and its tests never
+# build it.
+[workspace]
+members = ["."]
+
+[dependencies]
+agents = { path = "../crates/agents" }
+arbitrary = { version = "1", features = ["derive"] }
+cap-std = "4.0.3"
+flate2 = "1"
+harness-core = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "78b8f36380b004896a63cd30d518328af0ae3c0b" }
+harness-toolkit = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "78b8f36380b004896a63cd30d518328af0ae3c0b" }
+libfuzzer-sys = "0.4"
+packaging = { path = "../crates/packaging", features = ["fuzzing"] }
+tempfile = "3"
+
+[[bin]]
+name = "files_walk"
+path = "fuzz_targets/files_walk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "files_names"
+path = "fuzz_targets/files_names.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "unpack"
+path = "fuzz_targets/unpack.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "macho"
+path = "fuzz_targets/macho.rs"
+test = false
+doc = false
+bench = false
