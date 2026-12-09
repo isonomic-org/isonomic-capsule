@@ -20,6 +20,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - **A reply stopped before its first words is asked for afresh on Continue** (`agents::model_request`). When only the model's reasoning had come, the reply left to continue is empty. A local model server asked to continue an empty reply starts inside the model's reasoning: some models then put the rest of the reasoning and its closing tag into the answer, and some refuse the request mid-stream, which ended the turn as "The model stream ended early". The request now leaves the empty reply out, so the model answers in full, its reasoning and text apart; a reply that had words is still continued from them. Closes #116 and #120.
 
+## 2026-12-09 · Built on SDK 5cc7f6b and harness 91b1c17
+
+- **`SDK_REF` moves to `5cc7f6b` and the harness crates to `91b1c17`**, the commit that SDK pins, so one harness is built. The engine follows the host's new contracts: an invalid input from the host answers `bad_request`; the engine's grants pass the new revoking contract (`identity::Permissions::revoke_on`): revoking a grant clears every session approval it covered, also where another grant still covers that scope, so the person is asked again there; the web and shell kits are not served yet (`web` default, `exec` none), and neither the files kit nor skills are, so the skill store and files contracts do not apply yet. Client tool calls now time out after the host's client timeout even while the app is connected.
+
 ## 2026-12-09 · A model's title is cleaned before it is used
 
 - **A title the model writes is made fit to show before the harness takes it** (`agents::title_text`). A small model asked for a title can answer with its chat template's turn header, a thinking block, quotes, markdown or several lines; the engine keeps one short line (at most 80 characters) and drops a thinking block, closed or not. A reply with nothing left, such as one still thinking when its 64 tokens ran out, sends no text, so the chat gets its quick title from the first prompt as before. The title step's reasoning is never shown. Part of #119; that the session's summary carries the title by the time its `title` event arrives belongs to the harness host.
@@ -75,6 +79,15 @@ Newest first. This file is the engine's status from now on. The history of each 
 ## 2026-12-08 · The chat preset's engine tools are offered
 
 - **The engine serves its own tools** (`ask_user`, `todo`, `plan`, `now`) to sessions whose preset allows them, so a chat can ask the person a question. Every model the gateway serves takes them, as it takes the connection tools.
+
+## 2026-12-08 · Review and QA: stress and integration tests, findings listed
+
+- **Findings** of a review of every crate are in [qa/2026-12-08-review.md](qa/2026-12-08-review.md), each with where, how to reproduce and a suggested fix. Nothing is fixed in this change.
+- **New stress tests** (hermetic, the heavy ones ignored): a flood of connections and hostile frames on the broker's socket, many apps' blobs at once, the engine killed with SIGKILL in the middle of blob writes, app SQL under contention and cancellation, many agent sessions with streams stopped and started again, the RAM ledger under concurrent reservations, the registry killed mid-write, a full disk, and restart storms in the supervisor.
+- **New opt-in integration tests** against the real bundled programs: many apps' SQL, blobs, events and a live query at once over the socket on a real database server (`broker --test real_database`), and the vector database written to, killed and started again with its data (`supervisor --test vector_real`).
+- **The SDK conformance suite** passes in full, on the stand-in and on a real database server.
+- **Moved out of this file:** the Agents entries of 15 Nov are in [their own file](status/agents-2026-11-15.md).
+- **Tests that run by default no longer hang on timing:** the stopped-rounds test bounds a round only to catch one that is stuck, the registry kill test kills after a set number of acknowledged writes per round, and the restart storm's zombie check runs on Linux only (it reads `/proc`).
 
 ## 2026-12-07 · Remote model providers: the rule at every turn, and what the wire tests hold
 
