@@ -6,35 +6,11 @@
 //!
 //!     ISONOMIC_TEST_POSTGRES_BIN=<bin dir> cargo test -p appdb --test real_removal -- --ignored
 
-use std::path::PathBuf;
-use std::sync::Arc;
+mod real_support;
 
 use appdb::{role_name, Database, PgDatabase, Runner};
-use capsule_core::{CapsulePaths, Profile, Tier};
-use isonomic_proto::manifest::{Schema, SqlAccess};
-use isonomic_proto::{Capabilities, Manifest, SqlValue};
-use supervisor::{postgres, ChildEnv, Stack};
-
-fn app(name: &str, schemas: &[&str], reads: &[&str]) -> Manifest {
-    Manifest {
-        id: format!("com.isonomic.{name}"),
-        name: name.into(),
-        version: "0.1.0".into(),
-        icon: "sparkle".into(),
-        capabilities: Capabilities {
-            sql: Some(SqlAccess {
-                schemas: reads.iter().map(|s| s.to_string()).collect(),
-            }),
-            ..Default::default()
-        },
-        schemas: schemas
-            .iter()
-            .map(|s| Schema {
-                name: s.to_string(),
-            })
-            .collect(),
-    }
-}
+use isonomic_proto::SqlValue;
+use real_support::{app, Real};
 
 /// One number the window reads from the catalogue.
 async fn count(db: &PgDatabase, sql: &str, params: &[SqlValue]) -> i64 {
@@ -54,33 +30,10 @@ async fn count(db: &PgDatabase, sql: &str, params: &[SqlValue]) -> i64 {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
 async fn an_apps_data_is_removed_and_the_removal_can_run_again() {
-    let bin = PathBuf::from(std::env::var_os("ISONOMIC_TEST_POSTGRES_BIN").expect("bin dir"));
-    let dir = tempfile::tempdir().unwrap();
-    let paths = CapsulePaths::new(dir.path());
-    paths.create_dirs().unwrap();
-    let layout = postgres::PostgresLayout {
-        postgres: bin.join("postgres"),
-        initdb: bin.join("initdb"),
-        data_dir: paths.service_dir(postgres::NAME),
-        socket_dir: paths.service_socket_dir(postgres::NAME),
-    };
-    let prepared = postgres::prepare(&layout, Profile::Low, ChildEnv::minimal())
-        .await
-        .unwrap();
-    let mut stack = Stack::new(None);
-    stack.add(postgres::NAME, Tier::T1, prepared.config);
-    let stack = Arc::new(stack);
-    stack.start_tier_0_1().await.unwrap();
-
+    let real = Real::start().await;
     let notes = app("notes", &["notes", "drafts"], &[]);
     let reader = app("reader", &["reader"], &["notes"]);
-    let db = PgDatabase::new(
-        layout.socket_dir.clone(),
-        postgres::SOCKET_PORT,
-        postgres::SUPERUSER,
-        postgres::DATABASE,
-    )
-    .placed([&notes, &reader]);
+    let db = real.database().placed([&notes, &reader]);
     let (n, r) = (Runner::App(&notes), Runner::App(&reader));
     let create = "create table items (id int8 primary key, body text)";
     db.execute(n, "notes", create, &[]).await.unwrap();
@@ -98,7 +51,7 @@ async fn an_apps_data_is_removed_and_the_removal_can_run_again() {
     let role = role_name(&notes.id);
     assert_eq!(who.rows, [[SqlValue::Text(role.clone())]]);
 
-    db.remove_app(&notes.id).await.unwrap();
+    db.remove_app(&notes.id, false).await.unwrap();
 
     let gone = [SqlValue::Text(role.clone())];
     let roles = "select count(*) from pg_roles where rolname = $1";
@@ -122,8 +75,8 @@ async fn an_apps_data_is_removed_and_the_removal_can_run_again() {
     db.query(r, "reader", "select 1", &[]).await.unwrap();
 
     // Run again, the removal finds nothing left and answers all the same.
-    db.remove_app(&notes.id).await.unwrap();
-    db.remove_app(&notes.id).await.unwrap();
+    db.remove_app(&notes.id, false).await.unwrap();
+    db.remove_app(&notes.id, false).await.unwrap();
 
     // The schema's name is free for another app, which owns it afresh.
     let other = app("other", &["notes"], &[]);
@@ -139,5 +92,75 @@ async fn an_apps_data_is_removed_and_the_removal_can_run_again() {
     let rows = db.query(r, "reader", read, &[]).await.unwrap();
     assert!(rows.rows.is_empty());
 
-    stack.shutdown().await;
+    real.stack.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
+async fn what_other_apps_made_over_an_apps_objects_is_never_dropped_unasked() {
+    let real = Real::start().await;
+    let notes = app("notes", &["notes"], &[]);
+    let reader = app("reader", &["reader"], &["notes"]);
+    let db = real.database();
+    let (n, r) = (Runner::App(&notes), Runner::App(&reader));
+    for sql in [
+        "create type mood as enum ('calm', 'busy')",
+        "create table items (id int8 primary key, body text)",
+        "insert into items values (1, 'first')",
+    ] {
+        db.execute(n, "notes", sql, &[]).await.unwrap();
+    }
+    // The reader makes a view over the app's table, and a table of its own
+    // with a column of the app's type, holding a row.
+    for sql in [
+        "create view recent as select body from notes.items",
+        "create table moods (id int8, mood notes.mood)",
+        "insert into moods values (1, 'calm')",
+        "create table own (id int8)",
+        "insert into own values (7)",
+    ] {
+        db.execute(r, "reader", sql, &[]).await.unwrap();
+    }
+
+    // Unforced: refused, naming both, and nothing is gone.
+    let refused = db.remove_app(&notes.id, false).await.unwrap_err();
+    assert!(
+        refused.message.contains("view reader.recent"),
+        "{refused:?}"
+    );
+    assert!(refused.message.contains("moods"), "{refused:?}");
+    // Forced: the column still refuses, and only it is named.
+    let refused = db.remove_app(&notes.id, true).await.unwrap_err();
+    assert!(
+        refused
+            .message
+            .contains("column mood of table reader.moods"),
+        "{refused:?}"
+    );
+    assert!(!refused.message.contains("recent"), "{refused:?}");
+    let rows = db.query(r, "reader", "select body from recent", &[]).await;
+    assert_eq!(rows.unwrap().rows, [[SqlValue::Text("first".into())]]);
+    let rows = db
+        .query(n, "notes", "select count(*) from items", &[])
+        .await;
+    assert_eq!(rows.unwrap().rows, [[SqlValue::Int(1)]]);
+    // A refused removal leaves the app able to log in and work.
+    db.execute(n, "notes", "insert into items values (2, 'second')", &[])
+        .await
+        .unwrap();
+
+    // With the column gone, forced, the view goes along and is named; the
+    // reader's own data stays.
+    db.execute(r, "reader", "drop table moods", &[])
+        .await
+        .unwrap();
+    let removed = db.remove_app(&notes.id, true).await.unwrap();
+    assert_eq!(removed.dropped, ["view reader.recent"]);
+    assert_eq!(removed.schemas, ["notes"]);
+    let gone = db.query(r, "reader", "select body from recent", &[]).await;
+    assert!(gone.unwrap_err().message.contains("does not exist"));
+    let rows = db.query(r, "reader", "select id from own", &[]).await;
+    assert_eq!(rows.unwrap().rows, [[SqlValue::Int(7)]]);
+
+    real.stack.shutdown().await;
 }

@@ -6,10 +6,10 @@
 //!
 //! Every statement runs on a connection logged in as its caller's role, to
 //! the database its schema lives in, so connections are kept by role and
-//! database: one [`Key`]. Below, "a role" is a role in one database. The pools are locked only to take or give
-//! back a connection, never while waiting for one or opening one: an app
-//! whose statement is slow holds its own role's connections and nobody
-//! else's. Within a role, up to [`PER_ROLE`] statements run at once, each
+//! database: one [`Key`]. Below, "a role" is a role in one database. The
+//! pools are locked only to take or give back a connection, never while
+//! waiting for one or opening one: an app whose statement is slow holds
+//! its own role's connections and nobody else's. Within a role, up to [`PER_ROLE`] statements run at once, each
 //! on its own connection; the next one waits its turn.
 //!
 //! The database's connection limit is shared by every app, so the pools
@@ -234,11 +234,11 @@ impl<C: Pooled> Pools<C> {
         }))
     }
 
-    /// A connection for `role` in `database`: an idle one that is still open, else one
-    /// made by `open`, once the role has a turn free and there is a place
-    /// under the limit. `engine` roles may take the reserved places.
-    /// `open` is given the place: it keeps it until the connection it
-    /// makes has closed.
+    /// A connection for `role` in `database`: an idle one that is still
+    /// open, else one made by `open`, once the role has a turn free and
+    /// there is a place under the limit. `engine` roles may take the
+    /// reserved places. `open` is given the place: it keeps it until the
+    /// connection it makes has closed.
     pub(crate) async fn lease<E, F>(
         &self,
         role: &str,
@@ -283,6 +283,12 @@ impl<C: Pooled> Pools<C> {
     /// Close every idle connection `role` has, in any database, and keep
     /// none it gives back from now on: the role is being removed. A call
     /// for the role after this starts a pool of its own again.
+    ///
+    /// The caller stops the app's calls first. Connections still out when
+    /// the role is closed keep their turns in the pool that is gone, so a
+    /// new pool for the role could briefly have up to twice
+    /// [`PER_ROLE`] connections out. They still count under the limit
+    /// shared by every role.
     pub(crate) fn close(&self, role: &str) {
         let shared = &self.0;
         let mut state = shared.lock();

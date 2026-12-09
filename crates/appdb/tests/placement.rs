@@ -21,6 +21,10 @@ const WRITE: &str = "insert into items (body) values ('x')";
 /// which schemas a role owns.
 const ROLE_EXISTS: &str = "FROM pg_roles WHERE rolname = $1";
 const OWNED: &str = "WHERE n.nspowner = (SELECT oid";
+/// The start of the question what other apps made over its objects.
+const DEPENDENTS: &str = "WITH RECURSIVE inside";
+/// The question what a write changed.
+const TOUCHED: &str = "pg_stat_xact_user_tables";
 
 fn app(name: &str, schemas: &[&str]) -> Manifest {
     Manifest {
@@ -109,7 +113,7 @@ async fn the_windows_statements_find_their_owner_from_the_placement() {
 #[tokio::test(flavor = "multi_thread")]
 async fn each_write_says_whose_schemas_it_may_have_changed() {
     let notes = app("notes", &["notes", "drafts"]);
-    let (_dir, _server, db) = rig(&[]);
+    let (_dir, server, db) = rig(&[]);
     let mut written = db.written();
     db.execute(Runner::App(&notes), "notes", WRITE, &[])
         .await
@@ -125,6 +129,24 @@ async fn each_write_says_whose_schemas_it_may_have_changed() {
         .await
         .unwrap();
     assert_eq!(written.recv().await.unwrap(), by_notes);
+
+    // A write through rights another app granted counts that app's schema
+    // too; one through a right whose changes are not counted, anything.
+    *server.seen.rows.lock().unwrap() = vec![(TOUCHED.into(), vec!["s:other".into()])];
+    db.execute(Runner::App(&notes), "notes", WRITE, &[])
+        .await
+        .unwrap();
+    let with_other = Written::App {
+        app: notes.id.clone(),
+        schemas: vec!["drafts".into(), "notes".into(), "other".into()].into(),
+    };
+    assert_eq!(written.recv().await.unwrap(), with_other);
+    *server.seen.rows.lock().unwrap() = vec![(TOUCHED.into(), vec!["any".into()])];
+    db.execute(Runner::App(&notes), "notes", WRITE, &[])
+        .await
+        .unwrap();
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    server.seen.rows.lock().unwrap().clear();
 
     // The window's write anywhere else could have changed anything.
     db.execute(Runner::Shell, "loose", WRITE, &[])
@@ -153,7 +175,7 @@ async fn an_apps_data_is_removed_in_steps_that_can_run_again() {
     ];
     *server.seen.refuse.lock().unwrap() = Some("DROP OWNED".into());
     let before = admin_ran(&server).len();
-    assert!(db.remove_app(&notes.id).await.is_err());
+    assert!(db.remove_app(&notes.id, false).await.is_err());
     // Still placed: the window's statements there need no question yet.
     let asked = lookups(&server);
     db.query(Runner::Shell, "notes", READ, &[]).await.unwrap();
@@ -162,27 +184,40 @@ async fn an_apps_data_is_removed_in_steps_that_can_run_again() {
     // Run again, it finishes the job.
     *server.seen.refuse.lock().unwrap() = None;
     let failed = admin_ran(&server).len();
-    db.remove_app(&notes.id).await.unwrap();
+    db.remove_app(&notes.id, false).await.unwrap();
     let r = format!("\"{role}\"");
-    let steps: Vec<String> = admin_ran(&server)[failed..]
-        .iter()
-        .map(|(database, sql)| {
-            assert_eq!(database, APPS_DATABASE);
-            sql.clone()
-        })
-        .collect();
+    let steps = |from: usize, to: usize| -> Vec<String> {
+        admin_ran(&server)[from..to]
+            .iter()
+            .map(|(database, sql)| {
+                assert_eq!(database, APPS_DATABASE);
+                // The failed run's rollback may reach the server late.
+                match sql.starts_with(DEPENDENTS) {
+                    true => "(what depends on its objects)".to_string(),
+                    false => sql.clone(),
+                }
+            })
+            .filter(|sql| sql != "ROLLBACK")
+            .collect()
+    };
     let expected = [
         "SELECT 1 FROM pg_roles WHERE rolname = $1".to_string(),
+        "(what depends on its objects)".into(),
         format!("ALTER ROLE {r} NOLOGIN"),
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1".into(),
+        "START TRANSACTION".into(),
         "SELECT n.nspname::text FROM pg_namespace n\n     WHERE n.nspowner = (SELECT oid FROM pg_roles WHERE rolname = $1)".into(),
+        "(what depends on its objects)".into(),
         format!(
             "DROP SCHEMA IF EXISTS \"notes\" CASCADE;DROP OWNED BY {r} CASCADE; DROP ROLE IF EXISTS {r};"
         ),
+        "COMMIT".into(),
     ];
-    assert_eq!(steps, expected);
-    // The failed run took the same steps up to the drops.
-    assert_eq!(admin_ran(&server)[before..failed].len(), expected.len());
+    let end = admin_ran(&server).len();
+    assert_eq!(steps(failed, end), expected);
+    // The failed run took the same steps up to the drops, and no further.
+    let last = expected.len() - 1;
+    assert_eq!(steps(before, failed), expected[..last]);
     // Readers of its schemas are told, so their live queries run again.
     let removed = Written::App {
         app: notes.id.clone(),
@@ -197,7 +232,7 @@ async fn an_apps_data_is_removed_in_steps_that_can_run_again() {
     // Once the role is gone, another run finds nothing left to do.
     server.seen.rows.lock().unwrap().clear();
     let done = admin_ran(&server).len();
-    db.remove_app(&notes.id).await.unwrap();
+    db.remove_app(&notes.id, false).await.unwrap();
     let after: Vec<String> = admin_ran(&server)[done..]
         .iter()
         .map(|(_, sql)| sql.clone())
@@ -210,4 +245,58 @@ async fn an_apps_data_is_removed_in_steps_that_can_run_again() {
         .await
         .unwrap();
     assert_eq!(server.opened(&role), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_other_apps_made_over_its_objects_is_never_dropped_unasked() {
+    let notes = app("notes", &["notes"]);
+    let (_dir, server, db) = rig(std::slice::from_ref(&notes));
+    db.execute(Runner::App(&notes), "notes", WRITE, &[])
+        .await
+        .unwrap();
+    let view = "view view reader.recent".to_string();
+    let column = "other column mood of table reader.items".to_string();
+    let script = |found: Vec<String>| {
+        *server.seen.rows.lock().unwrap() = vec![
+            (DEPENDENTS.into(), found),
+            (OWNED.into(), vec!["notes".into()]),
+            (ROLE_EXISTS.into(), vec!["1".into()]),
+        ];
+    };
+    let drops = |server: &FakeDatabase| {
+        let ran = server.seen.ran_in.lock().unwrap();
+        ran.iter()
+            .filter(|(_, _, sql)| sql.contains("DROP ROLE"))
+            .count()
+    };
+
+    // Unforced, a dependent view refuses, named.
+    script(vec![view.clone()]);
+    let refused = db.remove_app(&notes.id, false).await.unwrap_err();
+    assert!(
+        refused.message.contains("view reader.recent"),
+        "{refused:?}"
+    );
+    // Forced, a column of its type still refuses, and only it is named.
+    script(vec![column.clone(), view.clone()]);
+    let refused = db.remove_app(&notes.id, true).await.unwrap_err();
+    assert!(refused
+        .message
+        .contains("column mood of table reader.items"));
+    assert!(!refused.message.contains("recent"), "{refused:?}");
+    assert_eq!(drops(&server), 0, "nothing was dropped");
+
+    // Forced, with only views and functions over it: they go along, named.
+    let function = "function function reader.score(notes.mood)".to_string();
+    script(vec![function, view]);
+    let mut written = db.written();
+    let removed = db.remove_app(&notes.id, true).await.unwrap();
+    assert_eq!(
+        removed.dropped,
+        ["function reader.score(notes.mood)", "view reader.recent"]
+    );
+    assert_eq!(removed.schemas, ["notes"]);
+    assert_eq!(drops(&server), 1);
+    // Other apps' objects went too: any live query may see the change.
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
 }
