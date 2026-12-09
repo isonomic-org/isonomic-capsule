@@ -186,7 +186,7 @@ fn a_command_s_memory_and_process_count_are_limited() {
 }
 
 /// What the stand-in command does, kept in its working directory.
-const STAND_IN: &str = "stand-in";
+pub(super) const STAND_IN: &str = "stand-in";
 
 /// Not a test: the command of the tests around it. This test binary,
 /// started again in a workspace that holds [`STAND_IN`], writes a file
@@ -202,10 +202,24 @@ fn stand_in() {
             std::thread::park();
         }
     }
-    if told == b"fill" {
+    if told == b"fill" || told == b"close" {
         for i in 0..4 {
             std::fs::write(format!("fill{i}"), [7u8; 8192]).unwrap();
         }
+        if told == b"close" {
+            close(".");
+        }
+        loop {
+            std::thread::park();
+        }
+    }
+    if told == b"shut" {
+        std::fs::create_dir("shut").unwrap();
+        for i in 0..4 {
+            std::fs::write(format!("shut/fill{i}"), [7u8; 8192]).unwrap();
+        }
+        close("shut");
+        std::fs::write("ready", b"").unwrap();
         loop {
             std::thread::park();
         }
@@ -214,6 +228,12 @@ fn stand_in() {
     let made = std::fs::read_to_string("made").unwrap();
     let home = std::env::var("HOME").unwrap();
     println!("STAND-IN {} {home}", made.trim());
+}
+
+/// Take away every right to `path`, as a command may.
+fn close(path: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
 }
 
 /// The tool through the real Linux sandbox: the command writes in its

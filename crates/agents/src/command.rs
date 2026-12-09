@@ -66,7 +66,12 @@ pub struct AgentCommands {
     reads: Vec<PathBuf>,
     /// Most a workspace may hold.
     cap: Usage,
+    /// Measures a workspace: [`workspace::usage`], or a test's stand-in.
+    measure: Measure,
 }
+
+/// Measures what a workspace holds, stopping once past the bound.
+pub type Measure = Arc<dyn Fn(&Path, &Usage) -> std::io::Result<Usage> + Send + Sync>;
 
 /// Makes the future that ends a command's run: the engine's waits on the
 /// runtime's clock, a test's on whatever it likes.
@@ -94,6 +99,7 @@ impl AgentCommands {
             timer: Arc::new(|deadline| Box::pin(tokio::time::sleep(deadline))),
             reads: Vec::new(),
             cap: WORKSPACE_CAP,
+            measure: Arc::new(workspace::usage),
         }
     }
 
@@ -138,6 +144,11 @@ impl AgentCommands {
     /// The same, with another workspace cap.
     pub fn with_cap(self, cap: Usage) -> Self {
         Self { cap, ..self }
+    }
+
+    /// The same, with another way to measure a workspace.
+    pub fn with_measure(self, measure: Measure) -> Self {
+        Self { measure, ..self }
     }
 
     /// The session's workspace, made if missing. A session id is the
@@ -212,17 +223,20 @@ impl AgentCommands {
             Ok(out) => out,
             Err(e) => return ToolDone::error("sandbox.output", &e.to_string()),
         };
-        let Some(used) = grew else {
+        let Some(grew) = grew else {
             return ToolDone::json(report(&out));
         };
-        let msg = format!(
-            "The command was stopped: its workspace grew past its cap of {}; it held \
-             {} in {} entries. Remove files from it before running more.",
-            describe(&limit),
-            size(used.bytes),
-            used.entries,
-        );
-        let mut done = ToolDone::error("sandbox.workspace_full", &msg);
+        let msg = match grew {
+            Ok(used) => format!(
+                "The command was stopped: its workspace grew past its cap of {}; it held \
+                 {} in {} entries. Remove files from it before running more.",
+                describe(&limit),
+                size(used.bytes),
+                used.entries,
+            ),
+            Err(e) => format!("The command was stopped: {}", unmeasured(&e)),
+        };
+        let mut done = ToolDone::error(WORKSPACE_FULL, &msg);
         let mut out = out;
         // Stopped for its size, not its deadline.
         out.timed_out = false;
@@ -244,8 +258,14 @@ impl AgentCommands {
         let workspace = self
             .workspace(session)
             .map_err(|msg| fail("sandbox.workspace", &msg))?;
-        let now = workspace::usage(&workspace, &Usage::UNBOUNDED)
-            .map_err(|e| fail("sandbox.workspace", &e.to_string()))?;
+        // One that cannot be measured counts as full.
+        let now = (self.measure)(&workspace, &Usage::UNBOUNDED).map_err(|e| {
+            let msg = format!(
+                "The command was not started: {}",
+                unmeasured(&e.to_string())
+            );
+            fail(WORKSPACE_FULL, &msg)
+        })?;
         // A workspace already past the cap may shrink, never grow.
         let limit = self.cap.max(now);
         let policy = self.policy(&workspace);
@@ -263,21 +283,33 @@ impl AgentCommands {
     }
 
     /// Completes with what `workspace` holds once that is past `limit`,
-    /// measured every [`WORKSPACE_CHECK`] on a blocking thread.
-    async fn watch(&self, workspace: PathBuf, limit: Usage) -> Usage {
+    /// measured every [`WORKSPACE_CHECK`] on a blocking thread, or with why
+    /// it could not be measured: a workspace the engine cannot measure
+    /// counts as full, so a command cannot hide what it writes.
+    async fn watch(&self, workspace: PathBuf, limit: Usage) -> Result<Usage, String> {
         loop {
             (self.timer)(WORKSPACE_CHECK).await;
-            let dir = workspace.clone();
-            let used = tokio::task::spawn_blocking(move || workspace::usage(&dir, &limit)).await;
-            // A walk that fails (an entry went away mid-read) is tried
-            // again at the next check.
-            if let Ok(Ok(used)) = used {
-                if used.exceeds(&limit) {
-                    return used;
-                }
+            let (dir, measure) = (workspace.clone(), Arc::clone(&self.measure));
+            let used = tokio::task::spawn_blocking(move || measure(&dir, &limit)).await;
+            match used {
+                Ok(Ok(used)) if used.exceeds(&limit) => return Ok(used),
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => return Err(e.to_string()),
+                Err(e) => return Err(e.to_string()),
             }
         }
     }
+}
+
+/// The error of a command stopped, or not started, for a workspace
+/// that is full or cannot be measured.
+pub const WORKSPACE_FULL: &str = "sandbox.workspace_full";
+
+fn unmeasured(e: &str) -> String {
+    format!(
+        "its workspace could not be measured ({e}), and a workspace that cannot be \
+         measured counts as full. Make sure the folders in it can be read."
+    )
 }
 
 fn describe(cap: &Usage) -> String {
@@ -413,3 +445,7 @@ impl Tool for RunCommand {
 #[cfg(test)]
 #[path = "command_tests.rs"]
 mod tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "command_full_tests.rs"]
+mod full_tests;
