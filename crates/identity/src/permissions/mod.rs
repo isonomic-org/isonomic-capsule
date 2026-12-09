@@ -17,7 +17,9 @@
 //! "Allow for this chat" is a session approval: held in memory for that
 //! session only, gone when the session is purged, and never a grant. It
 //! answers a standing grant's "ask first" through the check function's own
-//! `approved`, so it allows nothing once that grant is revoked.
+//! `approved`, so it allows nothing once that grant is revoked, and one
+//! given after the revoke is not carried over to a grant made later.
+//! "Always" renews only a grant that is not revoked.
 //!
 //! Everything is read from `registry.db` once, when the service is first
 //! used. A check after that is the identity check function over grants,
@@ -143,6 +145,35 @@ impl Open {
         Some(found)
     }
 
+    /// Whether one of `app`'s grants for `effect` that is not revoked
+    /// passes `on`. "Always" renews only such a grant: one revoked, also
+    /// one whose row could not be removed, comes back only when the person
+    /// grants it again.
+    fn live(&self, app: &str, effect: &Effect, on: impl Fn(&Held) -> bool) -> bool {
+        self.grants.iter().any(|g| {
+            g.app == app && g.effect == *effect && !self.revoked.contains(&g.grant.id()) && on(g)
+        })
+    }
+
+    /// Before a grant for `effect` on `scope` is added: forget the session
+    /// approvals it would cover that no grant still backs, answers that
+    /// came after the grant they were asked under was revoked. The new
+    /// grant starts with none of them.
+    fn drop_unbacked(&mut self, app: &str, effect: &Effect, scope: &Scope) {
+        let (grants, revoked) = (&self.grants, &self.revoked);
+        let backed = |a: &SessionApproval| {
+            grants.iter().any(|g| {
+                g.app == a.app
+                    && g.effect == a.effect
+                    && covers(&g.scope, &a.scope)
+                    && !revoked.contains(&g.grant.id())
+            })
+        };
+        self.approvals.retain(|a| {
+            !(a.app == app && a.effect == *effect && covers(scope, &a.scope)) || backed(a)
+        });
+    }
+
     /// Put back grants a failed revoke took out, in their order.
     fn restore(&mut self, out: Vec<Held>) {
         self.grants.extend(out);
@@ -191,12 +222,15 @@ impl Permissions {
             let db = self.0.person.root().join("registry.db");
             let store = Store::open(&db).map_err(saved)?;
             let (folders, grants, switches) = store.load().map_err(saved)?;
+            // Nothing is opened, so no grant is honoured, while the revoked
+            // list cannot be read.
+            let revoked = self.0.apps.revoked().map_err(crate::revoked_unreadable)?;
             *kept = Some(Open {
                 store,
                 folders,
                 grants,
                 switches,
-                revoked: self.0.apps.revoked(),
+                revoked,
                 principals: HashMap::new(),
                 approvals: Vec::new(),
                 next_approval: 0,
@@ -252,6 +286,15 @@ impl Permissions {
     ) -> Result<(), IdentityError> {
         let inner = &self.0;
         let action = action_of(effect).ok_or_else(|| saved("no such effect"))?;
+        // An approval never outlives its grant (see `Open::live`).
+        if remembered
+            && !open.live(app, effect, |g| {
+                same(&g.scope, scope) && Some(g.resource) == on
+            })
+        {
+            return Err(saved("no grant that is not revoked stands on this scope"));
+        }
+        open.drop_unbacked(app, effect, scope);
         let (owner, signer) = inner.person.signer()?;
         let recipient = inner.apps.ensure_principal(&inner.person, &owner, app)?;
         let resource = match on {

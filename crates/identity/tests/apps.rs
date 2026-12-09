@@ -94,7 +94,7 @@ impl Capsule {
         resource: &ResourceId,
         proof: &[SignedGrant],
     ) -> Decision {
-        let revoked = self.apps.revoked();
+        let revoked = self.apps.revoked().unwrap();
         let world = CapsuleWorld {
             logs: self.person.logs(),
             resources: &self.resources,
@@ -223,12 +223,12 @@ fn the_same_grant_keeps_its_grants_and_a_changed_one_revokes_them() {
     let before = c.apps.grants(&reader.id);
     c.grant(&reader);
     assert_eq!(c.apps.grants(&reader.id), before, "nothing changed");
-    assert!(c.apps.revoked().is_empty());
+    assert!(c.apps.revoked().unwrap().is_empty());
 
     c.grant(&manifest("reader", &["reader"], &["notes"]));
     let after = c.apps.grants(&reader.id);
     assert_eq!(after.len(), 2);
-    let revoked = c.apps.revoked();
+    let revoked = c.apps.revoked().unwrap();
     let old: BTreeSet<_> = before.iter().map(|g| g.id()).collect();
     assert!(old.is_subset(&revoked), "the old grants are revoked");
     let own = c
@@ -242,5 +242,48 @@ fn the_same_grant_keeps_its_grants_and_a_changed_one_revokes_them() {
     assert!(
         c.ask(&reader.id, &read(), &own).is_allowed(),
         "the new ones do"
+    );
+}
+
+#[test]
+fn a_schema_another_app_holds_stays_with_it() {
+    let c = capsule();
+    let notes = manifest("notes", &["notes"], &[]);
+    c.grant(&notes);
+    let theirs = c.resources.find(&notes.id, kind::SCHEMA, "notes").unwrap();
+    assert!(c.ask(&notes.id, &write(), &theirs).is_allowed());
+
+    let other = manifest("other", &["notes", "other"], &[]);
+    let refused = c.apps.granted(&c.person, &c.resources, &other);
+    assert_eq!(
+        refused,
+        Err(identity::IdentityError::SchemaTaken("notes".into()))
+    );
+    assert!(c.apps.grants(&other.id).is_empty(), "nothing issued");
+    assert!(
+        c.resources
+            .find(&other.id, kind::SPACE, &other.id)
+            .is_none(),
+        "nothing recorded"
+    );
+    assert!(c.resources.find("", kind::SCHEMA, "other").is_none());
+    // The record is the same one, still in its first app's space.
+    let after = c.resources.find(&notes.id, kind::SCHEMA, "notes").unwrap();
+    assert_eq!(after, theirs);
+    assert!(c.ask(&notes.id, &write(), &after).is_allowed());
+    // Recording it again at the resource level is refused as well.
+    let again = c
+        .resources
+        .within(&other.id, kind::SCHEMA, "notes", NOW * 1000);
+    assert!(matches!(
+        again,
+        Err(identity::resources::RecordError::Taken(_))
+    ));
+    assert!(c.ask(&notes.id, &write(), &after).is_allowed());
+    // Its own app granted again keeps it.
+    c.grant(&notes);
+    assert_eq!(
+        c.resources.find(&notes.id, kind::SCHEMA, "notes"),
+        Some(theirs)
     );
 }

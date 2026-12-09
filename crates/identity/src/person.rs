@@ -65,6 +65,9 @@ pub enum IdentityError {
     Save(String),
     #[error("Your Isonomic ID's record can't be read ({0}). Nothing was changed.")]
     Unreadable(String),
+    /// Another app recorded this schema first; it stays that app's.
+    #[error("The schema \"{0}\" belongs to another app, so this app can't have it. Nothing was changed.")]
+    SchemaTaken(String),
 }
 
 pub struct Person {
