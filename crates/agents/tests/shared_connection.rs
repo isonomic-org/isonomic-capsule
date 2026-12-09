@@ -6,7 +6,9 @@
 //! as connected while its session stream is live, not while the socket
 //! is open, so an app whose stream ends mid-call is gone: the session
 //! awaits it, and the call ends `client.gone` at its deadline. A stream
-//! opened again brings it back. Hermetic: the host's clock is a manual
+//! opened again brings it back, and an app's going is told to the host
+//! only when a call handed to it is open, so switching streams writes
+//! nothing into its other sessions. Hermetic: the host's clock is a manual
 //! one, moved by the test, and the model is scripted.
 
 use std::path::Path;
@@ -36,6 +38,7 @@ struct Engine {
     host: Host,
     clock: Arc<ManualClock>,
     model: Arc<ScriptedModel>,
+    clients: Arc<ConnectedApps>,
 }
 
 /// Serve an engine whose host runs on a manual clock at `root`.
@@ -71,7 +74,7 @@ async fn engine(root: &Path) -> Engine {
     host.recover().await.unwrap();
     let agents = EngineAgents::new(host.clone(), store, None)
         .with_scopes(scopes)
-        .with_clients(clients);
+        .with_clients(clients.clone());
     let services = Services {
         apps,
         blobs: Blobs::open(&paths.blobs_dir(), &paths.registry_db()).unwrap(),
@@ -97,12 +100,13 @@ async fn engine(root: &Path) -> Engine {
         host,
         clock,
         model,
+        clients,
     }
 }
 
 fn manifest() -> Manifest {
     Manifest {
-        id: "com.isonomic.rooms".into(),
+        id: ROOMS.into(),
         name: "Rooms".into(),
         version: "0.1.0".into(),
         icon: "sparkle".into(),
@@ -235,4 +239,108 @@ async fn an_app_that_opens_its_stream_again_is_back_and_answers_the_call() {
     let events = until(&mut watch, |e| matches!(e, Event::TurnEnd(_))).await;
     let ok = |e: &Event| matches!(e, Event::ToolResult(r) if r.outcome == ToolOutcome::Ok);
     assert!(events.iter().any(ok), "{events:?}");
+}
+
+const ROOMS: &str = "com.isonomic.rooms";
+
+/// Wait until the app has `n` live streams: a stream's end is counted
+/// once the broker has stopped it. The limit only catches a hang.
+async fn streams(e: &Engine, n: usize) {
+    let app = harness_core::AppId::from(ROOMS);
+    let wait = async {
+        while e.clients.streams(&app) != n {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), wait)
+        .await
+        .unwrap_or_else(|_| panic!("the app never had {n} streams"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn switching_streams_writes_nothing_into_the_apps_other_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path()).await;
+    let token = e.shell.grant(manifest()).await.unwrap();
+    let app = e.shell.scoped(token).agents();
+    let (shown, other) = (
+        app.create("test").await.unwrap(),
+        app.create("test").await.unwrap(),
+    );
+    let before = app.open(&other).await.unwrap().summary;
+
+    // The app's only stream ends and another opens, no call open.
+    let stream = app.subscribe(&shown, 0).await.unwrap();
+    drop(stream);
+    streams(&e, 0).await;
+    let _stream = app.subscribe(&shown, 0).await.unwrap();
+    streams(&e, 1).await;
+
+    let after = app.open(&other).await.unwrap().summary;
+    assert_eq!(after.last_seq, before.last_seq, "an event was written");
+    assert_eq!(after.updated_at, before.updated_at);
+    let shown = app.open(&shown).await.unwrap().summary;
+    assert_eq!(shown.status, Status::Active);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_with_another_stream_open_stays_connected_when_one_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path()).await;
+    let token = e.shell.grant(manifest()).await.unwrap();
+    let app = e.shell.scoped(token).agents();
+    let session = app.create("test").await.unwrap();
+    app.register_client_tools(&session, vec![book()])
+        .await
+        .unwrap();
+    let mut first = app.subscribe(&session, 0).await.unwrap();
+    let _second = app.subscribe(&session, 0).await.unwrap();
+    streams(&e, 2).await;
+    let mut watch = e.shell.agents().subscribe(&session, 0).await.unwrap();
+    e.model.calls(&[("book_room", "{}")]);
+    e.model.text("Booked.");
+    app.send_text(&session, "Book the room.").await.unwrap();
+    let seen = until(&mut first, is_call).await;
+    let call = match seen.last() {
+        Some(Event::ToolCall(c)) => c.call.clone(),
+        other => panic!("not a tool call: {other:?}"),
+    };
+
+    // One stream ends with the call open; the other keeps the app here.
+    drop(first);
+    streams(&e, 1).await;
+    let result = ClientToolResult {
+        session: session.clone(),
+        call,
+        content: vec![],
+        error: None,
+    };
+    app.tool_result(result).await.unwrap();
+    let events = until(&mut watch, |e| matches!(e, Event::TurnEnd(_))).await;
+    let ok = |e: &Event| matches!(e, Event::ToolResult(r) if r.outcome == ToolOutcome::Ok);
+    assert!(events.iter().any(ok), "{events:?}");
+    assert!(!events.iter().any(|e| awaiting(e).is_some()), "{events:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_purge_ends_the_apps_stream_and_its_presence() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path()).await;
+    let token = e.shell.grant(manifest()).await.unwrap();
+    let app = e.shell.scoped(token).agents();
+    let session = app.create("test").await.unwrap();
+    let mut stream = app.subscribe(&session, 0).await.unwrap();
+    streams(&e, 1).await;
+
+    e.shell.agents().purge(Some(ROOMS)).await.unwrap();
+    let ended = loop {
+        let next = tokio::time::timeout(Duration::from_secs(30), stream.next()).await;
+        match next.expect("the stream did not end") {
+            Some(SessionUpdate::Ended(reason)) => break reason,
+            Some(_) => continue,
+            None => panic!("the stream closed with no end"),
+        }
+    };
+    assert_eq!(ended, isonomic_proto::agents::EndReason::Purged);
+    streams(&e, 0).await;
 }

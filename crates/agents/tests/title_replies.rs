@@ -17,6 +17,7 @@ use isonomic_proto::agents::schema::{Event, TitleSource};
 use isonomic_proto::agents::ListSessions;
 use test_support::model_server::ScriptedModelServer;
 
+/// Short enough that its quick title is the whole of it.
 const PROMPT: &str = "Plan three days in Lisbon";
 
 /// A reply whose text is `content`, ending for `finish`.
@@ -70,10 +71,6 @@ async fn titled(title_reply: &str) -> (String, TitleSource) {
     (title, source)
 }
 
-fn is_quick(title: &str) -> bool {
-    !title.is_empty() && PROMPT.starts_with(title)
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_header_and_closed_thinking_are_cleaned_from_the_models_title() {
     let raw =
@@ -88,19 +85,28 @@ async fn a_reply_cut_off_while_thinking_gives_the_quick_title() {
     let raw = "assistant\n<think>\nThinking Process:\n\n1.  **Analyze the Request:**\n    *   Task: Write a short title for the conversation.";
     let (title, source) = titled(&reply(raw, "length")).await;
     assert_eq!(source, TitleSource::Heuristic, "{title}");
-    assert!(is_quick(&title), "{title}");
+    assert_eq!(
+        title, PROMPT,
+        "the quick title is the prompt's opening words"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_empty_reply_gives_the_quick_title() {
     let (title, source) = titled(&reply("", "stop")).await;
     assert_eq!(source, TitleSource::Heuristic, "{title}");
-    assert!(is_quick(&title), "{title}");
+    assert_eq!(
+        title, PROMPT,
+        "the quick title is the prompt's opening words"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reply_that_only_reasoned_gives_the_quick_title() {
     let (title, source) = titled(&reasoning_only("Thinking Process: a title.")).await;
     assert_eq!(source, TitleSource::Heuristic, "{title}");
-    assert!(is_quick(&title), "{title}");
+    assert_eq!(
+        title, PROMPT,
+        "the quick title is the prompt's opening words"
+    );
 }

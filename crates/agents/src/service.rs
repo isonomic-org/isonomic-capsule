@@ -412,8 +412,8 @@ impl broker::Agents for EngineAgents {
                 Some(_passage) => self.reply(manifest, call).await,
             };
             // An app's stream counts it as connected while it runs.
-            let (apps, gate) = (&self.clients, &self.gate);
-            let answer = Presence::count(answer, manifest, apps, &self.host, gate).await;
+            let (apps, gate, store) = (&self.clients, &self.gate, &self.store);
+            let answer = Presence::count(answer, manifest, apps, &self.host, gate, store).await;
             if let Err(e) = &answer {
                 refused(app, method, e);
             }
