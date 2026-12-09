@@ -2,6 +2,13 @@
 
 Newest first. The engine's problem reports: the panic hook, the service and model watchers, the log ring, and the SDK's shared crate. Moved here from `docs/status.md`.
 
+
+## 2026-12-09 · Reports are saved synced, each under a name of its own
+
+- **`Store::save` claims a report's name only if it is free** (`capsule_core::durable::create_new`: a synced part file linked to its name, never over another file), so two reports of one kind in the same millisecond both stay, one as `-1`. `Store::replace` uses `durable::write`. Both sync the file and the folder.
+- **Part files left by a save that was killed are swept when the store is opened** (`durable::sweep_folder`: those of a process no longer running). A `.json.part` file an earlier build left is not touched.
+- **Tested:** `store.rs` (eight saves at once with one kind and millisecond, all kept with their own contents; a dead writer's part file gone on open), `durable.rs` (a new file never replaces one there; a folder sweep takes dead writers' parts of any target and keeps a live one's).
+
 ## 2026-12-09 · Reports are written with `Report::document`
 
 - The reporter writes `Report::document(..)`, whose top-level and built fields keep their documented order in every build; `Store::save` takes the report's kind and any serializable document. A repeated panic is matched on the document's `kind`, `message` and `component.id` as before. Nothing else changed.

@@ -15,7 +15,10 @@ use super::EngineFiles;
 impl EngineFiles {
     /// Whether `at` is a file over what a change keeps now, as far as the
     /// app may see it: an answer about a place it may not read is no.
-    /// Asked before a change, so no check hook is called.
+    /// Asked before a change, so no check hook is called. It is a sync
+    /// method that opens the folder and the file's path on disk (a few
+    /// blocking opens and one metadata read), called from `reversible_at`
+    /// while a call's approval is decided.
     pub(super) fn too_large_to_keep(&self, at: &Place) -> bool {
         let app = at.app.as_str();
         let linked = self.permissions.linked(app);

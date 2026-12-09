@@ -36,6 +36,9 @@ impl CheckError {
     /// second later has the same key, whatever its message says.
     pub fn key(&self) -> String {
         match self {
+            // The kind only: the text of an error opening or reading the
+            // registry may carry a moving detail (a page, a count), and
+            // the kind is what a person would act on.
             Self::NotChecked(e) => format!("not checked ({:?})", e.kind()),
             Self::NotBegun { why, folder, error } => format!(
                 "not begun: {why} in {} ({:?}): {}",

@@ -144,6 +144,12 @@ impl Helper {
 
 /// A service whose leader starts a helper in the same process group.
 fn service_with_a_helper(dir: &Path) -> (PathBuf, Helper) {
+    service_with(dir, "(echo up; exec sleep 3600)")
+}
+
+/// A service whose leader starts `helper` in its process group, the helper's
+/// output going to the fifo.
+fn service_with(dir: &Path, helper: &str) -> (PathBuf, Helper) {
     let fifo = dir.join("held");
     let path = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
@@ -164,7 +170,7 @@ fn service_with_a_helper(dir: &Path) -> (PathBuf, Helper) {
         }
     });
     let body = format!(
-        "#!/bin/sh\n(echo up; exec sleep 3600) > {} &\nexec sleep 3600\n",
+        "#!/bin/sh\n{helper} > {} &\nexec sleep 3600\n",
         fifo.display()
     );
     let bin = write_script(dir, "service-with-helper", &body);
@@ -252,6 +258,46 @@ async fn a_hang_kills_the_whole_group() {
     helper.gone().await;
     gone(leader).await;
     sup.stop().await;
+}
+
+/// The leader ends at the stop signal at once; a helper that ignores it
+/// is killed with the group, without waiting out the grace.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_kills_helpers_the_leader_left_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let (bin, mut helper) = service_with(dir.path(), "(trap '' TERM; echo up; exec sleep 3600)");
+    let gate = Gate::opened().await;
+    let mut config = config(bin, &gate);
+    config.stop_grace = Duration::from_secs(3600);
+    let sup = ServiceSupervisor::new(config, None);
+    sup.start().await.unwrap();
+    let leader = sup.pid().await.unwrap();
+    helper.up().await;
+
+    sup.stop().await;
+    gone(leader).await;
+    helper.gone().await;
+    assert_eq!(sup.state(), ServiceState::Stopped);
+}
+
+/// A service starts in its own data folder, never the engine's working
+/// directory.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_starts_in_its_data_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("where");
+    let body = format!("#!/bin/sh\npwd -P > {}\nexit 1\n", marker.display());
+    let bin = write_script(dir.path(), "where", &body);
+    let gate = Gate::closed().await;
+    let mut config = config(bin, &gate);
+    config.data_dir = Some(dir.path().join("data"));
+    let sup = ServiceSupervisor::new(config, None);
+
+    let error = sup.start().await.unwrap_err();
+    assert!(matches!(error, ServiceError::StartFailed(_)), "{error}");
+    let started_in = std::fs::read_to_string(&marker).unwrap();
+    let data = dir.path().join("data").canonicalize().unwrap();
+    assert_eq!(Path::new(started_in.trim()), data);
 }
 
 #[tokio::test(flavor = "multi_thread")]

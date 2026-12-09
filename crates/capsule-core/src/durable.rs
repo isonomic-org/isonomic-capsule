@@ -102,6 +102,59 @@ pub fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     written
 }
 
+/// Write `bytes` to `path`, durably, only if nothing is there yet: an
+/// error of kind `AlreadyExists` otherwise, and the file there is left as
+/// it was. The file appears whole or not at all, so two writers can each
+/// claim a name of their own without either losing its bytes.
+pub fn create_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
+    let folder = folder.unwrap_or(Path::new("."));
+    std::fs::create_dir_all(folder)?;
+    let part = part_of(path);
+    let written = (|| {
+        let mut file = File::create(&part)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        // A link, unlike a rename, never replaces what is there.
+        std::fs::hard_link(&part, path)?;
+        std::fs::remove_file(&part)?;
+        sync_folder(folder)
+    })();
+    let _ = std::fs::remove_file(&part);
+    written
+}
+
+/// Remove every part file in `folder` that a write killed part way left
+/// behind: those of a process that is no longer running, whatever their
+/// target.
+pub fn sweep_folder(folder: &Path) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let Some(tag) = name
+            .strip_prefix('.')
+            .and_then(|r| r.strip_suffix(".part"))
+            .and_then(|r| r.rsplit_once('.'))
+            .map(|(_, tag)| tag)
+        else {
+            continue;
+        };
+        let Some((pid, count)) = tag.split_once('-') else {
+            continue;
+        };
+        let (Ok(pid), Ok(_)) = (pid.parse::<u32>(), count.parse::<u64>()) else {
+            continue;
+        };
+        if pid != std::process::id() && gone(pid) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +208,35 @@ mod tests {
         }
         write(&path, b"new").unwrap();
         let mut want = vec![live, ours, other, "list.json".to_string()];
+        want.sort();
+        assert_eq!(names(dir.path()), want);
+    }
+
+    #[test]
+    fn a_new_file_never_replaces_one_already_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.json");
+        create_new(&path, b"first").unwrap();
+        let again = create_new(&path, b"second").unwrap_err();
+        assert_eq!(again.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        assert_eq!(names(dir.path()), ["report.json"]);
+    }
+
+    #[test]
+    fn a_folder_sweep_takes_dead_writers_part_files_of_any_target() {
+        let dir = tempfile::tempdir().unwrap();
+        // SAFETY: getppid has no preconditions.
+        let parent = unsafe { libc::getppid() };
+        let dead = format!(".a-1.json.{}-0.part", i32::MAX);
+        let other = format!(".b.json.{}-7.part", i32::MAX);
+        let live = format!(".c.json.{parent}-3.part");
+        let plain = "kept.part".to_string();
+        for name in [&dead, &other, &live, &plain] {
+            std::fs::write(dir.path().join(name), b"part").unwrap();
+        }
+        sweep_folder(dir.path());
+        let mut want = vec![live, plain];
         want.sort();
         assert_eq!(names(dir.path()), want);
     }

@@ -193,6 +193,7 @@ impl Connections {
             Server::Local { .. } => {}
         }
         let id = self.mint();
+        let had_token = new.token.is_some();
         if let Some(token) = &new.token {
             self.vault.set(&vault::token_name(&id), token.as_bytes())?;
         }
@@ -206,8 +207,15 @@ impl Connections {
             let mut live = lock(&self.live);
             let mut records: Vec<Record> = live.iter().map(|l| l.record.clone()).collect();
             records.push(record.clone());
-            // Persist, then publish.
-            self.store.save(&records)?;
+            // Persist, then publish. A list that could not be saved takes
+            // the token kept for it away again: nothing is left that no
+            // connection names.
+            if let Err(e) = self.store.save(&records) {
+                if had_token {
+                    let _ = self.vault.delete(&vault::token_name(&id));
+                }
+                return Err(e);
+            }
             self.kept.add(&id);
             live.push(Live {
                 record,

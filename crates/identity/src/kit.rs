@@ -219,19 +219,26 @@ fn capitalise(text: &str) -> String {
 
 /// Whether the Capsule at `root` holds anything an app made: an approved
 /// app, a session or a stored file. A Capsule that does not may have its
-/// unused ID replaced by a restore.
+/// unused ID replaced by a restore. Only a Capsule with no registry at all
+/// is known unused: a registry that cannot be opened or read (busy,
+/// damaged) counts as in use, so nobody's data is set aside on a guess.
 pub fn in_use(root: &Path) -> bool {
     let db = root.join("registry.db");
+    match std::fs::symlink_metadata(&db) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+        Ok(_) => {}
+    }
     let Ok(conn) =
         rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
     else {
-        return false;
+        return true;
     };
     ["grants", "sessions", "blobs"].iter().any(|table| {
-        conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| {
+        let count = conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| {
             r.get::<_, i64>(0)
-        })
-        .is_ok_and(|n| n > 0)
+        });
+        !matches!(count, Ok(0))
     })
 }
 
@@ -360,6 +367,7 @@ impl crate::IdentityService {
             recovery: fingerprint(&seed),
             log: log.entries().to_vec(),
         };
+        let _kit = person.kit_lock();
         let mut kept = status(person.root());
         kept.exported_at = Some(now);
         set_status(person.root(), kept).map_err(|e| RecoveryError::Save(e.to_string()))?;
@@ -384,6 +392,11 @@ impl crate::IdentityService {
         let kit = Kit::from_document(document)?;
         let log = kit.open()?;
         let seed = seed_for(&kit, &log, words)?;
+        // One restore at a time, with every check on this Capsule made
+        // inside the lock: a second restore waits, then finds the ID the
+        // first one restored and is refused, so no second recovery entry
+        // is made from the same seed.
+        let _kit = person.kit_lock();
         if let Some(existing) = person.peek()? {
             if existing.to_string() == kit.id || !replace_unused {
                 return Err(KitError::HasId.into());
@@ -431,6 +444,7 @@ impl crate::IdentityService {
     /// The person said they saved the kit last exported.
     pub fn kit_saved(&self) -> Result<(), RecoveryError> {
         let person = &self.0.person;
+        let _kit = person.kit_lock();
         let mut kept = status(person.root());
         if kept.exported_at.is_none() {
             return Err(RecoveryError::NotExported);

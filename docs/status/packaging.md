@@ -2,6 +2,13 @@
 
 Newest first.
 
+
+## 2026-12-09 · Mach-O checks: other files with the universal magic, and programs that are not Mac executables
+
+- **A file that only shares the universal binary's magic is not a binary**: one whose slice table does not fit in the file, whose slices lie past its end, or whose load commands are cut short has no macOS minimum, and the install goes on. Before, a short read there failed the whole install (`minos::minimums`).
+- **For an Apple target, a program that is not a Mac executable fails the architecture check** ("expected arm64, found no Mac executable"); before, it passed. Other files in the tree are still not checked, and non-Apple targets are unchanged (`macho::problem`).
+- **Tested:** `minos.rs` (a class file, a slice past the end, cut load commands, and a tree of them), `macho.rs` (a script for an Apple target and for a Linux one).
+
 ## 2026-12-09 · Fuzz targets for unpacking and Mach-O headers
 
 - **`fuzz/unpack`** unpacks generated `.tar.gz` archives (or tar archives it gzips first) into an empty folder: nothing outside it is made, changed or linked to, a refused archive leaves the folder empty, and an unpacked one holds only files, folders and links that lead inside. **`fuzz/macho`** reads generated headers (`macho::archs`, `minos::minimums`) and versions. The unpacking is reached through the `fuzzing` feature, a hidden `packaging::fuzzing` module that calls it unchanged; only the fuzz crate turns it on.

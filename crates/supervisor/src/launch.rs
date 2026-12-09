@@ -125,7 +125,7 @@ pub(crate) async fn set_state_unless_stopped(
     if shared.superseded(generation) {
         return false;
     }
-    shared.set_state(state);
+    shared.set_state(state).await;
     true
 }
 
@@ -177,7 +177,7 @@ pub(crate) async fn first_start(
             // `stop`, so a stop never finds a healthy service unwatched.
             let ctl = control.lock().await;
             if !shared.superseded(generation) {
-                shared.set_state(ServiceState::Healthy);
+                shared.set_state(ServiceState::Healthy).await;
                 supervise(shared, control, Some((child, pid)), addr, generation);
                 return Ok(());
             }
@@ -207,7 +207,7 @@ pub(crate) async fn first_start(
             shared.logs.append(&format!("{failure}; retrying"));
             supervise(shared, control, None, addr, generation);
         } else {
-            shared.set_state(ServiceState::Stopped);
+            shared.set_state(ServiceState::Stopped).await;
         }
     }
     drop(ctl);

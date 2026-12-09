@@ -8,6 +8,10 @@ Newest first. The person's tool servers (`crates/connections`): kept, signed in 
 - **A line from a local tool server may be at most 8 MiB** (`stdio::MAX_LINE`, the most an answer over HTTP may be). A server that sends a longer one is stopped and logged; every request waiting on it, and every later one, fails at once with "The tool server stopped."
 - **Tests:** a stand-in that starts a helper in the background leaves it running neither after a close nor after a drop, and one that sends a line one byte over the cap is stopped (`tests/stdio_group.rs`). The event-stream fake records each message before it accepts it, so `answers_come_back_on_the_stream` sees the order the engine sent them in (`initialize`, `notifications/initialized`, `tools/list`, `tools/call`); the engine sends each message only after the one before it was accepted.
 
+## 2026-12-09 · A connection that could not be saved leaves no token
+
+- `Connections::add` keeps the token, then saves the list; a list that could not be saved now takes the token away again, so the vault holds nothing no connection names. Test: `connections/tests/add_kept.rs`.
+
 ## 2026-12-09 · Finance and science data servers
 
 - **Seven more servers** in the catalogue, in a new data file (`crates/connections/catalogue/finance-and-science.json`, listed in [the catalogue](../mcp/catalogue.md)): market and company data, scholarly literature and life-science datasets. Each is over HTTP at one address and signed in to by registration; the person's own subscription decides what each returns. `cargo xtask connectors-check` confirmed each address, its transport and that its sign-in server takes registrations, and each address is the one its resource metadata names.
