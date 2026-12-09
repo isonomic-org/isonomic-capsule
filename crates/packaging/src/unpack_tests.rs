@@ -267,6 +267,40 @@ fn a_refused_archive_is_removed_with_its_shut_folders() {
     assert_eq!(std::fs::read(tmp.path().join("outside")).unwrap(), b"kept");
 }
 
+/// A folder swapped for a link to a folder outside after it was looked at
+/// is removed as the link: the folder outside keeps its mode and its files.
+#[test]
+fn emptying_never_follows_a_folder_swapped_for_a_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let outside = tmp.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("kept"), b"kept").unwrap();
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o750)).unwrap();
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(work.join("pkg/inner")).unwrap();
+    std::fs::write(work.join("pkg/inner/a"), b"a").unwrap();
+    let dir = Dir::open_ambient_dir(&work, cap_std::ambient_authority()).unwrap();
+    let swap = |name: &str| {
+        if name == "pkg" {
+            std::fs::rename(work.join("pkg"), tmp.path().join("moved")).unwrap();
+            std::os::unix::fs::symlink(&outside, work.join("pkg")).unwrap();
+        }
+    };
+    empty_in(&dir, &swap);
+    assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0);
+    let mode = std::fs::symlink_metadata(&outside)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o750);
+    assert_eq!(std::fs::read(outside.join("kept")).unwrap(), b"kept");
+    assert_eq!(
+        std::fs::read(tmp.path().join("moved/inner/a")).unwrap(),
+        b"a"
+    );
+}
+
 #[test]
 fn the_walk_afterwards_keeps_links_that_stay_inside() {
     let (tmp, result) = walked(&[

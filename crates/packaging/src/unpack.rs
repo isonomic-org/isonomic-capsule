@@ -30,6 +30,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
+use cap_std::fs::Dir;
 use tar::EntryType;
 
 /// Unpack a gzipped tar archive into `dest`, an empty folder, or say which
@@ -52,24 +53,61 @@ fn unpack_and_walk(payload: &[u8], dest: &Path) -> Result<(), String> {
     result
 }
 
-/// Remove everything inside `dir`, without following a link. A folder the
-/// archive made unreadable or unchangeable is opened up to its owner
-/// first, so it can be emptied and removed too.
+/// Remove everything inside `dir`, without following a link.
 fn empty(dir: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    if let Ok(dir) = Dir::open_ambient_dir(dir, cap_std::ambient_authority()) {
+        empty_in(&dir, &|_| {});
+    }
+}
+
+/// Remove everything inside the open folder `dir`, through folder handles
+/// alone. Each folder is opened from the one it sits in, never through a
+/// link: one swapped for a link after it was looked at is removed as the
+/// link, and nothing it points to is opened, changed or removed. A folder
+/// the archive made unreadable or unchangeable is first opened up to its
+/// owner, by its name in its parent and without following a link, so it
+/// can be emptied and removed too. `between` is called with each name
+/// after its kind was looked at (tests swap a folder there).
+fn empty_in(dir: &Dir, between: &dyn Fn(&str)) {
+    let Ok(entries) = dir.entries() else {
         return;
     };
     for entry in entries.flatten() {
-        let path = entry.path();
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
-            empty(&path);
-            let _ = std::fs::remove_dir(&path);
-        } else {
-            let _ = std::fs::remove_file(&path);
+        let name = entry.file_name();
+        let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        between(&name.to_string_lossy());
+        if is_dir {
+            if let Some(sub) = open_up(dir, &name) {
+                empty_in(&sub, between);
+                let _ = dir.remove_dir(&name);
+                continue;
+            }
         }
+        let _ = dir.remove_file(&name);
     }
+}
+
+/// The folder `name` in `dir`, opened up to its owner, never through a link.
+fn open_up(dir: &Dir, name: &std::ffi::OsStr) -> Option<Dir> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let name = std::ffi::CString::new(name.as_bytes()).ok()?;
+    let at = dir.as_raw_fd();
+    // SAFETY: `at` is an open folder and `name` one name, NUL-terminated.
+    // The mode of a link is never changed: a link is left as it is.
+    unsafe { libc::fchmodat(at, name.as_ptr(), 0o700, libc::AT_SYMLINK_NOFOLLOW) };
+    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    // SAFETY: as above; the descriptor returned is owned here alone.
+    let fd = unsafe { libc::openat(at, name.as_ptr(), flags) };
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: `fd` was just opened and is not owned anywhere else.
+    let file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    // What was opened is a folder: its mode is set again through the handle.
+    use std::os::unix::fs::PermissionsExt;
+    let _ = file.set_permissions(std::fs::Permissions::from_mode(0o700));
+    Some(Dir::from_std_file(file))
 }
 
 /// Every symbolic link below `dest` resolved from the folder it really sits
