@@ -33,6 +33,8 @@ enum Mode {
     /// Send a file longer than the model with no length announced, then
     /// close the connection.
     LongerUnannounced,
+    /// Read the request and never answer it.
+    NeverAnswers,
 }
 
 /// How much longer the `Longer` modes' file is.
@@ -86,6 +88,9 @@ async fn server(mode: Mode) -> Server {
                     .find_map(|l| l.strip_prefix("range: bytes="))
                     .map(|r| r.trim_end_matches('-').trim().to_string());
                 ranges.lock().unwrap().push(range.clone());
+                if mode == Mode::NeverAnswers {
+                    std::future::pending::<()>().await;
+                }
                 let start = match (mode, &range) {
                     (Mode::IgnoreRange, _) | (_, None) => 0,
                     (_, Some(r)) => r.parse::<usize>().unwrap(),
@@ -202,6 +207,29 @@ async fn a_silent_connection_fails_as_stalled_and_resumes_later() {
     *server.mode.lock().unwrap() = Mode::Whole;
     get(&server, dir.path(), &never()).await.unwrap();
     assert!(installed(dir.path()));
+}
+
+#[tokio::test]
+async fn a_server_that_never_answers_fails_as_stalled() {
+    let server = server(Mode::NeverAnswers).await;
+    let dir = tempfile::tempdir().unwrap();
+    let notify = Arc::new(Notify::new());
+    let stall = stall_on(&notify);
+    let path = dir.path().to_path_buf();
+    let port = server.port;
+    let waiting = tokio::spawn(async move {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let mut seen = |_: u64, _: Option<u64>| {};
+        fetch(&client, &spec(port), &path, &stall, &mut seen).await
+    });
+    // The server has the request and sends nothing back.
+    while server.ranges.lock().unwrap().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    notify.notify_one();
+    let outcome = waiting.await.unwrap();
+    assert!(matches!(outcome, Err(FetchError::Stalled)), "{outcome:?}");
+    assert!(!installed(dir.path()));
 }
 
 #[tokio::test]
