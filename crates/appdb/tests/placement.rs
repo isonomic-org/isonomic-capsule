@@ -121,7 +121,6 @@ async fn each_write_says_whose_schemas_it_may_have_changed() {
     let by_notes = Written::App {
         app: notes.id.clone(),
         schemas: vec!["drafts".to_string(), "notes".to_string()].into(),
-
         readers: Vec::new().into(),
     };
     assert_eq!(written.recv().await.unwrap(), by_notes);
@@ -141,7 +140,6 @@ async fn each_write_says_whose_schemas_it_may_have_changed() {
     let with_other = Written::App {
         app: notes.id.clone(),
         schemas: vec!["drafts".into(), "notes".into(), "other".into()].into(),
-
         readers: Vec::new().into(),
     };
     assert_eq!(written.recv().await.unwrap(), with_other);
@@ -189,13 +187,13 @@ async fn a_write_counts_each_app_granted_a_right_on_what_it_wrote() {
     write(vec![granted("notes", &role_name(&reader.id))]).await;
     let after = written.recv().await.unwrap();
     assert_eq!(after, reached(&["notes", "reader"], &[&reader.id]));
-    assert!(after.concerns(Some(&reader)));
+    assert!(after.concerns_scoped(Some(&reader)));
     // On a schema not written, or taken back: only the writer's own.
     write(vec![granted("elsewhere", &role_name(&reader.id))]).await;
     assert_eq!(written.recv().await.unwrap(), schemas(&["notes"]));
     write(vec![]).await;
     let after = written.recv().await.unwrap();
-    assert!(!after.concerns(Some(&reader)));
+    assert!(!after.concerns_scoped(Some(&reader)));
     // Everyone, or a role no app is placed with: anything.
     write(vec![granted("notes", "")]).await;
     assert_eq!(written.recv().await.unwrap(), Written::Any);
@@ -270,14 +268,9 @@ async fn an_apps_data_is_removed_in_steps_that_can_run_again() {
     let mut failed_steps = expected[..last].to_vec();
     failed_steps.push(format!("ALTER ROLE {r} LOGIN"));
     assert_eq!(steps(before, failed), failed_steps);
-    // Readers of its schemas are told, so their live queries run again.
-    let removed = Written::App {
-        app: notes.id.clone(),
-        schemas: vec!["notes".to_string()].into(),
-
-        readers: Vec::new().into(),
-    };
-    assert_eq!(written.recv().await.unwrap(), removed);
+    // Every live query is told it may have changed: who could read the
+    // app's schemas is gone with them.
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
 
     // Its place is gone: the window's statements there are asked again.
     db.query(Runner::Shell, "notes", READ, &[]).await.unwrap();

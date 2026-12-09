@@ -112,9 +112,10 @@ pub trait Database: Send + Sync + 'static {
 }
 
 /// Whether a live query runs again only for the writes it may see
-/// ([`Written::concerns_scoped`]). Off, every write would run every live
-/// query again.
-pub const SCOPED_RERUNS: bool = true;
+/// ([`Written::concerns_scoped`]). Off: every write runs every live query
+/// again. What a write reaches, readers through rights granted at run
+/// time included, is worked out either way.
+pub const SCOPED_RERUNS: bool = false;
 
 /// What a committed write may have changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,11 +224,10 @@ mod tests {
     }
 
     #[test]
-    fn scoped_reruns_are_on() {
+    fn while_scoped_reruns_are_off_every_write_concerns_every_query() {
         let write = Written::by(&app("a", &[]), &[]);
-        const { assert!(SCOPED_RERUNS) };
-        assert!(!write.concerns(Some(&app("b", &[]))));
-        assert!(write.concerns(Some(&app("reader", &["a"]))));
+        const { assert!(!SCOPED_RERUNS) };
+        assert!(write.concerns(Some(&app("b", &[]))));
     }
 
     #[test]

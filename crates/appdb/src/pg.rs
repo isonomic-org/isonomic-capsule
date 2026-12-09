@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex as SyncMutex};
+use std::sync::Mutex as SyncMutex;
 
 use isonomic_proto::sql::Statement;
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
@@ -327,23 +327,11 @@ impl PgDatabase {
         drop(admin);
         // Any connection of its that was out meanwhile is not kept either.
         self.pools.close(&role);
-        let mut schemas = self.lock_placement().remove(app);
+        self.lock_placement().remove(app);
         self.lock_ready().clear();
-        schemas.extend(removed.schemas.iter().cloned());
-        schemas.sort();
-        schemas.dedup();
-        let app = app.to_string();
-        let schemas = schemas.into();
-        // Other apps' views and functions dropped along change what their
-        // own live queries may see.
-        let written = match removed.dropped.is_empty() {
-            true => Written::App {
-                app,
-                schemas,
-                readers: Arc::new([]),
-            },
-            false => Written::Any,
-        };
+        // Who could read the app's schemas, and what other apps made over
+        // them, is gone with them: any live query may see a change.
+        let written = Written::Any;
         let _ = self.written.send(written);
         Ok(removed)
     }
