@@ -4,7 +4,9 @@
 //! A signed-in connection's tokens on the engine's clock, a manual one
 //! here: a token is refreshed shortly before it ends, not only after a
 //! refusal; a rotated refresh token is in the vault before the new access
-//! token is sent; and a refreshed grant that cannot be kept is not used.
+//! token is sent; a refreshed grant that cannot be kept is not used; a
+//! refresh ahead that keeps failing is not tried before every request;
+//! and a new connection's id is read on the clock.
 //! Against the fake tool server and its sign-in server on loopback.
 //! Hermetic: no network, no real timers.
 
@@ -197,4 +199,57 @@ async fn a_refreshed_token_that_cannot_be_kept_is_not_used() {
     assert_eq!(s.last_token(), "tok-1");
     assert!(!s.server.state().tokens_seen.contains(&"tok-2".to_string()));
     assert_eq!(s.kept()["refresh_token"], "ref-1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_ahead_that_fails_waits_before_it_is_tried_again() {
+    let s = signed_in(false).await;
+    s.vault.refuse.store(true, Ordering::SeqCst);
+    s.clock.advance(3590);
+    s.search().await;
+    assert_eq!(s.server.state().token_forms.len(), 2, "one refresh tried");
+
+    // Not tried again before every request: the current token goes.
+    s.search().await;
+    s.clock.advance(14);
+    s.search().await;
+    assert_eq!(s.server.state().token_forms.len(), 2);
+    assert_eq!(s.last_token(), "tok-1");
+
+    // Once the wait passes, it is tried again, and kept this time.
+    s.vault.refuse.store(false, Ordering::SeqCst);
+    s.clock.advance(1);
+    s.search().await;
+    assert_eq!(s.server.state().token_forms.len(), 3);
+    assert_eq!(s.last_token(), "tok-3");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_connections_id_is_read_on_the_clock() {
+    let clock = Arc::new(ManualClock::at(START));
+    let options = Options {
+        catalogue: Catalogue::empty(),
+        clock: clock.clone(),
+        ..Options::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Arc::new(MemoryVault::default());
+    let local = |name: &str| NewConnection {
+        name: name.into(),
+        key: None,
+        server: Server::Local {
+            command: "/nonexistent/server".into(),
+            args: Vec::new(),
+        },
+        token: None,
+    };
+    let list = Connections::open(dir.path(), vault.clone(), options.clone()).unwrap();
+    let first = list.add(local("one")).unwrap().id;
+    assert_eq!(first, format!("conn-{START:x}-1"));
+    drop(list);
+    // Opened again at the same time on the clock: never the same id.
+    let list = Connections::open(dir.path(), vault, options).unwrap();
+    let second = list.add(local("two")).unwrap().id;
+    assert_ne!(second, first);
+    assert!(second.starts_with(&format!("conn-{START:x}-")), "{second}");
 }

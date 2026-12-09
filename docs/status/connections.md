@@ -2,6 +2,16 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-09 · The event-stream transport, regional and account addresses
+
+- **The older event-stream transport** (`connections::sse`, see [the catalogue](../mcp/catalogue.md)), for catalogue entries marked `sse` only. A GET stream whose first `endpoint` event names where to POST; answers come back on the stream by id, and a server's ping is answered. The endpoint must be on the stream's own origin and is refused otherwise, before anything is sent. The HTTP transport's rules hold: no redirects, answers capped at 8 MB, the token on the stream and every POST, a refusal refreshed once or asking for a sign-in. A stream that ends fails the waiting requests and the later ones. It sits behind `rpc::Transport`, so sessions, approvals and events are unchanged.
+- **Regional addresses:** `{"regions": [...]}` lists one address per region; lookup takes any of them, each compared whole as before.
+- **Account addresses:** `{"template": {"variants", "parts"}}` declares the parts the person fills in, each a whole host label or path segment with a `[class]{min,max}` pattern. Lookup checks the filled address against the template: no `/`, `@`, `%`, `..`, port or empty part, and a host always ending in a fixed suffix, one variant per suffix. The wire does not change. The built-in data is unchanged: entries move to these forms as their addresses are checked.
+- **Sign-ins:** a refresh ahead that fails is tried again only after 15 s on the engine's clock, not before every request. A sign-in server's description whose `issuer` is not the address it was found under is refused. A fixed-port sign-in page can listen on a listener handed to the engine already bound (`Options::sign_in_listener`), one sign-in at a time.
+- **Connection ids** are read on `Options::clock`, and never repeat one in the list.
+- **`connectors-check`** probes each regional address and skips templates.
+- **Tests:** `tests/sse.rs` (a fake event-stream server: the endpoint event, a message and a ping, a dropped stream, an oversized answer, an endpoint on another origin, a refused token, plain HTTP for a custom connection), `template::tests`, regional and template lookup in `catalogue::tests`, the issuer check in `oauth::tests` and `tests/registered.rs`, the handed listener and a busy port in `tests/registered.rs`, the refresh back-off and ids in `tests/refresh.rs`. All on loopback and a manual clock; no network, no real timers.
+
 ## 2026-12-09 · Apps registered ahead of time, metadata documents, the clock
 
 - **Two new auth profiles** (see [the catalogue](../mcp/catalogue.md)). `registered` signs in as an app registered ahead of time, named in `oauth-clients.json` at the repository root (vendor, public client id, issuer, redirect style, secret kind, scopes, consent-screen notes; empty for now). It is used only at its entry's own address and with its own sign-in server; another sign-in server is refused before the browser opens. `metadata_document` uses the address of a client id metadata document as the client id when the sign-in server says it takes those, and registers as before when it does not.

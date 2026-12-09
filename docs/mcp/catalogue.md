@@ -11,13 +11,40 @@ The engine knows some tool servers by a short key, such as `notion` or `linear`.
 | --- | --- |
 | `key` | The connector's key: lower-case letters, digits and dashes, unique across every file. |
 | `name`, `vendor` | What the person sees, and who runs the server. |
-| `server` | `{"url": "https://..."}`: the server's one address. `{"template": "https://{account}.example.com/mcp"}` declares an address with parts the person fills in; templates are checked but not yet matched, so a connection to such a server is a custom one for now. |
-| `transport` | `http`: each message a POST, answered with JSON or an event stream. |
+| `server` | Where the server is: one address, one per region, or a template the person fills in (below). |
+| `transport` | `http`: each message a POST, answered with JSON or an event stream. `sse`: the older event-stream transport (below). |
 | `auth` | How a connection to it is signed in to (below). |
 | `scopes` | The scopes a sign-in asks for. Left out: the ones the server lists. |
 | `acts` | Tools taken to act (and so to need the person's approval) even when the server says they only read. |
 
 Every address is `https://`, with a host and no user name, password, query or fragment.
+
+### Addresses
+
+- `{"url": "https://..."}`: one address for everyone.
+- `{"regions": [{"name": "US", "url": "https://..."}, {"name": "EU", "url": "https://..."}]}`: one address per region, two or more, each name and address listed once. The person picks one when adding the connection; any of them is the entry's.
+- `{"template": {"variants": [...], "parts": [...]}}`: an address with parts the person fills in, such as their account or workspace. The shell fills the template and sends the address as it does any other, so the wire is unchanged; the engine checks the address against the template.
+
+A template's `variants` are addresses with each part written once as `{name}`. Each part in `parts` has a `name` (lower-case letters and `_`), a `kind` and a `pattern`:
+
+- `host_label`: one whole label of the host, from `a-z`, `0-9` and `-`, at most 63, not starting or ending with `-`.
+- `path_segment`: one whole segment of the path, from letters, digits, `-`, `.`, `_` and `~`, at most 255, never containing `..`.
+- `pattern` is `[class]{min,max}`: the characters the part may have (single ones and ranges such as `a-z`, within its kind's) and how many, at least one.
+
+So a filled part never holds `/`, `@`, `%`, `:` or `..`, and is never empty: an address with another path, credentials, an escape or a port is not the entry's. A host always ends in a fixed suffix of at least two labels that no part touches; where a service has several suffixes, the template lists one variant per suffix, each with the same parts, so the person never gives a free host name. For example:
+
+```json
+{"template": {
+  "variants": ["https://{workspace}.notebooks.example/api/mcp",
+               "https://{workspace}.notebooks-eu.example/api/mcp"],
+  "parts": [{"name": "workspace", "kind": "host_label", "pattern": "[a-z0-9-]{1,63}"}]
+}}
+```
+
+### Transports
+
+- `http`: each message a POST to the server's address, answered with JSON or an event stream; the session id and the agreed protocol revision go on every later request.
+- `sse`: the older event-stream transport. The engine opens a GET stream at the server's address; its first `endpoint` event names where to POST each message, and every answer comes back as a `message` event on the stream, matched to its request by id. The endpoint must be on the stream's own origin (scheme, host and port) and carry no credentials; one anywhere else is refused before anything is sent to it. As for `http`, no redirect is followed, an answer past 8 MB is refused, the token goes on the stream and on every POST, and a refused one is refreshed once or asks for a sign-in. A stream that ends or breaks off fails every request still waiting, and every later one, until the connection is opened again. Only an entry marked `sse` uses it: a custom connection to the same address speaks `http`.
 
 ### Auth profiles
 
@@ -47,7 +74,7 @@ Whatever the profile, the scopes a sign-in asks for are the entry's `scopes`, el
 Redirect styles:
 
 - `loopback-any-port`: the engine's page on `127.0.0.1` at a port the system picks, as for every other sign-in.
-- `loopback-fixed`: the engine's page on `127.0.0.1` at the port in the engine's configuration (`ISONOMIC_SIGN_IN_PORT`, 1 to 65535). No port is written in code or data. Without one, the sign-in is refused, saying a fixed port is needed and none is set.
+- `loopback-fixed`: the engine's page on `127.0.0.1` at the port in the engine's configuration (`ISONOMIC_SIGN_IN_PORT`, 1 to 65535), or on a listener handed to the engine already bound (`Options::sign_in_listener`), used by one sign-in at a time. No port is written in code or data. Without either, the sign-in is refused, saying a fixed port is needed and none is set.
 - `https-relay`: an `https://` page that hands the code on to the engine's page. It can be declared, but a sign-in with it is refused for now in plain words.
 
 Secrets:
@@ -60,7 +87,11 @@ A client secret never reaches a log, an error, an event or a `Debug` print.
 
 ## Tokens
 
-A sign-in's tokens are kept in the vault. The time a token ends is read on the engine's clock (`connections::Options::clock`, a manual one in tests). An access token is refreshed a minute before it ends, before the request that would send it, and again if the server refuses it. A refreshed grant, a refresh token the server rotated included, is written to the vault before the new access token is sent; if it cannot be written, the new token is not used.
+A sign-in's tokens are kept in the vault. The time a token ends is read on the engine's clock (`connections::Options::clock`, a manual one in tests). An access token is refreshed a minute before it ends, before the request that would send it, and again if the server refuses it. A refresh ahead that fails is tried again only after 15 seconds on the clock; until then, requests go with the current token and the server decides. A refreshed grant, a refresh token the server rotated included, is written to the vault before the new access token is sent; if it cannot be written, the new token is not used.
+
+## Sign-in servers
+
+A sign-in server's description (its authorization server metadata) is used only when the `issuer` it names is the address it was looked up for, a trailing `/` aside. One that names another server, or none, is refused before anything is registered or the browser is sent anywhere.
 
 ## Protocol revisions
 
@@ -68,7 +99,7 @@ The engine asks for protocol revision 2025-11-25, the one that added client id m
 
 ## Lookup
 
-When a connection is added (`connections.add`, with a `key` and a `server`), and whenever it reconnects, the engine looks its key up. The entry applies only when the connection's server is a remote one at the entry's address: the same scheme, host, port and path (a trailing `/` aside), with nothing added. Anything else, a known key at another host, port or path included, is a plain custom connection: signed in to by registration with the server's own scopes, a pasted token sent as a bearer, and each tool's read-only mark as its server gives it. An entry's auth details are never sent to a host that is not the entry's own. The wire is unchanged: the shell already sends `key` and `server`.
+When a connection is added (`connections.add`, with a `key` and a `server`), and whenever it reconnects, the engine looks its key up. The entry applies only when the connection's server is a remote one at one of the entry's addresses: the same scheme, host, port and path (a trailing `/` aside), with nothing added, for a single or regional address; a variant of the template with every part filled as its kind and pattern allow, for a template. Anything else, a known key at another host, port or path included, is a plain custom connection: signed in to by registration with the server's own scopes, a pasted token sent as a bearer, and each tool's read-only mark as its server gives it. An entry's auth details are never sent to a host that is not the entry's own. The wire is unchanged: the shell already sends `key` and `server`.
 
 A tool is read-only only when its server says so. An entry can mark a tool as acting when its server says it only reads; it can never mark a tool as only reading.
 
@@ -78,4 +109,4 @@ A tool is read-only only when its server says so. An entry can mark a tool as ac
 
 ## Tests
 
-Hermetic, with no network: every data file parses, keys are unique, and every address is `https://` without credentials (`catalogue::tests`); the client file parses and its checks hold (`clients::tests`). Lookup runs against fake servers on loopback (`tests/catalogue.rs`): `Catalogue::rebased` moves the entries, and their registered clients' issuers, to `http://127.0.0.1:<port>`, and an entry is applied there and refused for any other host. `tests/registered.rs` signs in with a registered client at any port and at a fixed one, with a metadata document and without, uses a registered client only at its own host and sign-in server, refuses the clients that cannot be used, and finds no secret in any `Debug` print, error or event. `tests/refresh.rs` runs a sign-in on a manual clock: a refresh shortly before the end, a rotated refresh token kept before its access token is sent, and a refreshed grant that cannot be kept left unused.
+Hermetic, with no network: every data file parses, keys are unique, and every address is `https://` without credentials; regional addresses are each the entry's (`catalogue::tests`); templates take good parts and refuse `/`, `@`, `..`, escapes, ports, empty parts and free hosts, and are checked whole (`template::tests`); the client file parses and its checks hold (`clients::tests`). `tests/sse.rs` runs the event-stream transport against a fake event-stream server: the endpoint event, answers and a ping on the stream, a dropped stream, an answer past the cap, an endpoint on another origin refused, a refused token, and plain HTTP for a connection that is not to an `sse` entry. Lookup runs against fake servers on loopback (`tests/catalogue.rs`): `Catalogue::rebased` moves the entries (each regional address too; a template stays, its hosts being the person's), and their registered clients' issuers, to `http://127.0.0.1:<port>`, and an entry is applied there and refused for any other host. `tests/registered.rs` signs in with a registered client at any port and at a fixed one, with a metadata document and without, uses a registered client only at its own host and sign-in server, refuses the clients that cannot be used, and finds no secret in any `Debug` print, error or event. `tests/refresh.rs` runs a sign-in on a manual clock: a refresh shortly before the end, a rotated refresh token kept before its access token is sent, a refreshed grant that cannot be kept left unused, a failing refresh ahead not tried before every request, and connection ids read on the clock. `tests/registered.rs` also signs in on a handed listener and refuses a sign-in server whose description names another issuer.

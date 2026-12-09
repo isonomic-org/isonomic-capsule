@@ -5,7 +5,8 @@
 //! metadata document, against the fake tool server and its fake sign-in
 //! server on loopback: each redirect style, a registered client used only
 //! at its own sign-in server and host, a client that cannot be used saying
-//! why, and no secret in any `Debug` print, error or event. Hermetic: no
+//! why, and no secret in any `Debug` print, error or event; and a sign-in
+//! server whose description names another issuer refused. Hermetic: no
 //! network.
 
 mod fake;
@@ -16,7 +17,9 @@ use std::time::Duration;
 
 use connections::catalogue::Catalogue;
 use connections::clients::Clients;
-use connections::{Connection, Connections, MemoryVault, NewConnection, Options, Server, State};
+use connections::{
+    Connection, Connections, MemoryVault, NewConnection, Options, Server, SignInListener, State,
+};
 
 const CLIENT_ID: &str = "notes-desktop.apps.notes.example";
 const SECRET: &str = "installed-app-s3cret";
@@ -162,28 +165,62 @@ async fn a_registered_client_with_a_fixed_port_comes_back_there() {
     let error = unset.sign_in(&added.id).await.unwrap_err();
     assert!(error.contains("fixed port"), "{error}");
 
-    // A port the system has just freed, given as the engine's own.
-    let port = {
-        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        probe.local_addr().unwrap().port()
-    };
+    // The engine's port, already in use: the page cannot start.
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let options = Options {
-        sign_in_port: Some(port),
+        sign_in_port: Some(held.local_addr().unwrap().port()),
+        ..with(catalogue(&server, REGISTERED, fields))
+    };
+    let (_dir, taken) = open(options);
+    let added = taken.add(notes(server.url())).unwrap();
+    until(&taken, &added.id, State::NeedsSignIn).await;
+    let error = taken.sign_in(&added.id).await.unwrap_err();
+    assert!(error.contains("could not start"), "{error}");
+
+    // A listener bound ahead and handed to the engine: its port is the
+    // page's, with no port freed and bound again.
+    let handed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = handed.local_addr().unwrap().port();
+    let options = Options {
+        sign_in_listener: Some(SignInListener::new(handed)),
         ..with(catalogue(&server, REGISTERED, fields))
     };
     let (_dir, list) = open(options);
     let added = list.add(notes(server.url())).unwrap();
+    let second = list.add(notes(server.url())).unwrap();
     until(&list, &added.id, State::NeedsSignIn).await;
+    until(&list, &second.id, State::NeedsSignIn).await;
     let query = start(&list, &added.id, &server).await;
     assert_eq!(
         query["redirect_uri"],
         format!("http://127.0.0.1:{port}/callback")
     );
     assert_eq!(query["client_id"], CLIENT_ID);
+    // One sign-in at a time on the page.
+    let busy = list.sign_in(&second.id).await.unwrap_err();
+    assert!(busy.contains("Another sign-in"), "{busy}");
     assert!(back(&query, "code-1").await.contains("signed in"));
     until(&list, &added.id, State::Ready).await;
     let forms = server.state().token_forms.clone();
     assert!(!forms.last().unwrap().contains_key("client_secret"));
+    // Once it is done, the next one gets the page.
+    let query = start(&list, &second.id, &server).await;
+    assert_eq!(
+        query["redirect_uri"],
+        format!("http://127.0.0.1:{port}/callback")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_server_whose_description_names_another_is_refused() {
+    let server = fake::start().await;
+    server.state().issuer = Some("https://elsewhere.example/auth".into());
+    let (_dir, list) = open(with(Catalogue::empty()));
+    let added = list.add(notes(server.url())).unwrap();
+    until(&list, &added.id, State::NeedsSignIn).await;
+    let error = list.sign_in(&added.id).await.unwrap_err();
+    assert!(error.contains("names another server"), "{error}");
+    assert_eq!(server.state().registrations, 0, "nothing sent to it");
 }
 
 #[tokio::test(flavor = "multi_thread")]

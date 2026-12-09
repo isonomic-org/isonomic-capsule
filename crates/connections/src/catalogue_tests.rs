@@ -109,27 +109,89 @@ fn entries_are_checked_whole() {
     assert!(Catalogue::parse(&[("v2.json", other)]).is_err());
 }
 
+fn with_server(server: &str) -> String {
+    entry("notes", "x", REGISTER).replace(r#"{"url": "x"}"#, server)
+}
+
 #[test]
-fn a_template_is_checked_and_never_matched() {
-    let with = |template: &str| {
-        entry("notes", "x", REGISTER).replace(
-            r#"{"url": "x"}"#,
-            &format!(r#"{{"template": "{template}"}}"#),
-        )
-    };
-    let ok = one(&with("https://{account}.notes.example/mcp")).unwrap();
-    assert!(ok
-        .lookup(Some("notes"), &remote("https://acme.notes.example/mcp"))
-        .is_none());
+fn a_template_entry_is_found_for_a_filled_address_only() {
+    let server = r#"{"template": {"variants": ["https://{account}.notes.example/mcp"],
+        "parts": [{"name": "account", "kind": "host_label", "pattern": "[a-z0-9-]{1,63}"}]}}"#;
+    let list = one(&with_server(server)).unwrap();
+    let found = |url: &str| list.lookup(Some("notes"), &remote(url)).is_some();
+    assert!(found("https://acme.notes.example/mcp"));
     for bad in [
         "https://notes.example/mcp",
-        "http://{account}.notes.example/mcp",
-        "https://{Account}.notes.example/mcp",
-        "https://{account.notes.example/mcp",
-        "https://notes.example/}mcp/{a}",
+        "https://a.b.notes.example/mcp",
+        "https://acme.notes.example:8443/mcp",
+        "https://x@acme.notes.example/mcp",
+        "https://acme.notes.example/mcp/../mcp",
     ] {
-        assert!(one(&with(bad)).is_err(), "{bad}");
+        assert!(!found(bad), "{bad}");
     }
+    // Moved to loopback, a template stays where it is.
+    let moved = list.rebased("http://127.0.0.1:4100").unwrap();
+    assert_eq!(moved.get("notes"), list.get("notes"));
+    // A template that is not well formed is refused with the file.
+    let plain = r#"{"template": {"variants": ["https://notes.example/mcp"], "parts": []}}"#;
+    assert!(one(&with_server(plain)).is_err());
+    assert!(one(&with_server(
+        r#"{"template": "https://{a}.notes.example/mcp"}"#
+    ))
+    .is_err());
+}
+
+#[test]
+fn any_regional_address_is_the_entrys_own() {
+    let server = r#"{"regions": [{"name": "US", "url": "https://mcp.notes.example/mcp"},
+                                 {"name": "EU", "url": "https://mcp.eu.notes.example/mcp"}]}"#;
+    let list = one(&with_server(server)).unwrap();
+    let found = |url: &str| list.lookup(Some("notes"), &remote(url)).is_some();
+    assert!(found("https://mcp.notes.example/mcp"));
+    assert!(found("https://mcp.eu.notes.example/mcp/"));
+    for bad in [
+        "https://mcp.us.notes.example/mcp",
+        "https://mcp.eu.notes.example/mcp/more",
+        "https://mcp.eu.notes.example:8443/mcp",
+        "https://mcp.notes.example/eu/mcp",
+        "http://mcp.eu.notes.example/mcp",
+    ] {
+        assert!(!found(bad), "{bad}");
+    }
+    let moved = list.rebased("http://127.0.0.1:4100").unwrap();
+    assert!(moved
+        .lookup(Some("notes"), &remote("http://127.0.0.1:4100/mcp"))
+        .is_some());
+    assert!(moved
+        .lookup(Some("notes"), &remote("https://mcp.eu.notes.example/mcp"))
+        .is_none());
+
+    let region = |name: &str, url: &str| format!(r#"{{"name": "{name}", "url": "{url}"}}"#);
+    let (us, eu) = ("https://a.example/mcp", "https://eu.a.example/mcp");
+    for bad in [
+        vec![region("US", us)],
+        vec![region("US", us), region("US", eu)],
+        vec![region("US", us), region("EU", us)],
+        vec![region("US", us), region(" ", eu)],
+        vec![region("US", us), region("EU", "http://eu.a.example/mcp")],
+        vec![
+            region("US", us),
+            region("EU", "https://eu.a.example/mcp?x=1"),
+        ],
+    ] {
+        let server = format!(r#"{{"regions": [{}]}}"#, bad.join(","));
+        assert!(one(&with_server(&server)).is_err(), "{server}");
+    }
+}
+
+#[test]
+fn an_event_stream_entry_says_so() {
+    let sse = entry("notes", "https://notes.example/sse", REGISTER)
+        .replace(r#""transport": "http""#, r#""transport": "sse""#);
+    let list = one(&sse).unwrap();
+    assert_eq!(list.get("notes").unwrap().transport, Transport::Sse);
+    let other = sse.replace(r#""transport": "sse""#, r#""transport": "websocket""#);
+    assert!(one(&other).is_err());
 }
 
 #[test]
