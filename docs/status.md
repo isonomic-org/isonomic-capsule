@@ -17,9 +17,9 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
-## 2026-12-09 · Live queries run again only for the writes they may see
+## 2026-12-09 · App databases: what a write reaches follows readers granted access at run time
 
-- **Broker / app databases:** scoped live-query reruns are on: an app's live query runs again only after a write by its own app, in a schema it owns or reads, or one that reached its app as a reader: reading follows each app's manifest read list and also any right granted at run time on a schema or on anything in it, transitively, asked in the write's own transaction. A right everyone holds or a role no placed app has, a large object written, or a change to the catalogue's schemas, tables, columns, functions or default rights (a revoke, a drop) makes the write concern every live query. The window's live queries still run after every write. A behaviour change of `broker::sql` (before, every write ran every live query) (closes #215; [Broker](status/engine-broker.md)). **Supervisor:** two doc comments fixed. No wire change.
+- **App databases:** each write now works out which apps it reaches through any right granted at run time on a schema or on anything in it, as well as through manifest read lists, transitively, asked in the write's own transaction; a right everyone holds or a role no placed app has, a large object written, or a change to the catalogue's schemas, tables, columns, functions or default rights (a revoke, a drop) makes it reach everything, and so does removing an app's data. Scoped live-query reruns stay off: every write still runs every live query again, as before. A measurement of what reruns cost, run by hand on a real server, is added (part of #215; [Broker](status/engine-broker.md)). **Supervisor:** two doc comments fixed. No wire change.
 
 ## 2026-12-09 · Supervisor: a lazy start given up before it launches frees its memory at once
 
