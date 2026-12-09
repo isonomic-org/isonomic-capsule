@@ -91,10 +91,24 @@ pub(crate) fn check_registry(
         &paths.root().join("unreadable"),
         &stamp,
     );
-    let counted = paths.run_dir().join(FAILURES);
+    stopped(checked, &paths.run_dir().join(FAILURES), reporter, clock)
+}
+
+/// What a check's result means for this start, counted in `counted`:
+/// logged and carried on, or a stop, reported as `failures` says.
+fn stopped(
+    checked: Result<Option<SetAside>, CheckError>,
+    counted: &std::path::Path,
+    reporter: &Reporter,
+    clock: &dyn Clock,
+) -> Result<(), Unfinished> {
+    let key = match &checked {
+        Err(e) => e.key(),
+        Ok(_) => String::new(),
+    };
     let message = match after_check(checked) {
         Ok(line) => {
-            failures::clear(&counted);
+            failures::clear(counted);
             if let Some(line) = line {
                 log(line);
             }
@@ -102,8 +116,8 @@ pub(crate) fn check_registry(
         }
         Err(message) => message,
     };
-    let count = failures::record(&counted, &message, clock);
-    if failures::reported(count) {
+    let failures::Counted { count, report } = failures::record(counted, &key, clock);
+    if report {
         let report = Report::new(
             Kind::ServiceFailed,
             Component::Service {
@@ -234,6 +248,163 @@ mod tests {
         );
         assert!(stop.contains("move /c/unreadable/registry-x.db*"), "{stop}");
         assert_eq!(after_check(Ok(None)).unwrap(), None);
+    }
+
+    use capsule_core::ManualClock;
+    use reports::store::Store;
+    use reports::{Build, System};
+
+    struct Capsule {
+        _dir: tempfile::TempDir,
+        paths: CapsulePaths,
+        reporter: Reporter,
+        clock: ManualClock,
+    }
+
+    fn capsule() -> Capsule {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = CapsulePaths::new(dir.path());
+        std::fs::create_dir_all(paths.run_dir()).unwrap();
+        let reporter = Reporter::new(
+            Store::in_capsule(paths.root()),
+            Build::default(),
+            System::default(),
+            None,
+        )
+        .with_now(Box::new(|| 1_000));
+        Capsule {
+            _dir: dir,
+            paths,
+            reporter,
+            clock: ManualClock::at(1_800_000_000),
+        }
+    }
+
+    impl Capsule {
+        fn reports(&self) -> usize {
+            self.reporter.store.pending().len()
+        }
+
+        fn stamp(&self) -> String {
+            registry::check::stamp(self.clock.now_unix() as u64)
+        }
+
+        /// Stop on `error` as `check_registry` would: the stop's message.
+        fn stop_on(&self, error: CheckError) -> String {
+            self.stop(error).message
+        }
+
+        fn stop(&self, error: CheckError) -> Unfinished {
+            let counted = self.paths.run_dir().join(FAILURES);
+            stopped(Err(error), &counted, &self.reporter, &self.clock).unwrap_err()
+        }
+
+        /// A mark write that could not begin, as `set_aside` says it.
+        fn mark_not_written(&self) -> CheckError {
+            let folder = self.paths.root().join("unreadable");
+            let mark = folder.join(format!("registry-{}.db.salvaging", self.stamp()));
+            CheckError::NotBegun {
+                why: "file is not a database".into(),
+                error: std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!(
+                        "writing {}: Permission denied (os error 13)",
+                        mark.display()
+                    ),
+                ),
+                folder,
+            }
+        }
+
+        /// A move into a copy named for now that did not finish.
+        fn move_not_finished(&self) -> CheckError {
+            let copy = (self.paths.root().join("unreadable"))
+                .join(format!("registry-{}.db", self.stamp()));
+            CheckError::Unfinished {
+                error: std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!(
+                        "moving {} to {}: Permission denied (os error 13)",
+                        self.paths.registry_db().display(),
+                        copy.display()
+                    ),
+                ),
+                copy,
+            }
+        }
+    }
+
+    #[test]
+    fn a_set_aside_that_cannot_begin_is_counted_once_a_second_and_not_reported_each_time() {
+        let c = capsule();
+        let first = c.stop_on(c.mark_not_written());
+        assert!(first.contains("(start 1 in a row"), "{first}");
+        assert_eq!(c.reports(), 1);
+        c.clock.advance(1);
+        let second = c.stop_on(c.mark_not_written());
+        assert_ne!(first, second, "the message names the copy of the moment");
+        assert!(second.contains("(start 2 in a row"), "{second}");
+        assert_eq!(c.reports(), 2, "the 1st and the 2nd are reported");
+        c.clock.advance(1);
+        let third = c.stop_on(c.mark_not_written());
+        assert!(third.contains("(start 3 in a row"), "{third}");
+        assert_eq!(c.reports(), 2, "the 3rd is not");
+    }
+
+    #[test]
+    fn an_unfinished_set_aside_named_for_its_second_is_counted_and_a_start_past_it_clears_it() {
+        let c = capsule();
+        for n in 1..=3 {
+            let stop = c.stop_on(c.move_not_finished());
+            assert!(stop.contains(&format!("(start {n} in a row")), "{stop}");
+            c.clock.advance(1);
+        }
+        // 1 and 2 are reported, 3 is not.
+        assert_eq!(c.reports(), 2);
+        let counted = c.paths.run_dir().join(FAILURES);
+        stopped(Ok(None), &counted, &c.reporter, &c.clock).unwrap();
+        let stop = c.stop_on(c.move_not_finished());
+        assert!(stop.contains("(start 1 in a row"), "{stop}");
+        assert_eq!(c.reports(), 3);
+    }
+
+    #[test]
+    fn a_failure_that_lasts_for_weeks_writes_a_few_reports_at_most() {
+        let c = capsule();
+        let mut last = Duration::ZERO;
+        // Three weeks of starts, each after the wait the one before took.
+        while c.clock.now_unix() < 1_800_000_000 + 21 * 86_400 {
+            last = c.stop(c.mark_not_written()).wait;
+            c.clock.advance(last.as_secs().max(1) as i64);
+        }
+        assert_eq!(last, failures::MOST_WAIT);
+        assert_eq!(c.reports(), failures::MOST_REPORTS as usize);
+    }
+
+    #[test]
+    fn a_file_where_the_folder_for_copies_goes_is_named_as_not_a_folder_and_counted() {
+        let c = capsule();
+        let registry = b"a registry whose disk failed".repeat(100);
+        std::fs::write(c.paths.registry_db(), &registry).unwrap();
+        let unreadable = c.paths.root().join("unreadable");
+        std::fs::write(&unreadable, b"in the way").unwrap();
+        let run = || {
+            check_registry(&c.paths, &c.reporter, &c.clock)
+                .unwrap_err()
+                .message
+        };
+        let first = run();
+        let named = format!("{} is not a folder", unreadable.display());
+        assert!(first.contains(&named), "{first}");
+        assert!(!first.contains("os error"), "{first}");
+        assert!(first.contains("(start 1 in a row"), "{first}");
+        c.clock.advance(1);
+        let second = run();
+        assert!(second.contains("(start 2 in a row"), "{second}");
+        c.clock.advance(1);
+        assert!(run().contains("(start 3 in a row"));
+        assert_eq!(c.reports(), 2);
+        assert_eq!(std::fs::read(c.paths.registry_db()).unwrap(), registry);
     }
 
     #[tokio::test(start_paused = true)]

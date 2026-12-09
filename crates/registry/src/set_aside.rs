@@ -41,7 +41,19 @@ pub(crate) fn begin(
 ) -> Result<SetAside, CheckError> {
     let mut named = None;
     let marked = (|| {
-        if !unreadable.exists() {
+        if let Ok(meta) = unreadable.metadata() {
+            if !meta.is_dir() {
+                return Err(std::io::Error::new(
+                    ErrorKind::NotADirectory,
+                    format!("{} is not a folder", unreadable.display()),
+                ));
+            }
+        } else if unreadable.symlink_metadata().is_ok() {
+            return Err(std::io::Error::new(
+                ErrorKind::NotADirectory,
+                format!("{} is a link to no folder", unreadable.display()),
+            ));
+        } else {
             std::fs::create_dir_all(unreadable)
                 .map_err(|e| doing(format!("making {}", unreadable.display()), e))?;
             let parent = folder_of(unreadable);
