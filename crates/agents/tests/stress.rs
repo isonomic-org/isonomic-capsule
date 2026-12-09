@@ -19,6 +19,7 @@ use std::time::Duration;
 use harness_core::SessionId;
 use isonomic_client::{AppClient, SessionStream, SessionUpdate};
 use isonomic_inference_testkit::FakeModelServer;
+use test_support::bound::within;
 
 /// Nothing here waits this long for one update unless it is stuck.
 const STUCK: Duration = Duration::from_secs(30);
@@ -130,7 +131,7 @@ async fn two_dozen_sessions_at_once_each_end_their_turn_with_a_gap_free_log() {
         .collect();
     let mut ended = Vec::new();
     for turn in turns {
-        ended.push(turn.await.unwrap());
+        ended.push(within("a turn among many", turn).await.unwrap());
     }
 
     for session in &ended {

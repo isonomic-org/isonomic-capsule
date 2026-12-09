@@ -7,6 +7,7 @@
 use tokio::sync::oneshot;
 
 use super::*;
+use test_support::bound::within;
 
 /// A send of `handle` to `session` whose host answers `answer` once told
 /// to. Returns when its links are held, with the go signal and its result.
@@ -36,7 +37,7 @@ async fn send_held(
 
 async fn answer(go: oneshot::Sender<()>, task: tokio::task::JoinHandle<Result<(), WireError>>) {
     go.send(()).unwrap();
-    let _ = task.await.unwrap();
+    let _ = within("the linked call to end", task).await.unwrap();
 }
 
 fn host_put(f: &Fixture, session: &str, bytes: &[u8]) -> BoxFuture<'static, String> {
