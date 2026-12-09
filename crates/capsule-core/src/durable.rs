@@ -111,6 +111,18 @@ pub fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// it was. The file appears whole or not at all, so two writers can each
 /// claim a name of their own without either losing its bytes.
 pub fn create_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    create_new_then(path, bytes, |p| std::fs::remove_file(p), sync_folder)
+}
+
+/// `create_new`, tidying with `remove` and `sync` once the file is linked
+/// in place. Their failure is logged, never returned: the file is saved,
+/// so a caller that retries must not save the bytes twice.
+fn create_new_then(
+    path: &Path,
+    bytes: &[u8],
+    remove: impl Fn(&Path) -> std::io::Result<()>,
+    sync: impl Fn(&Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
     let folder = folder.unwrap_or(Path::new("."));
     crate::private::create_dir_all(folder)?;
@@ -125,12 +137,23 @@ pub fn create_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         file.sync_all()?;
         drop(file);
         // A link, unlike a rename, never replaces what is there.
-        std::fs::hard_link(&part, path)?;
-        std::fs::remove_file(&part)?;
-        sync_folder(folder)
+        std::fs::hard_link(&part, path)
     })();
-    let _ = std::fs::remove_file(&part);
-    written
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&part);
+        return Err(error);
+    }
+    if let Err(error) = remove(&part) {
+        crate::log::line(&format!(
+            "durable: a part file was left beside a saved file ({error})"
+        ));
+    }
+    if let Err(error) = sync(folder) {
+        crate::log::line(&format!(
+            "durable: a saved file's folder could not be synced ({error})"
+        ));
+    }
+    Ok(())
 }
 
 /// Remove every part file in `folder` that a write killed part way left
@@ -290,5 +313,17 @@ mod tests {
         let last = std::fs::read(&path).unwrap();
         assert!(contents.contains(&last), "one write's bytes, whole");
         assert_eq!(names(dir.path()), ["list.json"]);
+    }
+
+    #[test]
+    fn a_linked_file_counts_as_saved_when_tidying_after_it_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.json");
+        let fails = |_: &Path| Err(std::io::Error::other("held"));
+        create_new_then(&path, b"once", fails, fails).expect("saved, so Ok");
+        assert_eq!(std::fs::read(&path).unwrap(), b"once");
+        let again = create_new(&path, b"twice").unwrap_err();
+        assert_eq!(again.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&path).unwrap(), b"once");
     }
 }
