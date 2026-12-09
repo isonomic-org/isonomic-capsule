@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use isonomic_proto::connections::Connection;
 use isonomic_proto::{Event, ServerMessage, ServiceStatus};
+use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 
 use crate::System;
@@ -42,11 +42,7 @@ impl StatusFeed {
 
     /// Forward what was heard since [`listen`](Self::listen), and every
     /// later change, until either side goes away.
-    pub(crate) fn start(
-        self,
-        subscription: u64,
-        outbox: mpsc::Sender<ServerMessage>,
-    ) -> JoinHandle<()> {
+    pub(crate) fn start(self, subscription: u64, outbox: crate::Outbox) -> JoinHandle<()> {
         let Self {
             system,
             mut changes,

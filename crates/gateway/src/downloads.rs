@@ -20,7 +20,7 @@ use broker::agents::Starter;
 use isonomic_model_library::ModelEntry;
 use isonomic_proto::models::{DownloadOutcome, DownloadProgress};
 use isonomic_proto::{ErrorCode, Event, ServerMessage, WireError};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 struct Running {
@@ -59,30 +59,28 @@ fn follow(
     first: Option<DownloadProgress>,
     rx: Option<watch::Receiver<DownloadProgress>>,
 ) -> Starter {
-    Box::new(
-        move |subscription: u64, outbox: mpsc::Sender<ServerMessage>| {
-            tokio::spawn(async move {
-                let send = |p: DownloadProgress| ServerMessage::Event {
-                    subscription,
-                    event: Event::DownloadProgress(p),
-                };
-                if let Some(first) = first {
-                    let last = first.outcome.is_some();
-                    if outbox.send(send(first)).await.is_err() || last {
-                        return;
-                    }
+    Box::new(move |subscription: u64, outbox: broker::Outbox| {
+        tokio::spawn(async move {
+            let send = |p: DownloadProgress| ServerMessage::Event {
+                subscription,
+                event: Event::DownloadProgress(p),
+            };
+            if let Some(first) = first {
+                let last = first.outcome.is_some();
+                if outbox.send(send(first)).await.is_err() || last {
+                    return;
                 }
-                let Some(mut rx) = rx else { return };
-                while rx.changed().await.is_ok() {
-                    let now = rx.borrow_and_update().clone();
-                    let last = now.outcome.is_some();
-                    if outbox.send(send(now)).await.is_err() || last {
-                        return;
-                    }
+            }
+            let Some(mut rx) = rx else { return };
+            while rx.changed().await.is_ok() {
+                let now = rx.borrow_and_update().clone();
+                let last = now.outcome.is_some();
+                if outbox.send(send(now)).await.is_err() || last {
+                    return;
                 }
-            })
-        },
-    )
+            }
+        })
+    })
 }
 
 impl Downloads {

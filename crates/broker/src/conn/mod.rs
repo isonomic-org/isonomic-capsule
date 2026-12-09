@@ -3,64 +3,61 @@
 
 //! One client connection: version negotiation, then requests in, responses
 //! and events out. A single writer task owns the socket's write half, so
-//! frames never interleave.
+//! frames never interleave. Every connection keeps to the socket's
+//! [`Limits`](crate::limits::Limits).
 
-use std::collections::{HashMap, HashSet};
+mod apps_here;
+mod calls;
+mod subscriptions;
+
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use isonomic_proto::auth::{authorize, Caller, Interface};
-use isonomic_proto::io::read_frame;
 use isonomic_proto::lenient::{decode_client, FromClient};
 use isonomic_proto::{
-    negotiate, Call, ClientMessage, ErrorCode, Outcome, Reply, ServerMessage, Token, WireError,
+    negotiate, Call, ClientMessage, ErrorCode, Outcome, Reply, ServerMessage, WireError,
 };
 use tokio::net::UnixStream;
-use tokio::sync::{mpsc, oneshot};
-use tokio::task::JoinHandle;
+use tokio::sync::{oneshot, OwnedSemaphorePermit};
 
 use crate::agents::{AgentsAnswer, Starter};
+use crate::limits::Shared;
 use crate::models::{ModelsAnswer, StreamStarter};
+use crate::outbox::Outbox;
+use crate::read::read_frame;
 use crate::sql::Answer;
 use crate::status_feed::StatusFeed;
 use crate::system_calls::Answered;
 use crate::writer::{error, write_loop};
 use crate::{Services, System, ENGINE_VERSIONS};
 
-/// A connection's open subscriptions: each one's forwarding task and the
-/// token that opened it.
-type Subscriptions = HashMap<u64, (JoinHandle<()>, Option<Token>)>;
+use apps_here::AppsHere;
+use subscriptions::{forget_finished, over_limit, Open, Subscriptions};
 
-/// Drop every subscription whose task has ended, and its cancel signal, so
-/// a long-lived connection does not keep one entry per stream it ever ran.
-fn forget_finished(
-    subscriptions: &mut Subscriptions,
-    cancels: &mut HashMap<u64, oneshot::Sender<()>>,
+/// Serve one connection. `_slot` is its place in the socket's connection
+/// limit, given back when the connection ends.
+pub(crate) async fn handle(
+    stream: UnixStream,
+    system: Arc<dyn System>,
+    services: Arc<Services>,
+    shared: Arc<Shared>,
+    _slot: OwnedSemaphorePermit,
 ) {
-    subscriptions.retain(|_, (task, _)| !task.is_finished());
-    cancels.retain(|subscription, _| subscriptions.contains_key(subscription));
-}
-
-pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services: Arc<Services>) {
     let (mut reader, writer) = stream.into_split();
-    let (outbox, inbox) = mpsc::channel::<ServerMessage>(256);
+    let (outbox, inbox) = Outbox::new(shared.limits.outbox_bytes);
     let writer_task = tokio::spawn(write_loop(writer, inbox));
-    // Each subscription remembers the token that opened it: only that
-    // caller may end it, even on the same connection.
     let mut subscriptions = Subscriptions::new();
     // Model streams end themselves on cancel, with a `stop: cancelled` chunk.
     let mut cancels: HashMap<u64, oneshot::Sender<()>> = HashMap::new();
     let mut next_subscription: u64 = 1;
     let mut greeted = false;
-    // The apps that have called on this connection: each counts as
-    // connected for client tool calls until it closes, however it ends.
-    let mut apps = AppsHere {
-        apps: HashSet::new(),
-        services: Arc::clone(&services),
-    };
+    let mut apps = AppsHere::new(Arc::clone(&services), Arc::clone(&shared));
+    let within = shared.limits.frame_read_timeout;
 
     loop {
         let body = tokio::select! {
-            body = read_frame(&mut reader) => match body {
+            body = read_frame(&mut reader, within) => match body {
                 Ok(Some(body)) => body,
                 Ok(None) | Err(_) => break,
             },
@@ -131,8 +128,10 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
             },
         };
         if let Some(manifest) = &manifest {
-            if apps.apps.insert(manifest.id.clone()) {
-                services.agents.connected(&manifest.id).await;
+            if let Err(error) = apps.arrive(&manifest.id).await {
+                let outcome = Outcome::Error(error);
+                let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
+                continue;
             }
         }
         let caller = match &manifest {
@@ -156,10 +155,18 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
             }
         }
 
+        // Then the connection's own limits, before any work is started.
+        if let Some(error) = over_limit(&call, &subscriptions, &shared.limits) {
+            let outcome = Outcome::Error(error);
+            let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
+            continue;
+        }
+
         let mut then_shut_down = false;
         let mut then_forward: Option<(u64, StatusFeed)> = None;
-        // A subscription that starts forwarding once its reply is out.
-        let mut then_listen: Option<(u64, Starter)> = None;
+        // A subscription that starts forwarding once its reply is out, and
+        // whether it is a live query.
+        let mut then_listen: Option<(u64, Starter, bool)> = None;
         let mut then_stream: Option<(u64, StreamStarter)> = None;
         let call = match crate::system_calls::answer(&*system, call) {
             Answered::Done(outcome) => {
@@ -185,9 +192,9 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
             | Call::SqlUnsubscribe { subscription }
             | Call::SessionsUnsubscribe { subscription } => {
                 match subscriptions.get(&subscription) {
-                    Some((_, owner)) if *owner == token => {
-                        if let Some((task, _)) = subscriptions.remove(&subscription) {
-                            task.abort();
+                    Some(open) if open.owner == token => {
+                        if let Some(open) = subscriptions.remove(&subscription) {
+                            open.task.abort();
                         }
                         Outcome::Result(Reply::Unsubscribed {})
                     }
@@ -217,9 +224,9 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 Err(error) => Outcome::Error(error),
             },
             Call::ModelsCancel { subscription } => match subscriptions.get(&subscription) {
-                Some((task, owner))
-                    if *owner == token
-                        && !task.is_finished()
+                Some(open)
+                    if open.owner == token
+                        && !open.task.is_finished()
                         && cancels.contains_key(&subscription) =>
                 {
                     if let Some(cancel) = cancels.remove(&subscription) {
@@ -244,7 +251,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                     }) => {
                         let subscription = next_subscription;
                         next_subscription += 1;
-                        then_listen = Some((subscription, start));
+                        then_listen = Some((subscription, start, false));
                         Outcome::Result(Reply::Downloading {
                             subscription,
                             model,
@@ -263,32 +270,9 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                     Err(error) => Outcome::Error(error),
                 }
             }
-            Call::IdentityGet(_) => match services.identity.get().await {
-                Ok(identity) => Outcome::Result(Reply::Identity(identity)),
-                Err(error) => Outcome::Error(error),
-            },
-            // The recovery kit: shell only (`authorize` above). The words
-            // travel in these replies and are never logged here.
-            Call::IdentityKitExport(params) => {
-                match services.identity.kit_export(params.person_asked).await {
-                    Ok(kit) => Outcome::Result(Reply::RecoveryKit(kit)),
-                    Err(error) => Outcome::Error(error),
-                }
+            call if call.interface() == Interface::Identity => {
+                calls::identity(&services, call).await
             }
-            Call::IdentityKitRestore(restore) => {
-                match services.identity.kit_restore(restore).await {
-                    Ok(restored) => Outcome::Result(Reply::KitRestored(restored)),
-                    Err(error) => Outcome::Error(error),
-                }
-            }
-            Call::IdentityKitSaved(_) => match services.identity.kit_saved().await {
-                Ok(()) => Outcome::Result(Reply::Done {}),
-                Err(error) => Outcome::Error(error),
-            },
-            Call::IdentityKitStatus(_) => match services.identity.kit_status().await {
-                Ok(status) => Outcome::Result(Reply::KitStatus(status)),
-                Err(error) => Outcome::Error(error),
-            },
             call if call.interface() == Interface::Permissions => {
                 let answered = services.identity.permissions(manifest.as_deref(), call);
                 answered.await.map_or_else(Outcome::Error, Outcome::Result)
@@ -305,7 +289,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                     Ok(AgentsAnswer::Stream(start)) => {
                         let subscription = next_subscription;
                         next_subscription += 1;
-                        then_listen = Some((subscription, start));
+                        then_listen = Some((subscription, start, false));
                         Outcome::Result(Reply::SessionStream { subscription })
                     }
                     Err(error) => Outcome::Error(error),
@@ -318,7 +302,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                         let subscription = next_subscription;
                         next_subscription += 1;
                         let start: Starter = Box::new(move |s, out| live.start(s, out));
-                        then_listen = Some((subscription, start));
+                        then_listen = Some((subscription, start, true));
                         Outcome::Result(Reply::LiveQuery { subscription, rows })
                     }
                     Err(error) => Outcome::Error(error),
@@ -343,7 +327,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                         let subscription = next_subscription;
                         next_subscription += 1;
                         let start: Starter = Box::new(move |s, out| listener.start(s, out));
-                        then_listen = Some((subscription, start));
+                        then_listen = Some((subscription, start, false));
                         Outcome::Result(Reply::Listening { subscription })
                     }
                     Err(error) => Outcome::Error(error),
@@ -351,16 +335,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
             }
             call if call.interface() == Interface::Blobs => {
                 let app = manifest.as_deref().map(|m| m.id.clone());
-                let services = Arc::clone(&services);
-                let work = move || services.blobs.answer(app.as_deref(), call);
-                match tokio::task::spawn_blocking(work).await {
-                    Ok(Ok(reply)) => Outcome::Result(reply),
-                    Ok(Err(error)) => Outcome::Error(error),
-                    Err(_) => Outcome::Error(WireError::new(
-                        ErrorCode::Internal,
-                        "the blob store stopped answering",
-                    )),
-                }
+                calls::blobs(&services, &shared, app, call).await
             }
             other => Outcome::Error(WireError::new(
                 ErrorCode::UnknownMethod,
@@ -369,87 +344,29 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
         };
         let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
         // The reply is out, so no event can arrive before it.
+        let owner = token.clone();
+        let open = |task, live| Open { task, owner, live };
         if let Some((subscription, feed)) = then_forward {
             let task = feed.start(subscription, outbox.clone());
-            subscriptions.insert(subscription, (task, token.clone()));
-        }
-        if let Some((subscription, start)) = then_listen {
+            subscriptions.insert(subscription, open(task, false));
+        } else if let Some((subscription, start, live)) = then_listen {
             let task = start(subscription, outbox.clone());
-            subscriptions.insert(subscription, (task, token.clone()));
-        }
-        if let Some((subscription, start)) = then_stream {
+            subscriptions.insert(subscription, open(task, live));
+        } else if let Some((subscription, start)) = then_stream {
             let (cancel, cancelled) = oneshot::channel();
             let task = start(subscription, outbox.clone(), cancelled);
             cancels.insert(subscription, cancel);
-            subscriptions.insert(subscription, (task, token.clone()));
+            subscriptions.insert(subscription, open(task, false));
         }
         if then_shut_down {
             system.request_shutdown();
         }
     }
 
-    for (task, _) in subscriptions.into_values() {
-        task.abort();
+    for open in subscriptions.into_values() {
+        open.task.abort();
     }
     drop(outbox);
     let _ = writer_task.await;
     apps.release().await;
-}
-
-/// The apps seen on one connection. Released when the connection ends; if
-/// it ends by a panic, the release runs on its own task instead.
-struct AppsHere {
-    apps: HashSet<String>,
-    services: Arc<Services>,
-}
-
-impl AppsHere {
-    async fn release(mut self) {
-        for app in std::mem::take(&mut self.apps) {
-            self.services.agents.disconnected(&app).await;
-        }
-    }
-}
-
-impl Drop for AppsHere {
-    fn drop(&mut self) {
-        let apps = std::mem::take(&mut self.apps);
-        if apps.is_empty() {
-            return;
-        }
-        let services = Arc::clone(&self.services);
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move {
-                for app in apps {
-                    services.agents.disconnected(&app).await;
-                }
-            });
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn finished_subscriptions_are_forgotten_and_open_ones_kept() {
-        let mut ended = tokio::spawn(async {});
-        (&mut ended).await.unwrap();
-        let open = tokio::spawn(std::future::pending::<()>());
-        let mut subscriptions = Subscriptions::new();
-        subscriptions.insert(1, (ended, None));
-        subscriptions.insert(2, (open, None));
-        let mut cancels = HashMap::new();
-        let (first, _first_rx) = oneshot::channel();
-        let (second, _second_rx) = oneshot::channel();
-        cancels.insert(1, first);
-        cancels.insert(2, second);
-
-        forget_finished(&mut subscriptions, &mut cancels);
-
-        assert_eq!(subscriptions.keys().collect::<Vec<_>>(), [&2]);
-        assert_eq!(cancels.keys().collect::<Vec<_>>(), [&2]);
-        subscriptions[&2].0.abort();
-    }
 }

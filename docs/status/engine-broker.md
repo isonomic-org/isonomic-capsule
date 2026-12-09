@@ -2,6 +2,18 @@
 
 Newest first.
 
+## 2026-12-09 · Broker: how much one socket serves at once
+
+The engine socket now keeps to limits, all engine constants in `crates/broker/src/limits.rs` (and `blobs::APP_QUOTA`). A request over a limit is answered `too_large` with the limit in its message, and its connection goes on.
+
+- **Connections:** at most 256 open at once; one past that is sent a single `too_large` frame and closed. At most 32 of them may act for any one app; the 33rd connection that sends the app's token is refused for that app (it still serves the shell and other apps).
+- **Subscriptions:** at most 128 open on one connection (status feeds, event listeners, live queries, session and model streams, downloads together), of which at most 32 live queries. Checked before any work starts; ending one makes room.
+- **Messages in:** a declared length past the frame limit is refused before anything is read, and a body's memory grows only as its bytes arrive. A connection may wait as long as it likes between messages, but once a message has started, all of it must arrive within 30 s, or the connection is closed.
+- **Messages out:** a connection holds at most 8 frames' worth of bytes (about 8 MiB) of replies and events its peer has not read. Past that, its senders wait, so a slow reader slows only its own subscriptions. Frames are made when they are queued; a reply too large to frame still becomes an error for its request, and an event too large to frame still closes the connection.
+- **Blobs:** at most 4 blob calls are worked on at once, across every connection; the rest wait their turn without holding a thread. Each app may store at most 2 GiB of blobs in all, counted at each blob's created size; a create or put past that is refused `too_large`, and deleting makes room. The shell has no quota.
+- `broker::serve_limited` serves under chosen `Limits`; `serve` and `serve_until` use the defaults. The outbox is now `broker::Outbox`, which subscriptions in the gateway and the agents host send through.
+- **Checked:** a flood of connections past the limit, and a freed place given back; one app's share of connections; a flood of subscriptions and live queries; frame headers with bad lengths; a message that stops arriving, on a paused clock, while an idle connection is still served; the outbox budget holding a sender until a frame is written; an app over its blob quota; many blob calls at once, only a few on the pool.
+
 ## 2026-12-06 · Engine: the way down
 
 - **Signals.** SIGTERM and SIGINT are handled from the engine's first line, and the tier start runs beside the wait for a stop, so a stop during a slow start is heard at once.
