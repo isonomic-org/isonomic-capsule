@@ -17,6 +17,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-09 · Supervisor: a lazy start given up before it launches frees its memory at once
+
+- **Supervisor:** a gated lazy start whose caller stops waiting while nothing is starting the service (it waited its turn, the control lock, or its data folder) started nothing; its RAM reservation now ends at once. Before, the service's state never moved, so the reservation stood until its time limit and could refuse other starts. A caller that leaves while a launch is in flight (counted from before its task is spawned until the task ends) or while the service is Starting keeps the reservation, which ends as that start settles. The launch task moves to `launch.rs`.
+
 ## 2026-12-09 · Recovery kit: words compared in constant time and cleared after use; a failed restore puts the ID back
 
 - **Identity:** what the recovery words derive is compared in constant time, and the seed, the words and their working buffers are cleared from memory after use; the words on the wire wait for the SDK (`docs/requests.md`, S1). A restore that fails after setting this Mac's unused ID aside puts it back and says so (closes #81, #147; [Identity](status/identity.md)).
