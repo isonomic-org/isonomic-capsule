@@ -6,7 +6,7 @@
 //! size-rotated log file.
 
 use std::collections::VecDeque;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -47,9 +47,9 @@ impl LogSink {
     /// (`file.log` → `file.log.1`, one generation kept).
     pub fn with_file(path: PathBuf, rotate_bytes: u64) -> std::io::Result<Self> {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+            capsule_core::private::create_dir_all(parent)?;
         }
-        let file = OpenOptions::new().create(true).append(true).open(&path)?;
+        let file = capsule_core::private::append(&path)?;
         let written = file.metadata().map(|m| m.len()).unwrap_or(0);
         Ok(Self {
             inner: Mutex::new(Inner {
@@ -102,7 +102,7 @@ fn rotate(inner: &mut Inner) {
     let mut rotated = path.clone().into_os_string();
     rotated.push(".1");
     let _ = std::fs::rename(&path, std::path::Path::new(&rotated));
-    match OpenOptions::new().create(true).append(true).open(&path) {
+    match capsule_core::private::append(&path) {
         Ok(file) => {
             inner.file = Some(file);
             inner.written = 0;

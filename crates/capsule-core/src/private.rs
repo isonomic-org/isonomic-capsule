@@ -37,6 +37,78 @@ pub fn user_only_dir(dir: &Path) -> std::io::Result<()> {
     secure_dir(dir)
 }
 
+/// Create `dir` and any missing parent, each made user-only where it is
+/// new. What is already there is left as it is.
+pub fn create_dir_all(dir: &Path) -> std::io::Result<()> {
+    builder().recursive(true).create(dir)
+}
+
+/// Open options that create a file user-only where it is new.
+pub fn file_options() -> std::fs::OpenOptions {
+    #[allow(unused_mut)]
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+}
+
+/// Open `path` for appending, creating it user-only where it is new.
+pub fn append(path: &Path) -> std::io::Result<std::fs::File> {
+    file_options().create(true).append(true).open(path)
+}
+
+/// Make sure a file is at `path`, creating it empty and user-only if
+/// nothing is there, so whoever opens it next does not create it with the
+/// process's default mode. A link in its place is not followed.
+pub fn reserve_file(path: &Path) -> std::io::Result<()> {
+    let mut options = file_options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
+    match options.open(path) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Require an existing `dir` to be a real directory of this user's that
+/// only this user can reach (mode 0700), looked at without following a
+/// link. Nothing is changed: anything else is refused as it is.
+#[cfg(unix)]
+pub fn require_user_only_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let handle = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+        .open(dir)
+        .map_err(|e| match e.raw_os_error() {
+            Some(libc::ELOOP) | Some(libc::ENOTDIR) => {
+                refused(dir, "is not a directory of its own")
+            }
+            _ => e,
+        })?;
+    let meta = handle.metadata()?;
+    if meta.uid() != user_id() {
+        return Err(refused(dir, "belongs to another user"));
+    }
+    if meta.mode() & 0o7777 != 0o700 {
+        return Err(refused(
+            dir,
+            &format!(
+                "can be reached by other users (mode {:o}, not 700); remove it to go on",
+                meta.mode() & 0o7777
+            ),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn require_user_only_dir(_dir: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// A directory builder that makes what it creates user-only.
 pub(crate) fn builder() -> std::fs::DirBuilder {
     #[allow(unused_mut)]
@@ -174,6 +246,53 @@ mod tests {
         std::fs::remove_file(&dir).unwrap();
         std::fs::write(&dir, b"").unwrap();
         assert!(user_only_dir(&dir).is_err());
+    }
+
+    #[test]
+    fn new_folders_and_files_are_user_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("a/b");
+        create_dir_all(&dir).unwrap();
+        assert_eq!(mode(&tmp.path().join("a")), 0o700);
+        assert_eq!(mode(&dir), 0o700);
+        let log = dir.join("engine.log");
+        append(&log).unwrap();
+        assert_eq!(mode(&log), 0o600);
+        let db = dir.join("registry.db");
+        reserve_file(&db).unwrap();
+        assert_eq!(mode(&db), 0o600);
+        std::fs::write(&db, b"kept").unwrap();
+        reserve_file(&db).unwrap();
+        assert_eq!(std::fs::read(&db).unwrap(), b"kept", "what is there stays");
+        // A link in its place is not followed.
+        let link = dir.join("other.db");
+        std::os::unix::fs::symlink(tmp.path().join("nowhere"), &link).unwrap();
+        reserve_file(&link).unwrap();
+        assert!(!tmp.path().join("nowhere").exists());
+    }
+
+    #[test]
+    fn only_a_user_only_directory_of_its_own_is_taken_as_it_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("run");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        require_user_only_dir(&dir).unwrap();
+        for open in [0o755, 0o711, 0o770, 0o1700] {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(open)).unwrap();
+            let error = require_user_only_dir(&dir).unwrap_err();
+            assert!(error.to_string().contains("other users"), "{error}");
+            let kept = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o7777;
+            assert_eq!(kept, open, "left as it was");
+        }
+        let link = tmp.path().join("link");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        let error = require_user_only_dir(&link).unwrap_err();
+        assert!(
+            error.to_string().contains("not a directory of its own"),
+            "{error}"
+        );
     }
 
     #[test]

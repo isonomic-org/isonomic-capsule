@@ -65,6 +65,29 @@ fn a_new_registry_is_wal_fully_synced_and_at_this_builds_schema() {
     assert_eq!(names, TABLES);
 }
 
+/// A new registry and its journal files are the user's only, whatever
+/// the process's default mode.
+#[cfg(unix)]
+#[test]
+fn a_new_registry_and_its_journal_are_the_users_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("capsule").join("registry.db");
+    let store = Store::open(&path).unwrap();
+    store
+        .write_blocking(|c| c.execute("INSERT INTO services (name) VALUES ('x')", []))
+        .unwrap();
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&dir.path().join("capsule")), 0o700);
+    for name in ["registry.db", "registry.db-wal", "registry.db-shm"] {
+        assert_eq!(
+            mode(&dir.path().join("capsule").join(name)),
+            0o600,
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn every_reader_waits_for_locks_and_cannot_write() {
     let dir = tempfile::tempdir().unwrap();

@@ -15,7 +15,7 @@
 //! what a model says.
 
 use std::collections::VecDeque;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -43,9 +43,9 @@ impl LogFile {
     /// The log at `path`, appended to, rotated past `rotate_at` bytes.
     pub fn open(path: &Path, rotate_at: u64) -> std::io::Result<Self> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            crate::private::create_dir_all(dir)?;
         }
-        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        let file = crate::private::append(path)?;
         let written = file.metadata()?.len();
         Ok(Self {
             path: path.to_path_buf(),
@@ -87,11 +87,7 @@ impl LogFile {
     }
 
     fn reopen(&mut self) {
-        self.file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)
-            .ok();
+        self.file = crate::private::append(&self.path).ok();
         if let Some(file) = &self.file {
             self.written = file.metadata().map(|m| m.len()).unwrap_or(0);
         }
@@ -173,6 +169,15 @@ mod tests {
         let mut again = LogFile::open(&path, 100).unwrap();
         again.echo = false;
         assert_eq!(again.written, now.len() as u64);
+        // The folder and both files are the user's only.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&dir.path().join("logs")), 0o700);
+            assert_eq!(mode(&path), 0o600);
+            assert_eq!(mode(&path.with_extension("log.1")), 0o600);
+        }
     }
 
     #[test]
