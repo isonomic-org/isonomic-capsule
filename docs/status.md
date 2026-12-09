@@ -10,7 +10,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Engine core and supervisor](status/engine-supervisor.md): profiles, the lazy tier, the RAM gate.
 - [Services](status/engine-services.md): the database, the cache, the vector database.
 - [Packaging](status/packaging.md): bundled services and the app bundle.
-- [Connections](status/connections.md): the person's tool servers, their sign-ins and tools.
+- [Connections](status/connections.md): the person's tool servers, their sign-ins and tools; older entries in [its earlier file](status/connections-earlier.md).
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
 - [Identity, 16 Nov and earlier](status/identity-earlier.md): its older entries.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
