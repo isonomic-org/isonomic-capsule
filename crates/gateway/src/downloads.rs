@@ -28,10 +28,18 @@ struct Running {
     task: JoinHandle<()>,
 }
 
-#[derive(Default)]
 pub struct Downloads {
     running: Arc<Mutex<HashMap<String, Running>>>,
     client: reqwest::Client,
+}
+
+impl Default for Downloads {
+    fn default() -> Self {
+        Self {
+            running: Arc::default(),
+            client: crate::redirects::download_client(),
+        }
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

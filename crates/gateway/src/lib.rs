@@ -25,9 +25,11 @@ mod downloads;
 pub mod fetch;
 mod fit;
 pub mod providers;
+pub mod redirects;
 mod remote;
 mod remote_models;
 mod remote_switch;
+pub mod reply_bounds;
 mod service;
 mod setup;
 pub mod slots;
@@ -382,7 +384,7 @@ impl Gateway {
     ) -> Result<(String, ChatStream), WireError> {
         if let Some(model) = request.model.clone() {
             if let Some(opened) = self.remote_chat(caller, &model, request.clone()).await {
-                return opened;
+                return opened.map(|(id, stream)| (id, reply_bounds::bounded(stream)));
             }
         }
         let entry = self.choose(caller, request.model.as_deref(), Capability::Chat)?;
@@ -392,7 +394,7 @@ impl Gateway {
         let chat = chat_request(id.clone(), request)?;
         let stream = worker.chat(chat).await;
         self.unless_stopping(&worker).await?;
-        Ok((id, stream.map_err(failure)?))
+        Ok((id, reply_bounds::bounded(stream.map_err(failure)?)))
     }
 
     /// Embed every input, in order.

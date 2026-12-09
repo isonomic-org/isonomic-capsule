@@ -2,6 +2,12 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host. Entries of 15 Nov 2026 and earlier are in [agents-2026-11-15.md](agents-2026-11-15.md).
 
+## 2026-12-09 · Agents: a cancel wakes the replies only for a turn that runs
+
+- **`sessions.cancel`** (`agents::cancel`) first opens the session as the caller. A session that does not exist, or that belongs to another app, answers `not_found` and touches nothing else.
+- **Only then, and only if the session has a turn open,** is the gateway told a reply stopped. That wakes the replies in flight and makes the next reply wait for the stopped one's slot, which every session on the model server shares. A cancel of an idle session stops nothing and makes no reply wait.
+- **Test:** `tests/gateway_turn.rs`: during a running reply, another app's cancel and one for a made-up session answer `not_found` and leave the gateway's stop signal (`stops()`) unchanged; the owner's cancel changes it.
+
 ## 2026-12-07 · Agents: the remote-model rule at every turn
 
 - **Before a turn begins** (`sessions.send`, `sessions.continue`), a session whose reply or title model is a connected provider's model is checked against the manifest of the app that owns it, as it stands then (`agents::turn_model`). An app's call uses its own manifest; the window's call on an app's session uses that app's approved manifest. Refused as `unknown_model`, like a new session on that model.

@@ -7,7 +7,9 @@
 //!
 //! The key is sent to the provider's own address and nowhere else:
 //! redirects are never followed. Every message that leaves here has the
-//! key cut out of it, should a provider ever quote it back.
+//! key cut out of it, should a provider ever quote it back. A reply's
+//! event-stream lines and events are read only up to the bounds in
+//! [`crate::reply_bounds`].
 
 mod convert;
 
@@ -17,7 +19,7 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use isonomic_inference_core::{ChatChunk, ChatRequest};
 use isonomic_model_protocol::{
-    Chat, EmitOptions, ErrorKind, HubError, Limits, Messages, StreamDecoder, WireClient,
+    Chat, EmitOptions, ErrorKind, HubError, Messages, StreamDecoder, WireClient,
 };
 use isonomic_proto::providers::ProviderFormat;
 use isonomic_provider::{ChatStream, GatewayError};
@@ -225,7 +227,7 @@ impl Remote {
         }
         let state = Reading::<W> {
             bytes: Box::pin(response.bytes_stream()),
-            decoder: StreamDecoder::new(Limits::default()),
+            decoder: StreamDecoder::new(crate::reply_bounds::decoder_limits()),
             ready: VecDeque::new(),
             failed: None,
             ended: false,
@@ -297,7 +299,10 @@ impl<W: WireClient> Reading<W> {
     /// Read the next bytes and decode what they complete.
     async fn read(&mut self) -> Result<(), GatewayError> {
         let protocol = |remote: &Remote, e: isonomic_model_protocol::ProtocolError| {
-            GatewayError::Protocol(remote.scrub(&e.to_string()))
+            match crate::reply_bounds::from_decoder(&e) {
+                Some(over) => over.error(),
+                None => GatewayError::Protocol(remote.scrub(&e.to_string())),
+            }
         };
         let Some(next) = self.bytes.next().await else {
             self.ended = true;

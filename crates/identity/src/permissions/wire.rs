@@ -333,7 +333,11 @@ impl Permissions {
     /// one before it: the app keeps nothing for a kit it no longer names.
     pub fn approved(&self, manifest: &Manifest) -> Result<(), WireError> {
         let mut kept = self.open().map_err(failed)?;
-        let open = kept.as_mut().expect("opened above");
+        self.narrow(kept.as_mut().expect("opened above"), manifest)
+    }
+
+    /// What `approved` does, under the permissions lock its caller holds.
+    pub(super) fn narrow(&self, open: &mut Open, manifest: &Manifest) -> Result<(), WireError> {
         let app = manifest.id.as_str();
         let named = |kit: &str| authorize_kit(manifest, kit).is_ok();
         if !named(FILES_KIT) {
@@ -371,15 +375,25 @@ impl Permissions {
         found.ok_or_else(|| error(ErrorCode::NotFound, "no such app"))
     }
 
+    /// Judged under the manifest current when the grant is made: the kit
+    /// check and the link or switch happen under the permissions lock, as
+    /// a manifest's replacement narrows under it. A grant racing an
+    /// approval that drops its kit is refused or dropped with the kit.
+    ///
+    /// Lock order: the permissions memory, then the approved apps' store.
+    /// Approving a manifest records it before it takes the permissions
+    /// lock to narrow, and never holds the store while it does.
     fn grant(&self, request: GrantPermission) -> Result<Reply, WireError> {
+        self.at(super::Point::Waiting);
+        let mut kept = self.open().map_err(failed)?;
+        let open = kept.as_mut().expect("opened above");
         let manifest = self.manifest_of(request.app.as_str())?;
         authorize_kit(&manifest, request.grant.kit())?;
         if request.session.is_some() || request.expires_at.is_some() {
             let message = "this engine grants neither for one session nor until a time yet";
             return Err(error(ErrorCode::Unsupported, message));
         }
-        let mut kept = self.open().map_err(failed)?;
-        let open = kept.as_mut().expect("opened above");
+        self.at(super::Point::Judged);
         match request.grant {
             Grantable::Folder(link) => self.link(open, &manifest.id, link)?,
             Grantable::Kit(kit) if kit == FILES_KIT => {
@@ -417,11 +431,12 @@ impl Permissions {
             Call::PermissionsRevoke(request) => {
                 // Another app's permissions, and an app the engine never
                 // approved, answer as if they did not exist.
+                // Judged under the lock too, as `grant` is.
+                let mut kept = self.open().map_err(failed)?;
+                let open = kept.as_mut().expect("opened above");
                 let manifest = self
                     .manifest_of(request.app.as_str())
                     .map_err(|_| not_found())?;
-                let mut kept = self.open().map_err(failed)?;
-                let open = kept.as_mut().expect("opened above");
                 self.revoke(open, &manifest, request.permission)?;
                 Ok(Reply::Done {})
             }
