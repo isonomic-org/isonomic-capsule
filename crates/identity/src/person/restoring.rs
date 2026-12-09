@@ -135,14 +135,16 @@ pub(crate) struct Unfinished {
 }
 
 /// A fixed point of putting back, for tests to stop at: a record the
-/// restore wrote was removed, or a record set aside was moved back.
+/// restore wrote was removed, the mark was rewritten as not whole, or a
+/// record set aside was moved back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Undo {
     Removed,
+    Unwhole,
     MovedBack,
 }
 
-/// What [`put_back_named`] calls at each fixed point; an error stops it
+/// What [`undo`] calls at each fixed point; an error stops it
 /// there, as a stop of the engine would.
 type At<'a> = &'a dyn Fn(Undo) -> io::Result<()>;
 
@@ -167,17 +169,11 @@ fn finish_at(root: &Path, at: At) -> Result<Finished, Unfinished> {
         aside: Some(dir.join(&mark.aside)),
     };
     // Only once the set-aside was whole may the restore have written. A
-    // log that does not decode or verify, or is not a file, is not the
-    // kit's ID written whole (that write is whole or not at all): the ID
-    // is put back. Only a log that can't be read at all leaves the mark.
-    let log = dir.join("person.log");
-    let restored = match crate::files::read_log(&log) {
-        _ if !mark.whole || !log.is_file() => false,
-        Ok(Some(entries)) => id_core::log::Log::open(entries, &crate::directory::checks())
-            .is_ok_and(|log| log.id().to_string() == mark.id),
-        Ok(None) | Err(crate::files::FileError::Entry) => false,
-        Err(crate::files::FileError::Io(e)) => return Err(failed(e)),
-    };
+    // log that does not decode or verify, is not text, or is not a file
+    // (looked at before anything opens it), is not the kit's ID written
+    // whole (that write is whole or not at all): the ID is put back. Only
+    // a log that can't be read at all leaves the mark.
+    let restored = mark.whole && written(&dir.join("person.log"), &mark.id).map_err(failed)?;
     if restored {
         clear(&dir);
         return Ok(Finished::Restored(mark.id));
@@ -185,6 +181,27 @@ fn finish_at(root: &Path, at: At) -> Result<Finished, Unfinished> {
     undo(&dir, &mark, at).map_err(failed)?;
     clear(&dir);
     Ok(Finished::PutBack)
+}
+
+/// Whether `log` holds the ID `id` whole. A log that is not a plain
+/// file, is not text, does not decode or does not verify does not; only
+/// an error reading it is an error.
+fn written(log: &Path, id: &str) -> io::Result<bool> {
+    match std::fs::symlink_metadata(log) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+        Ok(meta) if !meta.is_file() => return Ok(false),
+        Ok(_) => {}
+    }
+    match crate::files::read_log(log) {
+        Ok(Some(entries)) => Ok(
+            id_core::log::Log::open(entries, &crate::directory::checks())
+                .is_ok_and(|log| log.id().to_string() == id),
+        ),
+        Ok(None) | Err(crate::files::FileError::Entry) => Ok(false),
+        Err(crate::files::FileError::Io(e)) if e.kind() == io::ErrorKind::InvalidData => Ok(false),
+        Err(crate::files::FileError::Io(e)) => Err(e),
+    }
 }
 
 /// Put back what `mark` set aside from `dir`. Run again after a stop
@@ -225,6 +242,7 @@ pub(super) fn undo(dir: &Path, mark: &Mark, at: At) -> io::Result<()> {
             ..mark.clone()
         };
         write(dir, &part)?;
+        at(Undo::Unwhole)?;
     } else if let Some(both) = moved.iter().find(|n| dir.join(n).exists()) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
@@ -244,179 +262,5 @@ pub(super) fn undo(dir: &Path, mark: &Mark, at: At) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_mark_reads_back_as_written() {
-        let mark = Mark {
-            aside: "replaced-20270115T080000Z".into(),
-            id: "did:isonomic:abc".into(),
-            whole: true,
-            records: vec!["kit".into(), "logs".into(), "person.log".into()],
-        };
-        assert_eq!(Mark::from_text(&mark.to_text()), Some(mark));
-        assert_eq!(
-            Mark::from_text("aside 2f\nid x\nwhole no\n"),
-            None,
-            "a path"
-        );
-        assert_eq!(Mark::from_text("aside 61\nid x\nwhole maybe\n"), None);
-        assert_eq!(Mark::from_text("id x\n"), None);
-    }
-
-    #[test]
-    fn no_mark_is_nothing_to_finish() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(finish(dir.path()).unwrap(), Finished::Nothing);
-    }
-
-    #[test]
-    fn a_mark_naming_no_plain_record_is_refused() {
-        for bad in ["", ".", "..", "a/b"] {
-            let mark = Mark {
-                aside: "replaced-1".into(),
-                id: "x".into(),
-                whole: false,
-                records: vec!["kit".into(), bad.into()],
-            };
-            assert_eq!(Mark::from_text(&mark.to_text()), None, "{bad:?}");
-        }
-    }
-
-    /// Every file under `dir`, with its bytes.
-    fn files(dir: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
-        let mut out = Vec::new();
-        let mut todo = vec![dir.to_path_buf()];
-        while let Some(at) = todo.pop() {
-            for entry in std::fs::read_dir(&at).unwrap().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    todo.push(path);
-                } else {
-                    let name = path.strip_prefix(dir).unwrap().to_path_buf();
-                    out.push((name, std::fs::read(&path).unwrap()));
-                }
-            }
-        }
-        out.sort();
-        out
-    }
-
-    /// This Capsule's own ID set aside whole, and a restore that wrote its
-    /// key labels, a log of the directory and a record that does not
-    /// decode. What the ID was is returned.
-    fn stopped_after_writing(root: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
-        let dir = root.join("identity");
-        std::fs::create_dir_all(dir.join("logs")).unwrap();
-        std::fs::write(dir.join("person.log"), "the ID").unwrap();
-        std::fs::write(dir.join("logs").join("a.log"), "a log").unwrap();
-        std::fs::write(dir.join("kit"), "exported_at 1\n").unwrap();
-        let before = files(&dir);
-        let mut mark = Mark {
-            aside: "replaced-1".into(),
-            id: "did:iso:restored".into(),
-            whole: false,
-            records: super::super::aside::records(&dir).unwrap(),
-        };
-        write(&dir, &mark).unwrap();
-        let aside = dir.join("replaced-1");
-        std::fs::create_dir(&aside).unwrap();
-        for name in &mark.records {
-            std::fs::rename(dir.join(name), aside.join(name)).unwrap();
-        }
-        mark.whole = true;
-        write(&dir, &mark).unwrap();
-        std::fs::create_dir(dir.join("logs")).unwrap();
-        std::fs::write(dir.join("logs").join("b.log"), "the kit's").unwrap();
-        std::fs::write(dir.join("keys"), "generation 2\n").unwrap();
-        std::fs::write(dir.join("person.log"), "not a log").unwrap();
-        before
-    }
-
-    /// Putting back stopped after each of its steps, then run again,
-    /// ends with the ID byte for byte as it was, and no mark.
-    #[test]
-    fn a_put_back_stopped_at_any_step_finishes_the_same_when_run_again() {
-        let mut stop = 0;
-        loop {
-            let root = tempfile::tempdir().unwrap();
-            let before = stopped_after_writing(root.path());
-            let count = std::cell::Cell::new(0);
-            let at = |_: Undo| {
-                count.set(count.get() + 1);
-                match count.get() > stop {
-                    true => Err(io::Error::other("stopped")),
-                    false => Ok(()),
-                }
-            };
-            let first = finish_at(root.path(), &at);
-            let dir = root.path().join("identity");
-            if first.is_ok() {
-                assert_eq!(files(&dir), before, "unstopped");
-                break;
-            }
-            assert!(dir.join(MARK).exists(), "step {stop}: the mark stays");
-            assert_eq!(finish(root.path()).unwrap(), Finished::PutBack);
-            assert_eq!(files(&dir), before, "step {stop}");
-            assert!(!dir.join("replaced-1").exists(), "step {stop}");
-            stop += 1;
-        }
-        assert_eq!(stop, 6, "three removals and three moves back");
-    }
-
-    #[test]
-    fn a_mark_whose_folder_is_gone_is_cleared_and_nothing_else_is_touched() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("identity");
-        std::fs::create_dir(&dir).unwrap();
-        std::fs::write(dir.join("person.log"), "the ID").unwrap();
-        std::fs::write(dir.join("other"), "kept").unwrap();
-        let mark = Mark {
-            aside: "replaced-1".into(),
-            id: "did:iso:restored".into(),
-            whole: true,
-            records: vec!["person.log".into()],
-        };
-        write(&dir, &mark).unwrap();
-        let before = files(&dir);
-        assert_eq!(finish(root.path()).unwrap(), Finished::PutBack);
-        let mut after = files(&dir);
-        after.push((MARK.into(), mark.to_text().into_bytes()));
-        after.sort();
-        assert_eq!(after, before, "only the mark is gone");
-    }
-
-    #[test]
-    fn a_record_both_in_place_and_aside_is_left_with_the_mark() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("identity");
-        let aside = dir.join("replaced-1");
-        std::fs::create_dir_all(&aside).unwrap();
-        for at in [&dir, &aside] {
-            std::fs::write(at.join("logs"), "one").unwrap();
-        }
-        std::fs::write(dir.join("person.log"), "the ID").unwrap();
-        let mark = Mark {
-            aside: "replaced-1".into(),
-            id: "did:iso:restored".into(),
-            whole: false,
-            records: vec!["logs".into(), "person.log".into()],
-        };
-        write(&dir, &mark).unwrap();
-        let before = files(&dir);
-        let refused = finish(root.path()).unwrap_err();
-        assert_eq!(refused.aside, Some(aside));
-        assert_eq!(files(&dir), before, "nothing changed");
-    }
-
-    #[test]
-    fn a_mark_that_cannot_be_read_is_left_in_place() {
-        let dir = tempfile::tempdir().unwrap();
-        let identity = dir.path().join("identity");
-        std::fs::create_dir(&identity).unwrap();
-        std::fs::write(identity.join(MARK), "not a mark").unwrap();
-        assert!(finish(dir.path()).is_err());
-        assert!(identity.join(MARK).exists());
-    }
-}
+#[path = "restoring_tests.rs"]
+mod tests;

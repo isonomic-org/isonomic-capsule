@@ -39,6 +39,24 @@ pub(super) fn records(dir: &Path) -> io::Result<Vec<OsString>> {
     Ok(names)
 }
 
+/// The first name of `replaced-<stamp>`, `replaced-<stamp>-2`, … not
+/// taken in `dir`, so no set-aside moves records into another's folder.
+/// Its folder is made once the mark naming it is written.
+fn unused_folder(dir: &Path, stamp: &str) -> io::Result<String> {
+    for n in 1u32.. {
+        let folder = match n {
+            1 => format!("replaced-{stamp}"),
+            n => format!("replaced-{stamp}-{n}"),
+        };
+        match std::fs::symlink_metadata(dir.join(&folder)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(folder),
+            Err(e) => return Err(e),
+            Ok(_) => {}
+        }
+    }
+    Err(io::Error::other("no set-aside folder name is left"))
+}
+
 /// Move each of `names` from `from` back into `dir`.
 fn move_back(from: &Path, dir: &Path, names: &[OsString]) -> io::Result<()> {
     for name in names {
@@ -59,14 +77,24 @@ pub(super) fn remove_emptied(folder: &Path) {
 }
 
 impl Person {
-    /// Move this Capsule's identity records aside, whole, into
-    /// `identity/replaced-<stamp>/`, for the ID `id` a recovery kit
+    /// Move this Capsule's identity records aside, whole, into a new
+    /// folder `identity/replaced-<stamp>/` (`replaced-<stamp>-2/` and on
+    /// when that name is taken), for the ID `id` a recovery kit
     /// restores: never deleted. A mark naming them is written first, and
     /// stays until the restore is written or undone. If a move fails, the
     /// records already moved are moved back before this returns.
     pub(crate) fn set_aside(&self, stamp: &str, id: &str) -> Result<PathBuf, NotAside> {
         let dir = self.root.join("identity");
-        let folder = format!("replaced-{stamp}");
+        let folder = match unused_folder(&dir, stamp) {
+            Ok(folder) => folder,
+            Err(cause) => {
+                return Err(NotAside {
+                    cause,
+                    back: None,
+                    to: dir.join(format!("replaced-{stamp}")),
+                })
+            }
+        };
         let to = dir.join(&folder);
         let failed = |cause| NotAside {
             cause,
@@ -90,7 +118,9 @@ impl Person {
         };
         restoring::write(&dir, &mark).map_err(failed)?;
         self.at(crate::kit::KitStep::Marked);
-        if let Err(cause) = std::fs::create_dir_all(&to) {
+        // A folder of its own: an earlier set-aside in the same second
+        // keeps its own records.
+        if let Err(cause) = std::fs::create_dir(&to) {
             restoring::clear(&dir);
             return Err(failed(cause));
         }
@@ -159,6 +189,9 @@ impl Person {
                 if done != restoring::Finished::Nothing {
                     *self.known.lock().unwrap_or_else(|p| p.into_inner()) = None;
                 }
+                if matches!(done, restoring::Finished::Restored(_)) {
+                    self.accept_restored();
+                }
                 Ok(())
             }
             Err(e) => Err(IdentityError::Unfinished {
@@ -217,6 +250,42 @@ mod tests {
         let e = IdentityError::Save("the disk is full".into());
         assert_eq!(e.cause(), "the disk is full");
         assert!(e.to_string().contains("Nothing was made"));
+    }
+
+    /// Two set-asides in the same second: the second gets a folder of
+    /// its own, the first's records are untouched, and putting the second
+    /// back finds its own.
+    #[test]
+    fn a_set_aside_in_the_same_second_gets_a_folder_of_its_own() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("identity");
+        let earlier = dir.join("replaced-S");
+        std::fs::create_dir_all(&earlier).unwrap();
+        std::fs::write(earlier.join("person.log"), "the earlier ID").unwrap();
+        std::fs::create_dir(dir.join("replaced-S-2")).unwrap();
+        std::fs::write(dir.join("person.log"), "this ID").unwrap();
+        let person = Person::new(
+            root.path(),
+            "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            crate::memory_backend(),
+            std::sync::Arc::new(capsule_core::ManualClock::at(1_800_000_000)),
+        );
+
+        let to = person.set_aside("S", "did:iso:restored").unwrap();
+        assert_eq!(to, dir.join("replaced-S-3"));
+        let mark = restoring::read(&dir).unwrap().unwrap();
+        assert_eq!(mark.aside, "replaced-S-3");
+        assert_eq!(std::fs::read(to.join("person.log")).unwrap(), b"this ID");
+        assert_eq!(
+            std::fs::read(earlier.join("person.log")).unwrap(),
+            b"the earlier ID",
+            "the earlier set-aside is untouched"
+        );
+
+        person.put_back(&to).unwrap();
+        assert_eq!(std::fs::read(dir.join("person.log")).unwrap(), b"this ID");
+        assert!(!to.exists() && !dir.join(restoring::MARK).exists());
+        assert!(earlier.join("person.log").exists());
     }
 
     #[test]

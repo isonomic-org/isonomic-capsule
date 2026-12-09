@@ -295,6 +295,9 @@ pub enum KitStep {
     SetAside,
     /// A restore has written its key labels, before the restored ID.
     Labelled,
+    /// A restore has written the restored ID, before the directory
+    /// accepts its log.
+    Written,
     /// A restore has written the restored ID, before clearing its mark.
     Restored,
     /// A restore has cleared its mark, before the kit's status is written.

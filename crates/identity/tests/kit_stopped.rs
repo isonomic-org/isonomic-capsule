@@ -112,6 +112,7 @@ fn a_restore_stopped_at_any_step_leaves_one_id_the_right_one() {
         (KitStep::MovedOne, false),
         (KitStep::SetAside, false),
         (KitStep::Labelled, false),
+        (KitStep::Written, true),
         (KitStep::Restored, true),
         (KitStep::Unmarked, true),
     ];
@@ -144,6 +145,13 @@ fn a_restore_stopped_at_any_step_leaves_one_id_the_right_one() {
             let ids = id_records(root);
             assert_eq!(ids.len(), 2, "{step:?}: the restored ID, and its own aside");
             assert!(ids.contains(&Path::new("identity").join("person.log")));
+            // Its log is in the directory from the start, as a restore that
+            // ran to the end leaves it, before any read of the ID.
+            let restored = next.peek().unwrap().expect("the restored ID");
+            assert!(
+                next.logs().state(&restored).is_some(),
+                "{step:?}: the restored ID's log is accepted"
+            );
         } else {
             assert_eq!(identity_files(root), before, "{step:?}: as it was");
         }

@@ -17,6 +17,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-09 · Identity: finishing a stopped restore handles more of what it finds
+
+- A restored log that is not text or not a plain file now puts this Mac's ID back instead of refusing at every start; a stop just after the restored ID is written still leaves its log in the directory; two set-asides in the same second each get a folder of their own. Details in [Identity](status/identity.md).
+
 ## 2026-12-09 · Tests: the time since a stop read from a clock the test moves
 
 - **Gateway:** whether a reply follows a recent stop (the 3 s window before it asks for the stopped reply's slot) is read from an injectable clock, the system's monotonic clock by default, so the engine behaves as before; the stop test moves a manual clock and also shows a reply past the window does not wait ([Gateway](status/gateway.md)). **Supervisor:** the stand-in in the test of a stop that overlaps a newer start notes when it ignores the stop signal, and the test stops it only after that. No wire change.

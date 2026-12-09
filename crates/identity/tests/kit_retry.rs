@@ -145,15 +145,16 @@ async fn a_set_aside_not_all_put_back_is_finished_before_a_restore_is_tried_agai
     assert!(names.len() >= 2, "{names:?}");
     let stamp = registry::check::stamp(1_800_000_000);
     let aside = identity.join(format!("replaced-{stamp}"));
-    // The second record's place aside is taken, and once the first has
-    // moved, so is its place back.
-    std::fs::create_dir_all(aside.join(&names[1]).join("taken")).unwrap();
+    // Once the first record has moved, the second record's place aside is
+    // taken, and so is the first's place back.
     let back = identity.join(&names[0]);
     let once = AtomicBool::new(false);
     let fresh = IdentityService::new(person(root).at_each_kit_step({
         let back = back.clone();
+        let taken = aside.join(&names[1]);
         move |step| {
             if step == KitStep::MovedOne && !once.swap(true, Ordering::SeqCst) {
+                std::fs::create_dir_all(taken.join("taken")).unwrap();
                 std::fs::create_dir_all(back.join("taken")).unwrap();
             }
         }
