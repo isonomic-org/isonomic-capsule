@@ -16,6 +16,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 4 Dec and before, moved out of this file.
 
+## 2026-12-09 · Built on SDK c40e613
+
+- **`SDK_REF` moves to `c40e613`**, and the harness crates come from its public HTTPS address at the same commit (`d9511fb`), as the SDK's do, so one harness is built, not two. Purging sessions is the shell's alone now: an app's `sessions.purge` answers `capability_denied` (checked by `proto::auth`); the tests and the one-turn example purge from the shell, naming the app.
+
 ## 2026-12-08 · The window's SQL runs with an app's rights at most
 
 - **The window's statements no longer run as the database's superuser** (`appdb`). In a schema an app owns they run as that app's role, so a view, function or trigger the app left there runs with no more than the app's own rights; anywhere else they run as `shell`, a role that owns nothing and is granted nothing. The engine's own role only sets roles and schemas up, on connections that search `pg_catalog` alone.
