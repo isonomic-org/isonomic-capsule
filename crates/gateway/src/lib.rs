@@ -107,6 +107,9 @@ pub struct Gateway {
     ledger: Arc<capsule_core::RamLedger>,
     configure: Configure,
     workers: Mutex<HashMap<String, Arc<LocalLlama>>>,
+    /// Models `models.remove` is taking away: no worker is made for one
+    /// until its file is gone. Changed with `workers` locked.
+    removing: Mutex<std::collections::HashSet<String>>,
     downloads: downloads::Downloads,
     machine: Machine,
     /// Below this much memory no local model is offered: [`MEMORY_FLOOR`]
@@ -164,6 +167,7 @@ impl Gateway {
             ledger: Arc::new(capsule_core::RamLedger::new(gate)),
             configure: Box::new(|_| {}),
             workers: Mutex::new(HashMap::new()),
+            removing: Mutex::default(),
             downloads: downloads::Downloads::default(),
             machine: Machine::default(),
             memory_floor: MEMORY_FLOOR,
@@ -339,6 +343,9 @@ impl Gateway {
         if self.is_stopping() {
             return Err(setup::stopping());
         }
+        if self.is_removing(&id) {
+            return Err(setup::removed(&id));
+        }
         if let Some(worker) = workers.get(&id) {
             return Ok(Arc::clone(worker));
         }
@@ -422,7 +429,7 @@ impl Gateway {
         let id = entry.meta.id.as_str().to_string();
         let chat = chat_request(id.clone(), request)?;
         let stream = worker.chat(chat).await;
-        self.unless_stopping(&worker).await?;
+        self.unless_gone(&id, &worker).await?;
         Ok((id, reply_bounds::bounded(stream.map_err(failure)?)))
     }
 
@@ -445,7 +452,7 @@ impl Gateway {
             input,
         };
         let embeddings = worker.embeddings(request).await;
-        self.unless_stopping(&worker).await?;
+        self.unless_gone(&id, &worker).await?;
         Ok((id, embeddings.map_err(failure)?.vectors))
     }
 }

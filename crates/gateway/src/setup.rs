@@ -7,6 +7,7 @@
 //! installed there is listed as not fitting, with the reason.
 
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use isonomic_inference_core::Capability;
 use isonomic_model_library::ModelEntry;
@@ -82,11 +83,14 @@ impl Gateway {
             let message = format!("{id} is not installed");
             return Err(WireError::new(ErrorCode::NotInstalled, message));
         }
-        let worker = self
-            .workers
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(id);
+        // From here until the file is gone no worker is made for it; one a
+        // call already holds is stopped by that call (`unless_gone`).
+        let worker = {
+            let mut workers = self.workers.lock().unwrap_or_else(|p| p.into_inner());
+            self.lock_removing().insert(id.to_string());
+            workers.remove(id)
+        };
+        let _removing = Removing(self, id);
         if let Some(worker) = worker {
             worker.supervisor().stop().await;
         }
@@ -97,6 +101,15 @@ impl Gateway {
         })?;
         capsule_core::log::line(&format!("models: removed {id}"));
         Ok(())
+    }
+
+    fn lock_removing(&self) -> std::sync::MutexGuard<'_, std::collections::HashSet<String>> {
+        self.removing.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Whether `models.remove` is taking `id` away now.
+    pub(crate) fn is_removing(&self, id: &str) -> bool {
+        self.lock_removing().contains(id)
     }
 
     /// Stop every model worker, for the engine's shutdown: each gets its
@@ -130,6 +143,36 @@ impl Gateway {
         worker.supervisor().stop().await;
         Err(stopping())
     }
+
+    /// After a call on `worker`, `id`'s: as [`Self::unless_stopping`], and
+    /// likewise when the model was removed while the call held its worker,
+    /// which the call may have started again on a file about to go.
+    pub(crate) async fn unless_gone(&self, id: &str, worker: &Arc<LocalLlama>) -> Result<(), WireError> {
+        self.unless_stopping(worker).await?;
+        let current = {
+            let workers = self.workers.lock().unwrap_or_else(|p| p.into_inner());
+            workers.get(id).is_some_and(|w| Arc::ptr_eq(w, worker))
+        };
+        if current {
+            return Ok(());
+        }
+        worker.supervisor().stop().await;
+        Err(removed(id))
+    }
+}
+
+/// Lets a model be used again once its removal has ended, done or not.
+struct Removing<'a>(&'a Gateway, &'a str);
+
+impl Drop for Removing<'_> {
+    fn drop(&mut self) {
+        self.0.lock_removing().remove(self.1);
+    }
+}
+
+/// What a call on a model being removed is answered.
+pub(crate) fn removed(id: &str) -> WireError {
+    crate::unavailable(format!("{id} was removed"))
 }
 
 /// What a `models` call that needs a worker is answered once the engine is
