@@ -1,10 +1,12 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A small pool of connections for each role, under one limit for all.
+//! A small pool of connections for each role in each database, under one
+//! limit for all.
 //!
-//! Every statement runs on a connection logged in as its caller's role, so
-//! connections are kept by role. The pools are locked only to take or give
+//! Every statement runs on a connection logged in as its caller's role, to
+//! the database its schema lives in, so connections are kept by role and
+//! database: one [`Key`]. Below, "a role" is a role in one database. The pools are locked only to take or give
 //! back a connection, never while waiting for one or opening one: an app
 //! whose statement is slow holds its own role's connections and nobody
 //! else's. Within a role, up to [`PER_ROLE`] statements run at once, each
@@ -87,8 +89,11 @@ struct Role<C> {
     idle: Vec<(C, Duration)>,
 }
 
+/// Whose connections a pool keeps: a role, in one database.
+pub(crate) type Key = (String, String);
+
 struct State<C> {
-    roles: HashMap<String, Role<C>>,
+    roles: HashMap<Key, Role<C>>,
     /// Connections open, being opened or still closing, idle ones
     /// included: one for each [`Slot`] held.
     open: usize,
@@ -108,7 +113,7 @@ pub(crate) struct Pools<C>(Arc<Shared<C>>);
 /// A connection out of its pool; it goes back when this is dropped.
 pub(crate) struct Lease<C: Pooled> {
     conn: Option<C>,
-    role: String,
+    role: Key,
     shared: Arc<Shared<C>>,
     _turn: OwnedSemaphorePermit,
 }
@@ -146,7 +151,7 @@ impl<C> Shared<C> {
 }
 
 impl<C: Pooled> Shared<C> {
-    fn turns(&self, role: &str) -> Arc<Semaphore> {
+    fn turns(&self, role: &Key) -> Arc<Semaphore> {
         let mut state = self.lock();
         if let Some(found) = state.roles.get(role) {
             return Arc::clone(&found.turns);
@@ -156,14 +161,14 @@ impl<C: Pooled> Shared<C> {
             turns: Arc::clone(&turns),
             idle: Vec::new(),
         };
-        state.roles.insert(role.to_string(), made);
+        state.roles.insert(role.clone(), made);
         turns
     }
 
     /// What `role` does next, and the connections to close, which the
     /// caller drops once the lock is let go: a connection's place is given
     /// back under the same lock.
-    fn next(&self, role: &str, engine: bool) -> (Next<C>, Vec<C>) {
+    fn next(&self, role: &Key, engine: bool) -> (Next<C>, Vec<C>) {
         let now = (self.elapsed)();
         let mut state = self.lock();
         // Close what the server dropped and what has sat unused too long.
@@ -229,7 +234,7 @@ impl<C: Pooled> Pools<C> {
         }))
     }
 
-    /// A connection for `role`: an idle one that is still open, else one
+    /// A connection for `role` in `database`: an idle one that is still open, else one
     /// made by `open`, once the role has a turn free and there is a place
     /// under the limit. `engine` roles may take the reserved places.
     /// `open` is given the place: it keeps it until the connection it
@@ -237,6 +242,7 @@ impl<C: Pooled> Pools<C> {
     pub(crate) async fn lease<E, F>(
         &self,
         role: &str,
+        database: &str,
         engine: bool,
         open: impl FnOnce(Slot<C>) -> F,
     ) -> Result<Lease<C>, E>
@@ -244,7 +250,8 @@ impl<C: Pooled> Pools<C> {
         F: Future<Output = Result<C, E>>,
     {
         let shared = &self.0;
-        let turn = shared.turns(role).acquire_owned().await;
+        let role: Key = (role.to_string(), database.to_string());
+        let turn = shared.turns(&role).acquire_owned().await;
         // The semaphore is never closed.
         let turn = turn.unwrap_or_else(|_| unreachable!("the pool's semaphore is never closed"));
         let kept = loop {
@@ -253,7 +260,7 @@ impl<C: Pooled> Pools<C> {
             let freed = shared.freed.notified();
             tokio::pin!(freed);
             freed.as_mut().enable();
-            let (next, closing) = shared.next(role, engine);
+            let (next, closing) = shared.next(&role, engine);
             drop(closing);
             match next {
                 Next::Kept(conn) => break Some(conn),
@@ -267,10 +274,31 @@ impl<C: Pooled> Pools<C> {
         };
         Ok(Lease {
             conn: Some(conn),
-            role: role.to_string(),
+            role,
             shared: Arc::clone(shared),
             _turn: turn,
         })
+    }
+
+    /// Close every idle connection `role` has, in any database, and keep
+    /// none it gives back from now on: the role is being removed. A call
+    /// for the role after this starts a pool of its own again.
+    pub(crate) fn close(&self, role: &str) {
+        let shared = &self.0;
+        let mut state = shared.lock();
+        let keys: Vec<Key> = state
+            .roles
+            .keys()
+            .filter(|(r, _)| r == role)
+            .cloned()
+            .collect();
+        let closing: Vec<Role<C>> = keys
+            .iter()
+            .filter_map(|key| state.roles.remove(key))
+            .collect();
+        drop(state);
+        drop(closing);
+        shared.freed.notify_waiters();
     }
 }
 

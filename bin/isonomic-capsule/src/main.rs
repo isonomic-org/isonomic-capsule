@@ -354,16 +354,23 @@ async fn run() -> Result<(), AnyError> {
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;
     let host = Arc::new(host);
+    // Each approved app's schemas are placed from the grants before any
+    // app runs; a store that cannot be read places nothing yet, and each
+    // app is placed as it is set up.
+    let approved = apps.manifests().unwrap_or_default();
     let services = broker::Services {
         apps,
         blobs,
         events: broker::Events::default(),
-        sql: broker::Sql::new(Arc::new(appdb::PgDatabase::new(
-            layout.socket_dir.clone(),
-            postgres::SOCKET_PORT,
-            postgres::SUPERUSER,
-            postgres::DATABASE,
-        ))),
+        sql: broker::Sql::new(Arc::new(
+            appdb::PgDatabase::new(
+                layout.socket_dir.clone(),
+                postgres::SOCKET_PORT,
+                postgres::SUPERUSER,
+                postgres::DATABASE,
+            )
+            .placed(&approved),
+        )),
         agents: host.clone(),
         models: gateway.clone(),
         identity: Arc::new(identity),

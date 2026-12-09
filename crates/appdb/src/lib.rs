@@ -16,10 +16,13 @@
 //! [`PgDatabase`] is the real database over the Capsule's Unix socket;
 //! [`StandIn`] answers without one, for hermetic tests of the layers above.
 
+mod attempt;
 mod control;
 mod link;
 mod pg;
+mod placement;
 mod pool;
+mod remove;
 mod roles;
 mod standin;
 mod statements;
@@ -27,11 +30,13 @@ mod values;
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use isonomic_proto::sql::Statement;
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 
-pub use pg::{PgDatabase, IDLE_ENDED, STATEMENT_STOPPED};
+pub use pg::{PgDatabase, APPS_DATABASE, IDLE_ENDED, STATEMENT_STOPPED};
+pub use placement::{Place, Placement};
 pub use pool::{MAX_OPEN, RESERVED};
 pub use roles::{role_name, SHELL_ROLE};
 pub use standin::StandIn;
@@ -94,13 +99,55 @@ pub trait Database: Send + Sync + 'static {
     fn forget(&self, app: &str);
 
     /// Ticks after every committed transaction that wrote, whichever
-    /// method or engine path ran it.
-    fn written(&self) -> tokio::sync::broadcast::Receiver<()>;
+    /// method or engine path ran it, with whose schemas it may have
+    /// changed.
+    fn written(&self) -> tokio::sync::broadcast::Receiver<Written>;
 
     /// Set an app's role, schemas and read access up now, as its approval
     /// stands. Statements do it themselves when it has not happened, so a
     /// failure here (the database still starting) costs nothing.
     fn prepare<'a>(&'a self, manifest: &'a Manifest) -> BoxFuture<'a, Result<(), WireError>>;
+}
+
+/// What a committed write may have changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Written {
+    /// The schemas placed for one app: its role wrote, and an app's role
+    /// can write nowhere but in the schemas it owns.
+    App { app: String, schemas: Arc<[String]> },
+    /// Who wrote is not known: anything may have changed.
+    Any,
+}
+
+impl Written {
+    /// A write by `manifest`'s role, in the schemas it declares and any
+    /// others placed for it.
+    pub fn by(manifest: &Manifest, placed: &[String]) -> Self {
+        let mut schemas: Vec<String> = manifest.schemas.iter().map(|s| s.name.clone()).collect();
+        schemas.extend(placed.iter().cloned());
+        schemas.sort();
+        schemas.dedup();
+        Written::App {
+            app: manifest.id.clone(),
+            schemas: schemas.into(),
+        }
+    }
+
+    /// Whether a live query run for `reader` (`None` for the window) may
+    /// see what this write changed: a write by the reader's own app, or one
+    /// in a schema the reader lists for reading. The window's live queries
+    /// may read any app's schemas, so every write concerns them.
+    pub fn concerns(&self, reader: Option<&Manifest>) -> bool {
+        let (Written::App { app, schemas }, Some(reader)) = (self, reader) else {
+            return true;
+        };
+        if *app == reader.id {
+            return true;
+        }
+        let listed = reader.capabilities.sql.iter().flat_map(|sql| &sql.schemas);
+        let owned = reader.schemas.iter().map(|s| &s.name);
+        listed.chain(owned).any(|name| schemas.contains(name))
+    }
 }
 
 /// The database refused, with its own message.
