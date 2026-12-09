@@ -61,13 +61,13 @@ isonomic-conformance = { path = "../isonomic-sdk/crates/conformance" }
 isonomic-reports = { path = "../isonomic-sdk/crates/reports" }
 # The harness, at the URL and rev the SDK pins, so cargo builds one copy of
 # harness-core and the event types match the SDK's.
-harness-core = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "ffbc9030df26525e019a84bc94d2448c2332250d" }
-harness-host = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "ffbc9030df26525e019a84bc94d2448c2332250d" }
-harness-preset = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "ffbc9030df26525e019a84bc94d2448c2332250d" }
-harness-toolkit = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "ffbc9030df26525e019a84bc94d2448c2332250d" }
-harness-tools = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "ffbc9030df26525e019a84bc94d2448c2332250d" }
-harness-log = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "ffbc9030df26525e019a84bc94d2448c2332250d" }
-harness-policy = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "ffbc9030df26525e019a84bc94d2448c2332250d" }
+harness-core = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "25a19d8957bd171787e95c71a704c09173d62a73" }
+harness-host = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "25a19d8957bd171787e95c71a704c09173d62a73" }
+harness-preset = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "25a19d8957bd171787e95c71a704c09173d62a73" }
+harness-toolkit = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "25a19d8957bd171787e95c71a704c09173d62a73" }
+harness-tools = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "25a19d8957bd171787e95c71a704c09173d62a73" }
+harness-log = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "25a19d8957bd171787e95c71a704c09173d62a73" }
+harness-policy = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "25a19d8957bd171787e95c71a704c09173d62a73" }
 # Local models, from the isonomic-inference sibling checkout at INFERENCE_REF.
 isonomic-inference-core = { path = "../isonomic-inference/crates/inference-core" }
 isonomic-inference-testkit = { path = "../isonomic-inference/crates/testkit" }
@@ -87,6 +87,10 @@ id-resource = { path = "../isonomic-id/crates/id-resource" }
 id-testkit = { path = "../isonomic-id/crates/id-testkit" }
 # The same key library the identity crates use, for the recovery key.
 ring = "0.17"
+# Constant-time comparison, and clearing secrets from memory, for the
+# recovery kit (both already built for the identity crates).
+subtle = "2.6"
+zeroize = "1.8"
 # The Mac keychain, as the identity crates reach it (macOS only).
 security-framework = { version = "3", features = ["OSX_10_15"] }
 futures-util = "0.3"

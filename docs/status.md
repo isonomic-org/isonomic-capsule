@@ -12,7 +12,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Packaging](status/packaging.md): bundled services, the app bundle and its notice; older entries in [its earlier file](status/packaging-earlier.md).
 - [Connections](status/connections.md): the person's tool servers, their sign-ins and tools; older entries in [its earlier file](status/connections-earlier.md).
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
-- [Identity, 16 Nov and earlier](status/identity-earlier.md): its older entries.
+- [Identity, 17 to 29 Nov](status/identity-2026-11.md) and [16 Nov and earlier](status/identity-earlier.md): its older entries.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
@@ -20,6 +20,25 @@ Newest first. This file is the engine's status from now on. The history of each 
 ## 2026-12-09 · App databases: where each schema lives, scoped reruns built (off), removing an app's data
 
 - **App databases:** each schema is placed in the database it lives in with the role that owns it, the window's statements find their owner without a lookup once it is set up, running an app's live queries again only for writes they may see is built but off (every write still runs every live query), and an engine-internal function removes an app's data, refusing while other apps' objects depend on it (nothing calls it yet) ([Broker](status/engine-broker.md)). No wire change.
+## 2026-12-09 · Recovery kit: words compared in constant time and cleared after use; a failed restore puts the ID back
+
+- **Identity:** what the recovery words derive is compared in constant time, and the seed, the words and their working buffers are cleared from memory after use; the words on the wire wait for the SDK (`docs/requests.md`, S1). A restore that fails after setting this Mac's unused ID aside puts it back and says so (closes #81, #147; [Identity](status/identity.md)).
+
+## 2026-12-09 · Supervisor: a start whose caller stops waiting always launches
+
+- **Supervisor:** a start's move to Starting now happens in the start's own task, with the launch. Before, a caller that stopped waiting just after Starting was told, and before the launch began, left the service Starting with nothing running: a gated service's RAM reservation then stood until its time limit, and the lazy start never settled. Now the launch always follows, settles, and ends the reservation.
+- **Tests:** the RAM reservation tests bound their waits, so a start that never settles fails the test instead of holding the run.
+
+## 2026-12-09 · Built on SDK adfdc03 and harness 25a19d8: an undo the person confirmed may overwrite
+
+- **Pins:** `SDK_REF` `adfdc03`, the harness crates at `25a19d8` (the SDK's). No wire change.
+- **Files, an undo told to overwrite** (harness #160, `undo_with`): once the person confirms after `files.undo_conflict`, what is in the way goes to the Trash, never away, a removed folder above is made again, and the change is put back; the undo is noted with what it moved (`EngineFiles::overwritten`). A folder above that is now a file, a protected place, a later change and the permission checks still refuse it, changing nothing ([Agents](status/agents.md), `docs/kits-deviations-files.md`).
+- **Files, moved folders:** an undo no longer wrongly answers `files.undo_conflict` after the engine's own changes when a folder an undo made was removed after the moved folder was noted, or when the engine moved the folder, or one above it, again.
+- **Docs:** the file service's changing deviations moved to `docs/kits-deviations-files.md`.
+
+## 2026-12-09 · Agents: client tools follow an app's own session streams; title replies tested
+
+- An app counts as connected for client tool calls while it holds a live session stream, not while a connection it called on is open: an app on a shared connection that goes mid-call now leaves the call to end `client.gone` at its deadline. Title replies from a small model (turn header and thinking, cut off, empty) are tested end to end. See [agents](status/agents.md).
 
 ## 2026-12-09 · Built on SDK 263987f and harness ffbc903: changes over the kept limit, undo conflicts
 

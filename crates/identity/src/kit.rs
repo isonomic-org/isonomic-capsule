@@ -39,15 +39,18 @@
 //! known, and a copy of the longer log arriving later is kept apart in
 //! `identity/forks/` and never adopted.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use id_core::log::{Log, Role};
 use id_core::Signed;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::files::{hex, unhex, write_whole};
+use crate::files::{hex, unhex};
+pub use crate::kit_reply::{restored_note, Exported, RecoveryError, Restored};
+pub use crate::kit_status::{set_status, status, KitStatus};
 use crate::recovery::recovery_public_key;
+use crate::secret::{same, Seed, Words};
 use crate::words;
 
 /// What the document calls itself.
@@ -149,7 +152,7 @@ impl Kit {
             .and_then(|o| o.remove("check"))
             .and_then(|c| c.as_str().map(String::from))
             .ok_or(KitError::Damaged)?;
-        if digest(&doc.to_string()) != check {
+        if !same(digest(&doc.to_string()).as_bytes(), check.as_bytes()) {
             return Err(KitError::Damaged);
         }
         let strings = |key: &str| -> Option<Vec<String>> {
@@ -189,17 +192,19 @@ impl Kit {
 }
 
 /// The seed `words` spell, if it is `kit`'s and the recovery key `log`
-/// commits to now.
-pub fn seed_for(kit: &Kit, log: &Log, words: &[String]) -> Result<[u8; 32], KitError> {
+/// commits to now. Every comparison of what the words derive is made in
+/// constant time ([`same`]).
+pub fn seed_for(kit: &Kit, log: &Log, words: &[String]) -> Result<Seed, KitError> {
     let seed = words::decode(words).map_err(|e| KitError::Words(capitalise(&e.to_string())))?;
     let fingerprint = recovery_public_key(&seed).fingerprint();
+    let ours = |key: &id_core::Digest| same(key.as_bytes(), fingerprint.as_bytes());
     // An entry this key signed: the kit's key was used after the kit these
     // words belong to was made, so they no longer restore.
     let spent = log
         .entries()
         .iter()
         .skip(1)
-        .any(|e| e.signer().fingerprint() == fingerprint);
+        .any(|e| ours(&e.signer().fingerprint()));
     if spent {
         return Err(KitError::Spent);
     }
@@ -208,8 +213,8 @@ pub fn seed_for(kit: &Kit, log: &Log, words: &[String]) -> Result<[u8; 32], KitE
         .next
         .iter()
         .filter(|c| c.role == Role::Recovery)
-        .any(|c| c.key == fingerprint);
-    if !committed || self::fingerprint(&seed) != kit.recovery {
+        .any(|c| ours(&c.key));
+    if !committed || !same(self::fingerprint(&seed).as_bytes(), kit.recovery.as_bytes()) {
         return Err(KitError::NotThisKit);
     }
     Ok(seed)
@@ -285,112 +290,6 @@ pub enum KitStep {
     SetAside,
 }
 
-/// When the kit was last exported and when the person said they saved it:
-/// `identity/kit`. A restore clears both, since the old kit is spent.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct KitStatus {
-    pub exported_at: Option<u64>,
-    pub saved_at: Option<u64>,
-}
-
-fn status_file(root: &Path) -> PathBuf {
-    root.join("identity").join("kit")
-}
-
-pub fn status(root: &Path) -> KitStatus {
-    let text = std::fs::read_to_string(status_file(root)).unwrap_or_default();
-    let field = |name: &str| {
-        text.lines()
-            .find_map(|l| l.strip_prefix(name)?.trim().parse().ok())
-    };
-    KitStatus {
-        exported_at: field("exported_at "),
-        saved_at: field("saved_at "),
-    }
-}
-
-pub fn set_status(root: &Path, status: KitStatus) -> std::io::Result<()> {
-    let mut text = String::new();
-    if let Some(at) = status.exported_at {
-        text.push_str(&format!("exported_at {at}\n"));
-    }
-    if let Some(at) = status.saved_at {
-        text.push_str(&format!("saved_at {at}\n"));
-    }
-    write_whole(&status_file(root), text.as_bytes())
-}
-
-/// A kit given to the shell: the ID, the words to write down, and the
-/// document to save (which does not hold them).
-#[derive(Clone)]
-pub struct Exported {
-    pub id: String,
-    pub words: Vec<String>,
-    pub document: String,
-}
-
-/// What a restore came to: the same ID, and the new kit that replaces the
-/// spent one; `kit_made` says when the kit that was used had been made, and
-/// `note` says what the person must now do.
-#[derive(Clone)]
-pub struct Restored {
-    pub id: String,
-    pub words: Vec<String>,
-    pub document: String,
-    pub kit_made: u64,
-    pub note: String,
-}
-
-/// The words never show in a debug print, so never in a panic message.
-const HIDDEN: &str = "[24 words, hidden]";
-
-impl std::fmt::Debug for Exported {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Exported")
-            .field("id", &self.id)
-            .field("words", &HIDDEN)
-            .finish_non_exhaustive()
-    }
-}
-
-impl std::fmt::Debug for Restored {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Restored")
-            .field("id", &self.id)
-            .field("words", &HIDDEN)
-            .field("kit_made", &self.kit_made)
-            .finish_non_exhaustive()
-    }
-}
-
-/// What the person reads after a restore.
-pub fn restored_note(kit_made: u64) -> String {
-    let made = registry::check::stamp(kit_made);
-    let day = format!("{}-{}-{}", &made[..4], &made[4..6], &made[6..8]);
-    format!(
-        "Your Isonomic ID is back on this Mac. The recovery kit you used (made {day}) is now \
-         spent: save the new kit, then destroy the old one. If your ID changed on the old Mac \
-         after {day}, those later changes are set aside."
-    )
-}
-
-/// Why export or restore was refused.
-#[derive(Debug, thiserror::Error)]
-pub enum RecoveryError {
-    #[error("The person must ask for their recovery kit before it is shown.")]
-    NotAsked,
-    #[error("There is no Isonomic ID on this Mac yet.")]
-    NoId,
-    #[error("There is no recovery kit to confirm yet: show the recovery kit first.")]
-    NotExported,
-    #[error(transparent)]
-    Kit(#[from] KitError),
-    #[error(transparent)]
-    Identity(#[from] crate::IdentityError),
-    #[error("Isonomic couldn't keep the recovery kit's record ({0}).")]
-    Save(String),
-}
-
 impl crate::IdentityService {
     /// The person's recovery kit, for the shell, once the person asked.
     pub fn kit_export(&self, person_asked: bool) -> Result<Exported, RecoveryError> {
@@ -408,7 +307,7 @@ impl crate::IdentityService {
         let seed = person.recovery_seed()?;
         person.at(KitStep::ExportRead);
         let now = person.now();
-        let words = words::encode(&seed);
+        let words = Words::new(words::encode(&seed));
         let kit = Kit {
             id: log.id().to_string(),
             made: now,
@@ -445,6 +344,7 @@ impl crate::IdentityService {
         // is made from the same seed.
         let _kit = person.kit_lock();
         person.at(KitStep::RestoreLocked);
+        let mut aside = None;
         if let Some(existing) = person.peek()? {
             if existing.to_string() == kit.id || !replace_unused {
                 return Err(KitError::HasId.into());
@@ -455,19 +355,36 @@ impl crate::IdentityService {
                 AppData::Unknown => return Err(KitError::Unchecked.into()),
             }
             let stamp = registry::check::stamp(person.now());
-            let to = person
-                .set_aside(&stamp)
-                .map_err(|e| RecoveryError::Save(e.to_string()))?;
-            person.at(KitStep::SetAside);
+            let to = person.set_aside(&stamp).map_err(|e| match e.back {
+                None => RecoveryError::Save(e.cause.to_string()),
+                Some(back) => RecoveryError::not_put_back(e.cause.to_string(), back, &e.to),
+            })?;
             capsule_core::log::line(&format!(
                 "identity: the unused ID {existing} was set aside in {} for a recovery kit's",
                 to.display()
             ));
+            aside = Some(to);
+            person.at(KitStep::SetAside);
         }
-        let (restored, fresh) = person.restore(log, &seed)?;
+        // All or nothing: a restore that fails puts the ID set aside back.
+        let (restored, fresh) = match (person.restore(log, &seed), aside) {
+            (Ok(done), _) => done,
+            (Err(e), None) => return Err(e.into()),
+            (Err(e), Some(to)) => {
+                return Err(match person.put_back(&to) {
+                    Ok(()) => {
+                        capsule_core::log::line(
+                            "identity: the restore failed; the ID set aside is back",
+                        );
+                        RecoveryError::PutBack(e)
+                    }
+                    Err(back) => RecoveryError::not_put_back(e.cause(), back, &to),
+                })
+            }
+        };
         self.0.forget();
         let now = person.now();
-        let words = words::encode(&fresh);
+        let words = Words::new(words::encode(&fresh));
         let new = Kit {
             id: restored.id().to_string(),
             made: now,

@@ -337,7 +337,7 @@ impl ServiceSupervisor {
         }
 
         let turn = Arc::clone(&self.starting).lock_owned().await;
-        let mut ctl = self.control.lock().await;
+        let mut ctl = Arc::clone(&self.control).lock_owned().await;
         let generation = self.shared.generation.load(Ordering::SeqCst);
         let state = *self.shared.state_tx.borrow();
         match state {
@@ -384,20 +384,23 @@ impl ServiceSupervisor {
         };
 
         self.shared.stopping.store(false, Ordering::SeqCst);
-        self.shared.set_state(ServiceState::Starting).await;
-        // Released before the launch: reaping, spawning and the readiness
-        // wait can take minutes, and a stop must not wait behind them.
-        drop(ctl);
 
-        // In a task of its own, with the turn: a caller that stops waiting
-        // (the engine giving up a start that never settles) cancels nothing
-        // half way. The launch runs to its end, the next start waits for
-        // it, and a stop ends it like any other.
+        // In a task of its own, with the turn, from the move to Starting
+        // on: a caller that stops waiting (the engine giving up a start
+        // that never settles) cancels nothing half way, not even between
+        // Starting being told and the launch beginning. The launch runs to
+        // its end, the next start waits for it, and a stop ends it like
+        // any other.
         let (shared, control) = (Arc::clone(&self.shared), Arc::clone(&self.control));
         let launch = tokio::spawn({
             let addr = addr.clone();
             async move {
                 let _turn = turn;
+                shared.set_state(ServiceState::Starting).await;
+                // Released before the launch: reaping, spawning and the
+                // readiness wait can take minutes, and a stop must not
+                // wait behind them.
+                drop(ctl);
                 first_start(&shared, &control, &addr, generation).await
             }
         });

@@ -103,3 +103,11 @@ Then:
 4. **Tokens are never logged.** `Token`'s `Debug` already prints `Token(..)`; keep them out of log lines and error messages too.
 
 **Check:** the SDK's `crates/testkit/tests/tokens.rs` and `tolerance.rs`: tokenless calls are the shell's, app tokens are refused `system` and `apps` and anything their manifest lacks, unknown and revoked tokens are refused, and a newer client's unknown method is answered with its own id.
+
+# Asked of other projects
+
+What the engine needs from another project, until that project takes it into its own requests.
+
+## S1 · SDK: recovery words that clear themselves
+
+**Status:** asked. `identity::RecoveryWords` holds plain strings, which stay in memory after a request or a reply is dropped, and offers no way to take them out. The engine would like `RecoveryWords` to overwrite its words with zeros when dropped (or to give them up by value, `into_inner`, so the engine clears them). The engine already clears every copy of its own (`docs/status/identity.md`, 9 Dec).

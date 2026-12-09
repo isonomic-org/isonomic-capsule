@@ -14,6 +14,8 @@
 use isonomic_proto::identity::{KitRestore, KitRestored, RecoveryKit, RecoveryWords};
 use isonomic_proto::{ErrorCode, WireError};
 
+use zeroize::Zeroizing;
+
 use crate::kit::RecoveryError;
 use crate::IdentityService;
 
@@ -23,7 +25,10 @@ fn wire(e: RecoveryError) -> WireError {
         | RecoveryError::NoId
         | RecoveryError::NotExported
         | RecoveryError::Kit(_) => ErrorCode::RecoveryRefused,
-        RecoveryError::Identity(_) | RecoveryError::Save(_) => ErrorCode::IdentityUnavailable,
+        RecoveryError::Identity(_)
+        | RecoveryError::Save(_)
+        | RecoveryError::PutBack(_)
+        | RecoveryError::NotPutBack { .. } => ErrorCode::IdentityUnavailable,
     };
     WireError::new(code, e.to_string())
 }
@@ -41,27 +46,30 @@ pub(crate) async fn export(
     person_asked: bool,
 ) -> Result<RecoveryKit, WireError> {
     let done = tokio::task::spawn_blocking(move || service.kit_export(person_asked)).await;
-    let exported = done.map_err(stopped)?.map_err(wire)?;
+    let mut exported = done.map_err(stopped)?.map_err(wire)?;
+    // The words move into the reply, never copied; the reply's own strings
+    // are the wire type's to clear.
     Ok(RecoveryKit {
-        id: exported.id,
-        words: RecoveryWords::new(exported.words),
-        kit: exported.document,
+        id: std::mem::take(&mut exported.id),
+        words: RecoveryWords::new(exported.words.take()),
+        kit: std::mem::take(&mut exported.document),
     })
 }
 
 pub(crate) async fn restore(
     service: IdentityService,
-    restore: KitRestore,
+    mut restore: KitRestore,
 ) -> Result<KitRestored, WireError> {
     let done = tokio::task::spawn_blocking(move || {
-        service.kit_restore(&restore.kit, restore.words.reveal(), restore.replace_unused)
+        let kit = Zeroizing::new(std::mem::take(&mut restore.kit));
+        service.kit_restore(&kit, restore.words.reveal(), restore.replace_unused)
     })
     .await;
-    let restored = done.map_err(stopped)?.map_err(wire)?;
+    let mut restored = done.map_err(stopped)?.map_err(wire)?;
     Ok(KitRestored {
-        id: restored.id,
-        words: RecoveryWords::new(restored.words),
-        kit: restored.document,
+        id: std::mem::take(&mut restored.id),
+        words: RecoveryWords::new(restored.words.take()),
+        kit: std::mem::take(&mut restored.document),
         kit_made: restored.kit_made,
         note: restored.note,
     })
@@ -70,4 +78,26 @@ pub(crate) async fn restore(
 pub(crate) async fn saved(service: IdentityService) -> Result<(), WireError> {
     let done = tokio::task::spawn_blocking(move || service.kit_saved()).await;
     done.map_err(stopped)?.map_err(wire)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_not_put_back_is_said_plainly_and_where_it_is() {
+        let refused = RecoveryError::not_put_back(
+            crate::IdentityError::Save("the disk is full".into()).cause(),
+            std::io::Error::other("the folder is busy"),
+            std::path::Path::new("/capsule/identity/replaced-1"),
+        );
+        let wire = wire(refused);
+        assert_eq!(wire.code, ErrorCode::IdentityUnavailable);
+        assert_eq!(
+            wire.message,
+            "Isonomic couldn't restore the ID from this kit (the disk is full), nor put all of \
+             this Mac's own ID back (the folder is busy). What was not put back is kept in \
+             /capsule/identity/replaced-1; none of it was deleted."
+        );
+    }
 }
