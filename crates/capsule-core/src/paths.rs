@@ -127,56 +127,10 @@ impl CapsulePaths {
     }
 }
 
-/// A directory builder that makes what it creates user-only.
-fn private_builder() -> std::fs::DirBuilder {
-    #[allow(unused_mut)]
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder
-}
+use crate::private::{builder as private_builder, user_id};
 
-#[cfg(unix)]
-fn user_id() -> u32 {
-    // SAFETY: getuid has no preconditions and cannot fail.
-    unsafe { libc::getuid() }
-}
-
-#[cfg(not(unix))]
-fn user_id() -> u32 {
-    0
-}
-
-/// Make `dir` user-only, through a handle opened without following a
-/// symlink, so what is checked is what is changed.
-#[cfg(unix)]
 fn secure_dir(dir: &Path) -> Result<(), CoreError> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-    let refused = |why: &str| {
-        CoreError::Io(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            format!("{} {why}", dir.display()),
-        ))
-    };
-    let handle = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
-        .open(dir)
-        .map_err(|e| match e.raw_os_error() {
-            Some(libc::ELOOP) | Some(libc::ENOTDIR) => refused("is not a directory of its own"),
-            _ => CoreError::Io(e),
-        })?;
-    let meta = handle.metadata()?;
-    if meta.uid() != user_id() {
-        return Err(refused("belongs to another user"));
-    }
-    handle.set_permissions(std::fs::Permissions::from_mode(0o700))?;
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn secure_dir(_dir: &Path) -> Result<(), CoreError> {
-    Ok(())
+    Ok(crate::private::secure_dir(dir)?)
 }
 
 #[cfg(test)]

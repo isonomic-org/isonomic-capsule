@@ -14,6 +14,18 @@ The engine socket now keeps to limits, all engine constants in `crates/broker/sr
 - `broker::serve_limited` serves under chosen `Limits`; `serve` and `serve_until` use the defaults. The outbox is now `broker::Outbox`, which subscriptions in the gateway and the agents host send through.
 - **Checked:** a flood of connections past the limit, and a freed place given back; one app's share of connections; a flood of subscriptions and live queries; frame headers with bad lengths; a message that stops arriving, on a paused clock, while an idle connection is still served; the outbox budget holding a sender until a frame is written; an app over its blob quota; many blob calls at once, only a few on the pool.
 
+## 2026-12-09 · An app's functions run for nobody else unless it says so
+
+- **`EXECUTE` is taken from `PUBLIC` on every function in an app's schemas** (`appdb::roles`), for the functions there when the app is set up and, through default privileges, for those it makes later. Another app can run one, for instance one that runs with its owner's rights, only when the owner grants it (to that app's role, or to everyone until the app is next set up). The owner runs its own functions as before. A view or row policy that calls an app's own function is readable by another app only once the owner grants `EXECUTE` on that function to the reader's role; views using only the database's own functions read as before. Tested against a real server (`appdb --test real_read_only`).
+
+## 2026-12-09 · Reads that change nothing, a fresh session for every call
+
+- **A read where an app may only read runs in a read-only transaction** (`appdb`): an app's `sql.query` in a schema it lists but does not own, and every run of every live query, the app's own schemas included. The database refuses any write there whatever the statement, on top of the role, which holds no right to change a listed schema (no `CREATE`, no row rights, no temporary tables, nothing through `PUBLIC`).
+- **Each call starts with the session as it was**: settings an earlier call on the same connection made, what it listened for and the advisory locks it held are reset first.
+- **Text holding a NUL character is refused** before it reaches the database, as statement or as value.
+- **An app's database rights are set up again whenever its approval changes**, even when a call made under the earlier approval set them up in between.
+- Tested against a real server (`appdb --test real_read_only`, ignored by default), PostgreSQL 15 or later.
+
 ## 2026-12-09 · Broker: live queries follow the app's current approval
 
 - **Every run of a live query** (`sql.subscribe`) uses its app's approval as it stands then, not the one the query was opened under (`broker::sql`). A new approval also runs the query again at once.

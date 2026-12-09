@@ -85,6 +85,15 @@ fn fail(what: &str) -> String {
     format!("The sign-in could not start: {what}.")
 }
 
+/// `address`, named by a server, if a sign-in for `resource` may use it
+/// (see [`crate::discovered`]).
+fn allowed(address: &str, resource: &str) -> Result<(), String> {
+    match crate::discovered::refused(address, resource) {
+        Some(why) => Err(fail(&format!("its server named {why}"))),
+        None => Ok(()),
+    }
+}
+
 /// URL-safe base64 without padding.
 pub fn base64url(bytes: &[u8]) -> String {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -143,6 +152,9 @@ pub async fn discover(
     hint: Option<&str>,
 ) -> Result<Endpoints, String> {
     let url = Url::parse(resource).map_err(|_| fail("the server's address is not valid"))?;
+    if let Some(hint) = hint {
+        allowed(hint, resource)?;
+    }
     let mut candidates: Vec<String> = hint.map(str::to_string).into_iter().collect();
     candidates.push(well_known(&url, "oauth-protected-resource"));
     candidates.push(format!(
@@ -175,6 +187,7 @@ pub async fn discover(
         .iter()
         .filter_map(|s| s.as_str().map(str::to_string))
         .collect();
+    allowed(&issuer, resource)?;
     let issuer_url = Url::parse(&issuer).map_err(|_| fail("its sign-in server is not valid"))?;
     let mut server = None;
     for candidate in [
@@ -211,11 +224,20 @@ pub async fn discover(
         .get("client_id_metadata_document_supported")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let authorization = field("authorization_endpoint").ok_or_else(|| fail("no sign-in page"))?;
+    let token = field("token_endpoint").ok_or_else(|| fail("no token endpoint"))?;
+    let registration = field("registration_endpoint");
+    for address in [Some(&authorization), Some(&token), registration.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        allowed(address, resource)?;
+    }
     Ok(Endpoints {
         issuer,
-        authorization: field("authorization_endpoint").ok_or_else(|| fail("no sign-in page"))?,
-        token: field("token_endpoint").ok_or_else(|| fail("no token endpoint"))?,
-        registration: field("registration_endpoint"),
+        authorization,
+        token,
+        registration,
         metadata_documents,
         resource: resource.to_string(),
         scopes,
@@ -347,6 +369,10 @@ pub async fn refresh(
     grant: &mut Grant,
     clock: &dyn Clock,
 ) -> Result<(), String> {
+    // A grant kept before addresses were checked is checked here too.
+    if crate::discovered::refused(&grant.token_endpoint, &grant.resource).is_some() {
+        return Err("The sign-in server's address is not allowed; sign in again.".into());
+    }
     let refresh = grant
         .refresh_token
         .clone()

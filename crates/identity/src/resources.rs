@@ -15,7 +15,8 @@
 //! name (a schema's name, a blob's handle, a session's id). Schema names are
 //! one namespace in the database, so a schema is found by name alone: an app
 //! may list another's schema before that app is granted, and the record is
-//! claimed by its owner's space when it is.
+//! claimed by its owner's space when it is. Once claimed it stays with that
+//! app: another app's claim on it is refused.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -54,6 +55,31 @@ struct Cache {
     found: HashMap<(String, String, String), ResourceId>,
     metas: HashMap<ResourceId, ResourceMeta>,
 }
+
+/// Why a resource could not be recorded.
+#[derive(Debug)]
+pub enum RecordError {
+    Db(rusqlite::Error),
+    /// The schema of this name is another app's.
+    Taken(String),
+}
+
+impl From<rusqlite::Error> for RecordError {
+    fn from(e: rusqlite::Error) -> Self {
+        RecordError::Db(e)
+    }
+}
+
+impl std::fmt::Display for RecordError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RecordError::Db(e) => write!(f, "{e}"),
+            RecordError::Taken(name) => write!(f, "the schema {name:?} is another app's"),
+        }
+    }
+}
+
+impl std::error::Error for RecordError {}
 
 pub(crate) fn id_from(bytes: Vec<u8>) -> Option<ResourceId> {
     let raw: [u8; 16] = bytes.try_into().ok()?;
@@ -151,26 +177,44 @@ impl Resources {
         Ok(id)
     }
 
+    /// Whether `app` may have the schema `name`: no record yet, one no
+    /// space has claimed, or one its own space holds.
+    pub fn schema_free_for(&self, app: &str, name: &str) -> bool {
+        let Some(id) = self.find("", kind::SCHEMA, name) else {
+            return true;
+        };
+        match self.resource(&id).and_then(|meta| meta.parent) {
+            None => true,
+            Some(parent) => self.find(app, kind::SPACE, app) == Some(parent),
+        }
+    }
+
     /// `kind`/`name` in `app`'s space, recorded if it is not yet. A schema
-    /// recorded earlier without an owner is claimed by this space.
+    /// recorded earlier without an owner is claimed by this space; one
+    /// another app's space holds is refused, and stays that app's.
     pub fn within(
         &self,
         app: &str,
         kind: &str,
         name: &str,
         now_ms: u64,
-    ) -> rusqlite::Result<ResourceId> {
+    ) -> Result<ResourceId, RecordError> {
         let space = self.space(app, now_ms)?;
-        let space = space.as_bytes().to_vec();
         // Schemas are found by name alone; their records keep `app` empty.
         let key_app = if kind == kind::SCHEMA { "" } else { app };
         if let Some(id) = self.find(key_app, kind, name) {
-            self.execute(
-                "UPDATE id_resources SET parent = ?1, collection = ?1 WHERE id = ?2",
-                (space, id.as_bytes().to_vec()),
-            )?;
+            match self.resource(&id).and_then(|meta| meta.parent) {
+                Some(parent) if parent == space => {}
+                Some(_) => return Err(RecordError::Taken(name.to_string())),
+                None => self.execute(
+                    "UPDATE id_resources SET parent = ?1, collection = ?1
+                     WHERE id = ?2 AND parent IS NULL",
+                    (space.as_bytes().to_vec(), id.as_bytes().to_vec()),
+                )?,
+            }
             return Ok(id);
         }
+        let space = space.as_bytes().to_vec();
         let id = ResourceId::new(now_ms);
         self.record(
             "INSERT INTO id_resources (id, kind, app, name, parent, collection)

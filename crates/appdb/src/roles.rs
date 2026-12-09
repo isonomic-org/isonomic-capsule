@@ -166,6 +166,21 @@ pub(crate) async fn provision(
         }
     }
 
+    // Functions an app makes run for nobody else unless it says so: no
+    // `EXECUTE` through `PUBLIC`, for the functions there now and those it
+    // makes later, so no reader can run one with the owner's rights.
+    let mut closed = format!(
+        "ALTER DEFAULT PRIVILEGES FOR ROLE {r} REVOKE EXECUTE ON ROUTINES FROM PUBLIC;",
+        r = quote(&role)
+    );
+    for schema in &manifest.schemas {
+        closed.push_str(&format!(
+            "REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA {s} FROM PUBLIC;",
+            s = quote(&schema.name)
+        ));
+    }
+    admin.batch_execute(&closed).await.map_err(db_error)?;
+
     let listed: Vec<&String> = manifest
         .capabilities
         .sql

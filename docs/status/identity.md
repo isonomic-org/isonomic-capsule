@@ -2,6 +2,13 @@
 
 Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check on every app call. Moved here from `docs/status.md`.
 
+## 2026-12-09 · Revoked grants stay revoked; a schema stays with its first app
+
+- **The revoked grants list fails closed.** `AppIds::revoked` is now an error, never an empty list, when `identity/revoked` cannot be read or has a line that is not a grant id (no file still means none revoked). While it is so, no app data call is allowed (`identity_unavailable`) and no linked folder, kit switch or remembered approval is honoured; the engine logs why. Revoking, or changing an app's grants, adds to the list only when it reads whole, so it is never replaced by a shorter one.
+- **A schema record stays with the app that first recorded it.** A schema another app's space holds is refused (`IdentityError::SchemaTaken`, `resources::RecordError::Taken`) before anything is recorded or issued; a schema listed by a reader before its owner is granted is still claimed by its owner.
+- **An approval never outlives its grant.** An answer that comes after the person revoked the grant it was asked under allows nothing, and is not carried over to a grant made later on the same scope: that grant asks again. "Always" renews only a grant that is not revoked, so a revoked grant, also one whose row could not be removed, comes back only when the person grants it again in the shell.
+- Tests: `identity/tests/revoked_list.rs`, `apps.rs`, `permissions_revoke_fails.rs`.
+
 ## 2026-12-09 · A grant is judged under the current manifest; one "allow for this chat" per use
 
 - **A permission grant is judged under the manifest current when it is made** (`identity::permissions`). The kit check and the folder link or web switch now happen under the permissions lock, the one a newly approved manifest narrows under, and the app's manifest is read again under it. A grant made while the shell approves a manifest without its kit is either dropped with the kit or refused (`capability_denied`); it never leaves the app holding a folder, a switch or web grants for a kit its manifest does not name. A revoke reads the manifest under the same lock. Lock order: the permissions memory, then the approved apps' store. Tested by interleaving a grant and an approval both ways at fixed points (`permissions/at_once.rs`).

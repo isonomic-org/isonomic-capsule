@@ -221,9 +221,15 @@ impl Inner {
         Some(held)
     }
 
-    fn revoked(&self) -> Arc<BTreeSet<id_grants::GrantId>> {
+    /// Every revoked grant. A list that cannot be read is an error, kept
+    /// for no one: it is read again on the next check.
+    fn revoked(&self) -> Result<Arc<BTreeSet<id_grants::GrantId>>, IdentityError> {
         let mut kept = self.revoked.lock().unwrap_or_else(|p| p.into_inner());
-        Arc::clone(kept.get_or_insert_with(|| Arc::new(self.apps.revoked())))
+        if let Some(revoked) = kept.as_ref() {
+            return Ok(Arc::clone(revoked));
+        }
+        let read = self.apps.revoked().map_err(revoked_unreadable)?;
+        Ok(Arc::clone(kept.insert(Arc::new(read))))
     }
 
     /// The check for one call, without issuing anything (see `Checked`).
@@ -256,7 +262,11 @@ impl Inner {
         let Some(resource) = found else {
             return Checked::NeedsGrants;
         };
-        let revoked = self.revoked();
+        // No grant is honoured while the revoked list cannot be read.
+        let revoked = match self.revoked() {
+            Ok(r) => r,
+            Err(e) => return Checked::Refused(unavailable(e)),
+        };
         let world = world::CapsuleWorld {
             logs: self.person.logs(),
             resources: &resources,
@@ -304,6 +314,15 @@ impl Inner {
         self.misses.changed();
         Ok(given)
     }
+}
+
+/// The revoked grants list could not be read: logged, and an error that
+/// lets no grant be honoured until it can be.
+pub(crate) fn revoked_unreadable(e: std::io::Error) -> IdentityError {
+    capsule_core::log::line(&format!(
+        "identity: the revoked grants list can't be read ({e}); no grant is honoured until it can"
+    ));
+    IdentityError::Unreadable(format!("the revoked grants list: {e}"))
 }
 
 fn unavailable(e: impl std::fmt::Display) -> WireError {

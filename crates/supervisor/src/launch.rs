@@ -23,6 +23,7 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 use crate::endpoint::Endpoint;
+use crate::listener::answer_is_the_childs;
 use crate::monitor::{run_monitor, run_steady_probe};
 use crate::service::{ControlState, ServiceError, Shared};
 use crate::spawn::{kill_group_now, spawn_child};
@@ -77,11 +78,21 @@ pub(crate) async fn await_ready(
         return Outcome::Stopped;
     }
     let deadline = Instant::now() + config.start_timeout;
+    let pid = child.id().unwrap_or(0);
     let probing = async {
         let mut attempt = 0;
+        let mut noted = false;
         loop {
             if config.readiness.check(addr, config.probe_timeout).await {
-                return Outcome::Ready;
+                if answer_is_the_childs(config.port_held_by_child, addr, pid) {
+                    return Outcome::Ready;
+                }
+                if !std::mem::replace(&mut noted, true) {
+                    shared.logs.append(&format!(
+                        "{addr} answers, but not from {} (pid {pid}): still waiting",
+                        config.name
+                    ));
+                }
             }
             if Instant::now() >= deadline {
                 return Outcome::TimedOut;
