@@ -5,10 +5,14 @@
 //! stop drops its request at once (not at its next token), and the next
 //! reply waits about one token gap for the model server to free the slot
 //! that holds the conversation. A reply with no stop before it never waits.
-//! Against the fake model server and a stand-in worker program.
+//! Against the fake model server and a stand-in worker program. The time
+//! since the stop is read from a manual clock the test moves, so how long
+//! the next reply waits does not depend on how fast the machine is.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use capsule_core::ManualClock;
 
 use agents::settle::MOST;
 use agents::GatewayModel;
@@ -30,6 +34,32 @@ impl RamGate for Open {
 }
 
 type Events = BoxStream<'static, Result<ModelEvent, ErrorInfo>>;
+
+/// The engine's log lines after the line `marker`.
+async fn logged_after(marker: &str) -> Vec<String> {
+    let mut log = Vec::new();
+    test_support::bound::until("the log to be read", || {
+        log = capsule_core::log::tail();
+        log.iter().any(|l| l == marker)
+    })
+    .await;
+    let at = log.iter().rposition(|l| l == marker).unwrap();
+    log.split_off(at + 1)
+}
+
+/// How long the log says a reply waited for the stopped reply's slot.
+fn waits(log: &[String]) -> Vec<Duration> {
+    log.iter()
+        .filter_map(|l| {
+            l.strip_prefix("reply: waited ")?
+                .split(' ')
+                .next()?
+                .parse()
+                .ok()
+        })
+        .map(Duration::from_millis)
+        .collect()
+}
 
 async fn next(stream: &mut Events) -> Option<Result<ModelEvent, ErrorInfo>> {
     std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await
@@ -68,7 +98,8 @@ async fn a_stop_drops_the_reply_at_once_and_the_next_reply_waits_for_its_slot() 
             }),
         ),
     );
-    let model = GatewayModel::new(Arc::clone(&gateway));
+    let clock = Arc::new(ManualClock::at(1_000));
+    let model = GatewayModel::new(Arc::clone(&gateway)).with_settle_clock(clock.clone());
 
     // A reply with no stop before it is sent at once (the worker starts).
     let mut warm = model.stream(reply(), CancelToken::default());
@@ -97,6 +128,7 @@ async fn a_stop_drops_the_reply_at_once_and_the_next_reply_waits_for_its_slot() 
     server.release_stream();
 
     // The next reply (a continue) waits for the stopped reply's slot.
+    capsule_core::log::line("test: the continue");
     let started = Instant::now();
     let mut after = model.stream(reply(), CancelToken::default());
     tokio::time::timeout(Duration::from_secs(5), next(&mut after))
@@ -104,26 +136,29 @@ async fn a_stop_drops_the_reply_at_once_and_the_next_reply_waits_for_its_slot() 
         .expect("the next reply")
         .unwrap()
         .unwrap();
+    // No time passed on the clock since the stop: the whole wait, which
+    // the reply then sleeps through.
     let waited = started.elapsed();
     assert!(waited >= Duration::from_millis(100), "it waited {waited:?}");
+    let log = logged_after("test: the continue").await;
+    let wait = waits(&log);
+    assert_eq!(wait.len(), 1, "{log:?}");
+    assert!(wait[0] >= Duration::from_millis(100), "{log:?}");
+    assert!(wait[0] <= MOST, "{log:?}");
     assert!(
-        waited < MOST + Duration::from_millis(500),
-        "it waited {waited:?}"
-    );
-    let log = capsule_core::log::tail();
-    assert!(
-        log.iter().any(|l| l.starts_with("reply: waited ")),
-        "{log:?}"
+        waited >= wait[0],
+        "it waited {waited:?}, the log says {log:?}"
     );
 
-    // Long after a stop, a reply does not wait.
-    tokio::time::sleep(MOST).await;
-    let started = Instant::now();
+    // Long after a stop (a second on the clock, past MOST), a reply does
+    // not wait.
+    clock.advance(1);
+    capsule_core::log::line("test: long after the stop");
     let mut later = model.stream(reply(), CancelToken::default());
-    next(&mut later).await.unwrap().unwrap();
-    assert!(
-        started.elapsed() < Duration::from_millis(100),
-        "{:?}",
-        started.elapsed()
-    );
+    test_support::bound::within("the later reply", next(&mut later))
+        .await
+        .unwrap()
+        .unwrap();
+    let log = logged_after("test: long after the stop").await;
+    assert!(waits(&log).is_empty(), "{log:?}");
 }
