@@ -155,16 +155,18 @@ pub fn engine_vault(scratch: bool) -> Arc<dyn crate::Vault> {
 
 /// The engine's connections: the list in `root`, secrets in the login
 /// keychain on a Mac (in memory elsewhere, and for a scratch Capsule, so
-/// they last one run), and local servers started with `child_env` and
-/// nothing else.
+/// they last one run), local servers started with `child_env` and
+/// nothing else, and `sign_in_port` for a sign-in page at a fixed port.
 pub fn open_for_engine(
     root: &std::path::Path,
     child_env: Vec<(String, String)>,
     scratch: bool,
+    sign_in_port: Option<u16>,
 ) -> Result<Arc<Connections>, String> {
     let vault = engine_vault(scratch);
     let options = crate::Options {
         child_env,
+        sign_in_port,
         ..crate::Options::default()
     };
     Connections::open(root, vault, options)

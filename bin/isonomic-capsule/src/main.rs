@@ -280,8 +280,9 @@ async fn run() -> Result<(), AnyError> {
         .vars()
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
+    let port = config.sign_in_port;
     let connections =
-        match connections::wire::open_for_engine(paths.root(), server_env, marker.scratch) {
+        match connections::wire::open_for_engine(paths.root(), server_env, marker.scratch, port) {
             Ok(list) => Some(list),
             Err(e) => {
                 log(format!("connections unavailable: {e}"));

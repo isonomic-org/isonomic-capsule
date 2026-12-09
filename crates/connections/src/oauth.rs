@@ -4,13 +4,14 @@
 //! Signing in to a remote tool server: the authorization code flow with
 //! PKCE (S256). The server's protected-resource metadata names its
 //! authorization server; that server's metadata gives the endpoints. The
-//! engine registers itself there each time (dynamic client registration):
-//! it holds no client id made ahead of time, so a server that does not take
-//! registrations cannot be signed in to. Tokens never reach a log, an
-//! error or a `Debug` print.
+//! client id is one of three: an app registered ahead of time (see
+//! [`crate::clients`]), the address of a client id metadata document when
+//! the server takes those, or one the engine gets by registering itself
+//! (dynamic client registration). Times come from the engine's clock.
+//! Tokens and client secrets never reach a log, an error or a `Debug`
+//! print.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
+use capsule_core::clock::Clock;
 use reqwest::Url;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -27,9 +28,15 @@ pub const CLIENT_NAME: &str = "Isonomic";
 /// What the engine needs to send the person to sign in, and to finish.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Endpoints {
+    /// The authorization server the endpoints are from.
+    pub issuer: String,
     pub authorization: String,
     pub token: String,
-    pub registration: String,
+    /// Where the engine registers itself, if the server takes that.
+    pub registration: Option<String>,
+    /// Whether the server takes a client id metadata document's address
+    /// as a client id.
+    pub metadata_documents: bool,
     /// The resource the tokens are for: the server's address.
     pub resource: String,
     pub scopes: Vec<String>,
@@ -183,21 +190,22 @@ pub async fn discover(
     }
     let server = server.ok_or_else(|| fail("its sign-in server did not describe itself"))?;
     let field = |name: &str| server.get(name).and_then(Value::as_str).map(str::to_string);
-    let registration = field("registration_endpoint").ok_or_else(|| {
-        "This tool server needs an app registered with it ahead of time, so it cannot be \
-         signed in to from here. Paste a token from the service instead, if it offers one."
-            .to_string()
-    })?;
     let methods = server
         .get("code_challenge_methods_supported")
         .and_then(Value::as_array);
     if methods.is_some_and(|m| !m.iter().any(|v| v.as_str() == Some("S256"))) {
         return Err(fail("its sign-in server does not take a secure challenge"));
     }
+    let metadata_documents = server
+        .get("client_id_metadata_document_supported")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     Ok(Endpoints {
+        issuer,
         authorization: field("authorization_endpoint").ok_or_else(|| fail("no sign-in page"))?,
         token: field("token_endpoint").ok_or_else(|| fail("no token endpoint"))?,
-        registration,
+        registration: field("registration_endpoint"),
+        metadata_documents,
         resource: resource.to_string(),
         scopes,
     })
@@ -209,6 +217,13 @@ pub async fn register(
     endpoints: &Endpoints,
     redirect: &str,
 ) -> Result<(String, Option<String>), String> {
+    let Some(registration) = &endpoints.registration else {
+        return Err(
+            "This tool server needs an app registered with it ahead of time, so it cannot be \
+             signed in to from here. Paste a token from the service instead, if it offers one."
+                .to_string(),
+        );
+    };
     let body = serde_json::json!({
         "client_name": CLIENT_NAME,
         "redirect_uris": [redirect],
@@ -217,7 +232,7 @@ pub async fn register(
         "token_endpoint_auth_method": "none",
     });
     let response = client
-        .post(&endpoints.registration)
+        .post(registration)
         .json(&body)
         .send()
         .await
@@ -277,7 +292,12 @@ impl Pending {
     }
 
     /// Trade the code the browser brought back for tokens.
-    pub async fn finish(&self, client: &reqwest::Client, code: &str) -> Result<Grant, String> {
+    pub async fn finish(
+        &self,
+        client: &reqwest::Client,
+        code: &str,
+        clock: &dyn Clock,
+    ) -> Result<Grant, String> {
         let mut form = vec![
             ("grant_type", "authorization_code"),
             ("code", code),
@@ -298,13 +318,18 @@ impl Pending {
             refresh_token: None,
             expires_at: None,
         };
-        tokens(client, &self.endpoints.token, &form, &mut grant).await?;
+        tokens(client, &self.endpoints.token, &form, &mut grant, clock).await?;
         Ok(grant)
     }
 }
 
-/// Refresh `grant`'s access token, if it has a refresh token.
-pub async fn refresh(client: &reqwest::Client, grant: &mut Grant) -> Result<(), String> {
+/// Refresh `grant`'s access token, if it has a refresh token. A refresh
+/// token the server rotates replaces the old one in `grant`.
+pub async fn refresh(
+    client: &reqwest::Client,
+    grant: &mut Grant,
+    clock: &dyn Clock,
+) -> Result<(), String> {
     let refresh = grant
         .refresh_token
         .clone()
@@ -321,7 +346,17 @@ pub async fn refresh(client: &reqwest::Client, grant: &mut Grant) -> Result<(), 
         form.push(("client_secret", secret));
     }
     let endpoint = grant.token_endpoint.clone();
-    tokens(client, &endpoint, &form, grant).await
+    tokens(client, &endpoint, &form, grant, clock).await
+}
+
+/// Whether `grant`'s access token ends within `ahead` seconds of now and
+/// can be refreshed.
+pub fn due(grant: &Grant, clock: &dyn Clock, ahead: u64) -> bool {
+    let now = u64::try_from(clock.now_unix()).unwrap_or(0);
+    grant.refresh_token.is_some()
+        && grant
+            .expires_at
+            .is_some_and(|at| now.saturating_add(ahead) >= at)
 }
 
 async fn tokens(
@@ -329,6 +364,7 @@ async fn tokens(
     endpoint: &str,
     form: &[(&str, &str)],
     grant: &mut Grant,
+    clock: &dyn Clock,
 ) -> Result<(), String> {
     let response = client
         .post(endpoint)
@@ -352,10 +388,7 @@ async fn tokens(
     if let Some(refresh) = answer.get("refresh_token").and_then(Value::as_str) {
         grant.refresh_token = Some(refresh.to_string());
     }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let now = u64::try_from(clock.now_unix()).unwrap_or(0);
     grant.expires_at = answer
         .get("expires_in")
         .and_then(Value::as_u64)
@@ -401,6 +434,28 @@ mod tests {
         for secret in ["s3cret", "acc3ss", "r3fresh"] {
             assert!(!shown.contains(secret), "{shown}");
         }
+    }
+
+    #[test]
+    fn a_grant_is_due_shortly_before_it_ends_on_the_clock() {
+        let clock = capsule_core::clock::ManualClock::at(1_000);
+        let mut grant = Grant {
+            client_id: "c".into(),
+            client_secret: None,
+            token_endpoint: "https://a.example/token".into(),
+            resource: "https://a.example/api".into(),
+            access_token: "a".into(),
+            refresh_token: Some("r".into()),
+            expires_at: Some(1_100),
+        };
+        assert!(!due(&grant, &clock, 60));
+        clock.advance(40);
+        assert!(due(&grant, &clock, 60));
+        grant.refresh_token = None;
+        assert!(!due(&grant, &clock, 60), "nothing to refresh with");
+        grant.refresh_token = Some("r".into());
+        grant.expires_at = None;
+        assert!(!due(&grant, &clock, 60), "no end said");
     }
 
     #[test]

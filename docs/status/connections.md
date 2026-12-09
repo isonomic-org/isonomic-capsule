@@ -2,6 +2,15 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-09 · Apps registered ahead of time, metadata documents, the clock
+
+- **Two new auth profiles** (see [the catalogue](../mcp/catalogue.md)). `registered` signs in as an app registered ahead of time, named in `oauth-clients.json` at the repository root (vendor, public client id, issuer, redirect style, secret kind, scopes, consent-screen notes; empty for now). It is used only at its entry's own address and with its own sign-in server; another sign-in server is refused before the browser opens. `metadata_document` uses the address of a client id metadata document as the client id when the sign-in server says it takes those, and registers as before when it does not.
+- **Redirect styles:** `loopback-any-port` (as before), `loopback-fixed` (the port from `ISONOMIC_SIGN_IN_PORT` in the engine's configuration, `Options::sign_in_port`), and `https-relay`, declared and refused for now in plain words.
+- **Client secrets** are never in the repository. An `installed-app` secret is compiled in from `ISONOMIC_OAUTH_<CLIENT>_SECRET` when it is set at build time; a build without it, and a `confidential` client, refuse the sign-in in plain words. No secret reaches a log, an error, an event or a `Debug` print.
+- **The clock.** `connections::Options` takes the engine's clock (`capsule_core::clock`). A token's end is read on it, and a token is refreshed a minute before it ends, not only after a refusal. A refreshed grant, a rotated refresh token included, is in the vault before its access token is sent, and is not used if it cannot be kept.
+- **Protocol revision:** the engine asks for 2025-11-25 and still accepts the older revisions a server answers with.
+- **Tests:** `clients::tests`, new `catalogue::tests`, `tests/registered.rs` and `tests/refresh.rs` (fake sign-in servers on loopback, a manual clock; no network, no real timers), and the revision a server answers with in `tests/http.rs`.
+
 ## 2026-12-09 · The connector catalogue
 
 - **`connections::catalogue`** knows tool servers by key, from data files compiled in from `crates/connections/catalogue/` (see [the catalogue](../mcp/catalogue.md)). An entry gives the key, name, vendor, address (or an address template, kept but not yet matched), transport, auth profile (`register`, `token` with its header and where to get one, or `open`), the scopes to ask for, and tools to take as acting.

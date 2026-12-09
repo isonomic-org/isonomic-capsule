@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The page the person's browser comes back to after a sign-in: a listener
-//! on 127.0.0.1 at a port the system picks, owned by the engine for one
-//! sign-in only. It takes one return to `/callback` whose `state` matches,
+//! on 127.0.0.1 at a port the system picks (or the one the engine is
+//! configured with), owned by the engine for one sign-in only. It takes one return to `/callback` whose `state` matches,
 //! answers with a short page, and hands back the code.
 
 use std::time::Duration;
@@ -36,8 +36,9 @@ const REFUSED: &str = "<!doctype html><meta charset=utf-8><title>Not signed in</
     <h2>The sign-in did not finish.</h2><p>Go back to Isonomic and try again.</p>";
 
 impl Loopback {
-    pub async fn bind() -> Result<Self, String> {
-        let listener = TcpListener::bind(("127.0.0.1", 0))
+    /// Listen at `port`; 0 lets the system pick one.
+    pub async fn bind(port: u16) -> Result<Self, String> {
+        let listener = TcpListener::bind(("127.0.0.1", port))
             .await
             .map_err(|e| format!("The sign-in page could not start: {e}."))?;
         let port = listener
@@ -154,7 +155,7 @@ mod tests {
     /// silent client is never waited on, so no wait has to pass.
     #[tokio::test]
     async fn only_the_matching_return_ends_the_sign_in() {
-        let page = Loopback::bind().await.unwrap();
+        let page = Loopback::bind(0).await.unwrap();
         let port = page.port;
         let waiting = tokio::spawn(page.code("s1"));
 
@@ -175,7 +176,7 @@ mod tests {
 
     #[tokio::test]
     async fn silent_clients_past_the_limit_are_closed_and_the_page_stays() {
-        let page = Loopback::bind().await.unwrap();
+        let page = Loopback::bind(0).await.unwrap();
         let port = page.port;
         let waiting = tokio::spawn(page.code("s1"));
 

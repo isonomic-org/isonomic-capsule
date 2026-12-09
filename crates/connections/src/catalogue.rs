@@ -21,6 +21,7 @@ use reqwest::header::HeaderName;
 use reqwest::Url;
 use serde::Deserialize;
 
+use crate::clients::{Client, Clients};
 use crate::{http, oauth, Server, ToolInfo};
 
 /// The built-in data files, one per group of connectors.
@@ -56,6 +57,13 @@ pub enum Auth {
     /// A browser sign-in, the engine registering itself with the sign-in
     /// server each time.
     Register,
+    /// A browser sign-in with an app registered ahead of time: `client`
+    /// names it in `oauth-clients.json`.
+    Registered { client: String },
+    /// A browser sign-in whose client id is the address of a client id
+    /// metadata document, `url`, when the sign-in server takes those; the
+    /// engine registers itself as for `Register` when it does not.
+    MetadataDocument { url: String },
     /// A token the person pastes, sent in `header`: as `Bearer <token>`
     /// when that is `authorization`, as given otherwise. `how_to_get` says
     /// in plain words where to get one.
@@ -99,6 +107,7 @@ struct File {
 #[derive(Clone, Debug)]
 pub struct Catalogue {
     entries: Arc<[Entry]>,
+    clients: Clients,
 }
 
 impl Default for Catalogue {
@@ -122,11 +131,19 @@ impl Catalogue {
     pub fn empty() -> Self {
         Self {
             entries: Arc::from(Vec::new()),
+            clients: Clients::default(),
         }
     }
 
-    /// Read and check data files, each given as (name, text).
+    /// Read and check data files, each given as (name, text), with the
+    /// built-in registered clients.
     pub fn parse(files: &[(&str, &str)]) -> Result<Self, String> {
+        Self::parse_with(files, Clients::builtin())
+    }
+
+    /// Read and check data files with `clients` as the registered clients
+    /// their entries may name.
+    pub fn parse_with(files: &[(&str, &str)], clients: Clients) -> Result<Self, String> {
         let mut entries: Vec<Entry> = Vec::new();
         for (name, text) in files {
             let file: File = serde_json::from_str(text).map_err(|e| format!("{name}: {e}"))?;
@@ -134,7 +151,7 @@ impl Catalogue {
                 return Err(format!("{name}: version {} is not 1", file.version));
             }
             for entry in file.entries {
-                check(&entry).map_err(|e| format!("{name}: {}: {e}", entry.key))?;
+                check(&entry, &clients).map_err(|e| format!("{name}: {}: {e}", entry.key))?;
                 if entries.iter().any(|e| e.key == entry.key) {
                     return Err(format!("{name}: {}: the key is listed twice", entry.key));
                 }
@@ -143,6 +160,7 @@ impl Catalogue {
         }
         Ok(Self {
             entries: Arc::from(entries),
+            clients,
         })
     }
 
@@ -152,6 +170,19 @@ impl Catalogue {
 
     pub fn get(&self, key: &str) -> Option<&Entry> {
         self.entries.iter().find(|e| e.key == key)
+    }
+
+    /// The registered clients the entries may name.
+    pub fn clients(&self) -> &Clients {
+        &self.clients
+    }
+
+    /// The registered client an entry signs in with, if it names one.
+    pub(crate) fn client_of(&self, entry: &Entry) -> Option<&Client> {
+        match &entry.auth {
+            Auth::Registered { client } => self.clients.get(client),
+            _ => None,
+        }
     }
 
     /// The entry a connection is signed in to as: the entry for `key`, if
@@ -164,8 +195,9 @@ impl Catalogue {
         same_place(&Url::parse(known).ok()?, &Url::parse(url).ok()?).then_some(entry)
     }
 
-    /// The same entries with their addresses moved to `origin`, which must
-    /// be `http://127.0.0.1:<port>`: for tests against servers on this
+    /// The same entries with their addresses, and their registered
+    /// clients' issuers, moved to `origin`, which must be
+    /// `http://127.0.0.1:<port>`: for tests against servers on this
     /// computer. Paths stay as they are.
     pub fn rebased(&self, origin: &str) -> Result<Self, String> {
         let base = Url::parse(origin).map_err(|e| format!("{origin}: {e}"))?;
@@ -177,20 +209,24 @@ impl Catalogue {
         if !loopback {
             return Err(format!("{origin}: not http://127.0.0.1:<port>"));
         }
+        let moved = |url: &str| -> Result<String, String> {
+            let path = Url::parse(url)
+                .map_err(|e| e.to_string())?
+                .path()
+                .to_string();
+            let mut moved = base.clone();
+            moved.set_path(&path);
+            Ok(moved.into())
+        };
         let mut entries = self.entries.to_vec();
         for entry in &mut entries {
             if let Address::Url(url) = &entry.server {
-                let path = Url::parse(url)
-                    .map_err(|e| e.to_string())?
-                    .path()
-                    .to_string();
-                let mut moved = base.clone();
-                moved.set_path(&path);
-                entry.server = Address::Url(moved.into());
+                entry.server = Address::Url(moved(url)?);
             }
         }
         Ok(Self {
             entries: Arc::from(entries),
+            clients: self.clients.moved(moved)?,
         })
     }
 }
@@ -200,7 +236,7 @@ impl Entry {
     /// browser.
     pub(crate) fn may_sign_in(&self) -> Result<(), String> {
         match &self.auth {
-            Auth::Register => Ok(()),
+            Auth::Register | Auth::Registered { .. } | Auth::MetadataDocument { .. } => Ok(()),
             Auth::Token { how_to_get, .. } => Err(format!(
                 "{} takes a token, not a sign-in. {how_to_get}",
                 self.name
@@ -209,10 +245,13 @@ impl Entry {
         }
     }
 
-    /// The scopes a sign-in asks for, in place of the server's own list.
-    pub(crate) fn scope(&self, endpoints: &mut oauth::Endpoints) {
+    /// The scopes a sign-in asks for, in place of the server's own list:
+    /// the entry's, else its registered client's.
+    pub(crate) fn scope(&self, endpoints: &mut oauth::Endpoints, client: Option<&Client>) {
         if !self.scopes.is_empty() {
             endpoints.scopes = self.scopes.clone();
+        } else if let Some(client) = client.filter(|c| !c.scopes.is_empty()) {
+            endpoints.scopes = client.scopes.clone();
         }
     }
 
@@ -249,7 +288,7 @@ fn plain(url: &Url) -> bool {
 
 /// The same scheme, host, port and path (a trailing `/` aside), and
 /// nothing more in `given`.
-fn same_place(known: &Url, given: &Url) -> bool {
+pub(crate) fn same_place(known: &Url, given: &Url) -> bool {
     known.scheme() == given.scheme()
         && known.host_str().is_some()
         && known.host_str() == given.host_str()
@@ -260,7 +299,7 @@ fn same_place(known: &Url, given: &Url) -> bool {
 
 /// An entry's address: `https://`, a host, and no credentials, query or
 /// fragment.
-fn check_address(address: &str) -> Result<(), String> {
+pub(crate) fn check_address(address: &str) -> Result<(), String> {
     let url = Url::parse(address).map_err(|e| format!("{address}: {e}"))?;
     if url.scheme() != "https" || url.host_str().is_none() || !address.starts_with("https://") {
         return Err(format!("{address}: not an https:// address"));
@@ -273,7 +312,7 @@ fn check_address(address: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn check(entry: &Entry) -> Result<(), String> {
+fn check(entry: &Entry, clients: &Clients) -> Result<(), String> {
     let key_ok = !entry.key.is_empty()
         && entry
             .key
@@ -294,6 +333,13 @@ fn check(entry: &Entry) -> Result<(), String> {
         if how_to_get.trim().is_empty() {
             return Err("a token entry says where to get one".into());
         }
+    }
+    match &entry.auth {
+        Auth::Registered { client } if clients.get(client).is_none() => {
+            return Err(format!("{client}: no such registered client"));
+        }
+        Auth::MetadataDocument { url } => check_address(url)?,
+        _ => {}
     }
     if entry.scopes.iter().any(|s| s.is_empty() || s.contains(' ')) {
         return Err("a scope is one word".into());

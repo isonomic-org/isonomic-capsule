@@ -11,16 +11,20 @@
 //! state is persisted first, then published. [`wire::Wire`] answers the
 //! broker's `connections.*` calls; [`service::Service`] gives the harness
 //! the connected apps. A connection to a server the [`catalogue`] knows is
-//! signed in to as its entry says.
+//! signed in to as its entry says, with an app registered ahead of time
+//! ([`clients`]) when the entry names one.
 
 mod address;
 pub mod catalogue;
+pub mod clients;
+mod granted;
 pub mod http;
 mod loopback;
 pub mod oauth;
 mod record;
 pub mod rpc;
 pub mod service;
+mod sign_in;
 pub mod stdio;
 mod store;
 mod vault;
@@ -34,13 +38,14 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use capsule_core::clock::{Clock, SystemClock};
 use record::Record;
-use rpc::{BoxFuture, Failure, Session};
+use rpc::{Failure, Session};
 use store::Store;
 use tokio::sync::broadcast;
 
 /// How the engine starts and reaches servers.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Options {
     /// The whole environment a local server starts with.
     pub child_env: Vec<(String, String)>,
@@ -48,6 +53,11 @@ pub struct Options {
     pub client: reqwest::Client,
     /// The known servers (by default, the built-in ones).
     pub catalogue: catalogue::Catalogue,
+    /// The clock a sign-in's end is read on.
+    pub clock: Arc<dyn Clock>,
+    /// The port of the sign-in page for a registered client whose
+    /// redirect is `loopback-fixed`, from the engine's configuration.
+    pub sign_in_port: Option<u16>,
 }
 
 impl Default for Options {
@@ -56,7 +66,19 @@ impl Default for Options {
             child_env: Vec::new(),
             client: http::client(),
             catalogue: catalogue::Catalogue::builtin(),
+            clock: Arc::new(SystemClock),
+            sign_in_port: None,
         }
+    }
+}
+
+impl std::fmt::Debug for Options {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Options")
+            .field("child_env", &self.child_env)
+            .field("catalogue", &self.catalogue)
+            .field("sign_in_port", &self.sign_in_port)
+            .finish_non_exhaustive()
     }
 }
 
@@ -117,38 +139,6 @@ impl Drop for SignIn {
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-/// A remote connection's sign-in, read from the vault and refreshed there.
-struct Granted {
-    vault: Arc<dyn Vault>,
-    client: reqwest::Client,
-    name: String,
-    grant: tokio::sync::Mutex<oauth::Grant>,
-    token: Mutex<String>,
-}
-
-impl http::Bearer for Granted {
-    fn token(&self) -> Option<String> {
-        Some(lock(&self.token).clone())
-    }
-
-    fn refresh(&self) -> BoxFuture<'_, bool> {
-        Box::pin(async move {
-            let mut grant = self.grant.lock().await;
-            if oauth::refresh(&self.client, &mut grant).await.is_err() {
-                return false;
-            }
-            let Ok(bytes) = serde_json::to_vec(&*grant) else {
-                return false;
-            };
-            if self.vault.set(&self.name, &bytes).is_err() {
-                return false;
-            }
-            *lock(&self.token) = grant.access_token.clone();
-            true
-        })
-    }
 }
 
 impl Connections {
@@ -359,15 +349,8 @@ impl Connections {
         if let Some(entry) = &entry {
             entry.may_sign_in()?;
         }
-        let client = &self.options.client;
-        let mut endpoints = oauth::discover(client, &url, hint.as_deref()).await?;
-        if let Some(entry) = &entry {
-            entry.scope(&mut endpoints);
-        }
-        let page = loopback::Loopback::bind().await?;
-        let redirect = page.redirect();
-        let (client_id, secret) = oauth::register(client, &endpoints, &redirect).await?;
-        let pending = oauth::Pending::new(endpoints, client_id, secret, redirect)?;
+        let (page, pending) =
+            sign_in::start(&self.options, entry.as_ref(), &url, hint.as_deref()).await?;
         let browser = pending.url()?;
         let this = Arc::clone(self);
         let id = id.to_string();
@@ -375,7 +358,10 @@ impl Connections {
         tokio::spawn(async move {
             let _counted = counted;
             let done = match page.code(&pending.state).await {
-                Ok(code) => pending.finish(&this.options.client, &code).await,
+                Ok(code) => {
+                    let clock = &*this.options.clock;
+                    pending.finish(&this.options.client, &code, clock).await
+                }
                 Err(e) => Err(e),
             };
             let kept = match done {
@@ -471,13 +457,13 @@ impl Connections {
         };
         let grant: oauth::Grant = serde_json::from_slice(&bytes)
             .map_err(|_| "The saved sign-in could not be read; sign in again.".to_string())?;
-        Ok(Some(Arc::new(Granted {
-            vault: Arc::clone(&self.vault),
-            client: self.options.client.clone(),
+        Ok(Some(Arc::new(granted::Granted::new(
+            Arc::clone(&self.vault),
+            self.options.client.clone(),
+            Arc::clone(&self.options.clock),
             name,
-            token: Mutex::new(grant.access_token.clone()),
-            grant: tokio::sync::Mutex::new(grant),
-        })))
+            grant,
+        ))))
     }
 
     async fn open_session(&self, record: &Record) -> Result<Session, Failure> {
