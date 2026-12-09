@@ -34,6 +34,7 @@ pub mod reply_bounds;
 mod service;
 mod setup;
 pub mod slots;
+pub mod test_catalogue;
 mod tools;
 
 use std::collections::HashMap;
@@ -108,6 +109,9 @@ pub struct Gateway {
     workers: Mutex<HashMap<String, Arc<LocalLlama>>>,
     downloads: downloads::Downloads,
     machine: Machine,
+    /// Below this much memory no local model is offered: [`MEMORY_FLOOR`]
+    /// unless a test catalogue lowers it (`test_catalogue`).
+    memory_floor: u64,
     source: Source,
     disk: Arc<dyn DiskSpace>,
     stall: fetch::Stall,
@@ -162,6 +166,7 @@ impl Gateway {
             workers: Mutex::new(HashMap::new()),
             downloads: downloads::Downloads::default(),
             machine: Machine::default(),
+            memory_floor: MEMORY_FLOOR,
             source: Box::new(ModelEntry::spec),
             disk: Arc::new(SystemDisk),
             stall: fetch::stall_limit(),

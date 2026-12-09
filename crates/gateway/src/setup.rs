@@ -25,7 +25,9 @@ impl Gateway {
             .get(crate::SLOW_CHAT_MODEL)
             .map(|e| e.meta.size_bytes)
             .unwrap_or(3 << 30);
-        MachineFit::new(&self.machine, self.catalogue().slow(), slow_limit)
+        let mut fit = MachineFit::new(&self.machine, self.catalogue().slow(), slow_limit);
+        fit.floor_bytes = self.memory_floor;
+        fit
     }
 
     /// `models.catalogue`: every chat and embedding model in the manifest,

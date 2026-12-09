@@ -50,7 +50,7 @@ pub fn check(previous: &[Url], next: &Url) -> Result<(), Refused> {
 }
 
 /// Whether `url` names this computer.
-fn local(url: &Url) -> bool {
+pub(crate) fn local(url: &Url) -> bool {
     match url.host_str() {
         Some("localhost") => true,
         Some(host) => host
