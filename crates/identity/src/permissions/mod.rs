@@ -52,6 +52,7 @@ use isonomic_proto::agents::{CallId, SessionId};
 use crate::approvals::UsedApprovals;
 use crate::person::IdentityError;
 use crate::Inner;
+pub use folder::Linked;
 pub use once::ONCE_FOR_SECS;
 pub use places::Places;
 use store::{word, Folder, Held, Store, Switches};

@@ -93,7 +93,7 @@ the SDK records them.
     by the person. On a computer with no key store the engine can make no
     ID, so linking a folder or turning web access on answers
     `identity_unavailable`. Ending a grant needs no key.
-12. **Invariant 4 uses the property-testing crate the design names;**
+12. **Invariant 4 uses a property-testing crate;**
     the harness walks its closed sets instead (its deviation 6). Invariant
     4: a session approval for one scope never covers another scope (tool,
     action, folder or site), a fork, a session after purge, or the same
@@ -128,5 +128,62 @@ the SDK records them.
     only for the call's own scope. A restart forgets the hold, and the
     person is asked again. A kit's service calls `Permissions::act` as it
     acts, which verifies the approval and records it as used before the
-    check allows the call. No kit service in the engine acts on a folder
-    or site yet, so nothing calls `act` outside its tests.
+    check allows the call. The file service calls it at every read
+    (#89).
+
+## The file service, reading (#89)
+
+The harness's `FileSystem` over the person's linked folders
+(`agents::files`). The harness's files kit at the pinned commit is the
+reference behaviour; its contract suite is the measure.
+
+1. **Changing files is not available yet.** The service reads only:
+   every folder is offered as linked for reading only, whatever its link
+   allows, so the change tools refuse before asking anyone, and a change
+   that reaches the service answers `files.read_only`. Undo and forget
+   find nothing kept. The write half follows.
+2. **The contract suite runs as its read rows.** The harness exposes the
+   suite as one function over every row, writes included, and a service
+   that cannot write fails it. `tests/files_read.rs` runs each read row
+   as the suite has it, over real folders. A harness entry point for the
+   read rows alone would let the suite itself run here.
+3. **A read's grant is checked without a session.** The trait's read
+   calls carry no session or call, so the service asks
+   `Permissions::standing`: the standing grant's answer alone, as `act`
+   gives it under the empty session id. Nothing is ever remembered or
+   approved once for that id, so no session's answer can reach it. A read
+   grant never asks first, so nothing a session approved is lost.
+4. **The walk is the engine's own.** Neither the harness nor the
+   capability-handle crate gives a walk that both follows links inside a
+   folder and tells the path they really reach (the crate refuses every
+   full-path link; the version-control check needs the real path). It is
+   built from single-name opens that follow no link, relative to a held
+   folder, and tested by the path table, the swaps and invariant 6. Full
+   paths are compared by whole names only.
+5. **A link that steps out and back in stays out.** `sub/../../Design/x`
+   from inside `Design` leaves the folder on the way and is refused, even
+   though it would name a place inside again.
+6. **Invariant 7 and the matcher belong to the write half.** Changes and
+   their undos, and `edit_file`'s match ladder, come with writing. No fuzz
+   setup exists in the engine yet: generated paths (from `files::resolve`
+   to the service) run as a property test instead, and fuzz targets for
+   the walk and the matcher wait for one.
+7. **What the walk does not catch.** It resolves names and links; it
+   cannot tell where a file's data really lives.
+   - A hard link inside the folder to a file outside it, or to a metadata
+     file elsewhere in the folder, is read as the file it names. A second
+     name is caught only beside the metadata it names.
+   - Bind mounts and other mounts inside the folder are followed like
+     folders.
+   - A folder that another program moves out of the linked folder while
+     the walk holds it open is still read through the handle the walk
+     already has.
+   - Files that are slow or fetched on demand (network mounts, files that
+     download when opened) can make a read wait. They are out of scope.
+8. **A search answers at most 10,000 hits,** the first in its order, and
+   checks the folder's link and grant again on entering each folder and
+   before it answers: a search whose folder was revoked meanwhile answers
+   `files.not_linked`. The trait's answer is a list, so hits past the cap
+   are not counted; the tool counts the rest of what it was given.
+9. **A listing answers the first 100,000 names in order,** however many
+   the folder holds; the trait has no way to say more were left out.

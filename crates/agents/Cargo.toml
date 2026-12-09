@@ -18,6 +18,7 @@ harness-preset.workspace = true
 harness-toolkit.workspace = true
 identity.workspace = true
 libc.workspace = true
+cap-std.workspace = true
 isonomic-proto.workspace = true
 harness-core.workspace = true
 harness-log.workspace = true
@@ -39,5 +40,6 @@ isonomic-client.workspace = true
 isonomic-conformance.workspace = true
 supervisor.workspace = true
 tempfile.workspace = true
+proptest.workspace = true
 # Paused time, for the title's quiet period.
 tokio = { workspace = true, features = ["test-util"] }

@@ -150,6 +150,11 @@ impl Permissions {
         scope: &Scope,
         call: &CallId,
     ) -> Result<Option<ApprovalId>, IdentityError> {
+        // No approval is held for the empty session id, which is no
+        // session's (see `standing`).
+        if session.as_str().is_empty() {
+            return Ok(None);
+        }
         let Some(before) = self.before(effect) else {
             return Ok(None);
         };
@@ -232,6 +237,15 @@ impl Permissions {
         let key = (session.clone(), call.clone());
         self.with(|open| open.minted.contains_key(&key))
             .unwrap_or(false)
+    }
+
+    /// Allow, ask or deny by the standing grants alone, at the moment a
+    /// kit's service acts outside any session's call (a read of a linked
+    /// folder): `act` under the empty session id, which no session has and
+    /// for which no session approval or "allow once" is ever held.
+    pub fn standing(&self, app: &AppId, effect: &Effect, scope: &Scope) -> GrantAnswer {
+        let (none, call) = (SessionId::from(""), CallId::from(""));
+        self.act(app, &none, effect, scope, &call)
     }
 
     /// Allow, ask or deny, at the moment a kit's service acts on `call`:

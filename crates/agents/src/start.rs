@@ -71,6 +71,18 @@ pub async fn start_with_blobs(
     grants: Option<Arc<dyn harness_toolkit::Grants>>,
     blobs: Option<Arc<EngineBlobs>>,
 ) -> Result<EngineAgents, harness_host::HostError> {
+    start_with_files(parts, grants, blobs, None).await
+}
+
+/// The same, with the files kit served over `files`, the person's linked
+/// folders ([`crate::EngineFiles`]). Its tools are offered only where a
+/// grant could cover them. `None` serves no files tool.
+pub async fn start_with_files(
+    parts: Parts,
+    grants: Option<Arc<dyn harness_toolkit::Grants>>,
+    blobs: Option<Arc<EngineBlobs>>,
+    files: Option<Arc<dyn harness_toolkit::files::FileSystem>>,
+) -> Result<EngineAgents, harness_host::HostError> {
     let spawner: Arc<dyn Spawner> = Arc::new(TokioSpawner);
     let clients = Arc::new(ConnectedApps::default());
     let deps = Deps {
@@ -86,10 +98,9 @@ pub async fn start_with_blobs(
         clock: Arc::new(WallClock),
         executor: Arc::new(InProcessExecutor::new(spawner)),
         locale: Arc::new(parts.locale.clone()),
-        // The files kit and skills are not served yet, so no kit tool is
-        // offered whatever the grants say.
+        // Skills are not served yet.
         grants,
-        files: None,
+        files,
         skills: None,
         // Neither the web kits nor the shell kit are served yet.
         web: Default::default(),
