@@ -11,8 +11,14 @@ use crate::System;
 
 const DEFAULT_LOG_LINES: usize = 50;
 
+/// A call answered here, or handed back to the connection.
+pub(crate) enum Answered {
+    Done(Outcome),
+    Other(Call),
+}
+
 /// Answer `call` if it is one of these; hand it back otherwise.
-pub(crate) fn answer(system: &dyn System, call: Call) -> Result<Outcome, Call> {
+pub(crate) fn answer(system: &dyn System, call: Call) -> Answered {
     let outcome = match call {
         Call::SystemStatus => Outcome::Result(Reply::Status(system.status())),
         Call::SystemLogs { service, limit } => {
@@ -27,9 +33,9 @@ pub(crate) fn answer(system: &dyn System, call: Call) -> Result<Outcome, Call> {
             Ok(()) => Outcome::Result(Reply::Retrying {}),
             Err(error) => Outcome::Error(error),
         },
-        other => return Err(other),
+        other => return Answered::Other(other),
     };
-    Ok(outcome)
+    Answered::Done(outcome)
 }
 
 /// No service by that name.

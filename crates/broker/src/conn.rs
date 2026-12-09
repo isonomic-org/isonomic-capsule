@@ -22,6 +22,7 @@ use crate::agents::{AgentsAnswer, Starter};
 use crate::models::{ModelsAnswer, StreamStarter};
 use crate::sql::Answer;
 use crate::status_feed::StatusFeed;
+use crate::system_calls::Answered;
 use crate::writer::{error, write_loop};
 use crate::{Services, System, ENGINE_VERSIONS};
 
@@ -161,11 +162,11 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
         let mut then_listen: Option<(u64, Starter)> = None;
         let mut then_stream: Option<(u64, StreamStarter)> = None;
         let call = match crate::system_calls::answer(&*system, call) {
-            Ok(outcome) => {
+            Answered::Done(outcome) => {
                 let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
                 continue;
             }
-            Err(call) => call,
+            Answered::Other(call) => call,
         };
         let outcome = match call {
             Call::SystemSubscribe => {
