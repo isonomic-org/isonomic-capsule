@@ -9,8 +9,9 @@
 //!
 //! - nothing panics;
 //! - nothing outside the destination is made, changed or linked to: the
-//!   scratch folder holds exactly what it held, and the file beside the
-//!   destination keeps its content and its single name;
+//!   scratch folder holds exactly what it held, every folder and file
+//!   outside the destination keeps its mode, and the file beside it keeps
+//!   its content and its single name;
 //! - an archive that is refused leaves the destination empty;
 //! - an archive that is unpacked holds only files, folders and symbolic
 //!   links, and every link leads inside the destination.
@@ -32,6 +33,21 @@ struct Scratch {
     top: PathBuf,
     dest: PathBuf,
     beside: PathBuf,
+    /// The mode of each folder and file outside the destination.
+    modes: Vec<(PathBuf, u32)>,
+}
+
+const OUTSIDE: &[&str] = &["", "a", "a/b", "a/b/c", "a/b/c/beside.txt"];
+
+fn modes(top: &Path) -> Vec<(PathBuf, u32)> {
+    OUTSIDE
+        .iter()
+        .map(|part| {
+            let path = top.join(part);
+            let mode = std::fs::symlink_metadata(&path).unwrap().mode();
+            (path, mode)
+        })
+        .collect()
 }
 
 fn scratch() -> &'static Scratch {
@@ -49,11 +65,13 @@ fn scratch() -> &'static Scratch {
         std::fs::create_dir_all(&dest).unwrap();
         let beside = top.join("a/b/c/beside.txt");
         std::fs::write(&beside, KEPT).unwrap();
+        let modes = modes(&top);
         Scratch {
             _dir: dir,
             top,
             dest,
             beside,
+            modes,
         }
     })
 }
@@ -169,6 +187,11 @@ fuzz_target!(|data: &[u8]| {
         "the file beside was linked to"
     );
     assert_eq!(std::fs::read_to_string(&s.beside).unwrap(), KEPT);
+    assert_eq!(
+        modes(&s.top),
+        s.modes,
+        "a mode outside the destination changed"
+    );
     let dest = std::fs::symlink_metadata(&s.dest).unwrap();
     assert!(dest.is_dir(), "the destination was replaced");
     match result {

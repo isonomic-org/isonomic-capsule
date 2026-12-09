@@ -77,7 +77,7 @@ def tar(entries, fmt=tarfile.GNU_FORMAT):
                 info.size = len(data)
             elif kind == "dir":
                 info.type = tarfile.DIRTYPE
-                info.mode = extra or 0o755
+                info.mode = 0o755 if extra is None else extra
             elif kind == "sym":
                 info.type = tarfile.SYMTYPE
                 info.linkname = extra
@@ -92,11 +92,11 @@ def tar(entries, fmt=tarfile.GNU_FORMAT):
 
 ARCHIVES = [
     [("a.txt", "file", "a")],
-    [("d", "dir", 0), ("d/a.txt", "file", "a"), ("d/e", "dir", 0)],
-    [("d", "dir", 0), ("d/f", "file", "f"), ("d/l", "sym", "f")],
-    [("d", "dir", 0), ("d/up", "sym", "../d/f"), ("d/f", "file", "f")],
+    [("d", "dir", None), ("d/a.txt", "file", "a"), ("d/e", "dir", None)],
+    [("d", "dir", None), ("d/f", "file", "f"), ("d/l", "sym", "f")],
+    [("d", "dir", None), ("d/up", "sym", "../d/f"), ("d/f", "file", "f")],
     [("out", "sym", "../beside.txt")],
-    [("d", "dir", 0), ("d/out", "sym", "../../x")],
+    [("d", "dir", None), ("d/out", "sym", "../../x")],
     [("abs", "sym", "/etc/passwd")],
     [("/abs.txt", "file", "x")],
     [("../up.txt", "file", "x")],
@@ -105,11 +105,11 @@ ARCHIVES = [
     [("h", "hard", "missing")],
     [("h", "hard", "../beside.txt")],
     [("l", "sym", "."), ("l/x.txt", "file", "x")],
-    [("x.txt", "file", "x"), ("l", "sym", "d"), ("d", "dir", 0)],
+    [("x.txt", "file", "x"), ("l", "sym", "d"), ("d", "dir", None)],
     [("p", "fifo", None)],
     [("ro", "dir", 0o500), ("ro/x.txt", "file", "x")],
     [("ro", "dir", 0o000), ("bad", "sym", "/")],
-    [("./", "dir", 0), ("./x.txt", "file", "x")],
+    [("./", "dir", None), ("./x.txt", "file", "x")],
     [("\u00fc/\u00f1.txt", "file", "x")],
     [("L" * 120 + "/x.txt", "file", "x")],
 ]
