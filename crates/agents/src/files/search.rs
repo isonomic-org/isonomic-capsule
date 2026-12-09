@@ -153,11 +153,13 @@ impl Search<'_> {
             .filter_map(|e| Some((e.file_name().to_str()?.to_owned(), e.file_type().ok()?)))
             .collect();
         names.sort_by(|a, b| a.0.cmp(&b.0));
+        // Counted as they are read, not as they are looked at, so the
+        // names held at once by every open folder stay within the budget.
+        self.seen += names.len();
         for (name, kind) in names {
-            if self.spent() {
+            if self.stopped || self.read >= MAX_TEXT {
                 return;
             }
-            self.seen += 1;
             let named = Place {
                 path: name.clone(),
                 ..self.at.clone()
