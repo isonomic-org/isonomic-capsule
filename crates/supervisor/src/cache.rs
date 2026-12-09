@@ -97,14 +97,10 @@ pub async fn prepare(layout: &CacheLayout) -> std::io::Result<()> {
     user_only_dir(&layout.socket_dir).await
 }
 
+/// A user-only directory of this user's, made if missing. A link, a file or
+/// another user's directory in its place is refused, not followed.
 pub(crate) async fn user_only_dir(dir: &Path) -> std::io::Result<()> {
-    tokio::fs::create_dir_all(dir).await?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        tokio::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).await?;
-    }
-    Ok(())
+    capsule_core::private::user_only_dir(dir)
 }
 
 #[cfg(test)]
@@ -176,5 +172,37 @@ mod tests {
         assert_eq!(config.config_files[0].dest, layout().config_path());
         assert!(matches!(config.readiness, Readiness::RedisPing));
         assert!(matches!(config.stop_signal, StopSignal::Term));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_link_in_place_of_the_socket_directory_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let layout = CacheLayout {
+            program: PathBuf::from("/bundle/cache"),
+            data_dir: tmp.path().join("services/cache"),
+            socket_dir: tmp.path().join("run/cache"),
+        };
+        let elsewhere = tmp.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(tmp.path().join("run")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &layout.socket_dir).unwrap();
+        let error = prepare(&layout).await.unwrap_err();
+        assert!(
+            error.to_string().contains("is not a directory of its own"),
+            "{error}"
+        );
+        let mode = std::fs::metadata(&elsewhere).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o755);
+
+        std::fs::remove_file(&layout.socket_dir).unwrap();
+        prepare(&layout).await.unwrap();
+        let mode = std::fs::metadata(&layout.socket_dir)
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 }
