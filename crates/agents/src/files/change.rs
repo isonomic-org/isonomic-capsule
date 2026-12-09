@@ -162,6 +162,58 @@ impl EngineFiles {
         Ok((real, there))
     }
 
+    /// The real path of what `at` names itself, and whether something is
+    /// there: the folder part walked as [`Self::target`] walks it, links
+    /// inside the folder followed, and the last name taken as written, so
+    /// a link there is the link, not what it names. For moves and the
+    /// Trash: a link is moved or trashed as itself.
+    pub(super) fn named(&self, f: &Folder, at: &Place) -> FsResult<(String, bool)> {
+        let steps: Vec<&str> = at.path.split('/').filter(|s| !s.is_empty()).collect();
+        let Some((last, dir)) = steps.split_last() else {
+            return Err(protected(at));
+        };
+        if matches!(*last, "." | "..") || at.path.ends_with('/') {
+            return self.target(f, at);
+        }
+        if at.protected() || guard::path_named(&at.path) {
+            return Err(protected(at));
+        }
+        let folder = Place {
+            path: dir.join("/"),
+            ..at.clone()
+        };
+        let between = |name: &str| self.step(Step::Looked(name));
+        let walked = walk::walk(&f.root, &f.linked.path, &folder, &between)?;
+        let (real, there) = match walked.spot {
+            Spot::Dir(held) => {
+                let real = join(&walked.real, last);
+                let there = id_at(&held, last).map_err(|e| failed(at, &e))?;
+                (real, there.is_some())
+            }
+            Spot::Missing => {
+                let mut real = walked.real;
+                for step in walked.rest.iter().map(String::as_str).chain([*last]) {
+                    match step {
+                        "." => {}
+                        ".." => return Err(walk_missing(at)),
+                        _ => real = join(&real, step),
+                    }
+                }
+                (real, false)
+            }
+            _ => {
+                return Err(FsError::new(
+                    code::NOT_FOUND,
+                    format!("{} is inside a file, not a folder.", at.logical()),
+                ))
+            }
+        };
+        if guard::path_named(&real) {
+            return Err(protected(at));
+        }
+        Ok((real, there))
+    }
+
     /// The folder `real` is in, opened from the folder's handle one name
     /// at a time without following a link, and the name. With `made`, the
     /// missing folders on the way are made and recorded there.
@@ -183,6 +235,9 @@ impl EngineFiles {
                 (Some(_), _) => return Err(changed(at)),
                 (None, Some(made)) => {
                     sys::mkdir_at(&here, step).map_err(|e| failed(at, &e))?;
+                    // The new folder's name reaches the disk before
+                    // anything is placed in it.
+                    sys::sync_dir(&here).map_err(|e| failed(at, &e))?;
                     made.push(so_far.clone());
                 }
                 (None, None) => return Err(changed(at)),
@@ -290,7 +345,9 @@ impl EngineFiles {
         if bytes.len() as u64 > max {
             return Err(too_large(bytes.len() as u64));
         }
-        Ok(Some((id, bytes, meta.mode() & 0o7777)))
+        // The permission bits only: a rewritten file never keeps a
+        // set-user-id or set-group-id bit.
+        Ok(Some((id, bytes, meta.mode() & 0o777)))
     }
 
     /// Write in the held folder: keep, write beside, rename over.

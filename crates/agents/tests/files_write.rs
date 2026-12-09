@@ -75,36 +75,54 @@ fn no_change_leads_out_of_the_folder() {
     b.symlink("Design", "rel", "../Designer/plan.md");
     b.symlink("Design", "dangling", b.base().join("outside/new.md"));
     let before = (outside(&b), b.snapshot("Secret"), b.snapshot("Designer"));
-    let paths = [
+    // Through a link out on the way: no change of any kind.
+    let through = [
         "out/x.md",
         "out/secret.txt",
-        "file_out",
         "peer/key.txt",
         "peer_rel/key.txt",
-        "full",
-        "rel",
-        "dangling",
         "../Secret/key.txt",
         "icons/../../Secret/key.txt",
     ];
-    for (n, p) in paths.into_iter().enumerate() {
+    let notes = at(CHAT, &id, "Design", "notes.md");
+    let to = at(CHAT, &id, "Design", "moved.md");
+    for (n, p) in through.into_iter().enumerate() {
         let place = at(CHAT, &id, "Design", p);
-        let n = n as u32 * 4;
+        let n = n as u32 * 5;
         let write = wait(fs.write(&place, "x", false, &call(n)));
         assert_eq!(err(write), code::OUTSIDE_FOLDER, "write {p}");
         let append = wait(fs.write(&place, "x", true, &call(n + 1)));
         assert_eq!(err(append), code::OUTSIDE_FOLDER, "append {p}");
-        assert_eq!(
-            err(wait(fs.trash(&place, &call(n + 2)))),
-            code::OUTSIDE_FOLDER,
-            "{p}"
-        );
-        let to = at(CHAT, &id, "Design", "moved.md");
+        let trashed = wait(fs.trash(&place, &call(n + 2)));
+        assert_eq!(err(trashed), code::OUTSIDE_FOLDER, "trash {p}");
         let moved = wait(fs.rename(&place, &to, &call(n + 3)));
         assert_eq!(err(moved), code::OUTSIDE_FOLDER, "move {p}");
-        let notes = at(CHAT, &id, "Design", "notes.md");
-        let into = wait(fs.rename(&notes, &place, &call(n + 3)));
+        let into = wait(fs.rename(&notes, &place, &call(n + 4)));
         assert_eq!(err(into), code::OUTSIDE_FOLDER, "move into {p}");
+    }
+    // A link out as the last step: a write through it is refused; a move
+    // or a trash moves the link itself, inside the folder, and nothing is
+    // moved onto it.
+    let app = AppId::from(CHAT);
+    for (n, p) in ["file_out", "full", "rel", "dangling"]
+        .into_iter()
+        .enumerate()
+    {
+        let place = at(CHAT, &id, "Design", p);
+        let n = 50 + n as u32 * 5;
+        let write = wait(fs.write(&place, "x", false, &call(n)));
+        assert_eq!(err(write), code::OUTSIDE_FOLDER, "write {p}");
+        let append = wait(fs.write(&place, "x", true, &call(n + 1)));
+        assert_eq!(err(append), code::OUTSIDE_FOLDER, "append {p}");
+        let into = wait(fs.rename(&notes, &place, &call(n + 2)));
+        assert_eq!(err(into), code::EXISTS, "move into {p}");
+        wait(fs.rename(&place, &to, &call(n + 3))).unwrap();
+        assert!(is_link(&root.join("moved.md")), "{p}");
+        wait(fs.undo(&app, &call(n + 3))).unwrap();
+        wait(fs.trash(&place, &call(n + 4))).unwrap();
+        assert!(is_link(&b.trash().join("files").join(p)), "{p}");
+        wait(fs.undo(&app, &call(n + 4))).unwrap();
+        assert!(is_link(&root.join(p)), "{p}");
     }
     assert_eq!(
         (outside(&b), b.snapshot("Secret"), b.snapshot("Designer")),
@@ -115,10 +133,64 @@ fn no_change_leads_out_of_the_folder() {
     let alias = at(CHAT, &id, "Design", "alias.md");
     wait(fs.write(&alias, "through", false, &call(99))).unwrap();
     assert_eq!(std::fs::read(root.join("notes.md")).unwrap(), b"through");
-    assert!(std::fs::symlink_metadata(root.join("alias.md"))
-        .unwrap()
-        .file_type()
-        .is_symlink());
+    assert!(is_link(&root.join("alias.md")));
+}
+
+fn is_link(path: &std::path::Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// A link inside the folder is moved and trashed as itself: what it
+/// names stays where it is. A write through it changes what it names.
+#[test]
+fn a_link_is_moved_and_trashed_as_itself() {
+    let (b, id) = design();
+    let fs = &b.files;
+    let root = b.folder("Design");
+    b.symlink("Design", "short.md", "notes.md");
+    b.symlink("Design", "lnk", root.join("icons"));
+    let before = b.snapshot("Design");
+    let app = AppId::from(CHAT);
+    wait(fs.trash(&at(CHAT, &id, "Design", "short.md"), &call(1))).unwrap();
+    assert!(!is_link(&root.join("short.md")));
+    assert_eq!(std::fs::read(root.join("notes.md")).unwrap(), b"one\ntwo\n");
+    assert!(is_link(&b.trash().join("files/short.md")));
+    let (lnk, moved) = (
+        at(CHAT, &id, "Design", "lnk"),
+        at(CHAT, &id, "Design", "art/lnk"),
+    );
+    wait(fs.rename(&lnk, &moved, &call(2))).unwrap();
+    assert!(is_link(&root.join("art/lnk")));
+    assert!(root.join("icons/home.svg").is_file());
+    // Through a link in the folder part, the item it reaches moves.
+    let through = at(CHAT, &id, "Design", "art/lnk/home.svg");
+    let out = at(CHAT, &id, "Design", "home.svg");
+    wait(fs.rename(&through, &out, &call(3))).unwrap();
+    assert!(root.join("home.svg").is_file());
+    for n in [3, 2, 1] {
+        wait(fs.undo(&app, &call(n))).unwrap();
+    }
+    assert_eq!(b.snapshot("Design"), before);
+}
+
+/// Past the number of changes kept for undo, the oldest is let go of,
+/// and its undo says it can no longer be undone.
+#[test]
+fn an_undo_let_go_of_says_so() {
+    let (b, id) = design();
+    let fs = b.another().with_max_changes(2);
+    for n in 1..=3 {
+        let place = at(CHAT, &id, "Design", &format!("n{n}.md"));
+        wait(fs.write(&place, "x", false, &call(n))).unwrap();
+    }
+    let app = AppId::from(CHAT);
+    let gone = wait(fs.undo(&app, &call(1))).unwrap_err();
+    assert_eq!(gone.code, code::NOT_FOUND);
+    assert!(gone.message.contains("no longer be undone"), "{gone:?}");
+    wait(fs.undo(&app, &call(3))).unwrap();
+    wait(fs.undo(&app, &call(2))).unwrap();
+    // A call that changed nothing has nothing to undo.
+    wait(fs.undo(&app, &call(9))).unwrap();
 }
 
 /// Version-control metadata and the instruction file, in every spelling,
@@ -166,6 +238,13 @@ fn protected_places_are_refused_in_every_spelling() {
             "move into {p}"
         );
         let trashed = wait(fs.trash(&place, &call(n + 2)));
+        if p == "rules.md" {
+            // A link to the instruction file is not the file: the link
+            // itself goes to the Trash, and comes back.
+            trashed.unwrap();
+            wait(fs.undo(&AppId::from(CHAT), &call(n + 2))).unwrap();
+            continue;
+        }
         assert!(
             [code::PROTECTED, code::NOT_FOUND].contains(&err(trashed)),
             "trash {p}"
@@ -388,4 +467,39 @@ fn a_write_leaves_only_its_file() {
     let after: Vec<String> = b.snapshot("Design").into_iter().map(|e| e.0).collect();
     assert_eq!(after, before);
     assert_eq!(wait(fs.read(&notes, 99)).unwrap(), "one\ntwo\nx");
+}
+
+/// A rewritten file keeps its permission bits, never set-user-id or
+/// set-group-id ones.
+#[test]
+fn a_rewrite_drops_the_set_id_bits() {
+    use std::os::unix::fs::PermissionsExt;
+    let (b, id) = design();
+    let path = b.folder("Design").join("run.sh");
+    std::fs::write(&path, b"#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o6755)).unwrap();
+    let place = at(CHAT, &id, "Design", "run.sh");
+    wait(b.files.write(&place, "echo\n", true, &call(1))).unwrap();
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode, 0o755);
+    wait(b.files.undo(&AppId::from(CHAT), &call(1))).unwrap();
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode, 0o755);
+}
+
+/// A moved folder that came to hold a protected place is not moved back.
+#[test]
+fn an_undo_never_moves_back_a_protected_place() {
+    let (b, id) = design();
+    let fs = &b.files;
+    let icons = at(CHAT, &id, "Design", "icons");
+    let away = at(CHAT, &id, "Design", "away");
+    wait(fs.rename(&icons, &away, &call(1))).unwrap();
+    b.put("Design", "away/.git/HEAD", b"ref");
+    let app = AppId::from(CHAT);
+    assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::PROTECTED);
+    assert!(b.folder("Design").join("away/.git/HEAD").is_file());
+    std::fs::remove_dir_all(b.folder("Design").join("away/.git")).unwrap();
+    wait(fs.undo(&app, &call(1))).unwrap();
+    assert!(b.folder("Design").join("icons/home.svg").is_file());
 }

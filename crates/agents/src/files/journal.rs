@@ -18,14 +18,15 @@ use harness_core::kits::files_errors as code;
 use harness_core::{AppId, SessionId};
 use harness_toolkit::files::{ChangeId, FsError, FsResult, Place};
 
-use super::change::{changed, failed, sha, Folder};
 use super::sys::{self, id_at, Id};
 use super::trash::Trashed;
-use super::walk::open_file;
 use super::EngineFiles;
 
 /// The most changes kept for undo; past it, the oldest goes.
 pub const MAX_CHANGES: usize = 4_096;
+/// The most changes let go of that are still told apart from changes
+/// that never were.
+pub const MAX_DROPPED: usize = 65_536;
 
 /// A write's earlier content: its blob and the file's mode.
 #[derive(Clone, Debug)]
@@ -90,7 +91,7 @@ impl Change {
         }
     }
 
-    fn place(&self, path: &str) -> Place {
+    pub(super) fn place(&self, path: &str) -> Place {
         Place {
             app: self.app.clone(),
             folder: self.folder.clone(),
@@ -106,6 +107,9 @@ impl Change {
 #[derive(Default)]
 pub struct Journal {
     pub changes: Vec<Change>,
+    /// Changes let go of past [`MAX_CHANGES`], newest last, at most
+    /// [`MAX_DROPPED`] of them: their undo says so.
+    dropped: std::collections::VecDeque<(AppId, ChangeId)>,
     pending: Vec<(AppId, String, String, String)>,
 }
 
@@ -117,7 +121,7 @@ fn overlap(a: &str, b: &str) -> bool {
     under(a, b) || under(b, a)
 }
 
-fn since(at: &Place) -> FsError {
+pub(super) fn since(at: &Place) -> FsError {
     FsError::new(
         code::CHANGED_SINCE,
         format!(
@@ -130,9 +134,15 @@ fn since(at: &Place) -> FsError {
 impl EngineFiles {
     /// Keep `change` for its undo, once it is made.
     pub(super) fn record(&self, journal: &mut Journal, change: Change) {
-        if journal.changes.len() >= MAX_CHANGES {
+        if journal.changes.len() >= self.max_changes {
             let oldest = journal.changes.remove(0);
             self.let_go(oldest.blob().into_iter().collect());
+            if !oldest.forgotten {
+                if journal.dropped.len() >= MAX_DROPPED {
+                    journal.dropped.pop_front();
+                }
+                journal.dropped.push_back((oldest.app, oldest.by));
+            }
         }
         journal.changes.push(change);
     }
@@ -143,7 +153,19 @@ impl EngineFiles {
             .changes
             .iter()
             .rposition(|c| c.app == *app && c.by == *by);
-        let Some(i) = found else { return Ok(()) };
+        let Some(i) = found else {
+            let dropped = journal.dropped.iter().any(|(a, b)| a == app && b == by);
+            if dropped {
+                return Err(FsError::new(
+                    code::NOT_FOUND,
+                    format!(
+                        "This change can no longer be undone: only the last {} changes are kept for undo.",
+                        self.max_changes
+                    ),
+                ));
+            }
+            return Ok(());
+        };
         let change = journal.changes[i].clone();
         if change.forgotten {
             return Ok(());
@@ -208,89 +230,6 @@ impl EngineFiles {
         }
         self.sweep(&mut journal);
         Ok(())
-    }
-
-    /// Put back what `change` did, if its places are as it left them.
-    fn put_back(&self, f: &Folder, change: &Change) -> FsResult<()> {
-        match &change.did {
-            Did::Wrote {
-                path,
-                before,
-                after,
-            } => {
-                let at = change.place(path);
-                let (dir, name) = self.parent(f, &at, path, None).map_err(|_| since(&at))?;
-                let now = id_at(&dir, &name).map_err(|e| failed(&at, &e))?;
-                let now = now
-                    .filter(|id| !id.dir && !id.link)
-                    .ok_or_else(|| since(&at))?;
-                let file = open_file(&dir, &name).map_err(|_| since(&at))?;
-                let file = file.ok_or_else(|| since(&at))?;
-                let mut bytes = Vec::new();
-                let limit = self.pre_image_max.max(1 << 20).saturating_mul(2);
-                std::io::Read::read_to_end(&mut std::io::Read::take(file, limit), &mut bytes)
-                    .map_err(|e| failed(&at, &e))?;
-                if sha(&bytes) != *after {
-                    return Err(since(&at));
-                }
-                let Some(before) = before else {
-                    return sys::unlink_at(&dir, &name, false).map_err(|e| failed(&at, &e));
-                };
-                let old = self.kept(&change.app, &before.blob).ok_or_else(|| {
-                    FsError::new(
-                        code::NOT_FOUND,
-                        format!("What {} held before is no longer kept.", at.logical()),
-                    )
-                })?;
-                let temp = sys::temp_name(&name);
-                sys::write_new(&dir, &temp, Some(before.mode), &old, &|| {})
-                    .map_err(|e| failed(&at, &e))?;
-                let same = matches!(id_at(&dir, &name), Ok(Some(id)) if id.same(&now));
-                let placed = if same {
-                    sys::rename_at(&dir, &temp, &dir, &name, true).map_err(|e| failed(&at, &e))
-                } else {
-                    Err(changed(&at))
-                };
-                if placed.is_err() {
-                    let _ = sys::unlink_at(&dir, &temp, false);
-                }
-                let _ = sys::sync_dir(&dir);
-                placed
-            }
-            Did::Moved { from, to, id } => {
-                let (back, at) = (change.place(from), change.place(to));
-                let (tdir, tname) = self.parent(f, &at, to, None).map_err(|_| since(&at))?;
-                let now = id_at(&tdir, &tname).map_err(|e| failed(&at, &e))?;
-                if !now.is_some_and(|now| now.unchanged(id)) {
-                    return Err(since(&at));
-                }
-                let (fdir, fname) = self
-                    .parent(f, &back, from, None)
-                    .map_err(|_| since(&back))?;
-                sys::rename_at(&tdir, &tname, &fdir, &fname, false).map_err(|e| {
-                    match e.kind() {
-                        std::io::ErrorKind::AlreadyExists => since(&back),
-                        _ => failed(&back, &e),
-                    }
-                })?;
-                let _ = (sys::sync_dir(&tdir), sys::sync_dir(&fdir));
-                Ok(())
-            }
-            Did::Trashed { path, item } => {
-                let at = change.place(path);
-                let trash = &self.changes.as_ref().ok_or_else(|| since(&at))?.trash;
-                let (dir, name) = self.parent(f, &at, path, None).map_err(|_| since(&at))?;
-                if !trash.holds(item) {
-                    return Err(since(&at));
-                }
-                trash
-                    .take_back(item, (&dir, &name))
-                    .map_err(|e| match e.kind() {
-                        std::io::ErrorKind::AlreadyExists => since(&at),
-                        _ => failed(&at, &e),
-                    })
-            }
-        }
     }
 
     /// Remove the folders undone changes made that are empty now.

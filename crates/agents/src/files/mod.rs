@@ -23,6 +23,7 @@ mod change;
 pub mod guard;
 mod journal;
 mod moves;
+mod put_back;
 mod search;
 pub mod sys;
 pub mod trash;
@@ -75,6 +76,8 @@ pub enum Step<'a> {
     Placed,
     /// A move or a move to the Trash is about to be made.
     Moving,
+    /// An undo checked the file a change made and is about to remove it.
+    Removing,
 }
 
 /// What changing files needs: where what a change replaces is kept, the
@@ -97,6 +100,7 @@ pub struct EngineFiles {
     /// Every change, for its undo; held for the whole of each change.
     journal: Arc<Mutex<journal::Journal>>,
     pre_image_max: u64,
+    max_changes: usize,
 }
 
 impl EngineFiles {
@@ -108,6 +112,7 @@ impl EngineFiles {
             changes: None,
             journal: Arc::default(),
             pre_image_max: PRE_IMAGE_MAX,
+            max_changes: MAX_CHANGES,
         }
     }
 
@@ -132,6 +137,13 @@ impl EngineFiles {
     #[doc(hidden)]
     pub fn with_pre_image_max(mut self, max: u64) -> Self {
         self.pre_image_max = max;
+        self
+    }
+
+    /// The same service, keeping at most `max` changes for undo.
+    #[doc(hidden)]
+    pub fn with_max_changes(mut self, max: usize) -> Self {
+        self.max_changes = max.max(1);
         self
     }
 

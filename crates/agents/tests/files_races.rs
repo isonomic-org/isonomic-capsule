@@ -175,6 +175,35 @@ fn a_destination_that_appears_after_the_check_is_never_replaced() {
     assert_eq!(std::fs::read(root.join("a/b/c.md")).unwrap(), b"appeared");
 }
 
+/// An undo of a new file removes the file it checked, and only that: a
+/// file put at the name between the check and the removal stays.
+#[test]
+fn an_undo_removes_only_the_file_it_checked() {
+    let (b, id) = design();
+    let root = b.folder("Design");
+    let swap = {
+        let root = root.clone();
+        move || {
+            std::fs::remove_file(root.join("new.md")).unwrap();
+            std::fs::write(root.join("new.md"), b"theirs").unwrap();
+        }
+    };
+    let fs = b.another().at_each_step(once_at(Step::Removing, swap));
+    let new = at(CHAT, &id, "Design", "new.md");
+    wait(fs.write(&new, "mine", false, &call(1))).unwrap();
+    let refused = wait(fs.undo(&AppId::from(CHAT), &call(1)));
+    assert_eq!(refused.unwrap_err().code, code::CHANGED_SINCE);
+    assert_eq!(std::fs::read(root.join("new.md")).unwrap(), b"theirs");
+    let names: Vec<String> = b.snapshot("Design").into_iter().map(|e| e.0).collect();
+    assert_eq!(names, ["new.md", "notes.md", "sub", "sub/inner.md"]);
+    // Without a swap, the file it made goes.
+    let fs = b.another();
+    let other = at(CHAT, &id, "Design", "other.md");
+    wait(fs.write(&other, "mine", false, &call(2))).unwrap();
+    wait(fs.undo(&AppId::from(CHAT), &call(2))).unwrap();
+    assert!(!root.join("other.md").exists());
+}
+
 /// Where the child stops, and what the file must be after.
 const POINTS: [(&str, &[u8]); 4] = [
     ("kept", b"old"),

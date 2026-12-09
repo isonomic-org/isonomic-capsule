@@ -22,38 +22,42 @@ fn under(path: &str, root: &str) -> bool {
     path == root || path.starts_with(&format!("{root}/"))
 }
 
+/// Refused if `name` in `dir`, a folder (`id`), holds a protected place
+/// or more than can be checked.
+pub(super) fn holds_none(dir: &Dir, name: &str, id: &Id, at: &Place) -> FsResult<()> {
+    if !id.dir || id.link {
+        return Ok(());
+    }
+    let held = open_dir(dir, name).map_err(|_| changed(at))?;
+    match guard::holds_protected(&held) {
+        Ok(()) => Ok(()),
+        Err(Held::Protected) => Err(FsError::new(
+            code::PROTECTED,
+            format!("{} holds a protected place.", at.logical()),
+        )),
+        Err(Held::TooMany) => Err(FsError::new(
+            code::TOO_LARGE,
+            format!(
+                "{} holds more than {} entries; it is not moved.",
+                at.logical(),
+                guard::MAX_HELD
+            ),
+        )),
+    }
+}
+
 impl EngineFiles {
-    /// What is at `real` now, to be moved: its folder, name and id. A
-    /// folder holding a protected place, or too much to check, is refused.
+    /// What is at `real` now, to be moved: its folder, name and id. A link
+    /// is moved as itself. A folder holding a protected place, or too much
+    /// to check, is refused.
     fn movable(&self, f: &Folder, at: &Place, real: &str) -> FsResult<(Dir, String, Id)> {
         let (dir, name) = self.parent(f, at, real, None)?;
         let id = id_at(&dir, &name).map_err(|e| failed(at, &e))?;
         let id = id.ok_or_else(|| changed(at))?;
-        if id.link || guard::same_as_protected(&dir, &id) {
-            return Err(if id.link { changed(at) } else { protected(at) });
+        if guard::same_as_protected(&dir, &id) {
+            return Err(protected(at));
         }
-        if id.dir {
-            let held = open_dir(&dir, &name).map_err(|_| changed(at))?;
-            match guard::holds_protected(&held) {
-                Ok(()) => {}
-                Err(Held::Protected) => {
-                    return Err(FsError::new(
-                        code::PROTECTED,
-                        format!("{} holds a protected place.", at.logical()),
-                    ))
-                }
-                Err(Held::TooMany) => {
-                    return Err(FsError::new(
-                        code::TOO_LARGE,
-                        format!(
-                            "{} holds more than {} entries; it is not moved.",
-                            at.logical(),
-                            guard::MAX_HELD
-                        ),
-                    ))
-                }
-            }
-        }
+        holds_none(&dir, &name, &id, at)?;
         Ok((dir, name, id))
     }
 
@@ -69,8 +73,8 @@ impl EngineFiles {
         }
         let mut journal = self.journal();
         let f = self.changeable(from, by)?;
-        let (src, there) = self.target(&f, from)?;
-        let (dst, taken) = self.target(&f, to)?;
+        let (src, there) = self.named(&f, from)?;
+        let (dst, taken) = self.named(&f, to)?;
         if !there {
             return Err(super::missing(from));
         }
@@ -130,7 +134,7 @@ impl EngineFiles {
     pub(super) fn trash_now(&self, at: &Place, by: &ChangeId) -> FsResult<()> {
         let mut journal = self.journal();
         let f = self.changeable(at, by)?;
-        let (real, there) = self.target(&f, at)?;
+        let (real, there) = self.named(&f, at)?;
         if !there {
             return Err(super::missing(at));
         }

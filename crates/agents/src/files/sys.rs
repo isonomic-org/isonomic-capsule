@@ -67,7 +67,10 @@ pub fn create_new(dir: &Dir, name: &str, mode: u32) -> io::Result<File> {
 /// Move `from` in `src` to `to` in `dst`. With `replace`, what is at `to`
 /// is replaced in one step (the system's rename, which never follows a
 /// link at either name). Without it, the move fails with `AlreadyExists`
-/// if anything is at `to` at the moment of the move.
+/// if anything is at `to` at the moment of the move. A file system that
+/// cannot move without replacing (the call answers `EINVAL`) fails it
+/// with `Unsupported`: a plain rename is never used instead, since it
+/// could replace what appeared at `to`.
 pub fn rename_at(src: &Dir, from: &str, dst: &Dir, to: &str, replace: bool) -> io::Result<()> {
     let (from, to) = (c(from)?, c(to)?);
     let (s, d) = (src.as_raw_fd(), dst.as_raw_fd());
@@ -78,18 +81,32 @@ pub fn rename_at(src: &Dir, from: &str, dst: &Dir, to: &str, replace: bool) -> i
     no_replace(s, &from, d, &to)
 }
 
+fn unsupported(r: io::Result<()>) -> io::Result<()> {
+    match r {
+        Err(e) if e.raw_os_error() == Some(libc::EINVAL) => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "this disk cannot move a file without risking replacing another",
+        )),
+        r => r,
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn no_replace(s: libc::c_int, from: &CString, d: libc::c_int, to: &CString) -> io::Result<()> {
     let flags = libc::RENAME_NOREPLACE;
     // SAFETY: as above.
-    checked(unsafe { libc::renameat2(s, from.as_ptr(), d, to.as_ptr(), flags) })
+    unsupported(checked(unsafe {
+        libc::renameat2(s, from.as_ptr(), d, to.as_ptr(), flags)
+    }))
 }
 
 #[cfg(target_os = "macos")]
 fn no_replace(s: libc::c_int, from: &CString, d: libc::c_int, to: &CString) -> io::Result<()> {
     let flags = libc::RENAME_EXCL;
     // SAFETY: as above.
-    checked(unsafe { libc::renameatx_np(s, from.as_ptr(), d, to.as_ptr(), flags) })
+    unsupported(checked(unsafe {
+        libc::renameatx_np(s, from.as_ptr(), d, to.as_ptr(), flags)
+    }))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -103,12 +120,23 @@ pub fn sync_dir(dir: &Dir) -> io::Result<()> {
     checked(unsafe { libc::fsync(dir.as_raw_fd()) })
 }
 
-/// A name for a temporary file beside `name` that no other is given.
+/// A name for a temporary file beside `name` that no other is given:
+/// random, and counted within the process.
 pub fn temp_name(name: &str) -> String {
+    use std::io::Read as _;
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let mut random = [0u8; 8];
+    let read = File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut random));
+    if read.is_err() {
+        // The count and the time still tell it apart; the file is made
+        // only if nothing is at its name.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        random = now.map_or(0, |d| d.as_nanos() as u64).to_le_bytes();
+    }
+    let random = u64::from_le_bytes(random);
     let short: String = name.chars().take(64).collect();
-    format!(".{short}.{}-{n}.isonomic-partial", std::process::id())
+    format!(".{short}.{random:016x}-{n}.isonomic-partial")
 }
 
 /// Write `bytes` to the new temporary file `name` in `dir`, and make it

@@ -149,8 +149,14 @@ impl Trash {
                     );
                     match create_new(info, &record, 0o600) {
                         Ok(mut file) => {
-                            file.write_all(text.as_bytes())?;
-                            file.sync_all()?;
+                            let written = file
+                                .write_all(text.as_bytes())
+                                .and_then(|()| file.sync_all());
+                            if let Err(e) = written {
+                                // No record is left for an item never moved.
+                                let _ = unlink_at(info, &record, false);
+                                return Err(e);
+                            }
                         }
                         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                         Err(e) => return Err(e),

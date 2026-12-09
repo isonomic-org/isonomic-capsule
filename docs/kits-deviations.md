@@ -202,14 +202,20 @@ Writes, moves, moves to the Trash, undo and forget (`agents::files`).
 2. **The undo record lives in memory.** After a restart an undo finds
    nothing and changes nothing; the kept content stays in the blob store
    until the session is purged. At most 4,096 changes are kept; past
-   that the oldest is let go.
+   that the oldest is let go, and its undo answers `files.not_found`,
+   saying it can no longer be undone (the contract has no code for it).
 3. **An undo leaves what another program changed since.** Besides the
    contract's rule on later changes, an undo is refused with
    `files.changed_since` when its place is not as the change left it: a
    write's file by the digest of what was written, a moved or trashed
    item by its file numbers and, for a file, its time of writing and
    size. An undo of a new file removes it (its content is exactly what
-   was written) rather than trashing it. The undo itself needs the
+   was written) rather than trashing it: the file opened and checked
+   must be the one named, it is moved aside under a fresh name without
+   replacing anything, checked again there and only then removed; a file
+   that arrived at the name in between is moved back. An undo of a move
+   is refused (`files.protected`) when the name it moves back to, or a
+   folder it moves back, is or holds a protected place now. The undo itself needs the
    folder linked for changes now, and asks no grant: the person asked
    for it.
 4. **A change acts only on an allow at its moment.** `Permissions::act`
@@ -225,11 +231,13 @@ Writes, moves, moves to the Trash, undo and forget (`agents::files`).
    the person's Trash folder by name, with no record for putting back
    from the system's own Trash window; it is not exercised here (it needs a Mac).
 6. **Whole writes.** The new content goes to a temporary file beside the
-   old (`.<name>.<n>.isonomic-partial`), reaches the disk, and is renamed
-   over the name. A stop in between leaves the old file and possibly the
-   temporary one, which nothing removes yet. The replaced file's mode is
-   kept; its owner, extended attributes and other names (hard links) are
-   not: another name of the old file keeps the old content.
+   old (`.<name>.<random>-<n>.isonomic-partial`), reaches the disk, and
+   is renamed over the name; folders made on the way reach the disk in
+   their parent first. A stop in between leaves the old file and possibly
+   the temporary one, which nothing removes yet. The replaced file's
+   permission bits are kept, never its set-user-id or set-group-id bits;
+   its owner, extended attributes and other names (hard links) are not:
+   another name of the old file keeps the old content.
 7. **The last moment.** Between the last look at a name and the rename
    over it, a file changed in place by another program loses that
    change. A name swapped for a link then is itself replaced, never what
@@ -251,3 +259,15 @@ Writes, moves, moves to the Trash, undo and forget (`agents::files`).
 11. **Not here:** fuzz targets (entry 6), and the timed three-step task
     on the Intel Mac tier, for which neither the engine nor the harness
     at its pin defines a command yet.
+12. **Links as the last step.** A write follows a link at the last step
+    while it stays inside the folder, as the contract does: the file it
+    names changes and the link stays. A move (its source and its
+    destination) and the Trash take the last name as written: a link is
+    moved or trashed as itself, and nothing is moved onto one. Links on
+    the way to the last name are followed inside the folder for every
+    change.
+13. **No-replace moves need the file system's support.** Where the
+    no-replace rename is not supported (the call answers `EINVAL`), a
+    move, a move to the Trash and a write of a new file are refused,
+    saying so; a plain rename, which could replace what appeared at the
+    destination, is never used instead.
