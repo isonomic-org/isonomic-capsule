@@ -25,12 +25,16 @@ mod catalogue;
 mod lifecycle;
 mod memory;
 mod problems;
+#[cfg(test)]
+mod test_log;
 
 type AnyError = Box<dyn std::error::Error + Send + Sync>;
 
 /// One line of the engine's log, kept for a panic report too.
 fn log(line: impl AsRef<str>) {
     reports::log::line(line.as_ref());
+    #[cfg(test)]
+    test_log::keep(line.as_ref());
 }
 
 async fn run() -> Result<(), AnyError> {
