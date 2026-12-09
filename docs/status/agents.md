@@ -2,6 +2,14 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host. Earlier entries of 9 Dec 2026 are in [agents-2026-12-09.md](agents-2026-12-09.md), of 7 Dec and 27 Nov 2026 in [agents-2026-12-07.md](agents-2026-12-07.md), of 16 Nov 2026 in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
 
+## 2026-12-09 · Files: an undo the person confirmed may overwrite; moved folders followed
+
+- **Built on harness `25a19d8`:** `EngineFiles` implements `FileSystem::undo_with(app, by, overwrite)`; `undo` is `undo_with(.., false)`, as before. The contract's test service forwards `overwrite`.
+- **Told to overwrite** (`files/overwrite.rs`), the undo first checks every place, both ends of a move and the folders above, then moves what is in the way to the Trash: at a written file's place whatever is there other than what was written, at a trashed or moved item's place whatever is there now, and inside a moved folder whatever was added at a path it did not hold (a move notes up to 4,096 paths, `files/noted.rs`). Removed folders above are made again; then the change is put back. A moved file, or a file inside a moved folder, edited in place goes back as it is (a move keeps no content); a moved item replaced or gone, an item no longer in the Trash, a folder above that is now a file, and a protected place refuse it, changing nothing. Should putting back fail, what went to the Trash comes back. An undo that moved something to the Trash is noted (`EngineFiles::overwritten(app)`, the last 4,096).
+- **Moved folders followed:** a move's folder is read where it is now, following the engine's later moves of it or of a folder above (`watch::now_at`); and an undo notes it again only after sweeping the folders it made. Each removal of a made folder (after an undo, when the oldest change is let go, on forget) notes the moved folders holding it. Outside changes are still caught in every order.
+- **Split:** the `FileSystem` impl moved to `files/service.rs`.
+- **Tests:** `tests/files_undo_overwrite.rs` (an outside edit, a file added inside a moved folder, a file put where a moved item was, a removed folder made again, a folder above made a file on either end of a move, a later change first), and in `tests/files_undo_conflict.rs` a folder an undo made inside a moved folder, a folder moved again (itself or a folder above), and outside changes in a folder moved again; the whole contract with its overwrite row.
+
 ## 2026-12-09 · Files: a change over the kept limit is made as one that cannot be undone; undo conflicts
 
 - **Built on harness `ffbc903`:** the files tools hand each change its call's own `reversible_at` answer (`write_with`, `rename_with`, `trash_with`), so no notes per place are kept. `EngineFiles` implements them.

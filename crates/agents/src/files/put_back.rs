@@ -19,14 +19,17 @@ use harness_toolkit::files::{FsError, FsResult, Place};
 use super::change::{failed, protected, sha, Folder};
 use super::guard;
 use super::journal::{conflict, Change, Did, Left};
-use super::moves::{contents, holds_none};
+use super::moves::holds_none;
+use super::noted::contents;
 use super::sys::{self, id_at, Id};
+use super::trash::Trashed;
 use super::walk::{open_dir, open_file};
 use super::{EngineFiles, Step};
 
 impl EngineFiles {
-    /// Put back what `change` did, if its places are as it left them.
-    pub(super) fn put_back(&self, f: &Folder, change: &Change) -> FsResult<()> {
+    /// Put back what `change` did, if its places are as it left them; told
+    /// to overwrite, once `clear` moved what was in the way to the Trash.
+    pub(super) fn put_back(&self, f: &Folder, change: &Change, overwrite: bool) -> FsResult<()> {
         match &change.did {
             Did::Wrote {
                 path,
@@ -35,9 +38,17 @@ impl EngineFiles {
             } => {
                 let at = change.place(path);
                 let (dir, name) = self.parent(f, &at, path, None).map_err(|_| conflict(&at))?;
-                let now = self.as_written(&at, (&dir, &name), after)?;
+                // Told to overwrite, the place may be empty by now.
+                let empty = overwrite && matches!(id_at(&dir, &name), Ok(None));
+                let now = match empty {
+                    true => None,
+                    false => Some(self.as_written(&at, (&dir, &name), after)?),
+                };
                 let Some(before) = before else {
-                    return self.remove(&at, (&dir, &name), &now);
+                    return match &now {
+                        Some(now) => self.remove(&at, (&dir, &name), now),
+                        None => Ok(()),
+                    };
                 };
                 let old = self.kept(&change.app, &before.blob).ok_or_else(|| {
                     FsError::new(
@@ -48,11 +59,18 @@ impl EngineFiles {
                 let temp = sys::temp_name(&name);
                 sys::write_new(&dir, &temp, Some(before.mode & 0o777), &old, &|| {})
                     .map_err(|e| failed(&at, &e))?;
-                let same = matches!(id_at(&dir, &name), Ok(Some(id)) if id.unchanged(&now));
-                let placed = if same {
-                    sys::rename_at(&dir, &temp, &dir, &name, true).map_err(|e| failed(&at, &e))
-                } else {
-                    Err(conflict(&at))
+                let placed = match &now {
+                    Some(now) if matches!(id_at(&dir, &name), Ok(Some(id)) if id.unchanged(now)) => {
+                        sys::rename_at(&dir, &temp, &dir, &name, true).map_err(|e| failed(&at, &e))
+                    }
+                    Some(_) => Err(conflict(&at)),
+                    // Into the empty place, replacing nothing.
+                    None => sys::rename_at(&dir, &temp, &dir, &name, false).map_err(|e| {
+                        match e.kind() {
+                            std::io::ErrorKind::AlreadyExists => conflict(&at),
+                            _ => failed(&at, &e),
+                        }
+                    }),
                 };
                 if placed.is_err() {
                     let _ = sys::unlink_at(&dir, &temp, false);
@@ -62,23 +80,15 @@ impl EngineFiles {
             }
             // `undo_now` answers such a change first, the same way.
             Did::Unkept { path } => Err(self.cannot_undo(path)),
-            Did::Moved { from, to, id, held } => self.move_back(f, change, (from, to), (id, held)),
+            Did::Moved { from, to, id, held } => {
+                let held = if overwrite { &Left::Item } else { held };
+                self.move_back(f, change, (from, to), (id, held), overwrite)
+            }
             Did::Trashed { path, item } => {
                 let at = change.place(path);
                 let trash = &self.changes.as_ref().ok_or_else(|| conflict(&at))?.trash;
                 let (dir, name) = self.parent(f, &at, path, None).map_err(|_| conflict(&at))?;
-                if !trash.has_name(item) {
-                    return Err(FsError::new(
-                        code::NOT_FOUND,
-                        format!(
-                            "{} is no longer in the Trash, so it cannot be put back.",
-                            at.logical()
-                        ),
-                    ));
-                }
-                if !trash.holds(item) {
-                    return Err(conflict(&at));
-                }
+                self.in_trash(&at, item, overwrite)?;
                 trash
                     .take_back(item, (&dir, &name))
                     .map_err(|e| match e.kind() {
@@ -89,10 +99,36 @@ impl EngineFiles {
         }
     }
 
+    /// Whether `item` can come back from the Trash to `at`: still there,
+    /// and as it was put there; told to overwrite, the same item changed
+    /// since comes back too.
+    pub(super) fn in_trash(&self, at: &Place, item: &Trashed, overwrite: bool) -> FsResult<()> {
+        let trash = &self.changes.as_ref().ok_or_else(|| conflict(at))?.trash;
+        if !trash.has_name(item) {
+            return Err(FsError::new(
+                code::NOT_FOUND,
+                format!(
+                    "{} is no longer in the Trash, so it cannot be put back.",
+                    at.logical()
+                ),
+            ));
+        }
+        let held = match overwrite {
+            true => trash.holds_same(item),
+            false => trash.holds(item),
+        };
+        held.then_some(()).ok_or_else(|| conflict(at))
+    }
+
     /// The file at `name` if it is still what was written (`after`): a
     /// regular file, the one opened is the one named, untouched since it
     /// was looked at, holding what was written.
-    fn as_written(&self, at: &Place, (dir, name): (&Dir, &str), after: &[u8; 32]) -> FsResult<Id> {
+    pub(super) fn as_written(
+        &self,
+        at: &Place,
+        (dir, name): (&Dir, &str),
+        after: &[u8; 32],
+    ) -> FsResult<Id> {
         let now = id_at(dir, name).map_err(|e| failed(at, &e))?;
         let now = now
             .filter(|id| !id.dir && !id.link)
@@ -151,6 +187,7 @@ impl EngineFiles {
         change: &Change,
         (from, to): (&str, &str),
         (id, held): (&Id, &Left),
+        overwrite: bool,
     ) -> FsResult<()> {
         let (back, at) = (change.place(from), change.place(to));
         if back.protected() || guard::path_named(from) {
@@ -158,8 +195,12 @@ impl EngineFiles {
         }
         let (tdir, tname) = self.parent(f, &at, to, None).map_err(|_| conflict(&at))?;
         let now = id_at(&tdir, &tname).map_err(|e| failed(&at, &e))?;
+        // Told to overwrite, the same item edited since goes back as it is.
         let now = now
-            .filter(|now| now.unchanged(id))
+            .filter(|now| match overwrite {
+                true => now.same(id),
+                false => now.unchanged(id),
+            })
             .ok_or_else(|| conflict(&at))?;
         // A folder that came to hold a protected place since stays.
         holds_none(&tdir, &tname, &now, &at)?;

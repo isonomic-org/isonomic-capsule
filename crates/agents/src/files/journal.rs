@@ -66,9 +66,9 @@ pub enum Left {
     /// Not a folder: the item's own numbers say it all.
     Item,
     /// A folder, and what it should hold now
-    /// ([`contents`](super::moves::contents); kept current by `watch`).
+    /// ([`contents`](super::noted::contents); kept current by `watch`).
     /// `None`: it could not be read, and the move's undo is refused.
-    Folder(Option<[u8; 32]>),
+    Folder(Option<super::noted::Noted>),
 }
 
 /// One change, kept for its undo.
@@ -131,6 +131,10 @@ pub struct Journal {
     /// [`MAX_DROPPED`] of them: their undo says so.
     dropped: std::collections::VecDeque<(AppId, ChangeId)>,
     pending: Vec<(AppId, String, String, String)>,
+    /// The undos that overwrote what was changed outside the engine
+    /// since, newest last, each with what it moved to the Trash; at most
+    /// [`MAX_CHANGES`] of them.
+    overwrote: std::collections::VecDeque<(AppId, ChangeId, Vec<String>)>,
 }
 
 fn under(path: &str, root: &str) -> bool {
@@ -230,7 +234,17 @@ impl EngineFiles {
         journal.changes.push(change);
     }
 
-    pub(super) fn undo_now(&self, app: &AppId, by: &ChangeId) -> FsResult<()> {
+    /// The undos for `app` that overwrote what was changed outside the
+    /// engine since their change, oldest first, each with the paths inside
+    /// its folder that it moved to the Trash.
+    pub fn overwritten(&self, app: &AppId) -> Vec<(ChangeId, Vec<String>)> {
+        let journal = self.journal();
+        let mine = journal.overwrote.iter().filter(|(a, _, _)| a == app);
+        mine.map(|(_, by, moved)| (by.clone(), moved.clone()))
+            .collect()
+    }
+
+    pub(super) fn undo_now(&self, app: &AppId, by: &ChangeId, overwrite: bool) -> FsResult<()> {
         let mut journal = self.journal();
         let found = journal
             .changes
@@ -278,8 +292,15 @@ impl EngineFiles {
         }
         let f = self.opened(&first, linked)?;
         let watch = self.watch(&journal, i, &f, (&change.folder, &change.roots));
-        self.put_back(&f, &change)?;
-        self.watched(&mut journal, &f, watch);
+        // Told to overwrite: what is in the way goes to the Trash first.
+        let cleared = match overwrite {
+            true => self.clear(&f, &change)?,
+            false => Default::default(),
+        };
+        if let Err(e) = self.put_back(&f, &change, overwrite) {
+            self.unclear(&f, &change, cleared);
+            return Err(e);
+        }
         // What was put back is, for the earlier change that left the place
         // as it was before, the very item it left there: a file put back by
         // a write's undo is a new file with the old content. An earlier
@@ -317,6 +338,17 @@ impl EngineFiles {
             journal.pending.push(made);
         }
         self.sweep(&mut journal);
+        // Noted once the folders this undo made are gone too.
+        self.watched(&mut journal, &f, watch);
+        let moved = cleared.moved();
+        if !moved.is_empty() {
+            if journal.overwrote.len() >= MAX_CHANGES {
+                journal.overwrote.pop_front();
+            }
+            journal
+                .overwrote
+                .push_back((app.clone(), by.clone(), moved));
+        }
         Ok(())
     }
 
@@ -356,10 +388,15 @@ impl EngineFiles {
             let Ok((dir, name)) = self.parent(&f, &at, &path, None) else {
                 continue;
             };
+            // A moved folder that holds it is noted again once it goes.
+            let end = journal.changes.len();
+            let roots = std::slice::from_ref(&path);
+            let watch = self.watch(journal, end, &f, (&folder, roots));
             let gone = match sys::unlink_at(&dir, &name, true) {
                 Ok(()) => true,
                 Err(e) => e.kind() == std::io::ErrorKind::NotFound,
             };
+            self.watched(journal, &f, watch);
             if !gone {
                 journal.pending.push((app, folder, label, path));
             }

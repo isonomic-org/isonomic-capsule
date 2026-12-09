@@ -212,6 +212,13 @@ impl Trash {
         files.is_ok_and(|f| matches!(id_at(&f, &item.name), Ok(Some(id)) if id.unchanged(&item.id)))
     }
 
+    /// Whether the very item `item` names is still in the Trash, changed
+    /// there since or not.
+    pub fn holds_same(&self, item: &Trashed) -> bool {
+        let files = self.files();
+        files.is_ok_and(|f| matches!(id_at(&f, &item.name), Ok(Some(id)) if id.same(&item.id)))
+    }
+
     /// Move `item` back to `name` in `parent`, replacing nothing, and drop
     /// its record.
     pub fn take_back(&self, item: &Trashed, (parent, name): (&Dir, &str)) -> io::Result<()> {
