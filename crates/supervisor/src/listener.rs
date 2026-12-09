@@ -13,10 +13,13 @@
 //!
 //! - Linux: the system's table of TCP sockets names each listener's socket;
 //!   the child's open files must include it.
-//! - Elsewhere (macOS) the system offers no such lookup through the
-//!   interfaces the engine uses, so the answer is taken as it was before.
-//!   What remains there: a program of another local user could take the
-//!   port in that moment. Nothing on the machine's network outside it can.
+//! - macOS: the child's open files are listed and each socket among them
+//!   described by the system (`listener_mac`); one must be a TCP listener
+//!   on the port.
+//!
+//! Until the child is seen holding the port, the answer is not taken, and
+//! nothing is sent to the port but the readiness probe, which carries no
+//! key. A child whose files cannot be looked at is not taken either.
 
 use crate::endpoint::Endpoint;
 
@@ -30,7 +33,7 @@ pub(crate) fn listens_on(pid: u32, port: u16) -> Option<bool> {
 /// service that does not ask, or one on a Unix socket in its own directory.
 pub(crate) fn answer_is_the_childs(check: bool, addr: &Endpoint, pid: u32) -> bool {
     match addr {
-        Endpoint::Tcp(tcp) if check => listens_on(pid, tcp.port()).unwrap_or(true),
+        Endpoint::Tcp(tcp) if check => listens_on(pid, tcp.port()).unwrap_or(UNCHECKED),
         _ => true,
     }
 }
@@ -88,17 +91,35 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Where the system gives no way to tell (neither Linux nor macOS, which
+/// the engine does not run on), an answer is taken.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+const UNCHECKED: bool = true;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const UNCHECKED: bool = false;
+
+#[cfg(target_os = "macos")]
+mod imp {
+    pub(super) fn listens_on(pid: u32, port: u16) -> Option<bool> {
+        if pid == 0 {
+            return Some(false);
+        }
+        crate::listener_mac::listens_on(pid, port)
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod imp {
     pub(super) fn listens_on(_pid: u32, _port: u16) -> Option<bool> {
         None
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_table_line_names_the_listener_on_the_port() {
         let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n\

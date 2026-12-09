@@ -83,11 +83,15 @@ pub fn sync_folder(folder: &Path) -> std::io::Result<()> {
 pub fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
     let folder = folder.unwrap_or(Path::new("."));
-    std::fs::create_dir_all(folder)?;
+    crate::private::create_dir_all(folder)?;
     sweep(path, folder);
     let part = part_of(path);
     let written = (|| {
-        let mut file = File::create(&part)?;
+        let mut file = crate::private::file_options()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&part)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
@@ -109,10 +113,14 @@ pub fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 pub fn create_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
     let folder = folder.unwrap_or(Path::new("."));
-    std::fs::create_dir_all(folder)?;
+    crate::private::create_dir_all(folder)?;
     let part = part_of(path);
     let written = (|| {
-        let mut file = File::create(&part)?;
+        let mut file = crate::private::file_options()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&part)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
@@ -177,6 +185,24 @@ mod tests {
         write(&path, b"second").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"second");
         assert_eq!(names(path.parent().unwrap()), ["list.json"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_is_written_and_the_folders_made_for_it_are_the_users_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let dir = tempfile::tempdir().unwrap();
+        let replaced = dir.path().join("a").join("list.json");
+        write(&replaced, b"one").unwrap();
+        write(&replaced, b"two").unwrap();
+        let claimed = dir.path().join("b").join("c").join("report.json");
+        create_new(&claimed, b"one").unwrap();
+        for folder in ["a", "b", "b/c"] {
+            assert_eq!(mode(&dir.path().join(folder)), 0o700, "{folder}");
+        }
+        assert_eq!(mode(&replaced), 0o600);
+        assert_eq!(mode(&claimed), 0o600);
     }
 
     #[test]

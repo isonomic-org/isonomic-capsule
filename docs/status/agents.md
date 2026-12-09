@@ -2,6 +2,10 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host. Entries of 7 Dec and 27 Nov 2026 are in [agents-2026-12-07.md](agents-2026-12-07.md), of 16 Nov 2026 in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
 
+## 2026-12-09 · Agents: a cancel reaches only the caller's own sessions
+
+- **Tested:** another app's session and a made-up session id each answer not found to `sessions.cancel`, and the stop the model server shares between sessions is not set off; the owner's cancel of a session with no turn open stops nothing either (`tests/cancel_scope.rs`, `cancel.rs`).
+
 ## 2026-12-09 · Agents: a model step given up lets go of its request at once
 
 - **A model step the host stops or drops frees its place on the model server at once** (`GatewayModel::stream`): the step now also waits on the turn's cancel token and on its own stream being dropped, while it waits for quiet before a title, waits after a stop, opens the request and reads the reply. Before, a cancel was seen only at the next chunk or a person's stop, and a dropped stream only when a send failed, so a reply sending only tool-call pieces, or a server that had not answered, kept its place. No polling: the cancel token wakes the step.

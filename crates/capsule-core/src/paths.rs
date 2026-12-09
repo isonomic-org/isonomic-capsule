@@ -105,7 +105,10 @@ impl CapsulePaths {
     /// Create the layout, user-only where it is new. The run directory is
     /// always made user-only. It must be a real directory of this user's:
     /// a symlink in its place, or one that belongs to someone else, is
-    /// refused, since its short form sits in the shared temporary folder.
+    /// refused. Its short form sits in the shared temporary folder, so one
+    /// found there already must also be reachable by this user only (mode
+    /// 0700), looked at without following a link; otherwise it is refused
+    /// and left as it is.
     pub fn create_dirs(&self) -> Result<(), CoreError> {
         for dir in [
             self.root.clone(),
@@ -119,11 +122,21 @@ impl CapsulePaths {
         }
         match private_builder().create(&self.run) {
             Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && self.run_is_shared() => {
+                crate::private::require_user_only_dir(&self.run)?;
+                return Ok(());
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e.into()),
         }
         secure_dir(&self.run)?;
         Ok(())
+    }
+
+    /// Whether the run directory is the short form in the shared temporary
+    /// folder rather than one inside the Capsule.
+    fn run_is_shared(&self) -> bool {
+        !self.run.starts_with(&self.root)
     }
 }
 
@@ -223,6 +236,44 @@ mod tests {
         paths.create_dirs().unwrap();
         let mode = std::fs::metadata(paths.run_dir()).unwrap();
         assert_eq!(mode.permissions().mode() & 0o777, 0o700);
+    }
+
+    /// The short run directory in the shared temporary folder: one this
+    /// user made user-only is taken; one left open, or a link, is refused
+    /// and left as it is.
+    #[cfg(unix)]
+    #[test]
+    fn a_shared_run_dir_found_open_or_as_a_link_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let deep = tmp.path().join("d".repeat(150));
+        let paths = CapsulePaths::new(&deep);
+        assert!(paths.run_is_shared());
+        let run = paths.run_dir().to_path_buf();
+        let _ = std::fs::remove_dir_all(&run);
+        let _ = std::fs::remove_file(&run);
+        let mode = |p: &Path| std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777;
+
+        paths.create_dirs().unwrap();
+        assert_eq!(mode(&run), 0o700, "made user-only");
+        paths.create_dirs().unwrap();
+
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let refused = paths.create_dirs().unwrap_err();
+        assert!(refused.to_string().contains("other users"), "{refused}");
+        assert_eq!(mode(&run), 0o777, "left as it was");
+        std::fs::remove_dir(&run).unwrap();
+
+        let elsewhere = tmp.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &run).unwrap();
+        let refused = paths.create_dirs().unwrap_err();
+        assert!(
+            refused.to_string().contains("not a directory of its own"),
+            "{refused}"
+        );
+        std::fs::remove_file(&run).unwrap();
     }
 
     #[cfg(unix)]

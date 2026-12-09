@@ -15,6 +15,8 @@ mod guardian;
 pub mod health;
 mod launch;
 mod listener;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod listener_mac;
 pub mod logsink;
 mod monitor;
 mod orphan;

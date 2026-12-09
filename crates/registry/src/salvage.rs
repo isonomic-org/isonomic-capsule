@@ -150,6 +150,7 @@ fn salvage_from(copy: &Path, into: &Path, at: Hook) -> rusqlite::Result<Salvage>
         _ => return Ok(found),
     };
     found.readable = true;
+    crate::store::reserve(into)?;
     let mut target = Connection::open(into)?;
     let tx = target.transaction()?;
     let mut tables: Vec<&(String, String, String)> =

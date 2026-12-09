@@ -3,6 +3,14 @@
 Newest first. Every deviation and deferral is recorded here.
 
 
+## 2026-12-09 · Supervisor and engine core: the vector database's port on macOS, the short run folder, user-only files
+
+- **On macOS too, the vector database counts as ready only once it holds its port itself.** The child's open files are listed and each socket described by the system (`proc_pidinfo`, `proc_pidfdinfo`; `crates/supervisor/src/listener_mac.rs`); one must be a TCP listener on the port. The system's socket description is declared with the layout of the system headers, checked when the crate is built on every platform. A child whose files cannot be looked at is no longer taken as ready on Linux or macOS. The readiness probe carries no key, and nothing else is sent to the port before the check passes.
+- **The short run folder in the shared temporary folder** (used when the Capsule's path is too deep for a socket path) is looked at without following a link, and one found there already must be a real folder of this user's with mode 0700; otherwise the engine refuses to start and leaves it as it is (`CapsulePaths::create_dirs`, `private::require_user_only_dir`). The run folder inside the Capsule is still made user-only, as before.
+- **The registry, logs and reports are the user's only:** `registry.db` is created with mode 0600 before it is first opened, so its journal files take the same mode; the engine's and each service's log files are created 0600 and their folders 0700; files written with `durable::write` and `durable::create_new` (reports, the Capsule marker, saved sign-ins) are 0600, with any folder they make 0700 (`capsule_core::private`).
+- **Behaviour changes in modules brought over earlier:** an open or linked short run folder is refused rather than tightened; new log, registry and durable files and folders are user-only; on macOS the listener check above.
+- **Tested:** `private.rs` (new folders and files are user-only, an open folder or a link is refused and left as it is), `paths.rs` (the short run folder: made user-only, then refused when opened up or replaced by a link), `log.rs`, `durable.rs`, `store_tests.rs` (the registry and its journal are 0600), `listener_mac.rs` (only a TCP listener names its port), `listener.rs` (its holder check now also runs on macOS).
+
 ## 2026-12-09 · Supervisor and engine core: leftovers, stops, logs and the RAM ledger
 
 - **A leftover service is stopped only if it is ours.** A pid file outlives a crash or a power loss, so after the computer restarts its pid may name the person's own server of the same name. A process now counts only if it also started no later than its pid file was last written (`orphan.rs`; start time from `/proc/<pid>/stat` and the boot time, or `proc_pidinfo` on a Mac). The same rule covers the database's own `postmaster.pid`.

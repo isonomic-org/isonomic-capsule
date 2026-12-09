@@ -187,7 +187,19 @@ fn pinning_fills_a_target_and_reports_completeness() {
 #[test]
 fn every_path_stays_inside_its_folder() {
     let inside = "must be a relative path inside its folder";
-    for bad in ["/abs", "../up", "a/../../b", "a//b", "./a", "a/./b", ""] {
+    let nul = ["a", "b"].join("\0");
+    let bad_paths = [
+        "/abs",
+        "../up",
+        "a/../../b",
+        "a//b",
+        "./a",
+        "a/./b",
+        "a\\b",
+        &nul,
+        "",
+    ];
+    for bad in bad_paths {
         let bad = json!(bad);
         if bad != json!("") {
             rejects(|m| m["outDir"] = bad.clone(), inside);
@@ -209,7 +221,7 @@ fn every_path_stays_inside_its_folder() {
             "pathInArchive",
         );
     }
-    for bad in ["/abs", "../up", "a/../../b"] {
+    for bad in ["/abs", "../up", "a/../../b", &nul] {
         rejects(
             |m| {
                 m["sidecars"][0]["build"] = json!({ "command": "make", "producesPath": bad });

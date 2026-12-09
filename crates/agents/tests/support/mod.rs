@@ -102,6 +102,16 @@ pub async fn engine_with(
     port: u16,
     title_quiet: Option<Duration>,
 ) -> (Client, Arc<agents::EngineAgents>) {
+    let (client, host, _) = engine_and_gateway(root, port, title_quiet).await;
+    (client, host)
+}
+
+/// The same, and the model gateway, for what it is told (a reply stopped).
+pub async fn engine_and_gateway(
+    root: &Path,
+    port: u16,
+    title_quiet: Option<Duration>,
+) -> (Client, Arc<agents::EngineAgents>, Arc<Gateway>) {
     let paths = CapsulePaths::new(root);
     let models = root.join("models");
     std::fs::create_dir_all(&models).unwrap();
@@ -155,7 +165,7 @@ pub async fn engine_with(
         events: Events::default(),
         sql: Sql::new(Arc::new(appdb::StandIn::default())),
         agents: host.clone(),
-        models: gateway,
+        models: Arc::clone(&gateway) as _,
         identity: Arc::new(identity),
         connections: Arc::new(broker::NoConnections),
     };
@@ -173,5 +183,5 @@ pub async fn engine_with(
         unix_connector(paths.engine_socket()),
         Options::new("test"),
     );
-    (client, host)
+    (client, host, gateway)
 }
