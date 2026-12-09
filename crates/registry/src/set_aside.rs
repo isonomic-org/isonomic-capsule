@@ -279,4 +279,29 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn a_link_to_no_folder_at_unreadable_is_not_followed_and_nothing_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("registry.db");
+        std::fs::write(&db, b"not a database").unwrap();
+        let unreadable = dir.path().join("unreadable");
+        std::os::unix::fs::symlink(dir.path().join("gone"), &unreadable).unwrap();
+        let refused = begin(&db, &unreadable, "20261209T120000Z", "damaged", &|_| Ok(()))
+            .expect_err("nothing is set aside through a link to no folder");
+        let CheckError::NotBegun { folder, error, .. } = &refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(folder, &unreadable);
+        assert_eq!(error.kind(), ErrorKind::NotADirectory);
+        assert!(
+            error.to_string().ends_with("is a link to no folder"),
+            "{error}"
+        );
+        assert_eq!(std::fs::read(&db).unwrap(), b"not a database");
+        assert!(
+            !dir.path().join("gone").exists(),
+            "the link's target is not made"
+        );
+    }
 }

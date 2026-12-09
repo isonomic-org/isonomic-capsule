@@ -42,21 +42,10 @@ pub fn write_log(path: &Path, entries: &[Signed]) -> Result<(), FileError> {
     write_whole(path, text.as_bytes()).map_err(FileError::Io)
 }
 
-/// Write `bytes` to `path` by way of a `.part` file, synced, then renamed.
+/// Write `bytes` to `path` whole and durably: by way of a part file under
+/// a name no other write uses, so two writers at once never share one.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut part = path.as_os_str().to_owned();
-    part.push(".part");
-    let part = std::path::PathBuf::from(part);
-    {
-        let mut file = std::fs::File::create(&part)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-    }
-    std::fs::rename(&part, path)
+    capsule_core::durable::write(path, bytes)
 }
 
 pub fn hex(bytes: &[u8]) -> String {

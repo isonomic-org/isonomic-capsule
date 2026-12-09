@@ -2,6 +2,11 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host. Entries of 7 Dec and 27 Nov 2026 are in [agents-2026-12-07.md](agents-2026-12-07.md), of 16 Nov 2026 in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
 
+## 2026-12-09 · Files and blobs: the kept-size answer's edges
+
+- Tests (`agents/tests/files_kept_limit_links.rs`): without a standing read grant a big file is answered as its folder answers (no size is looked at); a link out of the folder is answered as the folder answers and the change refused as leading out; a link inside the folder to a big file is answered as that file, as the change through it is refused for its size. No behaviour changed.
+- Notes: `EngineBlobs::new` must be given the broker's own `Blobs` (one lock); its `meta` reads the row alone, so a missing or short file under a complete row is caught only when bytes are read.
+
 ## 2026-12-09 · Files: a change to a file over the kept limit asks as one that cannot be undone, and is refused
 
 - **Built on harness `2a3109c`:** the files tools ask `FileSystem::reversible_at(place)` for every place a change touches (a move: both names, so its destination folder counts too). `EngineFiles` answers no for a file over `PRE_IMAGE_MAX` (16 MiB) as it is then, walked as a read walks it; elsewhere the folder's answer. Asked per place, not per act, so a move or a move to the Trash of such a file asks as one that cannot be undone too, though the service can still undo it.

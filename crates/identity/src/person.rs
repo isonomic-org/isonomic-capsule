@@ -83,6 +83,9 @@ pub struct Person {
     known: Mutex<Option<PrincipalId>>,
     /// The key store, once opened: only to make or sign, never to show.
     backend: Mutex<Option<Backend>>,
+    /// Held by a recovery kit's restore from its checks to its last write,
+    /// and around each change to the kit's status: two at once take turns.
+    kit: Mutex<()>,
 }
 
 impl Person {
@@ -98,7 +101,13 @@ impl Person {
             logs: Arc::new(Logs::open(root)),
             known: Mutex::new(None),
             backend: Mutex::new(None),
+            kit: Mutex::new(()),
         }
+    }
+
+    /// The recovery kit's lock (`kit`).
+    pub(crate) fn kit_lock(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.kit.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// The key store, opened the first time it is needed.

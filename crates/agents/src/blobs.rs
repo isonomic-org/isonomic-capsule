@@ -59,6 +59,11 @@ async fn blocking<T: Send + 'static>(
 
 impl EngineBlobs {
     /// The blobs in `blobs`, linked to sessions in the registry `store`.
+    ///
+    /// `blobs` must be the broker's own `Blobs` (a clone of it), not a
+    /// second one opened on the same folder: a clone shares its lock, so
+    /// the host's writes and deletes and the apps' calls take turns. A
+    /// second instance would have a lock of its own.
     pub fn new(blobs: broker::Blobs, store: Store) -> Self {
         Self { blobs, store }
     }
@@ -298,7 +303,9 @@ impl BlobStore for EngineBlobs {
     }
 
     /// What [`get`](Self::get) answers, from the blob's row alone: the
-    /// host's owner check on an attachment reads no bytes.
+    /// host's owner check on an attachment reads no bytes. So a complete
+    /// row whose file is missing or shorter than the row says passes the
+    /// owner check here; it is caught only when the bytes are read.
     fn meta(&self, id: &BlobId) -> BoxFuture<'static, Result<BlobMeta, StoreError>> {
         let (me, handle) = (self.clone(), id.as_str().to_string());
         Box::pin(async move {

@@ -2,6 +2,10 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-09 · A connection that could not be saved leaves no token
+
+- `Connections::add` keeps the token, then saves the list; a list that could not be saved now takes the token away again, so the vault holds nothing no connection names. Test: `connections/tests/add_kept.rs`.
+
 ## 2026-12-09 · Finance and science data servers
 
 - **Seven more servers** in the catalogue, in a new data file (`crates/connections/catalogue/finance-and-science.json`, listed in [the catalogue](../mcp/catalogue.md)): market and company data, scholarly literature and life-science datasets. Each is over HTTP at one address and signed in to by registration; the person's own subscription decides what each returns. `cargo xtask connectors-check` confirmed each address, its transport and that its sign-in server takes registrations, and each address is the one its resource metadata names.
