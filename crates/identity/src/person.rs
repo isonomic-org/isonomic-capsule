@@ -35,8 +35,6 @@ use vault::Vault;
 mod aside;
 mod restoring;
 
-use restoring::Finished;
-
 /// The key store and secrets a person's ID is made with.
 #[derive(Clone)]
 pub struct Backend {
@@ -71,6 +69,14 @@ pub enum IdentityError {
     Save(String),
     #[error("Your Isonomic ID's record can't be read ({0}). Nothing was changed.")]
     Unreadable(String),
+    /// A restore from a recovery kit was stopped part-way and could not be
+    /// finished; this Capsule's own ID is kept, whole, in `aside`.
+    #[error(
+        "A restore from a recovery kit was stopped part-way, and Isonomic couldn't finish it \
+         ({cause}). Your Isonomic ID is kept in {aside}; none of it was deleted. Restart \
+         Isonomic to try again."
+    )]
+    Unfinished { cause: String, aside: String },
     /// Another app recorded this schema first; it stays that app's.
     #[error("The schema \"{0}\" belongs to another app, so this app can't have it. Nothing was changed.")]
     SchemaTaken(String),
@@ -103,7 +109,8 @@ impl Person {
     /// The person of the Capsule whose root is `root` and whose marker names
     /// `capsule_id`.
     /// A restore from a recovery kit stopped part-way is finished first,
-    /// before anything reads the ID ([`restoring`]).
+    /// before anything reads the ID ([`restoring`]). One `Person` is made
+    /// per Capsule root, at engine start, so no restore runs meanwhile.
     pub fn new(root: &Path, capsule_id: &str, open: OpenBackend, clock: Arc<dyn Clock>) -> Self {
         finish_restore(root);
         Self {
@@ -200,7 +207,9 @@ impl Person {
             return Ok(Some(id.clone()));
         }
         let found = self.read()?.map(|log| log.id().clone());
-        if let Some(id) = &found {
+        // While a restore's mark is in place the ID may be about to change:
+        // what was read is not kept.
+        if let Some(id) = found.as_ref().filter(|_| !self.marked()) {
             *known = Some(id.clone());
         }
         Ok(found)
@@ -225,19 +234,16 @@ impl Person {
         // aside. Its lock is held from its checks to its last write, so
         // this read waits for it and finds the ID it restored, rather than
         // making one in its gap. The kit's lock comes before `known`, as
-        // in every restore.
+        // in every restore; a caller may hold the permissions' lock here,
+        // so whoever holds the kit's lock never waits for that one.
         self.at(crate::kit::KitStep::ReadWaits);
         let _kit = self.kit_lock();
+        // A restore's mark left now, with no restore running, is of one
+        // stopped part-way: finished before the ID is read.
+        self.finish_stopped()?;
         let mut known = self.known.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(id) = known.as_ref() {
             return Ok((id.clone(), false));
-        }
-        // A restore's mark left now, with no restore running, is of one
-        // stopped part-way: finished before the ID is read.
-        if let Err(e) = restoring::finish(&self.root) {
-            return Err(IdentityError::Unreadable(format!(
-                "a restore from a recovery kit was stopped part-way and can't be finished: {e}"
-            )));
         }
         let (log, created) = match self.read()? {
             Some(log) => (log, false),
@@ -412,20 +418,14 @@ impl Person {
 }
 
 /// Finish a restore stopped part-way in the Capsule at `root`, saying
-/// what was done; an error is logged, and the next read of the ID refuses
-/// until it is finished.
+/// what was done; an error is logged, and the next read of the ID, export
+/// or restore tries again, refusing while it can't be finished.
 fn finish_restore(root: &Path) {
     match restoring::finish(root) {
-        Ok(Finished::Nothing) => {}
-        Ok(Finished::Restored(id)) => capsule_core::log::line(&format!(
-            "identity: a restore of {id} stopped after its ID was written; it stays"
-        )),
-        Ok(Finished::PutBack) => capsule_core::log::line(
-            "identity: a restore from a recovery kit was stopped part-way; this Mac's own ID \
-             is back",
-        ),
+        Ok(done) => aside::log_finished(&done),
         Err(e) => capsule_core::log::line(&format!(
-            "identity: a restore stopped part-way could not be finished ({e})"
+            "identity: a restore stopped part-way could not be finished ({})",
+            e.cause
         )),
     }
 }

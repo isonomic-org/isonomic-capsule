@@ -50,3 +50,22 @@ pub(crate) fn forget_status(root: &Path) -> std::io::Result<()> {
         other => other,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_forgotten_status_reads_as_none_and_forgetting_twice_is_fine() {
+        let root = tempfile::tempdir().unwrap();
+        let kept = KitStatus {
+            exported_at: Some(1),
+            saved_at: Some(2),
+        };
+        set_status(root.path(), kept).unwrap();
+        assert_eq!(status(root.path()), kept);
+        forget_status(root.path()).unwrap();
+        assert_eq!(status(root.path()), KitStatus::default());
+        forget_status(root.path()).unwrap();
+    }
+}

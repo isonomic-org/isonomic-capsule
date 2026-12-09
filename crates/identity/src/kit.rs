@@ -314,6 +314,7 @@ impl crate::IdentityService {
         // aside either comes first, and the kit is of the ID it restored,
         // or waits until this kit is given.
         let _kit = person.kit_lock();
+        person.finish_stopped()?;
         let Some(log) = person.read()? else {
             return Err(RecoveryError::NoId);
         };
@@ -355,7 +356,10 @@ impl crate::IdentityService {
         // inside the lock: a second restore waits, then finds the ID the
         // first one restored and is refused, so no second recovery entry
         // is made from the same seed.
-        let _kit = person.kit_lock();
+        let kit_lock = person.kit_lock();
+        // A restore stopped part-way before this one is finished first: its
+        // mark names where that ID's records are.
+        person.finish_stopped()?;
         person.at(KitStep::RestoreLocked);
         let mut aside = None;
         if let Some(existing) = person.peek()? {
@@ -404,7 +408,6 @@ impl crate::IdentityService {
                 })
             }
         };
-        self.0.forget();
         let now = person.now();
         let words = Words::new(words::encode(&fresh));
         let new = Kit {
@@ -428,6 +431,11 @@ impl crate::IdentityService {
             let _ = forget_status(person.root());
             note = format!("{note} {}", status_not_kept(&e.to_string()));
         }
+        // The lock goes before the caches are cleared: a grant being issued
+        // holds the permissions' lock while it reads the ID, which waits
+        // for this lock when no ID is known.
+        drop(kit_lock);
+        self.0.forget();
         capsule_core::log::line(
             "identity: restored from a recovery kit; that kit is now spent and should be \
              destroyed once the new one is saved",

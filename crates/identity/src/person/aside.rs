@@ -73,10 +73,19 @@ impl Person {
             back: None,
             to: to.clone(),
         };
+        // A mark of an earlier restore is finished first (`finish`), never
+        // written over: it names where that restore's records are.
+        if dir.join(restoring::MARK).exists() {
+            return Err(failed(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "an earlier restore is not finished",
+            )));
+        }
         let names = records(&dir).map_err(failed)?;
-        let mark = Mark {
+        let mut mark = Mark {
             aside: folder.into(),
             id: id.to_string(),
+            whole: false,
             records: names.clone(),
         };
         restoring::write(&dir, &mark).map_err(failed)?;
@@ -102,8 +111,12 @@ impl Person {
                 self.at(crate::kit::KitStep::MovedOne);
             }
         }
+        // Every record is aside, on disk; then the mark says so, and only
+        // then may the restore write.
+        mark.whole = true;
         let synced = capsule_core::durable::sync_folder(&to)
-            .and_then(|()| capsule_core::durable::sync_folder(&dir));
+            .and_then(|()| capsule_core::durable::sync_folder(&dir))
+            .and_then(|()| restoring::write(&dir, &mark));
         if let Err(cause) = synced {
             let back = move_back(&to, &dir, &names).err();
             if back.is_none() {
@@ -123,7 +136,10 @@ impl Person {
     /// `from`, and the mark stays for the next start to finish.
     pub(crate) fn put_back(&self, from: &Path) -> io::Result<()> {
         let dir = self.root.join("identity");
-        restoring::put_back_named(&dir, from, &records(from)?)?;
+        let mark = restoring::read(&dir)?
+            .filter(|m| m.whole && dir.join(&m.aside) == from)
+            .ok_or_else(|| io::Error::other("the restore's mark is not as it was written"))?;
+        restoring::undo(&dir, &mark, &|_| Ok(()))?;
         *self.known.lock().unwrap_or_else(|p| p.into_inner()) = None;
         restoring::clear(&dir);
         Ok(())
@@ -132,6 +148,47 @@ impl Person {
     /// The restore has written the ID: the mark is no longer needed.
     pub(crate) fn unmark(&self) {
         restoring::clear(&self.root.join("identity"));
+    }
+
+    /// Finish a restore stopped part-way, if its mark is left: called
+    /// inside the kit's lock, where no restore is running.
+    pub(crate) fn finish_stopped(&self) -> Result<(), IdentityError> {
+        match restoring::finish(&self.root) {
+            Ok(done) => {
+                log_finished(&done);
+                if done != restoring::Finished::Nothing {
+                    *self.known.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                }
+                Ok(())
+            }
+            Err(e) => Err(IdentityError::Unfinished {
+                cause: e.cause.to_string(),
+                aside: e
+                    .aside
+                    .unwrap_or_else(|| self.root.join("identity"))
+                    .display()
+                    .to_string(),
+            }),
+        }
+    }
+
+    /// Whether a restore's mark is in place now.
+    pub(crate) fn marked(&self) -> bool {
+        self.root.join("identity").join(restoring::MARK).exists()
+    }
+}
+
+/// Log what finishing a stopped restore did.
+pub(super) fn log_finished(done: &restoring::Finished) {
+    match done {
+        restoring::Finished::Nothing => {}
+        restoring::Finished::Restored(id) => capsule_core::log::line(&format!(
+            "identity: a restore of {id} stopped after its ID was written; it stays"
+        )),
+        restoring::Finished::PutBack => capsule_core::log::line(
+            "identity: a restore from a recovery kit was stopped part-way; this Mac's own ID \
+             is back",
+        ),
     }
 }
 
@@ -144,7 +201,8 @@ impl IdentityError {
             | Self::KeyStore(c)
             | Self::NoSigningKey(c)
             | Self::Save(c)
-            | Self::Unreadable(c) => c.clone(),
+            | Self::Unreadable(c)
+            | Self::Unfinished { cause: c, .. } => c.clone(),
             Self::SchemaTaken(_) => self.to_string(),
         }
     }
