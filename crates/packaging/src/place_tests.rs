@@ -196,3 +196,48 @@ fn a_build_that_produces_nothing_says_what_it_found() {
         "{error}"
     );
 }
+
+#[test]
+fn an_archive_whose_program_links_outside_installs_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::fast(),
+    ));
+    let mut header = tar::Header::new_gnu();
+    header.set_entry_type(tar::EntryType::Symlink);
+    header.set_size(0);
+    header.set_mode(0o777);
+    tar.append_link(&mut header, "weed", "/etc/hosts").unwrap();
+    let payload = tar.into_inner().unwrap().finish().unwrap();
+    let mut manifest = file_sidecar(&sha256_hex(&payload));
+    let served = Served(payload, AtomicU32::new(0));
+    let error = install_one(root.path(), &mut manifest, 0, X86, false, &served).unwrap_err();
+    let text = error.to_string();
+    assert!(matches!(error, InstallError::Archive(..)), "{text}");
+    assert!(text.contains("outside the archive's folder"), "{text}");
+    assert!(!destination(root.path(), &manifest, "objects", X86).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_that_leaves_a_link_to_outside_installs_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = root.path().join("outside");
+    std::fs::write(&outside, b"not the program").unwrap();
+    let payload = source();
+    let script = format!(
+        "mkdir -p target && ln -s {} target/cache-server",
+        outside.display()
+    );
+    let mut manifest = build_sidecar(&sha256_hex(&payload), &script);
+    let served = Served(payload, AtomicU32::new(0));
+    let error = install_one(root.path(), &mut manifest, 0, X86, false, &served)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("leads outside"), "{error}");
+    assert!(!destination(root.path(), &manifest, "cache", X86).exists());
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(&outside).unwrap().permissions().mode();
+    assert_eq!(mode & 0o111, 0, "the file outside was not made executable");
+}

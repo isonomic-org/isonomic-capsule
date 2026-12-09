@@ -29,6 +29,7 @@ mod minimum_tests;
 pub mod minos;
 pub mod notices;
 pub mod place;
+mod unpack;
 pub mod usage;
 
 pub use bundle::{host_triple, BinaryStatus, Bundle};

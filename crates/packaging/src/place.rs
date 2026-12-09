@@ -13,6 +13,13 @@
 //!
 //! The caller has already checked the hash; it stamps and architecture-checks
 //! the result afterwards.
+//!
+//! An archive is unpacked only if none of its entries leads outside its
+//! folder (`unpack`), and whatever is read, copied or made executable
+//! afterwards is looked up inside that folder: a link that leads out of it
+//! is refused, never followed. A directory install is checked again with
+//! `pathInArchive` (or the built tree) as the root, before and after it
+//! moves, and the files written into an install never follow a link.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -21,6 +28,7 @@ use serde_json::Value;
 
 use crate::install::{contents, InstallError};
 use crate::manifest::{Sidecar, Target};
+use crate::unpack::{links_stay_inside, resolve_inside, unpack_tar_gz, write_new};
 
 /// The architecture name compilers and `lipo` use for a target triple.
 pub fn arch_name(triple: &str) -> &str {
@@ -43,8 +51,7 @@ pub(crate) fn place(
     if target.archive == "none" {
         std::fs::write(work.join(&sidecar.name), payload)?;
     } else {
-        tar::Archive::new(flate2::read::GzDecoder::new(payload))
-            .unpack(work)
+        unpack_tar_gz(payload, work)
             .map_err(|error| archive_error(format!("cannot unpack: {error}")))?;
     }
     let wanted = match target.archive.as_str() {
@@ -58,7 +65,7 @@ pub(crate) fn place(
         sidecar, target, triple, label, work, &member, &wanted, &program, dest,
     )?;
     if let Some(text) = license {
-        std::fs::write(dest.join(crate::install::LICENSE), text)?;
+        write_new(&dest.join(crate::install::LICENSE), text)?;
     }
     Ok(())
 }
@@ -77,7 +84,13 @@ fn license_text(
         return Ok(None);
     }
     for name in names {
-        if let Ok(text) = std::fs::read_to_string(member.join(name)) {
+        let path = member.join(name);
+        if path.symlink_metadata().is_err() {
+            continue;
+        }
+        let path = resolve_inside(member, &path)
+            .map_err(|error| InstallError::Archive(label.to_string(), error.to_string()))?;
+        if let Ok(text) = std::fs::read_to_string(path) {
             return Ok(Some(text));
         }
     }
@@ -136,10 +149,11 @@ fn place_shape(
             produced.strip_prefix(work).unwrap_or(&produced).display()
         )));
     }
+    let produced = resolve_inside(work, &produced).map_err(|e| archive_error(e.to_string()))?;
     let _ = std::fs::remove_dir_all(dest);
     std::fs::create_dir_all(dest)?;
     std::fs::copy(&produced, dest.join(&program))?;
-    make_executable(&dest.join(&program))
+    make_executable(dest, &dest.join(&program))
 }
 
 fn place_directory(
@@ -151,6 +165,11 @@ fn place_directory(
     label: &str,
 ) -> Result<(), InstallError> {
     let archive_error = |message: String| InstallError::Archive(label.to_string(), message);
+    if member.is_symlink() {
+        return Err(archive_error(format!(
+            "pathInArchive \"{wanted}\" is a link, not a directory"
+        )));
+    }
     if !member.is_dir() {
         let found = contents(member.parent().unwrap_or(member));
         return Err(archive_error(format!(
@@ -163,19 +182,28 @@ fn place_directory(
             "binaryInDir \"{program}\" not found. Directory contains:\n  {found}"
         )));
     }
+    // Links are checked against the tree that moves, not the whole unpack
+    // folder: after the move, a link that climbed out of it would lead
+    // beside the install. Checked again where the tree lands.
+    links_stay_inside(member).map_err(archive_error)?;
     let _ = std::fs::remove_dir_all(dest);
     std::fs::rename(member, dest)?;
+    if let Err(error) = links_stay_inside(dest) {
+        let _ = std::fs::remove_dir_all(dest);
+        return Err(archive_error(error));
+    }
 
     // Bundle only the programs the engine runs.
     if let Some(keep) = &sidecar.keep_in_bin {
-        for entry in std::fs::read_dir(dest.join("bin"))?.flatten() {
+        let bin = resolve_inside(dest, &dest.join("bin"))?;
+        for entry in std::fs::read_dir(bin)?.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             if !keep.contains(&name) {
                 std::fs::remove_file(entry.path())?;
             }
         }
     }
-    make_executable(&dest.join(program))
+    make_executable(dest, &dest.join(program))
 }
 
 /// The pinned build: `command` with `args` in the source directory, `env`
@@ -241,11 +269,14 @@ fn build_from_source(
     Ok(source.join(produces))
 }
 
-fn make_executable(path: &Path) -> Result<(), InstallError> {
+/// Make the program at `path` executable: the file itself, which must be
+/// inside `root` even when `path` is a link to it.
+fn make_executable(root: &Path, path: &Path) -> Result<(), InstallError> {
+    let path = resolve_inside(root, path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
     }
     #[cfg(not(unix))]
     let _ = path;

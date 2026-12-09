@@ -122,6 +122,9 @@ pub struct ServiceConfig {
     /// backoff schedule again. The breaker window by default, so the backoff
     /// forgets a crash when the breaker does.
     pub backoff_reset_after: Duration,
+    /// On a loopback port: count an answer as ready only once the child is
+    /// seen listening on that port itself (`listener`). Off by default.
+    pub port_held_by_child: bool,
 }
 
 impl ServiceConfig {
@@ -149,6 +152,7 @@ impl ServiceConfig {
             own_pid_file: None,
             retry_first_start: false,
             backoff_reset_after: BREAKER_WINDOW,
+            port_held_by_child: false,
         }
     }
 

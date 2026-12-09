@@ -183,3 +183,61 @@ fn pinning_fills_a_target_and_reports_completeness() {
     assert!(sidecar.fully_pinned());
     assert_eq!(sidecar.target("x86_64-apple-darwin").unwrap().sha256, SHA);
 }
+
+#[test]
+fn every_path_stays_inside_its_folder() {
+    let inside = "must be a relative path inside its folder";
+    for bad in ["/abs", "../up", "a/../../b", "a//b", "./a", "a/./b", ""] {
+        let bad = json!(bad);
+        if bad != json!("") {
+            rejects(|m| m["outDir"] = bad.clone(), inside);
+        }
+        rejects(
+            |m| m["sidecars"][0]["binaryInDir"] = bad.clone(),
+            "binaryInDir",
+        );
+        rejects(
+            |m| m["sidecars"][0]["keepInBin"] = json!([bad.clone()]),
+            "keepInBin",
+        );
+        rejects(
+            |m| m["sidecars"][0]["licenseFiles"] = json!([bad.clone()]),
+            "licenseFiles",
+        );
+        rejects(
+            |m| m["sidecars"][0]["targets"]["x86_64-apple-darwin"]["pathInArchive"] = bad.clone(),
+            "pathInArchive",
+        );
+    }
+    for bad in ["/abs", "../up", "a/../../b"] {
+        rejects(
+            |m| {
+                m["sidecars"][0]["build"] = json!({ "command": "make", "producesPath": bad });
+            },
+            inside,
+        );
+        rejects(
+            |m| {
+                m["sidecars"][0]["targets"]["x86_64-apple-darwin"]["build"] =
+                    json!({ "command": "make", "producesPath": bad });
+            },
+            inside,
+        );
+    }
+    rejects(
+        |m| m["sidecars"][0]["keepInBin"] = json!(["sub/postgres"]),
+        "entries are names in bin/",
+    );
+    // Nested names are fine where a path is meant.
+    check(
+        |m| m["sidecars"][0]["licenseFiles"] = json!(["share/doc/COPYRIGHT"]),
+        true,
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_pinned_manifest_passes_its_path_rules() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sidecars.json");
+    Manifest::read(&root).unwrap().validate(true).unwrap();
+}

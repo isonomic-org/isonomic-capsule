@@ -7,6 +7,8 @@
 //! - Exposure: 127.0.0.1 on a port the engine picks at each start, guarded by
 //!   a key generated once and kept in the Capsule (never logged). It has no
 //!   Unix-socket listener, so loopback with a key is the spec's fallback.
+//!   It counts as ready only once it is seen holding that port itself
+//!   (`listener`), so no other program answers in its place.
 //! - Its second (RPC) listener is off; only HTTP is served.
 //! - Telemetry is off: nothing leaves the machine.
 //! - On the Low profile, payloads stay on disk rather than in memory.
@@ -92,6 +94,9 @@ fn definition(layout: &VectorLayout, env: ChildEnv) -> ServiceConfig {
     };
     config.start_timeout = START_TIMEOUT;
     config.stop_signal = StopSignal::Term;
+    // Its port is picked just before the start: an answer there counts only
+    // once the program itself is listening on it.
+    config.port_held_by_child = true;
     config
 }
 
@@ -218,6 +223,7 @@ mod tests {
         assert_eq!(config.socket, None);
         assert_eq!(config.args[1], "/capsule/services/vector/vector.yaml");
         assert!(matches!(&config.readiness, Readiness::Http { path } if path == "/readyz"));
+        assert!(config.port_held_by_child, "an answer counts only from it");
     }
 
     #[tokio::test]
