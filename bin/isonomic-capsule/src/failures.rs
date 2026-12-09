@@ -209,10 +209,18 @@ mod tests {
                 record(&path, &back, key, &clock).count
             })
             .collect();
-        assert_eq!(counts, [1, 2, 3, 4, 5], "every stop counts, whatever its key");
+        assert_eq!(
+            counts,
+            [1, 2, 3, 4, 5],
+            "every stop counts, whatever its key"
+        );
         assert!(backoff(counts[4]) > Duration::ZERO, "the starts wait");
         clock.advance(RUN_SECS);
-        assert_eq!(record(&path, &back, "blocked", &clock).count, 1, "a new run");
+        assert_eq!(
+            record(&path, &back, "blocked", &clock).count,
+            1,
+            "a new run"
+        );
         clear(&path, &back);
         assert!(!back.exists());
     }

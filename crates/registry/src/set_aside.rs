@@ -294,8 +294,14 @@ mod tests {
         };
         assert_eq!(folder, &unreadable);
         assert_eq!(error.kind(), ErrorKind::NotADirectory);
-        assert!(error.to_string().ends_with("is a link to no folder"), "{error}");
+        assert!(
+            error.to_string().ends_with("is a link to no folder"),
+            "{error}"
+        );
         assert_eq!(std::fs::read(&db).unwrap(), b"not a database");
-        assert!(!dir.path().join("gone").exists(), "the link's target is not made");
+        assert!(
+            !dir.path().join("gone").exists(),
+            "the link's target is not made"
+        );
     }
 }

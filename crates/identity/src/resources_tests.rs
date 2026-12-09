@@ -62,7 +62,9 @@ fn a_read_with_no_write_beside_it_is_kept() {
     let blob = resources
         .within("com.isonomic.notes", kind::BLOB, "b1", 1)
         .unwrap();
-    assert!(resources.find("com.isonomic.notes", kind::BLOB, "b1").is_some());
+    assert!(resources
+        .find("com.isonomic.notes", kind::BLOB, "b1")
+        .is_some());
     let generation = resources.generation();
     assert!(resources.resource(&blob).is_some());
     assert!(resources.cached().found.values().any(|id| *id == blob));

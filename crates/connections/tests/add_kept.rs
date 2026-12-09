@@ -35,7 +35,8 @@ async fn a_connection_whose_list_cannot_be_saved_keeps_no_token() {
         catalogue: Catalogue::empty(),
         ..Options::default()
     };
-    let list = Connections::open(dir.path(), Arc::clone(&vault) as Arc<dyn Vault>, options).unwrap();
+    let list =
+        Connections::open(dir.path(), Arc::clone(&vault) as Arc<dyn Vault>, options).unwrap();
     // A folder with something in it cannot be replaced by the list.
     let file = dir.path().join("connections.json");
     std::fs::create_dir(&file).unwrap();

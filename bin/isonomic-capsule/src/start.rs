@@ -120,7 +120,8 @@ fn stopped(
         }
         Err(message) => message,
     };
-    let failures::Counted { count, report } = failures::record(&counted.file, &counted.fallback, &key, clock);
+    let failures::Counted { count, report } =
+        failures::record(&counted.file, &counted.fallback, &key, clock);
     if report {
         let report = Report::new(
             Kind::ServiceFailed,

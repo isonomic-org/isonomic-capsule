@@ -10,8 +10,8 @@ mod files_bench;
 
 use files_bench::{at, Bench, CHAT};
 use harness_core::access::Scope;
-use harness_core::ScopeKind;
 use harness_core::kits::files_errors as code;
+use harness_core::ScopeKind;
 use harness_core::{CallId, SessionId};
 use harness_toolkit::files::contract::wait;
 use harness_toolkit::files::{ChangeId, FileSystem};

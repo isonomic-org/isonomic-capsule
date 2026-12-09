@@ -56,10 +56,7 @@ async fn two_restores_at_once_make_one_recovery_entry_and_the_reply_matches_the_
     answers.sort_by_key(|a| a.is_err());
     let restored = answers.remove(0).expect("one restore is made");
     assert!(
-        matches!(
-            answers.remove(0),
-            Err(RecoveryError::Kit(KitError::HasId))
-        ),
+        matches!(answers.remove(0), Err(RecoveryError::Kit(KitError::HasId))),
         "the second finds the ID the first restored"
     );
 
@@ -69,7 +66,11 @@ async fn two_restores_at_once_make_one_recovery_entry_and_the_reply_matches_the_
     assert_eq!(given.log.len(), kept + 1);
     let last = given.log.last().unwrap().to_bytes().unwrap();
     let last: String = last.iter().map(|b| format!("{b:02x}")).collect();
-    assert_eq!(on_disk.lines().last(), Some(last.as_str()), "the kit given is the one kept");
+    assert_eq!(
+        on_disk.lines().last(),
+        Some(last.as_str()),
+        "the kit given is the one kept"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

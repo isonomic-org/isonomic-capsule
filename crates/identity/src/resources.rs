@@ -51,8 +51,12 @@ pub struct Resources {
     recorded: AtomicU64,
     /// Run between a read and keeping what it found, in tests only.
     #[cfg(test)]
-    after_read: Mutex<Option<Box<dyn FnOnce(&Resources) + Send>>>,
+    after_read: Mutex<Option<AfterRead>>,
 }
+
+/// What a test runs between a read and keeping what it found.
+#[cfg(test)]
+type AfterRead = Box<dyn FnOnce(&Resources) + Send>;
 
 #[derive(Default)]
 struct Cache {
