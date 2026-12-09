@@ -96,7 +96,7 @@ Each file under `crates/connections/catalogue/` and what is in it.
 
 ### Analytics, meetings and money (`analytics-meetings-and-money.json`)
 
-Analytics, monitoring, meeting notes, scheduling, presentations, payments and spend, automation, media and files.
+Analytics, monitoring, scheduling, payments and spend, automation, media and files.
 
 | Key | Name | Vendor | Address | Transport | Auth |
 | --- | --- | --- | --- | --- | --- |
