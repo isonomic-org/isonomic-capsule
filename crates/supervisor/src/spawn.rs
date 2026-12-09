@@ -11,7 +11,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 use tokio::process::Child;
 use tokio::time::Instant;
 
@@ -42,6 +42,13 @@ pub(crate) async fn terminate_group(pid: u32, signal: StopSignal, grace: Duratio
     while Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
         if unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 {
+            // The leader is gone, but helpers it forked may still be in
+            // its group: they go too.
+            if unsafe { libc::kill(-(pid as libc::pid_t), 0) } == 0 {
+                unsafe {
+                    libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+                }
+            }
             return;
         }
     }
@@ -149,6 +156,11 @@ pub(crate) fn spawn_child(shared: &Arc<Shared>, addr: &Endpoint) -> std::io::Res
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // In its own data folder, never the engine's working directory: a
+    // service may write files where it starts.
+    if let Some(data_dir) = &config.data_dir {
+        cmd.current_dir(data_dir);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -181,10 +193,15 @@ pub(crate) fn spawn_child(shared: &Arc<Shared>, addr: &Endpoint) -> std::io::Res
     Ok((child, pid))
 }
 
+/// The longest line the log keeps of a child's output; the rest of a
+/// longer line is dropped, so output without newlines cannot grow the
+/// engine's memory.
+pub(crate) const LINE_CAP: usize = 16 * 1024;
+
 /// Copy a child's output into the log sink, line by line, until it closes
 /// the pipe. Bytes that are not UTF-8 are replaced, never fatal: a pump that
 /// stopped there would close the pipe, and the child's next write would end
-/// it with SIGPIPE.
+/// it with SIGPIPE. A line over [`LINE_CAP`] is cut there.
 pub(crate) fn spawn_log_pump<R>(logs: Arc<LogSink>, reader: R, label: &'static str)
 where
     R: AsyncRead + Unpin + Send + 'static,
@@ -194,16 +211,18 @@ where
         let mut line = Vec::new();
         loop {
             line.clear();
-            match reader.read_until(b'\n', &mut line).await {
-                Ok(0) => break,
-                Ok(_) => {
+            match read_capped_line(&mut reader, &mut line).await {
+                Ok(None) => break,
+                Ok(Some(cut)) => {
                     if line.last() == Some(&b'\n') {
                         line.pop();
                         if line.last() == Some(&b'\r') {
                             line.pop();
                         }
                     }
-                    logs.append(&format!("[{label}] {}", String::from_utf8_lossy(&line)));
+                    let text = String::from_utf8_lossy(&line);
+                    let rest = if cut { " [line cut]" } else { "" };
+                    logs.append(&format!("[{label}] {text}{rest}"));
                 }
                 Err(error) => {
                     // Say so: a pump that dies silently looks like a quiet
@@ -217,4 +236,43 @@ where
             }
         }
     });
+}
+
+/// Read one line of at most [`LINE_CAP`] bytes into `line`, then skip what
+/// is left of it. `None` at the end of the output, otherwise whether the
+/// line was cut.
+async fn read_capped_line<R>(reader: &mut R, line: &mut Vec<u8>) -> std::io::Result<Option<bool>>
+where
+    R: AsyncBufRead + Unpin,
+{
+    let read = (&mut *reader)
+        .take(LINE_CAP as u64)
+        .read_until(b'\n', line)
+        .await?;
+    if read == 0 {
+        return Ok(None);
+    }
+    if read < LINE_CAP || line.last() == Some(&b'\n') {
+        return Ok(Some(false));
+    }
+    let mut skipped = 0;
+    loop {
+        let buffer = reader.fill_buf().await?;
+        if buffer.is_empty() {
+            break;
+        }
+        match buffer.iter().position(|b| *b == b'\n') {
+            Some(end) => {
+                reader.consume(end + 1);
+                skipped += end;
+                break;
+            }
+            None => {
+                let all = buffer.len();
+                reader.consume(all);
+                skipped += all;
+            }
+        }
+    }
+    Ok(Some(skipped > 0))
 }

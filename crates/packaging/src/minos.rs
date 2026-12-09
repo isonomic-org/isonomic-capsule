@@ -72,14 +72,27 @@ fn arch_name(cpu: u32) -> String {
     }
 }
 
-/// The minimum of the thin Mach-O starting at `offset` in `file`.
+/// Read into `buffer` until it is full or the file ends; how much was read.
+fn read_up_to(file: &mut std::fs::File, buffer: &mut [u8]) -> std::io::Result<usize> {
+    let mut read = 0;
+    while read < buffer.len() {
+        match file.read(&mut buffer[read..])? {
+            0 => break,
+            n => read += n,
+        }
+    }
+    Ok(read)
+}
+
+/// The minimum of the thin Mach-O starting at `offset` in `file`. A file
+/// that ends early is not a binary: it has no minimum.
 fn slice_minimum(
     file: &mut std::fs::File,
     offset: u64,
 ) -> std::io::Result<Option<(String, MacVersion)>> {
     let mut head = [0u8; 32];
     file.seek(SeekFrom::Start(offset))?;
-    if file.read(&mut head)? < 28 {
+    if read_up_to(file, &mut head)? < 28 {
         return Ok(None);
     }
     let header_bytes = match u32_at(&head, 0, false) {
@@ -92,7 +105,9 @@ fn slice_minimum(
     let size = u32_at(&head, 20, false).unwrap_or(0).min(MAX_COMMAND_BYTES);
     let mut commands = vec![0u8; size as usize];
     file.seek(SeekFrom::Start(offset + header_bytes))?;
-    file.read_exact(&mut commands)?;
+    if read_up_to(file, &mut commands)? < commands.len() {
+        return Ok(None);
+    }
     let mut at = 0usize;
     for _ in 0..ncmds {
         let (Some(cmd), Some(len)) = (
@@ -119,11 +134,14 @@ fn slice_minimum(
 }
 
 /// Each slice's architecture and minimum. Empty when the file is not Mach-O
-/// or states no macOS minimum.
+/// or states no macOS minimum. Other files share the universal magic
+/// (compiled class files do): one whose slice table does not fit in it, or whose
+/// slices lie past its end, is not a binary.
 pub fn minimums(path: &Path) -> std::io::Result<Vec<(String, MacVersion)>> {
     let mut file = std::fs::File::open(path)?;
+    let length = file.metadata()?.len();
     let mut head = [0u8; 8];
-    if file.read(&mut head)? < 8 {
+    if read_up_to(&mut file, &mut head)? < 8 {
         return Ok(Vec::new());
     }
     let magic = u32_at(&head, 0, true).unwrap_or(0);
@@ -133,8 +151,13 @@ pub fn minimums(path: &Path) -> std::io::Result<Vec<(String, MacVersion)>> {
     let wide = magic == FAT_MAGIC_64;
     let count = u32_at(&head, 4, true).unwrap_or(0).min(64);
     let stride = if wide { 32 } else { 20 };
+    if 8 + u64::from(count) * stride as u64 > length {
+        return Ok(Vec::new());
+    }
     let mut table = vec![0u8; count as usize * stride];
-    file.read_exact(&mut table)?;
+    if read_up_to(&mut file, &mut table)? < table.len() {
+        return Ok(Vec::new());
+    }
     let mut found = Vec::new();
     for i in 0..count as usize {
         let at = i * stride;
@@ -144,6 +167,9 @@ pub fn minimums(path: &Path) -> std::io::Result<Vec<(String, MacVersion)>> {
         } else {
             u32_at(&table, at + 8, true).unwrap_or(0) as u64
         };
+        if offset >= length {
+            continue;
+        }
         found.extend(slice_minimum(&mut file, offset)?);
     }
     Ok(found)
@@ -297,5 +323,32 @@ mod tests {
             ("arm64", MacVersion(26, 0))
         );
         assert!(found[0].path.ends_with("lib/new.dylib"));
+    }
+
+    #[test]
+    fn a_file_that_only_shares_the_universal_magic_is_not_a_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        // A class file: the same magic, then versions read as a huge count.
+        let class = file(
+            dir.path(),
+            "A.class",
+            &[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 0x34, 1],
+        );
+        assert!(minimums(&class).unwrap().is_empty());
+        // A table that fits, naming a slice past the end of the file.
+        let mut past = FAT_MAGIC.to_be_bytes().to_vec();
+        past.extend_from_slice(&1u32.to_be_bytes());
+        for word in [0x0100_000c_u32, 0, 1 << 20, 64, 12] {
+            past.extend_from_slice(&word.to_be_bytes());
+        }
+        let past = file(dir.path(), "past", &past);
+        assert!(minimums(&past).unwrap().is_empty());
+        // A slice whose load commands run past the end of the file.
+        let mut slice = thin_with_minimum("arm64", MacVersion(13, 3));
+        slice.truncate(40);
+        let cut = file(dir.path(), "cut", &universal(&[slice]));
+        assert!(minimums(&cut).unwrap().is_empty());
+        let tree = too_new(dir.path(), MacVersion(13, 3)).unwrap();
+        assert!(tree.is_empty(), "{tree:?}");
     }
 }

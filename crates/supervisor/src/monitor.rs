@@ -57,7 +57,7 @@ pub(crate) async fn run_monitor(
         }
 
         let tripped = {
-            let mut restarts = shared.restarts.lock().expect("restarts lock");
+            let mut restarts = shared.restarts.lock().unwrap_or_else(|p| p.into_inner());
             let now = Instant::now();
             restarts.push_back(now);
             while let Some(front) = restarts.front() {

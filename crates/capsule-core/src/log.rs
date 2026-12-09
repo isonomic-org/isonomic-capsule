@@ -57,11 +57,16 @@ impl LogFile {
     }
 
     /// Append one line, rotating first if the file is full. A write that
-    /// fails is dropped: the log must never stop the engine.
+    /// fails is dropped: the log must never stop the engine. A file that
+    /// could not be opened (no file handles, a full disk) is tried again
+    /// at the next line.
     pub fn write(&mut self, text: &str) {
         let bytes = text.len() as u64 + 1;
         if self.written > 0 && self.written + bytes > self.rotate_at {
             self.rotate();
+        }
+        if self.file.is_none() {
+            self.reopen();
         }
         if let Some(file) = &mut self.file {
             if writeln!(file, "{text}").is_ok() {
@@ -77,12 +82,19 @@ impl LogFile {
         self.file = None;
         let previous = self.path.with_extension("log.1");
         let _ = std::fs::rename(&self.path, previous);
+        self.written = 0;
+        self.reopen();
+    }
+
+    fn reopen(&mut self) {
         self.file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.path)
             .ok();
-        self.written = 0;
+        if let Some(file) = &self.file {
+            self.written = file.metadata().map(|m| m.len()).unwrap_or(0);
+        }
     }
 }
 
@@ -161,5 +173,27 @@ mod tests {
         let mut again = LogFile::open(&path, 100).unwrap();
         again.echo = false;
         assert_eq!(again.written, now.len() as u64);
+    }
+
+    #[test]
+    fn a_failed_reopen_after_rotation_is_tried_again_at_the_next_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("engine.log");
+        let mut log = LogFile::open(&path, ROTATE_AT).unwrap();
+        log.echo = false;
+        log.write("first line 1234");
+        // As a rotation whose reopen failed leaves it: no file, and here
+        // something in its place, so the next open fails too.
+        std::fs::rename(&path, dir.path().join("moved")).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        log.file = None;
+        log.write("dropped line 123");
+        assert!(log.file.is_none());
+
+        std::fs::remove_dir(&path).unwrap();
+        log.write("second line 123");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second line 123\n");
+        log.write("third");
+        assert!(std::fs::read_to_string(&path).unwrap().ends_with("third\n"));
     }
 }

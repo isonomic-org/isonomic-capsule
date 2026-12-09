@@ -2,6 +2,19 @@
 
 Newest first. Every deviation and deferral is recorded here.
 
+
+## 2026-12-09 · Supervisor and engine core: leftovers, stops, logs and the RAM ledger
+
+- **A leftover service is stopped only if it is ours.** A pid file outlives a crash or a power loss, so after the computer restarts its pid may name the person's own server of the same name. A process now counts only if it also started no later than its pid file was last written (`orphan.rs`; start time from `/proc/<pid>/stat` and the boot time, or `proc_pidinfo` on a Mac). The same rule covers the database's own `postmaster.pid`.
+- **A deliberate stop kills the helpers a leader left behind:** once the group leader has exited, one `SIGKILL` goes to its process group if anything is still in it, without waiting out the grace (`terminate_group`).
+- **A line of a service's output is cut at 16 KiB** (`spawn::LINE_CAP`) and marked `[line cut]`; the rest of it is dropped, so output without newlines cannot grow the engine's memory.
+- **A service starts in its own data folder**, never the engine's working directory, so files a service writes where it starts stay inside the Capsule.
+- **State changes write the registry row on a blocking thread:** `set_state` is async and awaits the write before it publishes, still under the control lock, so the order (registry, then watch) is unchanged and no runtime thread waits on the disk. The restart window's lock recovers from a poisoned lock instead of panicking.
+- **The engine log reopens itself:** a rotation whose reopen failed (no file handles, a full disk) no longer stops the log for the run; the next line tries again.
+- **RAM ledger:** a reservation's limit is kept to the nanosecond (one under a second no longer ends at the next read) and is measured on a monotonic clock, `Clock::monotonic` (a new method of the clock seam; `ManualClock` answers the seconds it was set to), so setting the wall clock forward drops no reservation. The `starting` probes are asked outside the ledger's lock, so a probe may read the ledger; a probe already being asked counts as still starting.
+- **Behaviour changes in modules brought over earlier:** the pid-file rule, the group kill after the leader exits, the line cap, the working directory, the log's reopen and the ledger's timing, all above.
+- **Tested:** `recovery_tests.rs` (a helper that ignores the stop signal is gone after a stop with an hour's grace; a service reports its working directory as its data folder), `pump_tests.rs` (a line three times the cap is cut, one just under it is whole), `service_tests.rs` (a reused pid of the same program whose start is after its pid file's time is left running), `orphan.rs` (this process's start time), `log.rs` (a failed open is tried again at the next line), `ram_ledger_tests.rs` (half a second still holds until a second has passed; a wall clock a day ahead drops nothing; a probe that reads the ledger answers).
+
 ## 2026-12-09 · Engine core: `capsule.json` is written durably, and killed writes leave no part files
 
 - **`capsule.json` is written with `capsule_core::durable::write`**: the part file and the folder are synced, so a power cut on a new Capsule cannot lose the marker and with it the Capsule ID. The part file an earlier build left (`capsule.json.part`) is removed after the write.

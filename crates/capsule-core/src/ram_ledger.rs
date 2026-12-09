@@ -29,13 +29,18 @@
 //! answers false once the start is over. Nothing has to remember to
 //! release, so a start that ends on a path nobody thought of does not
 //! leave memory promised for ever. As a last bound, a reservation never
-//! outlives the time its start is allowed to take.
+//! outlives the time its start is allowed to take, measured on the
+//! monotonic clock, so setting the wall clock moves no reservation's end.
+//!
+//! The probes run outside the ledger's lock, so a probe may itself read
+//! the ledger. A probe that is being asked already (by another thread, or
+//! by itself through the ledger) counts as still starting.
 //!
 //! One ledger serves the whole process: the model gateway reserves through
 //! it, and as a [`RamGate`] it answers every other gated start with the
 //! models' reservations counted.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
 use tokio::sync::watch;
@@ -67,9 +72,20 @@ where
 struct Held {
     key: String,
     bytes: u64,
-    /// After this the start cannot still be running.
-    expires_unix: i64,
-    starting: Starting,
+    /// After this, on the monotonic clock, the start cannot still be
+    /// running.
+    expires: Duration,
+    starting: Arc<Mutex<Starting>>,
+}
+
+/// Whether the load behind `probe` is still starting. A probe being asked
+/// elsewhere right now is taken to say yes.
+fn still_starting(probe: &Mutex<Starting>) -> bool {
+    match probe.try_lock() {
+        Ok(mut starting) => (*starting)(),
+        Err(TryLockError::Poisoned(p)) => (*p.into_inner())(),
+        Err(TryLockError::WouldBlock) => true,
+    }
 }
 
 #[derive(Default)]
@@ -112,12 +128,21 @@ impl RamLedger {
     /// The reservations still standing, with those whose start is over
     /// dropped. A panic elsewhere must not stop every later load.
     fn standing(&self) -> MutexGuard<'_, State> {
-        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        let now = self.clock.now_unix();
+        let probes: Vec<_> = {
+            let state = self.lock();
+            state.held.iter().map(|h| Arc::clone(&h.starting)).collect()
+        };
+        let over: Vec<_> = probes.into_iter().filter(|p| !still_starting(p)).collect();
+        let mut state = self.lock();
+        let now = self.clock.monotonic();
         state
             .held
-            .retain_mut(|h| now < h.expires_unix && (h.starting)());
+            .retain(|h| now < h.expires && !over.iter().any(|o| Arc::ptr_eq(o, &h.starting)));
         state
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// What the standing reservations, `except`'s own aside, have yet to
@@ -177,12 +202,11 @@ impl RamLedger {
         if let Some(free) = self.gate.free_bytes() {
             state.floor_bytes = free.saturating_sub(to_come.saturating_add(running_bytes));
         }
-        let limit = i64::try_from(limit.as_secs()).unwrap_or(i64::MAX);
         state.held.push(Held {
             key: key.to_string(),
             bytes: running_bytes,
-            expires_unix: self.clock.now_unix().saturating_add(limit),
-            starting,
+            expires: self.clock.monotonic().saturating_add(limit),
+            starting: Arc::new(Mutex::new(starting)),
         });
         Ok(())
     }
