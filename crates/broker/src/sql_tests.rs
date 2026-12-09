@@ -150,3 +150,69 @@ async fn a_query_opened_under_an_old_approval_follows_the_new_one() {
     let (tx, _rx) = crate::Outbox::new(1 << 20);
     live.start(1, tx).await.unwrap();
 }
+
+/// A write by `writer` in its own schema.
+async fn write(sql: &Sql, writer: &Manifest) {
+    let write = Call::SqlExecute {
+        sql: "insert into items default values".into(),
+        params: vec![],
+        schema: None,
+    };
+    assert!(sql.answer(Some(writer), write).await.is_ok());
+}
+
+/// The next result a live query sent.
+async fn next(rx: &mut crate::OutboxReceiver) -> Rows {
+    match rx.recv().await {
+        Some(ServerMessage::Event {
+            event: Event::RowsChanged(rows),
+            ..
+        }) => rows,
+        other => panic!("expected new rows, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_write_reruns_only_the_live_queries_that_may_read_it() {
+    let db = Arc::new(StandIn::default());
+    let sql = Sql::new(db.clone());
+    let a = manifest("a", &["a"], &[]);
+    let b = manifest("b", &["b"], &[]);
+    let reader = manifest("reader", &["reader"], &["a"]);
+    db.respond(QUERY, count(1));
+    let (tx_b, mut rx_b) = crate::Outbox::new(1 << 20);
+    let _b = subscribe(&sql, &b, "b").await.start(1, tx_b);
+    let (tx_r, mut rx_r) = crate::Outbox::new(1 << 20);
+    let _r = subscribe(&sql, &reader, "a").await.start(2, tx_r);
+    let ran = |db: &StandIn, app: &Manifest| {
+        let ran = db.ran();
+        ran.iter()
+            .filter(|(who, _, text)| who.as_deref() == Some(app.id.as_str()) && text == QUERY)
+            .count()
+    };
+
+    // A's write reruns the reader of A's schema, not B's query over B's own.
+    db.respond(QUERY, count(2));
+    write(&sql, &a).await;
+    assert_eq!(next(&mut rx_r).await, count(2));
+
+    // B's own writes rerun B's query: once each, and never for A's write
+    // queued ahead of them.
+    write(&sql, &b).await;
+    assert_eq!(next(&mut rx_b).await, count(2));
+    db.respond(QUERY, count(3));
+    write(&sql, &b).await;
+    assert_eq!(next(&mut rx_b).await, count(3));
+    assert_eq!(
+        ran(&db, &b),
+        3,
+        "the first run and one for each of B's writes"
+    );
+    // Nor did the reader run for B's writes: by A's next write, queued
+    // after them, it has run once for each of A's.
+    db.respond(QUERY, count(4));
+    write(&sql, &a).await;
+    assert_eq!(next(&mut rx_r).await, count(4));
+    assert_eq!(ran(&db, &reader), 3);
+    assert_eq!(ran(&db, &b), 3);
+}

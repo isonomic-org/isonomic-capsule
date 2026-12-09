@@ -7,8 +7,11 @@
 //! `proto::auth::authorize_schema` picks the schema and refuses what the
 //! manifest does not allow; the database's roles enforce it again. A live
 //! query is run again after every committed transaction that wrote, through
-//! any method or engine path that shares the database, and its subscriber
-//! is sent the whole new result only when it changed.
+//! any method or engine path that shares the database, in a schema it may
+//! read (`appdb::Written::concerns`): an app's live query runs again after a
+//! write by its own app or one in a schema it lists for reading, the
+//! window's after any write. Its subscriber is sent the whole new result
+//! only when it changed.
 //!
 //! Every run of a live query uses its app's approval as it stands then,
 //! not the one the query was opened under. When a new approval no longer
@@ -17,7 +20,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use appdb::{sql_error, Database, Runner};
+use appdb::{sql_error, Database, Runner, Written};
 use isonomic_proto::auth::authorize_schema;
 use isonomic_proto::{
     Call, ErrorCode, Event, Manifest, Reply, Rows, ServerMessage, SqlValue, WireError,
@@ -182,7 +185,7 @@ pub struct LiveQuery {
     sql: String,
     params: Vec<SqlValue>,
     last: Rows,
-    written: broadcast::Receiver<()>,
+    written: broadcast::Receiver<Written>,
 }
 
 /// Why a live query runs again.
@@ -191,16 +194,27 @@ enum Wake {
     End,
 }
 
-/// The next reason to run: a write, or a new approval for the app.
+/// The next reason to run: a write the query may see, or a new approval
+/// for the app. Whether a write concerns the query is judged by the app's
+/// approval as it stands then.
 async fn wake(
-    written: &mut broadcast::Receiver<()>,
+    written: &mut broadcast::Receiver<Written>,
     approval: &mut Option<watch::Receiver<Arc<Manifest>>>,
 ) -> Wake {
+    let current = approval.clone();
     let write = async {
-        match written.recv().await {
-            // Behind is fine: one run catches up with every write.
-            Ok(()) | Err(broadcast::error::RecvError::Lagged(_)) => Wake::Run,
-            Err(broadcast::error::RecvError::Closed) => Wake::End,
+        loop {
+            match written.recv().await {
+                Ok(write) => {
+                    let reader = current.as_ref().map(|a| Arc::clone(&a.borrow()));
+                    if write.concerns(reader.as_deref()) {
+                        return Wake::Run;
+                    }
+                }
+                // Behind is fine: one run catches up with every write.
+                Err(broadcast::error::RecvError::Lagged(_)) => return Wake::Run,
+                Err(broadcast::error::RecvError::Closed) => return Wake::End,
+            }
         }
     };
     let Some(approval) = approval else {
