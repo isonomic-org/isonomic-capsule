@@ -144,12 +144,17 @@ impl Http {
                 .map_err(|e| unreachable(&self.url, e))?;
             let pasted = self.bearer.as_ref().is_some_and(|b| b.pasted());
             match response.status() {
-                // A pasted token cannot be refreshed or signed in again.
-                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN if pasted => {
+                // A pasted token cannot be refreshed or signed in again. A
+                // 403 refuses the token only when it says so: otherwise the
+                // token is fine and may not do this one thing.
+                StatusCode::UNAUTHORIZED if pasted => return Err(Failure::TokenRefused),
+                StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN
+                    if pasted && invalid_token(response.headers()) =>
+                {
                     return Err(Failure::TokenRefused);
                 }
-                StatusCode::BAD_REQUEST if pasted && invalid_token(response.headers()) => {
-                    return Err(Failure::TokenRefused);
+                StatusCode::FORBIDDEN if pasted => {
+                    return Err(Failure::failed("The tool server answered 403."));
                 }
                 StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
                     if !refreshed {

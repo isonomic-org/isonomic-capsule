@@ -530,7 +530,7 @@ impl Connections {
             l.view()
         };
         if refused {
-            // Only this attempt's token: a newer attempt returned above.
+            // A superseded attempt returned above without deleting anything.
             let _ = self.vault.delete(&vault::token_name(id));
         }
         let _ = self.events.send(view);

@@ -105,6 +105,27 @@ async fn a_refused_pasted_token_fails_in_words_and_is_not_kept() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_tool_the_pasted_token_may_not_use_fails_and_the_token_is_kept() {
+    let server = fake::start().await;
+    server.state().accepted.push("pasted-1".into());
+    server.state().forbidden.push("delete".into());
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Arc::new(MemoryVault::default());
+    let list = Connections::open(dir.path(), vault.clone(), Options::default()).unwrap();
+    let added = list.add(remote(server.url(), Some("pasted-1"))).unwrap();
+    until(&list, &added.id, State::Ready).await;
+
+    let refused = list.call(&added.id, "delete", serde_json::json!({})).await;
+    assert_eq!(refused.unwrap_err(), "The tool server answered 403.");
+    // The token works for what it may do, and is still kept.
+    assert_eq!(list.get(&added.id).unwrap().state, State::Ready);
+    assert!(vault.get(&format!("{}:token", added.id)).unwrap().is_some());
+    list.call(&added.id, "search", serde_json::json!({"q": "x"}))
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_browser_sign_in_registers_finishes_and_refreshes() {
     let server = fake::start().await;
     let dir = tempfile::tempdir().unwrap();

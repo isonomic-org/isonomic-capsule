@@ -18,7 +18,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 ## 2026-12-09 · A refused pasted token says so
 
-- **A connection whose pasted access token the server refuses fails in words** (`connections`). A 401 or 403, or a 400 whose challenge says `invalid_token`, to a pasted token is `failed` with "The server did not accept this access token. Paste a new one.", not `needs_sign_in` with no error, and the token is not kept. A connection added without a token keeps asking for a sign-in, and a signed-in one still refreshes first. Closes #115.
+- **A connection whose pasted access token the server refuses fails in words** (`connections`). A 401, or a 400 or 403 whose challenge says `invalid_token`, to a pasted token is `failed` with "The server did not accept this access token. Paste a new one.", not `needs_sign_in` with no error, and the token is not kept. Any other 403 (the token may not do that one thing) fails that call and keeps the token. A connection added without a token keeps asking for a sign-in, and a signed-in one still refreshes first. Closes #115.
 
 ## 2026-12-09 · Model downloads: the disk check on a new Capsule, files larger than the catalogue
 
