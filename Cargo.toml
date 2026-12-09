@@ -12,6 +12,7 @@ members = [
     "crates/identity",
     "crates/reports",
     "crates/connections",
+    "crates/vault",
     "crates/test-support",
     "xtask",
     "bin/isonomic-capsule",
@@ -37,6 +38,7 @@ gateway = { path = "crates/gateway" }
 identity = { path = "crates/identity" }
 reports = { path = "crates/reports" }
 connections = { path = "crates/connections" }
+vault = { path = "crates/vault" }
 test-support = { path = "crates/test-support" }
 bytes = "1"
 # Linked folders are held open as capability handles.

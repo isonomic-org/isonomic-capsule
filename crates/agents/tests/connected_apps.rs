@@ -14,12 +14,13 @@ use std::time::Duration;
 use agents::{deps::EngineLocale, EngineScopes, Parts, SqliteSessionStore};
 use broker::{Apps, Blobs, Events, Services, Sql, StackSystem, TokenKey};
 use capsule_core::{CapsulePaths, FixedHardware, Profile, SystemClock};
-use connections::{Connections, MemoryVault, NewConnection, Server, State};
+use connections::{Connections, NewConnection, Server, State};
 use harness_host::ScriptedModel;
 use isonomic_client::{unix_connector, Client, Options, SessionUpdate};
 use isonomic_proto::manifest::AgentsAccess;
 use isonomic_proto::{Capabilities, Manifest};
 use registry::GrantStore;
+use vault::MemoryVault;
 
 const SERVER: &str = r#"#!/bin/sh
 while IFS= read -r line; do

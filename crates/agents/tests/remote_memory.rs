@@ -15,7 +15,7 @@ use std::time::Duration;
 use agents::{GatewayModel, MEMORY_REFUSAL, MEMORY_STAYS_LOCAL};
 use broker::models::ModelsAnswer;
 use broker::Models;
-use gateway::providers::{MemoryKeys, Providers};
+use gateway::providers::Providers;
 use gateway::Gateway;
 use harness_core::PrivacyTag;
 use harness_host::{CancelToken, ModelClient};
@@ -26,6 +26,7 @@ use isonomic_proto::providers::{AddProvider, ProviderFormat};
 use isonomic_proto::{Call, Reply};
 use support::{catalogue, Open};
 use test_support::provider::{ScriptedProvider, CHAT_END, CHAT_MODELS, CHAT_START};
+use vault::MemoryVault;
 
 const KEY: &str = "test-key-c07d-do-not-print";
 const CHATS: &str = "POST /v1/chat/completions";
@@ -37,7 +38,7 @@ async fn gateway(root: &std::path::Path, provider: &ScriptedProvider, port: u16)
     std::fs::create_dir_all(&models).unwrap();
     std::fs::write(models.join("small.gguf"), [0u8; 16]).unwrap();
     let program = write_script(root, "stand-in", "#!/bin/sh\nexec /bin/sleep 3600\n");
-    let providers = Providers::open(root, Arc::new(MemoryKeys::default())).unwrap();
+    let providers = Providers::open(root, Arc::new(MemoryVault::default())).unwrap();
     let gateway = Gateway::new(catalogue(), models, Some(program), Arc::new(Open), false)
         .with_configure(Box::new(move |config| {
             config.port = Some(port);
