@@ -28,7 +28,7 @@ pub use crate::template::{Kind, Part, Template};
 use crate::{http, oauth, Server, ToolInfo};
 
 /// The built-in data files, one per group of connectors.
-const FILES: [(&str, &str); 2] = [
+const FILES: [(&str, &str); 3] = [
     (
         "work-and-docs.json",
         include_str!("../catalogue/work-and-docs.json"),
@@ -36,6 +36,10 @@ const FILES: [(&str, &str); 2] = [
     (
         "developer-and-data.json",
         include_str!("../catalogue/developer-and-data.json"),
+    ),
+    (
+        "analytics-meetings-and-money.json",
+        include_str!("../catalogue/analytics-meetings-and-money.json"),
     ),
 ];
 

@@ -59,18 +59,25 @@ fn every_data_file_is_built_in() {
 #[test]
 fn every_built_in_address_is_https_without_credentials() {
     for entry in Catalogue::builtin().entries() {
-        let Address::Url(url) = &entry.server else {
-            panic!("{}: a template", entry.key);
+        // One address, or each regional one; no built-in entry is a
+        // template yet.
+        let urls: Vec<&String> = match &entry.server {
+            Address::Url(url) => vec![url],
+            Address::Regions(regions) => regions.iter().map(|r| &r.url).collect(),
+            Address::Template(_) => panic!("{}: a template", entry.key),
         };
-        assert!(url.starts_with("https://"), "{}: {url}", entry.key);
-        let parsed = Url::parse(url).unwrap();
-        assert!(plain(&parsed), "{}: {url}", entry.key);
         assert_eq!(entry.transport, Transport::Http);
-        // Each built-in entry is found for its own key and address.
-        let found = Catalogue::builtin()
-            .lookup(Some(&entry.key), &remote(url))
-            .cloned();
-        assert_eq!(found.as_ref(), Some(entry));
+        for url in urls {
+            assert!(url.starts_with("https://"), "{}: {url}", entry.key);
+            let parsed = Url::parse(url).unwrap();
+            assert!(plain(&parsed), "{}: {url}", entry.key);
+            // Each built-in entry is found for its own key at each of its
+            // addresses.
+            let found = Catalogue::builtin()
+                .lookup(Some(&entry.key), &remote(url))
+                .cloned();
+            assert_eq!(found.as_ref(), Some(entry), "{}: {url}", entry.key);
+        }
     }
 }
 
