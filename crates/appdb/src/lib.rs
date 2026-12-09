@@ -57,6 +57,19 @@ pub trait Database: Send + Sync + 'static {
         params: &'a [SqlValue],
     ) -> BoxFuture<'a, Result<Rows, WireError>>;
 
+    /// Run one read that may change nothing, in `schema`: a live query's
+    /// runs. The database refuses any write in it, whatever the role may
+    /// do elsewhere.
+    fn read<'a>(
+        &'a self,
+        runner: Runner<'a>,
+        schema: &'a str,
+        sql: &'a str,
+        params: &'a [SqlValue],
+    ) -> BoxFuture<'a, Result<Rows, WireError>> {
+        self.query(runner, schema, sql, params)
+    }
+
     /// Run one write, in `schema`; how many rows it changed.
     fn execute<'a>(
         &'a self,
