@@ -20,6 +20,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - **The window's statements no longer run as the database's superuser** (`appdb`). In a schema an app owns they run as that app's role, so a view, function or trigger the app left there runs with no more than the app's own rights; anywhere else they run as `shell`, a role that owns nothing and is granted nothing. The engine's own role only sets roles and schemas up, on connections that search `pg_catalog` alone.
 
+## 2026-12-08 · Only an app's schemas can be listed for reading
+
+- **An app's manifest can list only another app's schema under `capabilities.sql.schemas`** (`appdb`). The database's own schemas (`pg_*`, `information_schema`, `public`) and any schema no app's role owns are refused, the app's statements answer `sql_error` saying so, and read access granted to them earlier is taken back. Declaring one of the database's own schemas as the app's own is refused too.
+
 ## 2026-12-08 · Client tools reach the app
 
 - **An app's client tool calls are served** (`agents::ConnectedApps`). An app counts as connected while a broker connection it has called on is open; the broker tells the host as apps come and go. A call reaches the app as `tool.call` and its `tools.result` closes it. A call open when the app drops waits for it and closes once it answers again.
