@@ -16,6 +16,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
 
+## 2026-12-09 · A preset's models: the manifest's rule first, for all of them
+
+- **An app's own preset is checked against the manifest for every model it names before the gateway is asked about any** (`agents::service::check_preset_model`). A reply model the manifest allows but the gateway does not know no longer hides a title model outside the manifest: the app gets `capability_denied`, not `unknown_model`, whatever else the preset names. Closes #114.
+
 ## 2026-12-09 · Built on SDK 890dea8: one owner per schema, exact numbers
 
 - **`SDK_REF` moves to `890dea8`** and `UI_REF` to `07898bc`, the commit that SDK builds on.

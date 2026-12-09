@@ -121,13 +121,11 @@ impl EngineAgents {
     /// The manifest first, so an app learns nothing about models it may
     /// not use; then the gateway's rule, when there is a gateway.
     fn check_model(&self, manifest: Option<&Manifest>, id: &str) -> Result<String, WireError> {
-        if let Some(m) = manifest {
-            let app = isonomic_proto::auth::Caller::App {
-                id: &m.id,
-                capabilities: &m.capabilities,
-            };
-            isonomic_proto::auth::authorize_model(app, id, false)?;
-        }
+        crate::turn_model::manifest_rule(manifest, id)?;
+        self.gateway_rule(manifest, id)
+    }
+
+    fn gateway_rule(&self, manifest: Option<&Manifest>, id: &str) -> Result<String, WireError> {
         match &self.gateway {
             Some(gateway) => gateway.check_session_model(manifest, id),
             None => Ok(id.to_string()),
@@ -160,11 +158,16 @@ impl EngineAgents {
         };
         let reply = (!reply_overridden).then_some(parsed.model.id.as_str());
         let title = parsed.model.title_model.as_deref();
-        for named in reply.into_iter().chain(title) {
-            let id = named.strip_prefix("local:").unwrap_or(named);
-            if !matches!(id, "default" | "smallest") {
-                self.check_model(manifest, id)?;
-            }
+        let named: Vec<&str> = (reply.into_iter().chain(title))
+            .map(|n| n.strip_prefix("local:").unwrap_or(n))
+            .filter(|id| !matches!(*id, "default" | "smallest"))
+            .collect();
+        // The manifest's rule for every model first, as for one model.
+        for id in &named {
+            crate::turn_model::manifest_rule(manifest, id)?;
+        }
+        for id in &named {
+            self.gateway_rule(manifest, id)?;
         }
         Ok(())
     }
