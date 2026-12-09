@@ -27,13 +27,14 @@ use tokio::sync::{broadcast, Mutex, OnceCell};
 use tokio_postgres::error::SqlState;
 use tokio_postgres::{Client, Config};
 
-use crate::attempt::{attempt, Answer, Call};
+use crate::attempt::{attempt, Answer, Call, Touched};
 use crate::link::{self, Canceller};
 use crate::placement::Placement;
 use crate::pool::{Lease, Pools};
+use crate::remove::{self, Removed};
 use crate::roles::{self, role_name, Setup};
 use crate::statements::{Conn, Refused};
-use crate::{quote, remove, sql_error, BoxFuture, Database, Runner, Written};
+use crate::{quote, sql_error, BoxFuture, Database, Runner, Written};
 
 /// Every role but the engine's own: a statement is stopped after a minute,
 /// and so is a transaction left open and idle for as long. A call given up
@@ -267,9 +268,9 @@ impl PgDatabase {
         }
         conn.busy = false;
         match done {
-            Ok((answer, wrote)) => {
-                if wrote {
-                    let _ = self.written.send(self.written_by(&role));
+            Ok((answer, touched)) => {
+                if let Some(touched) = touched {
+                    let _ = self.written.send(self.written_by(&role, touched));
                 }
                 Ok(answer)
             }
@@ -284,13 +285,19 @@ impl PgDatabase {
     /// connections. Apps that listed its schemas for reading are set up
     /// again at their next statement, and wait for those schemas.
     ///
+    /// What other apps made over its objects is never dropped unasked: the
+    /// removal is refused, naming each (`remove`). With `force`, other
+    /// apps' views and functions over them are dropped along and named in
+    /// the answer; a column of another app's table typed with its type, or
+    /// anything else that holds another app's data, still refuses.
+    ///
     /// Waiting for an uninstall call: nothing on the wire calls it yet. Its
     /// caller stops the app's calls first (its approval taken back), so no
     /// statement sets the app up again meanwhile, and forgets the app's
     /// records only once this has answered. It can run again: after a
     /// crash or a failure part way it finishes the job, and once done it
     /// does nothing more.
-    pub async fn remove_app(&self, app: &str) -> Result<(), WireError> {
+    pub async fn remove_app(&self, app: &str, force: bool) -> Result<Removed, WireError> {
         self.ensure_created().await?;
         let role = role_name(app);
         let database = self.lock_placement().database_for(app);
@@ -298,34 +305,50 @@ impl PgDatabase {
         let _one = self.provisioning.lock().await;
         self.lock_ready().remove(app);
         self.pools.close(&role);
-        let admin = self.lease(&self.admin, &database).await?;
-        let removed = remove::remove(&admin.client, &role)
+        let mut admin = self.lease(&self.admin, &database).await?;
+        let removed = remove::remove(&mut admin.client, &role, force)
             .await
-            .map_err(sql_error)?;
+            .map_err(|refused| sql_error(refused.to_string()))?;
         drop(admin);
         // Any connection of its that was out meanwhile is not kept either.
         self.pools.close(&role);
         let mut schemas = self.lock_placement().remove(app);
         self.lock_ready().clear();
-        schemas.extend(removed.schemas);
+        schemas.extend(removed.schemas.iter().cloned());
         schemas.sort();
         schemas.dedup();
         let app = app.to_string();
         let schemas = schemas.into();
-        let _ = self.written.send(Written::App { app, schemas });
-        Ok(())
+        // Other apps' views and functions dropped along change what their
+        // own live queries may see.
+        let written = match removed.dropped.is_empty() {
+            true => Written::App { app, schemas },
+            false => Written::Any,
+        };
+        let _ = self.written.send(written);
+        Ok(removed)
     }
 
     /// What a write by `role` may have changed: the schemas placed for its
-    /// app. The window's own role, or one no app is placed with: anything.
-    fn written_by(&self, role: &str) -> Written {
+    /// app, and any other schema it changed rows in through rights another
+    /// app granted it. Anything, when it holds a right whose changes the
+    /// database does not count, or when it is the window's own role or one
+    /// no app is placed with.
+    fn written_by(&self, role: &str, touched: Touched) -> Written {
+        if touched.any {
+            return Written::Any;
+        }
         let placement = self.lock_placement();
-        match placement.app_of_role(role) {
-            Some(app) => Written::App {
-                app: app.to_string(),
-                schemas: placement.schemas_of(app).into(),
-            },
-            None => Written::Any,
+        let Some(app) = placement.app_of_role(role) else {
+            return Written::Any;
+        };
+        let mut schemas = placement.schemas_of(app);
+        schemas.extend(touched.schemas);
+        schemas.sort();
+        schemas.dedup();
+        Written::App {
+            app: app.to_string(),
+            schemas: schemas.into(),
         }
     }
 

@@ -42,6 +42,67 @@ async fn wrote(tx: &Transaction<'_>) -> Result<bool, tokio_postgres::Error> {
     }))
 }
 
+/// What a write may have changed, asked in its own transaction once it
+/// has written: each schema holding a table that has rows inserted,
+/// updated or deleted in it (as `s:<schema>`), and `any` when the role
+/// holds a right that lets it change what those counts do not show (a
+/// `TRUNCATE` or a schema's `CREATE` on what it does not own, or `EXECUTE`
+/// on a function another app's role owns that runs with its owner's
+/// rights), whether granted to it or to everyone. Every name is the
+/// system catalogue's own, so nothing an app made can stand in for one.
+///
+/// The counts also hold what earlier transactions on the connection did
+/// until the server files them away, so the question ends by asking it to
+/// do that before the connection's next call. A write that failed still
+/// counts for the next one, which only runs a live query once more.
+const TOUCHED: &str =
+    "WITH me AS (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user)
+SELECT 's:' || schemaname::text FROM pg_catalog.pg_stat_xact_user_tables
+ WHERE n_tup_ins + n_tup_upd + n_tup_del > 0
+UNION ALL
+SELECT 'any' WHERE EXISTS (
+  SELECT 1 FROM pg_catalog.pg_class c, pg_catalog.aclexplode(c.relacl) a, me
+   WHERE a.privilege_type = 'TRUNCATE' AND c.relowner <> me.oid AND a.grantee IN (0, me.oid)
+) OR EXISTS (
+  SELECT 1 FROM pg_catalog.pg_namespace n, pg_catalog.aclexplode(n.nspacl) a, me
+   WHERE a.privilege_type = 'CREATE' AND n.nspowner <> me.oid AND a.grantee IN (0, me.oid)
+) OR EXISTS (
+  SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_roles o ON o.oid = p.proowner, me,
+       pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+   WHERE p.prosecdef AND NOT o.rolsuper AND p.proowner <> me.oid
+     AND a.privilege_type = 'EXECUTE' AND a.grantee IN (0, me.oid)
+);
+SELECT pg_catalog.pg_stat_force_next_flush()";
+
+/// What one call's write may have changed (`TOUCHED`).
+#[derive(Debug, Default)]
+pub(crate) struct Touched {
+    /// The schemas whose tables it changed rows in.
+    pub schemas: Vec<String>,
+    /// It may have changed anything.
+    pub any: bool,
+}
+
+async fn touched(tx: &Transaction<'_>) -> Result<Touched, tokio_postgres::Error> {
+    let mut found = Touched::default();
+    for message in tx.simple_query(TOUCHED).await? {
+        let SimpleQueryMessage::Row(row) = message else {
+            continue;
+        };
+        // The flush's own row says nothing.
+        match row.get(0) {
+            Some("any") => found.any = true,
+            Some(name) => {
+                if let Some(schema) = name.strip_prefix("s:") {
+                    found.schemas.push(schema.to_string());
+                }
+            }
+            None => {}
+        }
+    }
+    Ok(found)
+}
+
 fn refs(params: &[SqlValue]) -> Vec<Param<'_>> {
     params.iter().map(Param).collect()
 }
@@ -116,7 +177,8 @@ fn refuse_control(call: &Call<'_>) -> Result<(), Refused> {
 }
 
 /// One try at a call: a transaction with the search path set to `schema`
-/// for it alone, the statements, and whether they wrote. Leaving early
+/// for it alone, the statements, and what they wrote, if anything
+/// (`TOUCHED`, asked only once they have). Leaving early
 /// drops the transaction, which rolls it back.
 ///
 /// The question whether a single statement wrote is sent along with the
@@ -127,7 +189,7 @@ pub(crate) async fn attempt(
     conn: &mut Conn,
     schema: &str,
     call: &Call<'_>,
-) -> Result<(Answer, bool), Refused> {
+) -> Result<(Answer, Option<Touched>), Refused> {
     refuse_nul(call)?;
     refuse_control(call)?;
     let Conn { client, kept, .. } = conn;
@@ -171,6 +233,10 @@ pub(crate) async fn attempt(
             (Answer::Counts(counts), wrote(&tx).await?)
         }
     };
+    let touched = match wrote {
+        true => Some(touched(&tx).await?),
+        false => None,
+    };
     tx.commit().await?;
-    Ok((answer, wrote))
+    Ok((answer, touched))
 }

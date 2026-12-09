@@ -38,6 +38,7 @@ use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 pub use pg::{PgDatabase, APPS_DATABASE, IDLE_ENDED, STATEMENT_STOPPED};
 pub use placement::{Place, Placement};
 pub use pool::{MAX_OPEN, RESERVED};
+pub use remove::Removed;
 pub use roles::{role_name, SHELL_ROLE};
 pub use standin::StandIn;
 
@@ -112,8 +113,12 @@ pub trait Database: Send + Sync + 'static {
 /// What a committed write may have changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Written {
-    /// The schemas placed for one app: its role wrote, and an app's role
-    /// can write nowhere but in the schemas it owns.
+    /// One app's role wrote: in the schemas placed for it, and in any
+    /// other schema it changed rows in through rights another app granted
+    /// it. When it holds a right whose changes the database does not
+    /// count (a `TRUNCATE` or a schema's `CREATE` on what another owns, or
+    /// running another app's function with that app's rights), its write
+    /// is `Any` instead.
     App { app: String, schemas: Arc<[String]> },
     /// Who wrote is not known: anything may have changed.
     Any,

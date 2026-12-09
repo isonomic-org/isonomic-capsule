@@ -22,8 +22,8 @@
 //! - `insert`, `update`, `delete`, `create`: a write, with no rows;
 //! - the question which app's role owns a schema (`rolsuper`): the role
 //!   the test set in `Seen::owner`, else no rows;
-//! - a statement holding text the test set in `Seen::rows`: those rows,
-//!   one text column each;
+//! - a statement or plain query holding text the test set in
+//!   `Seen::rows`: those rows, one text column each;
 //! - any other catalogue read (`pg_`): no rows;
 //!
 //! A statement holding text set in `Seen::refuse` is refused, run or sent
@@ -228,6 +228,21 @@ impl Conn {
         self.seen.ran_in.lock().unwrap().push(ran);
     }
 
+    /// The rows a test set for a statement holding their text.
+    fn scripted(&self, sql: &str) -> Option<Vec<String>> {
+        let rows = self.seen.rows.lock().unwrap();
+        let found = rows.iter().find(|(text, _)| sql.contains(text.as_str()));
+        found.map(|(_, rows)| rows.clone())
+    }
+
+    async fn answer(&mut self, rows: &[String]) -> std::io::Result<()> {
+        for row in rows {
+            self.send(data_row(row.as_bytes())).await?;
+        }
+        let tag = format!("SELECT {}\0", rows.len());
+        self.send(message(b'C', tag.as_bytes())).await
+    }
+
     fn refused(&self, sql: &str) -> bool {
         let refuse = self.seen.refuse.lock().unwrap();
         refuse
@@ -376,7 +391,10 @@ impl Conn {
             self.send(error("XX000", "refused by the test")).await?;
             return self.send(self.ready()).await;
         }
-        if sql.contains(WROTE) {
+        if let Some(rows) = self.scripted(sql) {
+            self.send(row_description(TEXT)).await?;
+            self.answer(&rows).await?;
+        } else if sql.contains(WROTE) {
             self.send(row_description(BOOL)).await?;
             let answer = if self.wrote { b"t" } else { b"f" };
             self.send(data_row(answer)).await?;
@@ -438,14 +456,7 @@ impl Conn {
         let ran = (self.role.clone(), sql.clone());
         self.seen.ran.lock().unwrap().push(ran);
         self.record(&sql);
-        let scripted = self
-            .seen
-            .rows
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|(text, _)| sql.contains(text.as_str()))
-            .map(|(_, rows)| rows.clone());
+        let scripted = self.scripted(&sql);
         if sql.contains("die") {
             return Ok(false);
         }
@@ -476,11 +487,7 @@ impl Conn {
         if self.refused(&sql) {
             self.fail("XX000", "refused by the test").await?;
         } else if let Some(rows) = scripted {
-            for row in &rows {
-                self.send(data_row(row.as_bytes())).await?;
-            }
-            let tag = format!("SELECT {}\0", rows.len());
-            self.send(message(b'C', tag.as_bytes())).await?;
+            self.answer(&rows).await?;
         } else if sql.contains("denied") {
             self.fail("42501", "permission denied").await?;
         } else if sql.contains("overtime") {
