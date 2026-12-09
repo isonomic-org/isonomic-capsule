@@ -30,6 +30,7 @@ pub mod redirects;
 mod remote;
 mod remote_models;
 mod remote_switch;
+pub mod remote_usage;
 pub mod reply_bounds;
 mod service;
 mod setup;
@@ -57,6 +58,7 @@ pub(crate) use reasons::cannot_answer_here;
 pub use reasons::{answers_under, CANNOT_ANSWER_HERE};
 pub use remote_models::REMOTE_CONTEXT;
 pub use remote_switch::{remote_models_from, REMOTE_ENDED, REMOTE_MODELS_ENV, REMOTE_OFF};
+pub use remote_usage::{UsageBook, UsageKey, UsageTap};
 
 /// No local model runs on less memory than this: 16 GiB.
 pub const MEMORY_FLOOR: u64 = 16 << 30;
@@ -412,15 +414,34 @@ impl Gateway {
     }
 
     /// Open a chat stream: choose, check memory, start the worker if need
-    /// be, send the request. The model's id comes back with the stream.
+    /// be, send the request. The model's id comes back with the stream. A
+    /// remote model's usage is counted to the caller's app.
     pub async fn chat(
         &self,
         caller: Caller<'_>,
         request: StreamRequest,
     ) -> Result<(String, ChatStream), WireError> {
+        let key = Some(UsageKey::of(caller));
+        let (id, stream, _) = self.chat_metered(caller, request, key).await?;
+        Ok((id, stream))
+    }
+
+    /// [`Gateway::chat`], with the remote usage counted to `key` (to none
+    /// for `None`) and handed back as it is read.
+    pub async fn chat_metered(
+        &self,
+        caller: Caller<'_>,
+        request: StreamRequest,
+        key: Option<UsageKey>,
+    ) -> Result<(String, ChatStream, UsageTap), WireError> {
+        let tap = UsageTap::default();
         if let Some(model) = request.model.clone() {
-            if let Some(opened) = self.remote_chat(caller, &model, request.clone()).await {
-                return opened.map(|(id, stream)| (id, reply_bounds::bounded(stream)));
+            let meter = (key, tap.clone());
+            if let Some(opened) = self
+                .remote_chat(caller, &model, request.clone(), meter)
+                .await
+            {
+                return opened.map(|(id, stream)| (id, reply_bounds::bounded(stream), tap));
             }
         }
         let entry = self.choose(caller, request.model.as_deref(), Capability::Chat)?;
@@ -430,7 +451,7 @@ impl Gateway {
         let chat = chat_request(id.clone(), request)?;
         let stream = worker.chat(chat).await;
         self.unless_gone(&id, &worker).await?;
-        Ok((id, reply_bounds::bounded(stream.map_err(failure)?)))
+        Ok((id, reply_bounds::bounded(stream.map_err(failure)?), tap))
     }
 
     /// Embed every input, in order.

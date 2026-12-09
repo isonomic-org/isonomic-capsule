@@ -10,6 +10,8 @@
 //!   under `provider:<id>`. A key is never written to the file, a log, a
 //!   reply or an event.
 //! - **A provider's models** have the id `<provider id>/<its own id>`.
+//! - **What they used** is in `remote-usage.json` beside the list
+//!   ([`crate::remote_usage`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -19,6 +21,7 @@ use isonomic_proto::{ErrorCode, ModelInfo, WireError};
 use serde::{Deserialize, Serialize};
 
 use crate::remote::{Listed, Refusal, Remote};
+use crate::remote_usage::UsageBook;
 
 use vault::names::provider_key as key_name;
 use vault::Vault;
@@ -81,6 +84,8 @@ pub struct Providers {
     held: Mutex<Vec<Held>>,
     /// How long a provider may go quiet before a call to it ends.
     quiet: std::time::Duration,
+    /// What their models used, kept beside the list.
+    usage: Arc<UsageBook>,
 }
 
 fn refused(message: impl Into<String>) -> WireError {
@@ -194,6 +199,7 @@ impl Providers {
             keys,
             held: Mutex::new(held),
             quiet: crate::remote::QUIET,
+            usage: Arc::new(UsageBook::open(dir)),
         })
     }
 
@@ -205,6 +211,11 @@ impl Providers {
             held.http = Remote::client(&held.record.url, quiet);
         }
         self
+    }
+
+    /// What the providers' models used, per app, project and model.
+    pub fn usage(&self) -> &Arc<UsageBook> {
+        &self.usage
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, Vec<Held>> {

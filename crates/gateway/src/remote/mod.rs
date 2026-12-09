@@ -19,11 +19,13 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use isonomic_inference_core::{ChatChunk, ChatRequest};
 use isonomic_model_protocol::{
-    Chat, EmitOptions, ErrorKind, HubError, Messages, StreamDecoder, WireClient,
+    Chat, Delta, EmitOptions, ErrorKind, HubError, Messages, StreamDecoder, WireClient,
 };
 use isonomic_proto::providers::ProviderFormat;
 use isonomic_provider::{ChatStream, GatewayError};
 use serde::{Deserialize, Serialize};
+
+use crate::remote_usage::UsageTap;
 
 /// The messages format's version header and the version this engine
 /// speaks. The wire format fixes the header's name, and a provider
@@ -37,6 +39,10 @@ const CONNECT: Duration = Duration::from_secs(15);
 /// How long a provider may go quiet: before it answers, and between the
 /// pieces of a reply.
 pub(crate) const QUIET: Duration = Duration::from_secs(120);
+/// How long a reply that gave its finish reason may take to send what
+/// follows it (the provider's usage, the closing frame) before it is
+/// handed on whole.
+const TAIL: Duration = Duration::from_secs(5);
 /// How long a provider may take to list its models.
 const LIST: Duration = Duration::from_secs(30);
 /// The most of a model list or an error body that is read.
@@ -192,15 +198,23 @@ impl Remote {
         Ok(listed.take(MAX_MODELS).collect())
     }
 
-    /// Open a chat on the provider's model `model`.
+    /// Open a chat on the provider's model `model`. The usage the provider
+    /// reports while it answers goes to `tap`.
     pub(crate) async fn chat(
         &self,
         model: &str,
         request: &ChatRequest,
+        tap: UsageTap,
     ) -> Result<ChatStream, GatewayError> {
         match self.format {
-            ProviderFormat::Messages => self.open::<Messages>("/messages", model, request).await,
-            _ => self.open::<Chat>("/chat/completions", model, request).await,
+            ProviderFormat::Messages => {
+                self.open::<Messages>("/messages", model, request, tap)
+                    .await
+            }
+            _ => {
+                self.open::<Chat>("/chat/completions", model, request, tap)
+                    .await
+            }
         }
     }
 
@@ -209,6 +223,7 @@ impl Remote {
         path: &str,
         model: &str,
         request: &ChatRequest,
+        tap: UsageTap,
     ) -> Result<ChatStream, GatewayError>
     where
         W: WireClient + 'static,
@@ -248,6 +263,7 @@ impl Remote {
             ended: false,
             stopped: false,
             remote: self.clone(),
+            tap,
         };
         Ok(Box::pin(futures_util::stream::unfold(state, Reading::next)))
     }
@@ -290,13 +306,27 @@ struct Reading<W: WireClient> {
     /// The reply said why it stopped, so it is whole.
     stopped: bool,
     remote: Remote,
+    /// Where the provider's usage goes.
+    tap: UsageTap,
 }
 
 impl<W: WireClient> Reading<W> {
     async fn next(mut self) -> Option<(Result<ChatChunk, GatewayError>, Self)> {
         loop {
-            if let Some(chunk) = self.ready.pop_front() {
-                return Some((Ok(chunk), self));
+            if let Some(chunk) = self.ready.front() {
+                // The chunk with the finish reason is the last one a
+                // caller reads; what the provider sends after it (its
+                // usage, in the chat format) is read first, briefly.
+                if chunk.finish_reason.is_none() || self.ended {
+                    let chunk = self.ready.pop_front().expect("just looked");
+                    return Some((Ok(chunk), self));
+                }
+                let read = tokio::time::timeout(TAIL, self.read()).await;
+                if !matches!(read, Ok(Ok(()))) {
+                    // The reply gave its finish reason: it is whole.
+                    self.ended = true;
+                }
+                continue;
             }
             if let Some(error) = self.failed.take() {
                 return Some((Err(error), self));
@@ -335,6 +365,10 @@ impl<W: WireClient> Reading<W> {
             .push(&bytes)
             .map_err(|e| protocol(&self.remote, e))?;
         for delta in deltas {
+            if let Delta::Usage { usage } = &delta {
+                self.tap.report(usage);
+                continue;
+            }
             match convert::chunk(delta) {
                 Ok(Some(chunk)) => {
                     self.stopped |= chunk.finish_reason.is_some();

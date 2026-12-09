@@ -9,7 +9,7 @@ use broker::agents::BoxFuture;
 use broker::models::{ModelsAnswer, StreamStarter};
 use futures_util::StreamExt;
 use isonomic_proto::auth::Caller;
-use isonomic_proto::models::{ModelChunk, Recommendation, StopReason};
+use isonomic_proto::models::{ModelChunk, Recommendation, StopReason, Usage};
 use isonomic_proto::{
     Call, ErrorCode, Event, Manifest, MemoryRefusal, Reply, ServerMessage, WireError,
 };
@@ -17,7 +17,7 @@ use isonomic_provider::ChatStream;
 use tokio::sync::oneshot;
 
 use crate::catalogue::{detail, info};
-use crate::{failure, Gateway};
+use crate::{failure, Gateway, UsageKey, UsageTap};
 
 pub(crate) fn caller(manifest: Option<&Manifest>) -> Caller<'_> {
     match manifest {
@@ -62,8 +62,22 @@ fn last(stop: StopReason, error: Option<WireError>) -> ModelChunk {
     }
 }
 
-/// Forward `stream`'s chunks until it ends, fails or is cancelled.
-fn forward(mut stream: ChatStream) -> StreamStarter {
+/// The wire's usage for what a provider reported; `None` for a local
+/// model, which reports none.
+fn wire_usage(tap: &UsageTap) -> Option<Usage> {
+    let spent = tap.spent()?;
+    let count = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+    Some(Usage {
+        input_tokens: count(spent.input_tokens),
+        output_tokens: count(spent.output_tokens),
+        reasoning_tokens: (spent.reasoning_tokens > 0).then(|| count(spent.reasoning_tokens)),
+        cost_micros: None,
+    })
+}
+
+/// Forward `stream`'s chunks until it ends, fails or is cancelled. The
+/// last chunk carries the usage the provider reported, if any.
+fn forward(mut stream: ChatStream, tap: UsageTap) -> StreamStarter {
     Box::new(
         move |subscription: u64, outbox: broker::Outbox, mut cancel: oneshot::Receiver<()>| {
             tokio::spawn(async move {
@@ -71,7 +85,7 @@ fn forward(mut stream: ChatStream) -> StreamStarter {
                     subscription,
                     event: Event::ModelChunk(chunk),
                 };
-                let end = loop {
+                let mut end = loop {
                     let next = tokio::select! {
                         // A dropped sender (the connection closing) is no cancel.
                         Ok(()) = &mut cancel => break last(StopReason::Cancelled, None),
@@ -107,6 +121,7 @@ fn forward(mut stream: ChatStream) -> StreamStarter {
                 };
                 // Dropping the stream here stops the server generating.
                 drop(stream);
+                end.usage = wire_usage(&tap);
                 let _ = outbox.send(send(end)).await;
             })
         },
@@ -154,10 +169,11 @@ impl Gateway {
                 Reply::Model(detail(entry, self.state(entry), marked))
             }
             Call::ModelsStream(request) => {
-                let (model, stream) = self.chat(who, request).await?;
+                let key = Some(UsageKey::of(who));
+                let (model, stream, tap) = self.chat_metered(who, request, key).await?;
                 return Ok(ModelsAnswer::Stream {
                     model,
-                    start: forward(stream),
+                    start: forward(stream, tap),
                 });
             }
             Call::ModelsDownload(d) => {

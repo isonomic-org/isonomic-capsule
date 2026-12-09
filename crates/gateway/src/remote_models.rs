@@ -14,6 +14,7 @@ use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 use isonomic_provider::ChatStream;
 
 use crate::providers::Providers;
+use crate::remote_usage::{metered, UsageBook, UsageKey, UsageTap};
 use crate::Gateway;
 
 /// What a remote model's conversation can hold when its provider does not
@@ -30,6 +31,12 @@ impl Gateway {
     /// The providers, if this engine serves any.
     pub fn providers(&self) -> Option<&Arc<Providers>> {
         self.providers.as_ref()
+    }
+
+    /// What remote models used, per app, project and model; `None` when
+    /// this engine serves no providers.
+    pub fn remote_usage(&self) -> Option<&Arc<UsageBook>> {
+        self.providers.as_ref().map(|p| p.usage())
     }
 
     /// A connected provider's model, by its id; `None` for any other id.
@@ -121,12 +128,14 @@ impl Gateway {
     }
 
     /// Open a chat on the remote model `model`, if it is one: refused while
-    /// remote models are off, and ended when they are turned off.
+    /// remote models are off, and ended when they are turned off. The
+    /// provider's usage goes to `tap`, and to the usage book under `key`.
     pub(crate) async fn remote_chat(
         &self,
         caller: Caller<'_>,
         model: &str,
         request: StreamRequest,
+        meter: (Option<UsageKey>, UsageTap),
     ) -> Option<Result<(String, ChatStream), WireError>> {
         let providers = self.providers.as_ref()?;
         let info = providers.info(model)?;
@@ -139,8 +148,19 @@ impl Gateway {
                 return Err(crate::unavailable(message));
             };
             let chat = crate::chat_request(found.info.id.clone(), request)?;
-            let stream = self.switched(found.remote.chat(&found.upstream, &chat));
-            Ok((found.info.id, stream.await?))
+            let (key, tap) = meter;
+            let opened = found.remote.chat(&found.upstream, &chat, tap.clone());
+            let stream = self.switched(opened).await?;
+            // The book counts the reply once it is dropped, however it
+            // ended: whole, stopped, failed or cut by the switch.
+            let stream = match key {
+                Some(key) => {
+                    let book = Arc::clone(providers.usage());
+                    metered(stream, tap, book, key, found.info.id.clone())
+                }
+                None => stream,
+            };
+            Ok((found.info.id, stream))
         };
         Some(open.await)
     }

@@ -2,6 +2,14 @@
 
 Newest first. The providers a person connects with their own key (`gateway::providers`, `gateway::remote`), and sessions on their models. Moved here from `docs/status.md` and from [Gateway](gateway.md).
 
+## 2026-12-09 · What remote models used, per app and project
+
+- **A remote reply's usage is read** from the provider's own stream (`gateway::remote_usage`): input, output, reasoning and cached input tokens, each figure as last reported. The chat format sends its usage after the finish reason, so the chunk with the finish reason is handed on once what follows it has been read: the closing frame, the end of the stream, or 5 seconds after it, whichever comes first. A reply that gave its finish reason is whole as before, with or without what follows.
+- **The usage book** (`UsageBook`, `remote-usage.json` beside `providers.json`, written whole and renamed into place after every reply) adds each reply to its app, project and model, with a count of replies. A reply that ends early (stopped, failed, or cut by the remote switch) counts what the provider reported up to then. Only ids and numbers are in it, never a key. A book that cannot be read is logged and left as it is; usage then counts in memory for that run. `Gateway::remote_usage()` reads it.
+- **Who a reply counts to:** `models.stream` counts to the calling app (the window's own calls to `shell`), and the last chunk on the wire carries the provider's usage (`input_tokens`, `output_tokens`, `reasoning_tokens`; no cost). `Gateway::chat_metered` takes a `UsageKey` with a project; nothing on the wire names a project yet, so no call counts to one so far. A session step on a remote model reports the provider's figures in its `Done` (a local model's step still counts chunks), so the session's log keeps them under the session's app; the book does not count session steps a second time.
+- **Not done yet:** a project named on `models.stream` or a session, a wire call to read the book, and the book cleared with an app's sessions.
+- **Tests:** `gateway/tests/remote_usage.rs` (a chat reply's usage after its finish reason reaches the last wire chunk and the book under the app; a messages reply's two reports taken together and a project kept apart; a reply the switch ends counts what was reported, and the book outlives a restart without the key in it; a chat reply cut after its finish reason is still whole), `agents/tests/remote_usage.rs` (a session step reports the provider's own usage), and unit tests in `remote_usage.rs`.
+
 ## 2026-12-09 · One HTTP client per provider
 
 - **Calls to a provider share its connections** (`Remote::client`, kept with each provider in `Providers`): the client made to check the key on connect is kept, and every chat and model listing after it goes through it, instead of a new client, connection and handshake per call.
