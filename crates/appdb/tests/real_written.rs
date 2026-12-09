@@ -92,3 +92,77 @@ fn owner_wrote(owner: &isonomic_proto::Manifest) -> Written {
         schemas: vec!["a".to_string(), "b".to_string()].into(),
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
+async fn a_write_counts_the_schemas_of_an_app_granted_usage_at_run_time() {
+    let real = Real::start().await;
+    let owner = app("owner", &["a"], &[]);
+    let reader = app("reader", &["b"], &[]);
+    let other = app("other", &["c"], &[]);
+    let db = real.database();
+    let (o, r) = (Runner::App(&owner), Runner::App(&reader));
+    db.execute(o, "a", "create table items (id int8 primary key)", &[])
+        .await
+        .unwrap();
+    db.execute(r, "b", "create table own (id int8)", &[])
+        .await
+        .unwrap();
+    db.execute(Runner::App(&other), "c", "create table own (id int8)", &[])
+        .await
+        .unwrap();
+    let mut written = db.written();
+    let insert = |n: i64| format!("insert into items values ({n})");
+    let schemas = |write: Written| match write {
+        Written::App { schemas, .. } => Some(schemas.to_vec()),
+        Written::Any => None,
+    };
+
+    // Nothing granted yet: the owner's write is its own schema's alone.
+    db.execute(o, "a", &insert(1), &[]).await.unwrap();
+    let write = written.recv().await.unwrap();
+    assert!(!write.concerns_scoped(Some(&reader)));
+    assert_eq!(schemas(write).unwrap(), ["a"]);
+
+    // The owner lets the reader see its table; the reader makes a view.
+    let grantee = format!("\"{}\"", role_name(&reader.id));
+    let grant = format!("grant usage on schema a to {grantee}; grant select on items to {grantee}");
+    db.batch(o, "a", &statements(&grant)).await.unwrap();
+    let _ = written.recv().await.unwrap();
+    let view = "create view seen as select count(*) as n from a.items";
+    db.execute(r, "b", view, &[]).await.unwrap();
+    let _ = written.recv().await.unwrap();
+    db.execute(o, "a", &insert(2), &[]).await.unwrap();
+    let write = written.recv().await.unwrap();
+    assert!(write.concerns_scoped(Some(&reader)));
+    assert!(!write.concerns_scoped(Some(&other)));
+    assert_eq!(schemas(write).unwrap(), ["a", "b"]);
+
+    // Everyone may read it: anything.
+    db.execute(o, "a", "grant usage on schema a to public", &[])
+        .await
+        .unwrap();
+    let _ = written.recv().await.unwrap();
+    db.execute(o, "a", &insert(3), &[]).await.unwrap();
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
+
+    // Taken back from both: the reader is no longer concerned.
+    let revoke = format!("revoke usage on schema a from public, {grantee}");
+    db.execute(o, "a", &revoke, &[]).await.unwrap();
+    let _ = written.recv().await.unwrap();
+    db.execute(o, "a", &insert(4), &[]).await.unwrap();
+    let write = written.recv().await.unwrap();
+    assert!(!write.concerns_scoped(Some(&reader)));
+    assert_eq!(schemas(write).unwrap(), ["a"]);
+
+    real.stack.shutdown().await;
+}
+
+fn statements(text: &str) -> Vec<isonomic_proto::sql::Statement> {
+    text.split("; ")
+        .map(|sql| isonomic_proto::sql::Statement {
+            sql: sql.to_string(),
+            params: vec![],
+        })
+        .collect()
+}

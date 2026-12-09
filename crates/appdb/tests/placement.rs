@@ -156,6 +156,51 @@ async fn each_write_says_whose_schemas_it_may_have_changed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_write_counts_the_schemas_of_each_app_granted_usage_on_it() {
+    let notes = app("notes", &["notes"]);
+    let reader = app("reader", &["reader"]);
+    let (_dir, server, db) = rig(&[notes.clone(), reader.clone()]);
+    let mut written = db.written();
+    let write = |usage: Vec<String>| {
+        *server.seen.rows.lock().unwrap() = vec![(TOUCHED.into(), usage)];
+        let db = &db;
+        let notes = &notes;
+        async move {
+            db.execute(Runner::App(notes), "notes", WRITE, &[])
+                .await
+                .unwrap()
+        }
+    };
+    let schemas = |names: &[&str]| Written::App {
+        app: notes.id.clone(),
+        schemas: names
+            .iter()
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>()
+            .into(),
+    };
+    let granted = |schema: &str, role: &str| format!("g:{}:{schema}{role}", schema.len());
+
+    // The reader holds usage on the written schema: its own schemas count.
+    write(vec![granted("notes", &role_name(&reader.id))]).await;
+    let after = written.recv().await.unwrap();
+    assert_eq!(after, schemas(&["notes", "reader"]));
+    assert!(after.concerns(Some(&reader)));
+    // On a schema not written, or taken back: only the writer's own.
+    write(vec![granted("elsewhere", &role_name(&reader.id))]).await;
+    assert_eq!(written.recv().await.unwrap(), schemas(&["notes"]));
+    write(vec![]).await;
+    let after = written.recv().await.unwrap();
+    assert!(!after.concerns(Some(&reader)));
+    // Everyone, or a role no app is placed with: anything.
+    write(vec![granted("notes", "")]).await;
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    write(vec![granted("notes", "stranger")]).await;
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    server.seen.rows.lock().unwrap().clear();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_apps_data_is_removed_in_steps_that_can_run_again() {
     let notes = app("notes", &["notes"]);
     let (_dir, server, db) = rig(std::slice::from_ref(&notes));

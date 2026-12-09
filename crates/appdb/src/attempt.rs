@@ -51,6 +51,12 @@ async fn wrote(tx: &Transaction<'_>) -> Result<bool, tokio_postgres::Error> {
 /// rights), whether granted to it or to everyone. Every name is the
 /// system catalogue's own, so nothing an app made can stand in for one.
 ///
+/// It also names every role, other than a schema's owner, that holds
+/// `USAGE` on an app's schema, directly or as everyone (an empty name), as
+/// `g:<length of the schema's name in bytes>:<schema><role>`: a reader that
+/// was granted access at run time, not only through its manifest, sees
+/// what is written there (`PgDatabase::written_by`).
+///
 /// The counts also hold what earlier transactions on the connection did
 /// until the server files them away, so the question ends by asking it to
 /// do that before the connection's next call. A write that failed still
@@ -71,7 +77,15 @@ SELECT 'any' WHERE EXISTS (
        pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
    WHERE p.prosecdef AND NOT o.rolsuper AND p.proowner <> me.oid
      AND a.privilege_type = 'EXECUTE' AND a.grantee IN (0, me.oid)
-);
+)
+UNION ALL
+SELECT 'g:' || pg_catalog.octet_length(n.nspname::text)::text || ':' || n.nspname::text
+       || COALESCE(r.rolname::text, '')
+  FROM pg_catalog.pg_namespace n
+  CROSS JOIN LATERAL pg_catalog.aclexplode(n.nspacl) a
+  JOIN pg_catalog.pg_roles o ON o.oid = n.nspowner
+  LEFT JOIN pg_catalog.pg_roles r ON r.oid = a.grantee
+ WHERE a.privilege_type = 'USAGE' AND a.grantee <> n.nspowner AND NOT o.rolsuper;
 SELECT pg_catalog.pg_stat_force_next_flush()";
 
 /// What one call's write may have changed (`TOUCHED`).
@@ -81,6 +95,18 @@ pub(crate) struct Touched {
     pub schemas: Vec<String>,
     /// It may have changed anything.
     pub any: bool,
+    /// Each role holding `USAGE` on a schema it does not own, by schema;
+    /// `None` for everyone.
+    pub usage: Vec<(String, Option<String>)>,
+}
+
+/// A `g:` row of `TOUCHED`: the schema and the role, `None` for everyone.
+fn usage(row: &str) -> Option<(String, Option<String>)> {
+    let (length, rest) = row.split_once(':')?;
+    let length: usize = length.parse().ok()?;
+    let (schema, role) = (rest.get(..length)?, rest.get(length..)?);
+    let role = (!role.is_empty()).then(|| role.to_string());
+    Some((schema.to_string(), role))
 }
 
 async fn touched(tx: &Transaction<'_>) -> Result<Touched, tokio_postgres::Error> {
@@ -95,6 +121,12 @@ async fn touched(tx: &Transaction<'_>) -> Result<Touched, tokio_postgres::Error>
             Some(name) => {
                 if let Some(schema) = name.strip_prefix("s:") {
                     found.schemas.push(schema.to_string());
+                } else if let Some(grant) = name.strip_prefix("g:") {
+                    // A row that does not read as one may name anyone.
+                    match usage(grant) {
+                        Some(grant) => found.usage.push(grant),
+                        None => found.any = true,
+                    }
                 }
             }
             None => {}
@@ -239,4 +271,20 @@ pub(crate) async fn attempt(
     };
     tx.commit().await?;
     Ok((answer, touched))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::usage;
+
+    #[test]
+    fn a_usage_row_splits_on_the_schemas_length_in_bytes() {
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(usage("1:ab"), Some(("a".into(), some("b"))));
+        assert_eq!(usage("4:a:é\"x"), Some(("a:é".into(), some("\"x"))));
+        assert_eq!(usage("6:schema"), Some(("schema".into(), None)));
+        assert_eq!(usage("9:short"), None);
+        assert_eq!(usage("1:é"), None, "not on a character's boundary");
+        assert_eq!(usage("x:a"), None);
+    }
 }

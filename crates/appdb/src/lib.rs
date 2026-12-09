@@ -112,10 +112,9 @@ pub trait Database: Send + Sync + 'static {
 }
 
 /// Whether a live query runs again only for the writes it may see
-/// ([`Written::concerns_scoped`]). Off: every write runs every live query
-/// again, until an app that reads another's schema through a right granted
-/// at run time, not listed in its manifest, is followed too.
-pub const SCOPED_RERUNS: bool = false;
+/// ([`Written::concerns_scoped`]). Off, every write would run every live
+/// query again.
+pub const SCOPED_RERUNS: bool = true;
 
 /// What a committed write may have changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,11 +122,13 @@ pub enum Written {
     /// One app's role wrote: in the schemas placed for it, and in any
     /// other schema it changed rows in through rights another app granted
     /// it. The schemas of every placed app that lists one of those for
-    /// reading are counted too, and so on: a view such an app made over
-    /// them shows the change. When it holds a right whose changes the
-    /// database does not count (a `TRUNCATE` or a schema's `CREATE` on what
-    /// another owns, or running another app's function with that app's
-    /// rights), its write is `Any` instead.
+    /// reading, or holds `USAGE` on through a right granted at run time,
+    /// are counted too, and so on: a view such an app made over them shows
+    /// the change. When it holds a right whose changes the database does
+    /// not count (a `TRUNCATE` or a schema's `CREATE` on what another owns,
+    /// or running another app's function with that app's rights), or when
+    /// everyone, or a role no placed app has, may read one of them, its
+    /// write is `Any` instead.
     App { app: String, schemas: Arc<[String]> },
     /// Who wrote is not known: anything may have changed.
     Any,
@@ -206,10 +207,11 @@ mod tests {
     }
 
     #[test]
-    fn while_scoped_reruns_are_off_every_write_concerns_every_query() {
+    fn scoped_reruns_are_on() {
         let write = Written::by(&app("a", &[]), &[]);
-        const { assert!(!SCOPED_RERUNS) };
-        assert!(write.concerns(Some(&app("b", &[]))));
+        const { assert!(SCOPED_RERUNS) };
+        assert!(!write.concerns(Some(&app("b", &[]))));
+        assert!(write.concerns(Some(&app("reader", &["a"]))));
     }
 
     #[test]

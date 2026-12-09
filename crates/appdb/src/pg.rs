@@ -344,29 +344,13 @@ impl PgDatabase {
         Ok(removed)
     }
 
-    /// What a write by `role` may have changed: the schemas placed for its
-    /// app, and any other schema it changed rows in through rights another
-    /// app granted it; then the schemas of every app that reads any of
-    /// those, through views it made over them, and so on. Anything, when it
-    /// holds a right whose changes the database does not count, or when it
-    /// is the window's own role or one no app is placed with.
+    /// What a write by `role` may have changed ([`Placement::written_by`]).
     fn written_by(&self, role: &str, touched: Touched) -> Written {
-        if touched.any {
-            return Written::Any;
-        }
-        let placement = self.lock_placement();
-        let Some(app) = placement.app_of_role(role) else {
-            return Written::Any;
-        };
-        let mut schemas = placement.schemas_of(app);
-        schemas.extend(touched.schemas);
-        schemas.sort();
-        schemas.dedup();
-        // A view another app made over them changes too, and one over that.
-        let schemas = placement.read_through(schemas);
-        Written::App {
-            app: app.to_string(),
-            schemas: schemas.into(),
+        match touched.any {
+            true => Written::Any,
+            false => self
+                .lock_placement()
+                .written_by(role, touched.schemas, &touched.usage),
         }
     }
 
