@@ -12,7 +12,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Packaging](status/packaging.md): bundled services, the app bundle and its notice; older entries in [its earlier file](status/packaging-earlier.md).
 - [Connections](status/connections.md): the person's tool servers, their sign-ins and tools; older entries in [its earlier file](status/connections-earlier.md).
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
-- [Identity, 17 to 29 Nov](status/identity-2026-11.md) and [16 Nov and earlier](status/identity-earlier.md): its older entries.
+- [Identity, earlier 9 Dec](status/identity-2026-12-09.md), [17 to 29 Nov](status/identity-2026-11.md) and [16 Nov and earlier](status/identity-earlier.md): its older entries.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
@@ -20,6 +20,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 ## 2026-12-09 · Tests: the time since a stop read from a clock the test moves
 
 - **Gateway:** whether a reply follows a recent stop (the 3 s window before it asks for the stopped reply's slot) is read from an injectable clock, the system's monotonic clock by default, so the engine behaves as before; the stop test moves a manual clock and also shows a reply past the window does not wait ([Gateway](status/gateway.md)). **Supervisor:** the stand-in in the test of a stop that overlaps a newer start notes when it ignores the stop signal, and the test stops it only after that. No wire change.
+
+## 2026-12-09 · Identity: a recovery kit restore stopped part-way is finished at the next start
+
+- A restore marks its set-aside of this Mac's unused ID, and the next start finishes a stopped one: the restored ID stays if it was written whole, otherwise this Mac's own ID comes back. A read of the ID waits for a restore in progress instead of making one in its gap. A restore whose kit status cannot be written still gives the new kit and says so. Details in [Identity](status/identity.md) (#210).
 
 ## 2026-12-09 · App databases: what a write reaches follows readers granted access at run time
 
