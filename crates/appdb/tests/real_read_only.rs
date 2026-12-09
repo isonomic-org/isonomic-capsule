@@ -185,6 +185,28 @@ async fn a_schema_listed_for_reading_can_only_be_read() {
     let nul = db.query(n, "notes", "select $1::text", &value).await;
     assert!(nul.unwrap_err().message.contains("NUL"));
 
+    // A function the owner makes runs for nobody else, even one that runs
+    // with the owner's rights and is called from the reader's own schema.
+    let raise = "create function add_row() returns int language sql security definer \
+                 as 'insert into notes.items values (9, ''nine'') returning 1'";
+    db.execute(n, "notes", raise, &[]).await.unwrap();
+    db.prepare(&notes).await.unwrap();
+    let called = db.query(r, "reader", "select notes.add_row()", &[]).await;
+    assert!(called.unwrap_err().message.contains("permission denied"));
+    // Made after the setup, too: closed by default.
+    let later = "create function later() returns int language sql security definer \
+                 as 'insert into notes.items values (10, ''ten'') returning 1'";
+    db.execute(n, "notes", later, &[]).await.unwrap();
+    let called = db.query(r, "reader", "select notes.later()", &[]).await;
+    assert!(called.unwrap_err().message.contains("permission denied"));
+    let count = db
+        .query(n, "notes", "select count(*) from items", &[])
+        .await
+        .unwrap();
+    assert_eq!(count.rows, [[SqlValue::Int(1)]]);
+    // The owner still runs its own.
+    db.query(n, "notes", "select later()", &[]).await.unwrap();
+
     // The reader's own schema stays its own.
     db.execute(r, "reader", "create table mine (i int)", &[])
         .await
