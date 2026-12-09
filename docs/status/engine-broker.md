@@ -2,6 +2,13 @@
 
 Newest first.
 
+## 2026-12-09 · Broker: replies answered in place are logged, ended streams are forgotten
+
+- **A reply too large for a frame**, already answered `too_large` with its request's id, is now logged once too, with its kind, request id and size, never its content, like an event left out.
+- **A model stream the outbox ended** with a chunk too large is forgotten once its subscription has ended on the connection, so a long-lived connection keeps no entry per stream it ever ran. A `models.cancel` on such a stream keeps it listed until its task stops, so no chunk follows its last one.
+- `broker::Outbox` is split: frame-limit decisions in `outbox/limit.rs`, tests in `outbox/tests.rs`.
+- **Checked:** a reply too large is answered `too_large` and its log line names the request and size without the content; a finished stream's entry goes and a running one's stays; another subscription's chunks still go after one is forgotten.
+
 ## 2026-12-09 · Broker: no single event stops a connection
 
 What does not fit in one frame is never written, and the frames after it still go (`broker::Outbox`). Replies were already answered `too_large`; events now follow the same rule instead of closing the connection:

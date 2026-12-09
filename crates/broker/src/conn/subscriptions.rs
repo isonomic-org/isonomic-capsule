@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use crate::limits::Limits;
+use crate::Outbox;
 
 /// One open subscription: its forwarding task, the token that opened it
 /// (only that caller may end it, even on the same connection) and whether
@@ -23,13 +24,21 @@ pub(super) struct Open {
 
 pub(super) type Subscriptions = HashMap<u64, Open>;
 
-/// Drop every subscription whose task has ended, and its cancel signal, so
-/// a long-lived connection does not keep one entry per stream it ever ran.
+/// Drop every subscription whose task has ended, its cancel signal and
+/// what the outbox kept for it, so a long-lived connection does not keep
+/// one entry per stream it ever ran.
 pub(super) fn forget_finished(
     subscriptions: &mut Subscriptions,
     cancels: &mut HashMap<u64, oneshot::Sender<()>>,
+    outbox: &Outbox,
 ) {
-    subscriptions.retain(|_, open| !open.task.is_finished());
+    subscriptions.retain(|subscription, open| {
+        let running = !open.task.is_finished();
+        if !running {
+            outbox.forget(*subscription);
+        }
+        running
+    });
     cancels.retain(|subscription, _| subscriptions.contains_key(subscription));
 }
 
@@ -87,6 +96,8 @@ pub(super) fn over_limit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use isonomic_proto::models::ModelChunk;
+    use isonomic_proto::{Event, ServerMessage};
 
     fn open(task: JoinHandle<()>, live: bool) -> Open {
         owned(task, None, live)
@@ -110,10 +121,26 @@ mod tests {
         cancels.insert(1, first);
         cancels.insert(2, second);
 
-        forget_finished(&mut subscriptions, &mut cancels);
+        // Both were model streams the outbox ended with a chunk too large.
+        let (outbox, _receiver) = Outbox::new(1024);
+        for subscription in [1, 2] {
+            let text = "x".repeat(isonomic_proto::MAX_FRAME_BYTES + 1);
+            let event = Event::ModelChunk(ModelChunk::text(text));
+            let chunk = ServerMessage::Event {
+                subscription,
+                event,
+            };
+            outbox.send(chunk).await.unwrap();
+            assert!(outbox.has_ended(subscription));
+        }
+
+        forget_finished(&mut subscriptions, &mut cancels, &outbox);
 
         assert_eq!(subscriptions.keys().collect::<Vec<_>>(), [&2]);
         assert_eq!(cancels.keys().collect::<Vec<_>>(), [&2]);
+        // The finished stream's entry is gone; the running one's is kept.
+        assert!(!outbox.has_ended(1));
+        assert!(outbox.has_ended(2));
         subscriptions[&2].task.abort();
     }
 
