@@ -47,6 +47,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::files::{hex, unhex};
+pub use crate::kit_reply::{restored_note, Exported, RecoveryError, Restored};
 pub use crate::kit_status::{set_status, status, KitStatus};
 use crate::recovery::recovery_public_key;
 use crate::secret::{same, Seed, Words};
@@ -289,92 +290,6 @@ pub enum KitStep {
     SetAside,
 }
 
-/// A kit given to the shell: the ID, the words to write down, and the
-/// document to save (which does not hold them).
-#[derive(Clone)]
-pub struct Exported {
-    pub id: String,
-    pub words: Words,
-    pub document: String,
-}
-
-/// What a restore came to: the same ID, and the new kit that replaces the
-/// spent one; `kit_made` says when the kit that was used had been made, and
-/// `note` says what the person must now do.
-#[derive(Clone)]
-pub struct Restored {
-    pub id: String,
-    pub words: Words,
-    pub document: String,
-    pub kit_made: u64,
-    pub note: String,
-}
-
-/// The words never show in a debug print, so never in a panic message.
-const HIDDEN: &str = "[24 words, hidden]";
-
-impl std::fmt::Debug for Exported {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Exported")
-            .field("id", &self.id)
-            .field("words", &HIDDEN)
-            .finish_non_exhaustive()
-    }
-}
-
-impl std::fmt::Debug for Restored {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Restored")
-            .field("id", &self.id)
-            .field("words", &HIDDEN)
-            .field("kit_made", &self.kit_made)
-            .finish_non_exhaustive()
-    }
-}
-
-/// What the person reads after a restore.
-pub fn restored_note(kit_made: u64) -> String {
-    let made = registry::check::stamp(kit_made);
-    let day = format!("{}-{}-{}", &made[..4], &made[4..6], &made[6..8]);
-    format!(
-        "Your Isonomic ID is back on this Mac. The recovery kit you used (made {day}) is now \
-         spent: save the new kit, then destroy the old one. If your ID changed on the old Mac \
-         after {day}, those later changes are set aside."
-    )
-}
-
-/// Why export or restore was refused.
-#[derive(Debug, thiserror::Error)]
-pub enum RecoveryError {
-    #[error("The person must ask for their recovery kit before it is shown.")]
-    NotAsked,
-    #[error("There is no Isonomic ID on this Mac yet.")]
-    NoId,
-    #[error("There is no recovery kit to confirm yet: show the recovery kit first.")]
-    NotExported,
-    #[error(transparent)]
-    Kit(#[from] KitError),
-    #[error(transparent)]
-    Identity(#[from] crate::IdentityError),
-    #[error("Isonomic couldn't keep the recovery kit's record ({0}).")]
-    Save(String),
-    /// A restore that set this Mac's unused ID aside failed, and the ID
-    /// was put back: nothing was changed.
-    #[error("{0} This Mac's own Isonomic ID is still in place.")]
-    PutBack(crate::IdentityError),
-    /// A restore failed after setting this Mac's unused ID aside, and the
-    /// ID could not be put back: it is kept, whole, in the folder named.
-    #[error(
-        "Isonomic couldn't finish restoring the ID ({restore}), nor put this Mac's own ID back \
-         ({back}). It is kept, unchanged, in {aside}."
-    )]
-    NotPutBack {
-        restore: String,
-        back: String,
-        aside: String,
-    },
-}
-
 impl crate::IdentityService {
     /// The person's recovery kit, for the shell, once the person asked.
     pub fn kit_export(&self, person_asked: bool) -> Result<Exported, RecoveryError> {
@@ -440,9 +355,10 @@ impl crate::IdentityService {
                 AppData::Unknown => return Err(KitError::Unchecked.into()),
             }
             let stamp = registry::check::stamp(person.now());
-            let to = person
-                .set_aside(&stamp)
-                .map_err(|e| RecoveryError::Save(e.to_string()))?;
+            let to = person.set_aside(&stamp).map_err(|e| match e.back {
+                None => RecoveryError::Save(e.cause.to_string()),
+                Some(back) => RecoveryError::not_put_back(e.cause.to_string(), back, &e.to),
+            })?;
             capsule_core::log::line(&format!(
                 "identity: the unused ID {existing} was set aside in {} for a recovery kit's",
                 to.display()
@@ -462,11 +378,7 @@ impl crate::IdentityService {
                         );
                         RecoveryError::PutBack(e)
                     }
-                    Err(back) => RecoveryError::NotPutBack {
-                        restore: e.to_string(),
-                        back: back.to_string(),
-                        aside: to.display().to_string(),
-                    },
+                    Err(back) => RecoveryError::not_put_back(e.cause(), back, &to),
                 })
             }
         };

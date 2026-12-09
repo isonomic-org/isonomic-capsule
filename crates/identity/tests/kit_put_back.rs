@@ -148,3 +148,44 @@ async fn a_wrong_word_is_refused_as_before() {
         kit.id
     );
 }
+
+#[tokio::test]
+async fn a_set_aside_that_fails_part_way_moves_back_what_it_moved() {
+    let (_old_dir, old) = mac_with(|_, _| {});
+    old.get().await.unwrap();
+    let kit = old.kit_export(true).unwrap();
+
+    let (dir, fresh) = mac_with(|_, _| {});
+    let own = fresh.get().await.unwrap().id;
+    let identity = dir.path().join("identity");
+    let mut names: Vec<_> = std::fs::read_dir(&identity)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert!(names.len() >= 2, "{names:?}");
+    // The second record's place in the set-aside folder is taken, so the
+    // second move fails after the first one was made.
+    let stamp = registry::check::stamp(1_800_000_000);
+    let taken = identity.join(format!("replaced-{stamp}")).join(&names[1]);
+    std::fs::create_dir_all(taken.join("taken")).unwrap();
+    let before = identity_files(dir.path());
+
+    let refused = fresh
+        .kit_restore(&kit.document, &kit.words, true)
+        .unwrap_err();
+    assert!(matches!(refused, RecoveryError::Save(_)), "{refused:?}");
+    assert_eq!(
+        identity_files(dir.path()),
+        before,
+        "every record moved back"
+    );
+    for name in &names {
+        assert!(identity.join(name).exists(), "{name:?} is back");
+    }
+    assert_eq!(
+        fresh.get().await.unwrap().id,
+        own,
+        "the same ID, not a new one"
+    );
+}

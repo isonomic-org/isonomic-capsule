@@ -104,7 +104,7 @@ pub fn decode(words: &[String]) -> Result<Seed, WordsError> {
     let bytes: Zeroizing<Vec<u8>> = Zeroizing::new(bits.chunks(8).map(byte).collect());
     let mut seed: Seed = Zeroizing::new([0u8; SEED_BYTES]);
     seed.copy_from_slice(&bytes[..SEED_BYTES]);
-    let check = Zeroizing::new(Sha256::digest(*seed));
+    let check = Zeroizing::new(Sha256::digest(seed.as_slice()));
     if !bool::from(check[0].ct_eq(&bytes[SEED_BYTES])) {
         return Err(WordsError::Checksum);
     }

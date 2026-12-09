@@ -32,6 +32,8 @@ use crate::recovery::{new_seed, recovery_public_key, SEED_BYTES};
 use crate::secret::Seed;
 use crate::secrets::Secrets;
 
+mod aside;
+
 /// The key store and secrets a person's ID is made with.
 #[derive(Clone)]
 pub struct Backend {
@@ -331,47 +333,6 @@ impl Person {
         let _ = self.logs.accept(kept.entries());
         *known = Some(kept.id().clone());
         Ok((kept, fresh))
-    }
-
-    /// Move this Capsule's identity records aside, whole, into
-    /// `identity/replaced-<stamp>/`: never deleted.
-    pub(crate) fn set_aside(&self, stamp: &str) -> std::io::Result<PathBuf> {
-        let dir = self.root.join("identity");
-        let to = dir.join(format!("replaced-{stamp}"));
-        std::fs::create_dir_all(&to)?;
-        for entry in std::fs::read_dir(&dir)?.flatten() {
-            let name = entry.file_name();
-            if name.to_string_lossy().starts_with("replaced-") {
-                continue;
-            }
-            std::fs::rename(entry.path(), to.join(&name))?;
-        }
-        *self.known.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        Ok(to)
-    }
-
-    /// Undo [`Self::set_aside`] after a restore that did not finish: what
-    /// it wrote is removed, and the records in `from` come back whole, so
-    /// this Capsule's own ID is as it was.
-    pub(crate) fn put_back(&self, from: &Path) -> std::io::Result<()> {
-        let dir = self.root.join("identity");
-        for entry in std::fs::read_dir(&dir)?.flatten() {
-            let path = entry.path();
-            if path == from || entry.file_name().to_string_lossy().starts_with("replaced-") {
-                continue;
-            }
-            if entry.file_type()?.is_dir() {
-                std::fs::remove_dir_all(&path)?;
-            } else {
-                std::fs::remove_file(&path)?;
-            }
-        }
-        for entry in std::fs::read_dir(from)?.flatten() {
-            std::fs::rename(entry.path(), dir.join(entry.file_name()))?;
-        }
-        std::fs::remove_dir(from)?;
-        *self.known.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        Ok(())
     }
 
     fn make(&self) -> Result<Log, IdentityError> {

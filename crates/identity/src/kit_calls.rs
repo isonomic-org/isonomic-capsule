@@ -79,3 +79,25 @@ pub(crate) async fn saved(service: IdentityService) -> Result<(), WireError> {
     let done = tokio::task::spawn_blocking(move || service.kit_saved()).await;
     done.map_err(stopped)?.map_err(wire)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_not_put_back_is_said_plainly_and_where_it_is() {
+        let refused = RecoveryError::not_put_back(
+            crate::IdentityError::Save("the disk is full".into()).cause(),
+            std::io::Error::other("the folder is busy"),
+            std::path::Path::new("/capsule/identity/replaced-1"),
+        );
+        let wire = wire(refused);
+        assert_eq!(wire.code, ErrorCode::IdentityUnavailable);
+        assert_eq!(
+            wire.message,
+            "Isonomic couldn't restore the ID from this kit (the disk is full), nor put all of \
+             this Mac's own ID back (the folder is busy). What was not put back is kept in \
+             /capsule/identity/replaced-1; none of it was deleted."
+        );
+    }
+}

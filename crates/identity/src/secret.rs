@@ -16,7 +16,9 @@
 //! **What this cannot reach.** Copies made before the engine holds the
 //! words (the frame the broker read, the strings the wire types decoded)
 //! and the words in a reply once it is written belong to the wire types,
-//! which do not clear themselves yet. Nor does anything here control what
+//! which do not clear themselves yet. The SHA-256 hasher's own working
+//! buffer is not zeroed, nor the larger copy `to_lowercase` may make of a
+//! word typed with other than plain letters. Nor does anything here control what
 //! the allocator, the operating system or a swap file kept of memory
 //! before it was cleared.
 
