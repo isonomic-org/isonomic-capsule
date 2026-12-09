@@ -227,7 +227,8 @@ async fn serve(mut socket: TcpStream, port: u16, state: Arc<Mutex<State>>) {
                 hold.filter(|_| f.get("grant_type").map(String::as_str) == Some("refresh_token"))
             {
                 arrived.notify_one();
-                release.notified().await;
+                test_support::bound::within("the test to release the refresh", release.notified())
+                    .await;
             }
             let body = {
                 let mut s = state.lock().unwrap();
