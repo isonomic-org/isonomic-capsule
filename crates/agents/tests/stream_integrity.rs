@@ -92,7 +92,11 @@ async fn a_reply_with_no_finish_reason_is_an_error_and_never_complete() {
         panic!("the stream did not end with an error: {seen:?}")
     };
     assert!(error.transient, "the host must be able to retry: {error:?}");
-    assert_eq!(error.code, "model.ended");
+    // The engine's own `model.ended`, or the model client's word that the
+    // stream ended before the server marked it complete.
+    let cut = error.code == "model.ended"
+        || (error.code == "model_unavailable" && error.message.contains("ended"));
+    assert!(cut, "{error:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
