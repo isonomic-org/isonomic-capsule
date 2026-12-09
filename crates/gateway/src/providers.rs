@@ -76,6 +76,9 @@ pub(crate) struct Found {
     pub(crate) remote: Remote,
     /// The provider's own id for the model.
     pub(crate) upstream: String,
+    /// How long a reply's finish waits for the usage that follows it, in a
+    /// format that sends it after; `None` in one that sends it before.
+    pub(crate) hold: Option<std::time::Duration>,
 }
 
 pub struct Providers {
@@ -84,6 +87,8 @@ pub struct Providers {
     held: Mutex<Vec<Held>>,
     /// How long a provider may go quiet before a call to it ends.
     quiet: std::time::Duration,
+    /// How long a finish waits for the usage after it ([`crate::remote_hold`]).
+    hold: std::time::Duration,
     /// What their models used, kept beside the list.
     usage: Arc<UsageBook>,
 }
@@ -199,6 +204,7 @@ impl Providers {
             keys,
             held: Mutex::new(held),
             quiet: crate::remote::QUIET,
+            hold: crate::remote_hold::HOLD,
             usage: Arc::new(UsageBook::open(dir)),
         })
     }
@@ -216,6 +222,13 @@ impl Providers {
     /// What the providers' models used, per app, project and model.
     pub fn usage(&self) -> &Arc<UsageBook> {
         &self.usage
+    }
+
+    /// Hold a reply's finish for the usage after it for `hold`, not the
+    /// engine's two seconds.
+    pub fn with_hold(mut self, hold: std::time::Duration) -> Self {
+        self.hold = hold;
+        self
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, Vec<Held>> {
@@ -268,9 +281,11 @@ impl Providers {
         };
         let key = self.keys.get(&key_name(provider)).ok().flatten()?;
         let key = String::from_utf8(key).ok()?;
+        let remote = Remote::on(record.format, &record.url, key, http);
         Some(Found {
             info: info(provider, &listed),
-            remote: Remote::on(record.format, &record.url, key, http),
+            hold: remote.usage_after_finish().then_some(self.hold),
+            remote,
             upstream: listed.id,
         })
     }

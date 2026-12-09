@@ -39,10 +39,6 @@ const CONNECT: Duration = Duration::from_secs(15);
 /// How long a provider may go quiet: before it answers, and between the
 /// pieces of a reply.
 pub(crate) const QUIET: Duration = Duration::from_secs(120);
-/// How long a reply that gave its finish reason may take to send what
-/// follows it (the provider's usage, the closing frame) before it is
-/// handed on whole.
-const TAIL: Duration = Duration::from_secs(5);
 /// How long a provider may take to list its models.
 const LIST: Duration = Duration::from_secs(30);
 /// The most of a model list or an error body that is read.
@@ -255,8 +251,17 @@ impl Remote {
             let words = self.decode_error(status.as_u16(), &body);
             return Err(GatewayError::Unavailable(words));
         }
+        Ok(self.decode::<W>(Box::pin(response.bytes_stream()), tap))
+    }
+
+    /// A reply's chunks, decoded from its bytes in the format `W`.
+    pub(crate) fn decode<W>(&self, bytes: Bytes, tap: UsageTap) -> ChatStream
+    where
+        W: WireClient + 'static,
+        W::Decoder: Send,
+    {
         let state = Reading::<W> {
-            bytes: Box::pin(response.bytes_stream()),
+            bytes,
             decoder: StreamDecoder::new(crate::reply_bounds::decoder_limits()),
             ready: VecDeque::new(),
             failed: None,
@@ -265,7 +270,14 @@ impl Remote {
             remote: self.clone(),
             tap,
         };
-        Ok(Box::pin(futures_util::stream::unfold(state, Reading::next)))
+        Box::pin(futures_util::stream::unfold(state, Reading::next))
+    }
+
+    /// Whether a reply in this format reports its usage after its finish
+    /// reason: the chat format, which the engine asks for it
+    /// (`include_usage`). The messages format reports it before.
+    pub(crate) fn usage_after_finish(&self) -> bool {
+        !matches!(self.format, ProviderFormat::Messages)
     }
 }
 
@@ -290,7 +302,7 @@ async fn read(response: reqwest::Response) -> Result<Vec<u8>, ()> {
     Ok(body)
 }
 
-type Bytes = std::pin::Pin<
+pub(crate) type Bytes = std::pin::Pin<
     Box<dyn futures_util::Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send>,
 >;
 
@@ -313,20 +325,8 @@ struct Reading<W: WireClient> {
 impl<W: WireClient> Reading<W> {
     async fn next(mut self) -> Option<(Result<ChatChunk, GatewayError>, Self)> {
         loop {
-            if let Some(chunk) = self.ready.front() {
-                // The chunk with the finish reason is the last one a
-                // caller reads; what the provider sends after it (its
-                // usage, in the chat format) is read first, briefly.
-                if chunk.finish_reason.is_none() || self.ended {
-                    let chunk = self.ready.pop_front().expect("just looked");
-                    return Some((Ok(chunk), self));
-                }
-                let read = tokio::time::timeout(TAIL, self.read()).await;
-                if !matches!(read, Ok(Ok(()))) {
-                    // The reply gave its finish reason: it is whole.
-                    self.ended = true;
-                }
-                continue;
+            if let Some(chunk) = self.ready.pop_front() {
+                return Some((Ok(chunk), self));
             }
             if let Some(error) = self.failed.take() {
                 return Some((Err(error), self));

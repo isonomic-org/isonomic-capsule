@@ -19,7 +19,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 ## 2026-12-09 · Remote models: what they used, per app and project
 
-- **Gateway:** a remote reply's token usage, as its provider reports it, is kept in a usage book per app, project and model (`remote-usage.json`), reaches the last chunk of `models.stream`, and a session step's own usage. A reply the remote switch ends counts what was reported up to then. Nothing on the wire names a project yet. See [Remote model providers](status/providers.md).
+- **Gateway:** a remote reply's token usage, as its provider reports it, is kept in a usage book per app, project and model (`remote-usage.json`), reaches the last chunk of `models.stream`, and a session step's own usage. A reply the remote switch ends counts what was reported up to then. The per-app and per-session meters now count a remote model's real input and output tokens, not chunks. Nothing on the wire names a project yet. See [Remote model providers](status/providers.md).
 
 ## 2026-12-09 · App databases: what a write reaches follows readers granted access at run time
 

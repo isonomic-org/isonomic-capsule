@@ -147,10 +147,12 @@ impl Gateway {
                                Connect the provider again.";
                 return Err(crate::unavailable(message));
             };
-            let chat = crate::chat_request(found.info.id.clone(), request)?;
+            let chat = crate::chat::chat_request(found.info.id.clone(), request)?;
             let (key, tap) = meter;
             let opened = found.remote.chat(&found.upstream, &chat, tap.clone());
             let stream = self.switched(opened).await?;
+            // Outside the switch: a finish already come wins over it.
+            let stream = crate::remote_hold::held(stream, found.hold);
             // The book counts the reply once it is dropped, however it
             // ended: whole, stopped, failed or cut by the switch.
             let stream = match key {

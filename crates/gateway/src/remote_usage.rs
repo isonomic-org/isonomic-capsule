@@ -7,16 +7,12 @@
 //! - **A reply's usage** is read from the provider's own stream into a
 //!   [`UsageTap`]: input, output, reasoning and cached input tokens, each
 //!   as last reported (a provider may report a figure more than once).
-//! - **The book** ([`UsageBook`]) adds each reply's usage to its app,
-//!   project and model, and is written whole to `remote-usage.json` in the
-//!   engine's own folder after every reply: renamed into place, so a
-//!   reader never sees half of it. A reply that ends early (stopped,
-//!   failed, or cut by the switch) counts what the provider reported up to
-//!   then.
+//! - **The book** ([`UsageBook`], in `usage_book.rs`) adds each reply's
+//!   usage to its app, project and model. A reply that ends early
+//!   (stopped, failed, or cut by the switch) counts what the provider
+//!   reported up to then.
 //! - **A key is never in it:** only ids and numbers.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use futures_util::StreamExt;
@@ -25,8 +21,7 @@ use isonomic_proto::auth::Caller;
 use isonomic_provider::ChatStream;
 use serde::{Deserialize, Serialize};
 
-/// The file the book is kept in, in the engine's own folder.
-pub const USAGE_FILE: &str = "remote-usage.json";
+pub use crate::usage_book::{UsageBook, UsageEntry, USAGE_FILE};
 
 /// What the window's own calls are metered to.
 pub const SHELL_APP: &str = "shell";
@@ -76,7 +71,7 @@ pub struct Spent {
 }
 
 impl Spent {
-    fn plus(self, other: Spent) -> Spent {
+    pub(crate) fn plus(self, other: Spent) -> Spent {
         Spent {
             input_tokens: self.input_tokens.saturating_add(other.input_tokens),
             output_tokens: self.output_tokens.saturating_add(other.output_tokens),
@@ -121,122 +116,6 @@ impl UsageTap {
     }
 }
 
-/// One line of the book: an app, a project, a model, and what it used.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UsageEntry {
-    #[serde(flatten)]
-    pub key: UsageKey,
-    /// The remote model's id, `<provider id>/<its own id>`.
-    pub model: String,
-    /// How many replies were counted.
-    pub replies: u64,
-    #[serde(flatten)]
-    pub spent: Spent,
-}
-
-#[derive(Default, Serialize, Deserialize)]
-struct File {
-    version: u32,
-    usage: Vec<UsageEntry>,
-}
-
-type Totals = BTreeMap<(UsageKey, String), (u64, Spent)>;
-
-/// Remote usage per app, project and model.
-#[derive(Default)]
-pub struct UsageBook {
-    /// Where it is kept; `None` keeps it in memory only.
-    path: Option<PathBuf>,
-    totals: Mutex<Totals>,
-}
-
-impl UsageBook {
-    /// The book kept in `dir`. One that cannot be read is logged and left
-    /// as it is on disk; usage is then counted in memory for this run.
-    pub fn open(dir: &Path) -> Self {
-        let path = dir.join(USAGE_FILE);
-        let read = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice::<File>(&bytes).map_err(|e| e.to_string()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(File::default()),
-            Err(e) => Err(e.to_string()),
-        };
-        let file = match read {
-            Ok(file) => file,
-            Err(e) => {
-                let line = format!(
-                    "remote usage: {USAGE_FILE} could not be read, so it is left as it is: {e}"
-                );
-                capsule_core::log::line(&line);
-                return Self::default();
-            }
-        };
-        let totals = file
-            .usage
-            .into_iter()
-            .map(|e| ((e.key, e.model), (e.replies, e.spent)))
-            .collect();
-        Self {
-            path: Some(path),
-            totals: Mutex::new(totals),
-        }
-    }
-
-    fn totals(&self) -> std::sync::MutexGuard<'_, Totals> {
-        self.totals.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    /// Add one reply on `model` to `key`, and write the book.
-    pub fn record(&self, key: &UsageKey, model: &str, spent: Spent) {
-        let mut totals = self.totals();
-        let entry = totals.entry((key.clone(), model.to_string())).or_default();
-        entry.0 = entry.0.saturating_add(1);
-        entry.1 = entry.1.plus(spent);
-        if let Err(e) = self.save(&totals) {
-            capsule_core::log::line(&format!("remote usage: not saved: {e}"));
-        }
-    }
-
-    fn save(&self, totals: &Totals) -> Result<(), String> {
-        let Some(path) = &self.path else {
-            return Ok(());
-        };
-        let file = File {
-            version: 1,
-            usage: entries(totals),
-        };
-        let bytes = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, path).map_err(|e| e.to_string())
-    }
-
-    /// Every line of the book.
-    pub fn entries(&self) -> Vec<UsageEntry> {
-        entries(&self.totals())
-    }
-
-    /// What `key` used on every remote model, added up.
-    pub fn total(&self, key: &UsageKey) -> Spent {
-        let totals = self.totals();
-        let mine = totals.iter().filter(|((k, _), _)| k == key);
-        mine.fold(Spent::default(), |sum, (_, (_, spent))| sum.plus(*spent))
-    }
-}
-
-fn entries(totals: &Totals) -> Vec<UsageEntry> {
-    let line =
-        |((key, model), (replies, spent)): (&(UsageKey, String), &(u64, Spent))| UsageEntry {
-            key: key.clone(),
-            model: model.clone(),
-            replies: *replies,
-            spent: *spent,
-        };
-    totals.iter().map(line).collect()
-}
-
 /// Records a reply when it is dropped, however it ended.
 struct Meter {
     book: Arc<UsageBook>,
@@ -248,7 +127,7 @@ struct Meter {
 impl Drop for Meter {
     fn drop(&mut self) {
         let spent = self.tap.spent().unwrap_or_default();
-        self.book.record(&self.key, &self.model, spent);
+        UsageBook::record(&self.book, &self.key, &self.model, spent);
     }
 }
 
@@ -295,39 +174,5 @@ mod tests {
         tap.report(&usage(None, Some(9)));
         let spent = tap.spent().unwrap();
         assert_eq!((spent.input_tokens, spent.output_tokens), (3, 9));
-    }
-
-    #[test]
-    fn the_book_adds_up_per_app_project_and_model_and_reads_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let book = UsageBook::open(dir.path());
-        let notes = UsageKey::app("com.isonomic.notes");
-        let trip = notes.clone().with_project("trip");
-        let one = Spent {
-            input_tokens: 10,
-            output_tokens: 4,
-            ..Spent::default()
-        };
-        book.record(&notes, "example/small", one);
-        book.record(&notes, "example/small", one);
-        book.record(&trip, "example/small", one);
-        assert_eq!(book.total(&notes).input_tokens, 20);
-        assert_eq!(book.total(&trip).output_tokens, 4);
-
-        let again = UsageBook::open(dir.path());
-        assert_eq!(again.entries(), book.entries());
-        let first = &again.entries()[0];
-        assert_eq!((first.replies, first.spent.output_tokens), (2, 8));
-    }
-
-    #[test]
-    fn an_unreadable_book_is_left_as_it_is() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(USAGE_FILE), "not json").unwrap();
-        let book = UsageBook::open(dir.path());
-        book.record(&UsageKey::app("a"), "p/m", Spent::default());
-        let kept = std::fs::read_to_string(dir.path().join(USAGE_FILE)).unwrap();
-        assert_eq!(kept, "not json");
-        assert_eq!(book.entries().len(), 1);
     }
 }

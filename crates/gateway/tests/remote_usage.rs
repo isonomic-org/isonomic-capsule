@@ -204,6 +204,8 @@ async fn a_reply_the_switch_ends_counts_what_was_reported_and_the_book_outlives_
     let book = gateway.remote_usage().unwrap();
     assert_eq!(book.total(&shell).input_tokens, 3);
 
+    // Written on a blocking thread after the reply; written now, to read.
+    book.flush();
     let file = std::fs::read_to_string(dir.path().join(USAGE_FILE)).unwrap();
     assert!(!file.contains(KEY), "{file}");
     let again = Providers::open(dir.path(), Arc::new(MemoryVault::default())).unwrap();
