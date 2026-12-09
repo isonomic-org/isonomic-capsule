@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 use crate::store::Store;
-use crate::{log, Build, Kind, Report, System};
+use crate::{log, Build, Document, Kind, Report, System};
 
 /// Panics this close together, with the same message, are one report.
 pub const PANIC_RUN: Duration = Duration::from_secs(10 * 60);
@@ -74,17 +74,17 @@ impl Reporter {
             Err(p) => p.into_inner().clone(),
         };
         let unix_secs = (now / 1000) as u64;
-        let doc = report.to_json(&self.build, &system, self.home.as_deref(), unix_secs);
+        let doc = report.document(&self.build, &system, self.home.as_deref(), unix_secs);
         if report.kind == Kind::Panic {
             if let Some(path) = self.repeat(&doc, unix_secs)? {
                 return Ok(path);
             }
         }
-        self.store.save(&doc, now)
+        self.store.save(report.kind.as_str(), &doc, now)
     }
 
     /// Count `doc` on a pending panic report it repeats, if there is one.
-    fn repeat(&self, doc: &Value, unix_secs: u64) -> std::io::Result<Option<PathBuf>> {
+    fn repeat(&self, doc: &Document, unix_secs: u64) -> std::io::Result<Option<PathBuf>> {
         let run = PANIC_RUN.as_secs();
         for path in self.store.pending().into_iter().rev() {
             let Ok(text) = std::fs::read_to_string(&path) else {
@@ -97,9 +97,10 @@ impl Reporter {
                 .as_u64()
                 .or_else(|| kept["when"]["unix_secs"].as_u64())
                 .unwrap_or(0);
-            let same = kept["kind"] == doc["kind"]
-                && kept["message"] == doc["message"]
-                && kept["component"]["id"] == doc["component"]["id"];
+            let field = |name| doc.get(name).unwrap_or(&Value::Null);
+            let same = kept["kind"] == *field("kind")
+                && kept["message"] == *field("message")
+                && kept["component"]["id"] == field("component")["id"];
             if !same || unix_secs.saturating_sub(latest) >= run {
                 continue;
             }
