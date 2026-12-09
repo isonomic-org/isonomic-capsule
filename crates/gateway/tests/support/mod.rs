@@ -46,6 +46,12 @@ pub async fn shell(root: &Path, port: u16) -> Client {
 /// it directly (its shutdown).
 pub async fn engine(root: &Path, port: u16) -> (Client, Arc<Gateway>) {
     let paths = CapsulePaths::new(root);
+    let gateway = Arc::new(local_gateway(root, port));
+    serve(&paths, gateway)
+}
+
+/// A gateway whose one chat model, `chat-small`, runs on `port`.
+pub fn local_gateway(root: &Path, port: u16) -> Gateway {
     let models = root.join("models");
     std::fs::create_dir_all(&models).unwrap();
     std::fs::write(models.join("small.gguf"), [0u8; 16]).unwrap();
@@ -55,13 +61,16 @@ pub async fn engine(root: &Path, port: u16) -> (Client, Arc<Gateway>) {
     ))
     .unwrap();
     let program = write_script(root, "stand-in", WORKER);
-    let gateway = Gateway::new(manifest, models, Some(program), Arc::new(Open), false)
-        .with_configure(Box::new(move |config| {
+    Gateway::new(manifest, models, Some(program), Arc::new(Open), false).with_configure(Box::new(
+        move |config| {
             config.port = Some(port);
             config.idle_unload = None;
             config.probe_interval = Duration::from_millis(20);
-        }));
-    let gateway = Arc::new(gateway);
+        },
+    ))
+}
+
+fn serve(paths: &CapsulePaths, gateway: Arc<Gateway>) -> (Client, Arc<Gateway>) {
     let services = Services {
         apps: Arc::new(Apps::new(
             GrantStore::in_memory().unwrap(),

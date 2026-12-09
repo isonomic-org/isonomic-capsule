@@ -126,6 +126,16 @@ pub(crate) fn request(model: Option<String>, req: &ModelRequest) -> StreamReques
     for m in &req.messages {
         messages(m, &mut out);
     }
+    // A reply stopped before its first words (only its reasoning had come)
+    // leaves an empty assistant message to continue. A model server asked
+    // to continue an empty reply starts inside the model's reasoning, which
+    // it then cannot tell from the answer, and some refuse it outright; so
+    // the reply is asked for afresh instead.
+    if out.last().is_some_and(|m| {
+        m.role == Role::Assistant && m.content.trim().is_empty() && m.tool_calls.is_empty()
+    }) {
+        out.pop();
+    }
     let reasoning = serde_json::to_value(&req.params.reasoning).ok();
     let off = reasoning.as_ref().and_then(|v| v.as_str()) == Some("off");
     StreamRequest {
@@ -164,6 +174,30 @@ mod tests {
         assert_eq!(out.max_tokens, Some(256));
         assert_eq!(out.reasoning, Some(false));
         assert!(out.tools.is_empty());
+    }
+
+    #[test]
+    fn a_reply_continued_before_its_first_words_is_asked_for_afresh() {
+        let req = |kept: &str| -> ModelRequest {
+            serde_json::from_value(serde_json::json!({
+                "model": "local:default",
+                "params": {"max_output_tokens": 256, "reasoning": "on"},
+                "system": "Be brief.",
+                "messages": [
+                    {"role": "user", "content": [{"type": "text", "text": "What is 2 + 3?"}]},
+                    {"role": "assistant", "content": [{"type": "text", "text": kept}]}
+                ],
+                "prefill": true
+            }))
+            .unwrap()
+        };
+        let roles = |kept: &str| -> Vec<Role> {
+            let out = request(Some("chat-small".into()), &req(kept));
+            out.messages.iter().map(|m| m.role).collect()
+        };
+        assert_eq!(roles(""), [Role::System, Role::User]);
+        assert_eq!(roles(" \n"), [Role::System, Role::User]);
+        assert_eq!(roles("The"), [Role::System, Role::User, Role::Assistant]);
     }
 
     #[test]

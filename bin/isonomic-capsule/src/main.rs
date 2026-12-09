@@ -233,6 +233,16 @@ async fn run() -> Result<(), AnyError> {
             .with_idle_unload(profile.model_idle_unload())
             .with_on_worker(problems::on_worker(&reporter)),
     );
+    // Remote models off for this run: read once, here, before anything
+    // reaches a provider.
+    let remote = std::env::var(gateway::REMOTE_MODELS_ENV).ok();
+    if !gateway::remote_models_from(remote.as_deref()) {
+        gateway.set_remote_models(false);
+        log(format!(
+            "remote models: off ({})",
+            gateway::REMOTE_MODELS_ENV
+        ));
+    }
     let gateway = match providers {
         Ok(providers) => {
             let gateway = Arc::new(
@@ -240,9 +250,12 @@ async fn run() -> Result<(), AnyError> {
                     .unwrap_or_else(|_| unreachable!("the gateway is not shared yet"))
                     .with_providers(Arc::new(providers)),
             );
-            // List each provider's models again, off the start path.
-            let listing = Arc::clone(&gateway);
-            tokio::spawn(async move { listing.refresh_providers().await });
+            // List each provider's models again, off the start path; not
+            // while remote models are off, so nothing reaches a provider.
+            if gateway.remote_models_on() {
+                let listing = Arc::clone(&gateway);
+                tokio::spawn(async move { listing.refresh_providers().await });
+            }
             gateway
         }
         Err(e) => {
