@@ -216,6 +216,7 @@ impl Manifest {
         if self.out_dir.is_empty() {
             return fail("outDir must be a non-empty string".into());
         }
+        check_path("outDir", &self.out_dir)?;
         let mut seen = BTreeSet::new();
         for sidecar in &self.sidecars {
             let name = &sidecar.name;
@@ -259,6 +260,7 @@ impl Manifest {
             if let Some(build) = &sidecar.build {
                 check_build(name, build)?;
             }
+            check_sidecar_paths(sidecar)?;
             // A licence fetched on its own is pinned like any download, and
             // never recorded for the first time by a fetch.
             match (&sidecar.license_url, &sidecar.license_sha256) {
@@ -309,6 +311,9 @@ impl Manifest {
                 if let Some(build) = &target.build {
                     check_build(&place, build)?;
                 }
+                if let Some(path) = &target.path_in_archive {
+                    check_path(&format!("{place}: pathInArchive"), path)?;
+                }
                 if target.archive == "none" && sidecar.build_for(&target).is_some() {
                     return fail(format!(
                         "{place}: a bare download cannot be built from source"
@@ -357,5 +362,52 @@ fn check_build(place: &str, build: &Value) -> Result<(), ManifestError> {
             "{place}: build.producesPath is required - name what the build leaves behind"
         ));
     }
+    check_path(
+        &format!("{place}: build.producesPath"),
+        text("producesPath"),
+    )
+}
+
+/// The paths a sidecar names inside its archive and install directory.
+/// `keepInBin` entries are names in `bin/`, so one part each.
+fn check_sidecar_paths(sidecar: &Sidecar) -> Result<(), ManifestError> {
+    let name = &sidecar.name;
+    if let Some(binary) = &sidecar.binary_in_dir {
+        check_path(&format!("{name}: binaryInDir"), binary)?;
+    }
+    for kept in sidecar.keep_in_bin.iter().flatten() {
+        let field = format!("{name}: keepInBin");
+        check_path(&field, kept)?;
+        if kept.contains('/') {
+            return Err(ManifestError::Invalid(format!(
+                "{field} entries are names in bin/, got {kept:?}"
+            )));
+        }
+    }
+    for file in sidecar.license_files.iter().flatten() {
+        check_path(&format!("{name}: licenseFiles"), file)?;
+    }
     Ok(())
+}
+
+/// A path in the manifest stays where it is put: relative, with no `..`,
+/// no empty part and nothing that is not a plain name.
+fn check_path(field: &str, path: &str) -> Result<(), ManifestError> {
+    use std::path::Component;
+    let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
+    let plain = !path.is_empty()
+        && !path.contains('\\')
+        && !path.contains('\0')
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && *part != "." && *part != "..")
+        && Path::new(path)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)));
+    if plain {
+        return Ok(());
+    }
+    Err(ManifestError::Invalid(format!(
+        "{field} must be a relative path inside its folder (no leading /, no .., no empty part), got {path:?}"
+    )))
 }

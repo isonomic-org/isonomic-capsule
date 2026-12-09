@@ -2,6 +2,13 @@
 
 Newest first.
 
+## 2026-12-09 · Packaging: nothing from a download lands outside its folder
+
+- **An archive is checked before it is unpacked.** One entry that is absolute or climbs out with `..`, a symbolic link that points outside the archive's folder, a hard link to anything but another entry, an entry below a link of the same archive, or a device or pipe refuses the whole archive, and nothing of it is written (`crates/packaging/src/unpack.rs`). Links inside the folder (a library's versioned names, `bin/lib -> ../lib`) unpack as before.
+- **Nothing is read, copied or made executable through a link that leads out.** The licence text, the program kept by a file install (a build's output included), `bin/` of a directory install and the program made executable are each looked up inside their folder first. A directory install's `pathInArchive` must be a directory, not a link.
+- **Every path in `sidecars.json` stays inside its folder:** `outDir`, `binaryInDir`, `keepInBin` (single names), `licenseFiles`, `pathInArchive` and `build.producesPath` are refused when absolute, with a `..`, `.` or empty part, or empty. The pinned manifest passes.
+- **Tested:** archives built byte for byte in the tests, with `..`, absolute paths, outward links and hard links, writes through a link and a pipe, each refused with nothing unpacked and the file beside the folder untouched; a program that is a link to outside, and a build that leaves one, install nothing; each path field broken each way.
+
 ## 2026-12-06 · Packaging: the vector database ships
 
 - The vector database (1.20.1) is no longer deferred in `sidecars.json` (Omar, 6 Dec; it had been held for wave 3). `fetch-sidecars` installs it for both Macs and Linux, and the app's bundle step, which ships every entry that is neither deferred nor draft, takes it as a single program: fused for both Macs into its own folder under `sidecars/`, where the engine finds it.
