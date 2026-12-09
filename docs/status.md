@@ -24,6 +24,11 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - **`events.publish` refuses an event over 64 KiB as JSON** (topic, data and sender) with `too_large`; larger content belongs in a blob or the app's database, with the event naming it. A scope keeps one shared copy of each event for all its subscribers, so what it holds for subscribers that fall behind is bounded (256 events × 64 KiB).
 
+## 2026-12-09 · The socket folder must be the user's own
+
+- **The run directory is checked through a handle that does not follow symlinks** (`capsule_core::CapsulePaths::create_dirs`). A symlink or a file in its place, or a directory that belongs to another user, is refused; a directory of the user's own is set back to user-only. This matters most for the short form under the shared temporary folder, used when the Capsule's path is too deep for a socket path.
+- **The Capsule root, `logs` and `services` are created user-only** when the engine creates them; existing ones keep their permissions.
+
 ## 2026-12-09 · Built on SDK c40e613
 
 - **`SDK_REF` moves to `c40e613`**, and the harness crates come from its public HTTPS address at the same commit (`d9511fb`), as the SDK's do, so one harness is built, not two. Purging sessions is the shell's alone now: an app's `sessions.purge` answers `capability_denied` (checked by `proto::auth`); the tests and the one-turn example purge from the shell, naming the app.
