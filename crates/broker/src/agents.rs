@@ -32,19 +32,6 @@ pub trait Agents: Send + Sync + 'static {
         manifest: Option<&'a Manifest>,
         call: Call,
     ) -> BoxFuture<'a, Result<AgentsAnswer, WireError>>;
-
-    /// `app` made its first call on a connection. Client tool calls reach
-    /// an app only while it has one open.
-    fn connected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
-        let _ = app;
-        Box::pin(async {})
-    }
-
-    /// A connection `app` had called on closed.
-    fn disconnected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
-        let _ = app;
-        Box::pin(async {})
-    }
 }
 
 /// No agents host: every call is answered `unknown_method`.

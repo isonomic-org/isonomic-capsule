@@ -24,6 +24,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **Files, moved folders:** an undo no longer wrongly answers `files.undo_conflict` after the engine's own changes when a folder an undo made was removed after the moved folder was noted, or when the engine moved the folder, or one above it, again.
 - **Docs:** the file service's changing deviations moved to `docs/kits-deviations-files.md`.
 
+## 2026-12-09 · Agents: client tools follow an app's own session streams; title replies tested
+
+- An app counts as connected for client tool calls while it holds a live session stream, not while a connection it called on is open: an app on a shared connection that goes mid-call now leaves the call to end `client.gone` at its deadline. Title replies from a small model (turn header and thinking, cut off, empty) are tested end to end. See [agents](status/agents.md).
+
 ## 2026-12-09 · Built on SDK 263987f and harness ffbc903: changes over the kept limit, undo conflicts
 
 - **Pins:** `SDK_REF` `263987f`, the harness crates at `ffbc903` (the SDK's). No wire change.
