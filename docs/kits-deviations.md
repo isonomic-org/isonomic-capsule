@@ -219,9 +219,13 @@ Writes, moves, moves to the Trash, undo and forget (`agents::files`).
    write's file by the digest of what was written, a moved or trashed
    item by its file numbers and, for a file, its time of writing and
    size; a moved folder also by what it holds (each entry's path, kind,
-   file numbers and, for a file, time of writing and size; over 100,000
-   entries by the undo is a conflict, and a folder holding a folder
-   whose name is not text is compared by itself only). An undo of a new file removes it (its content is exactly what
+   file numbers and, for a file, time of writing and size), noted again
+   after each change or undo of the engine's own inside it only if it
+   held just before what was noted; a folder that cannot be read when
+   moved or when undone (over 100,000 entries, or holding a folder whose
+   name is not text) is a conflict too. An item no longer in the Trash
+   (emptied, or taken out by the person) answers `files.not_found`,
+   saying so. An undo of a new file removes it (its content is exactly what
    was written) rather than trashing it: the file opened and checked
    must be the one named, it is moved aside under a fresh name without
    replacing anything, checked again there and only then removed; a file
@@ -246,7 +250,9 @@ Writes, moves, moves to the Trash, undo and forget (`agents::files`).
    from the system's own Trash window; it is not exercised here (it needs a Mac).
 6. **Whole writes.** The new content goes to a temporary file beside the
    old (`.<name>.<random>-<n>.isonomic-partial`), reaches the disk, and
-   is renamed over the name; folders made on the way reach the disk in
+   is renamed over the name only if the old file is untouched since it
+   was read (same file, time of writing and size; else `files.not_found`,
+   saying it changed); folders made on the way reach the disk in
    their parent first. A stop in between leaves the old file and possibly
    the temporary one, which nothing removes yet. The replaced file's
    permission bits are kept, never its set-user-id or set-group-id bits;

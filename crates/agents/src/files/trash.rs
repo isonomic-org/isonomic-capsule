@@ -199,6 +199,13 @@ impl Trash {
         Err(io::Error::from(io::ErrorKind::AlreadyExists))
     }
 
+    /// Whether anything is still in the Trash under `item`'s name: none
+    /// once the person has emptied it or taken the item out.
+    pub fn has_name(&self, item: &Trashed) -> bool {
+        let files = self.files();
+        files.is_ok_and(|f| matches!(id_at(&f, &item.name), Ok(Some(_))))
+    }
+
     /// Whether `item` is still in the Trash as it was put there.
     pub fn holds(&self, item: &Trashed) -> bool {
         let files = self.files();

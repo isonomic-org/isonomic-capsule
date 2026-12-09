@@ -19,10 +19,8 @@ use harness_core::kits::files_errors as code;
 use harness_core::{AppId, SessionId};
 use harness_toolkit::files::{ChangeId, FsError, FsResult, Place};
 
-use super::moves::contents;
 use super::sys::{self, id_at, Id};
 use super::trash::Trashed;
-use super::walk::open_dir;
 use super::EngineFiles;
 
 /// The most changes kept for undo; past it, the oldest goes.
@@ -51,16 +49,26 @@ pub enum Did {
     /// Wrote `path`, a file over the kept limit, as a change its call was
     /// told cannot be undone: nothing was kept.
     Unkept { path: String },
-    /// Moved `id` from `from` to `to`; a folder's contents as the move
-    /// left them in `held` ([`contents`](super::moves::contents)).
+    /// Moved `id` from `from` to `to`, and what it left there (`held`).
     Moved {
         from: String,
         to: String,
         id: Id,
-        held: Option<[u8; 32]>,
+        held: Left,
     },
     /// Moved `path` to the Trash.
     Trashed { path: String, item: Trashed },
+}
+
+/// What a move left at its destination, beyond the item itself.
+#[derive(Clone, Debug)]
+pub enum Left {
+    /// Not a folder: the item's own numbers say it all.
+    Item,
+    /// A folder, and what it should hold now
+    /// ([`contents`](super::moves::contents); kept current by `watch`).
+    /// `None`: it could not be read, and the move's undo is refused.
+    Folder(Option<[u8; 32]>),
 }
 
 /// One change, kept for its undo.
@@ -178,6 +186,18 @@ pub struct Listed {
 }
 
 impl EngineFiles {
+    /// The answer to an undo that a change to `path`, which kept nothing,
+    /// stands in the way of.
+    pub(super) fn cannot_undo(&self, path: &str) -> FsError {
+        FsError::new(
+            code::NOT_FOUND,
+            format!(
+                "This change cannot be undone: a change to {path} kept nothing, since the file was over the {} bytes kept for an undo.",
+                self.pre_image_max
+            ),
+        )
+    }
+
     /// The changes kept for `app`, oldest first.
     pub fn changes(&self, app: &AppId) -> Vec<Listed> {
         let journal = self.journal();
@@ -204,6 +224,8 @@ impl EngineFiles {
                 }
                 journal.dropped.push_back((oldest.app, oldest.by));
             }
+            // A folder it kept for its own undo may go now.
+            self.sweep(journal);
         }
         journal.changes.push(change);
     }
@@ -232,13 +254,7 @@ impl EngineFiles {
             return Ok(());
         }
         if let Some(path) = unkept(&journal.changes, i) {
-            return Err(FsError::new(
-                code::NOT_FOUND,
-                format!(
-                    "This change cannot be undone: a change to {path} kept nothing, since the file was over the {} bytes kept for an undo.",
-                    self.pre_image_max
-                ),
-            ));
+            return Err(self.cannot_undo(path));
         }
         let later = journal.changes[i + 1..].iter().find_map(|later| {
             let touched = |r: &&String| later.roots.iter().any(|o| overlap(r, o));
@@ -261,7 +277,9 @@ impl EngineFiles {
             ));
         }
         let f = self.opened(&first, linked)?;
+        let watch = self.watch(&journal, i, &f, (&change.folder, &change.roots));
         self.put_back(&f, &change)?;
+        self.watched(&mut journal, &f, watch);
         // What was put back is, for the earlier change that left the place
         // as it was before, the very item it left there: a file put back by
         // a write's undo is a new file with the old content. An earlier
@@ -279,20 +297,12 @@ impl EngineFiles {
             .rev()
             .find(|c| c.folder == change.folder && c.roots.iter().any(|r| overlap(r, restored)));
         if let Some(Change {
-            did: Did::Moved { to, id, held, .. },
+            did: Did::Moved { to, id, .. },
             ..
         }) = last
         {
             if let (true, Some(now)) = (to == restored, now) {
                 *id = now;
-            } else if held.is_some() && under(restored, to) {
-                // Inside a folder it moved: the folder holds again what
-                // that move left, but for the file numbers of what was
-                // put back.
-                let at = change.place(to);
-                let dir = self.parent(&f, &at, to, None).ok();
-                let dir = dir.and_then(|(dir, name)| open_dir(&dir, &name).ok());
-                *held = dir.as_ref().and_then(contents);
             }
         }
         journal.changes.remove(i);
@@ -372,6 +382,8 @@ impl EngineFiles {
             c.forgotten = true;
         }
         self.let_go(blobs);
+        // Their places no longer keep the folders made before them.
+        self.sweep(&mut journal);
         Ok(())
     }
 }

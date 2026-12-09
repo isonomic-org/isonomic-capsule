@@ -18,7 +18,7 @@ use harness_toolkit::files::{FsError, FsResult, Place};
 
 use super::change::{failed, protected, sha, Folder};
 use super::guard;
-use super::journal::{conflict, Change, Did};
+use super::journal::{conflict, Change, Did, Left};
 use super::moves::{contents, holds_none};
 use super::sys::{self, id_at, Id};
 use super::walk::{open_dir, open_file};
@@ -60,15 +60,22 @@ impl EngineFiles {
                 let _ = sys::sync_dir(&dir);
                 placed
             }
-            // Never reached: `undo_now` answers such a change first.
-            Did::Unkept { path } => Err(conflict(&change.place(path))),
-            Did::Moved { from, to, id, held } => {
-                self.move_back(f, change, (from, to), (id, held.as_ref()))
-            }
+            // `undo_now` answers such a change first, the same way.
+            Did::Unkept { path } => Err(self.cannot_undo(path)),
+            Did::Moved { from, to, id, held } => self.move_back(f, change, (from, to), (id, held)),
             Did::Trashed { path, item } => {
                 let at = change.place(path);
                 let trash = &self.changes.as_ref().ok_or_else(|| conflict(&at))?.trash;
                 let (dir, name) = self.parent(f, &at, path, None).map_err(|_| conflict(&at))?;
+                if !trash.has_name(item) {
+                    return Err(FsError::new(
+                        code::NOT_FOUND,
+                        format!(
+                            "{} is no longer in the Trash, so it cannot be put back.",
+                            at.logical()
+                        ),
+                    ));
+                }
                 if !trash.holds(item) {
                     return Err(conflict(&at));
                 }
@@ -143,7 +150,7 @@ impl EngineFiles {
         f: &Folder,
         change: &Change,
         (from, to): (&str, &str),
-        (id, held): (&Id, Option<&[u8; 32]>),
+        (id, held): (&Id, &Left),
     ) -> FsResult<()> {
         let (back, at) = (change.place(from), change.place(to));
         if back.protected() || guard::path_named(from) {
@@ -156,10 +163,11 @@ impl EngineFiles {
             .ok_or_else(|| conflict(&at))?;
         // A folder that came to hold a protected place since stays.
         holds_none(&tdir, &tname, &now, &at)?;
-        // A folder whose contents changed since stays too.
-        if let Some(held) = held {
+        // A folder whose contents changed since stays too, as does one
+        // that could not be read then or now.
+        if let Left::Folder(noted) = held {
             let now = open_dir(&tdir, &tname).ok().as_ref().and_then(contents);
-            if now.as_ref() != Some(held) {
+            if noted.is_none() || now != *noted {
                 return Err(conflict(&at));
             }
         }

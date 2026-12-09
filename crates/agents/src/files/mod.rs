@@ -31,6 +31,7 @@ pub mod trash;
 pub mod walk;
 #[cfg(test)]
 mod walk_tests;
+mod watch;
 mod write;
 
 use std::io::Read;

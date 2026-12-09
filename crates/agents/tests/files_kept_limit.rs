@@ -5,8 +5,8 @@
 //! cannot be undone, and made with nothing kept; its undo answers that
 //! it cannot be undone. Told it can be, it is refused and the file left
 //! as it is. A file under the limit is kept and undone as before; moves
-//! and the Trash keep no content and answer as before. Hermetic: temporary folders, sparse
-//! large files.
+//! and the Trash keep no content and answer as before. Hermetic:
+//! temporary folders, sparse large files.
 
 mod files_bench;
 

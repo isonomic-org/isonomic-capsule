@@ -77,10 +77,13 @@ impl EngineFiles {
         let mut journal = self.journal();
         let f = self.changeable(at, by)?;
         let (real, _) = self.target(&f, at)?;
+        let end = journal.changes.len();
+        let watch = self.watch(&journal, end, &f, (&at.folder, std::slice::from_ref(&real)));
         let mut made = Vec::new();
         let (dir, name) = self.parent(&f, at, &real, Some(&mut made))?;
         match self.write_in(at, (&dir, &name), (text, append), by, keep) {
             Ok(wrote) => {
+                self.watched(&mut journal, &f, watch);
                 let did = match wrote {
                     Wrote::Kept(before, after) => Did::Wrote {
                         path: real.clone(),
@@ -257,7 +260,9 @@ impl EngineFiles {
                     failed(at, &e)
                 }
             }),
-            (Ok(Some(now)), Some(old)) if now.same(old.id()) && !now.link => {
+            // The very file looked at, untouched since: an append by
+            // another program meanwhile would otherwise be lost.
+            (Ok(Some(now)), Some(old)) if now.unchanged(old.id()) && !now.link => {
                 sys::rename_at(dir, &temp, dir, name, true).map_err(|e| failed(at, &e))
             }
             (Err(e), _) => Err(failed(at, &e)),

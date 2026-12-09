@@ -290,3 +290,39 @@ fn a_write_that_is_stopped() {
     // Not reached when stopped; the folders stay for the parent either way.
     std::mem::forget(b);
 }
+
+/// Another program appends to the file while a write copies it, kept or
+/// too large to keep: the write is refused, the file keeps that append,
+/// and no temporary file is left.
+#[test]
+fn an_append_by_another_program_during_a_write_is_never_lost() {
+    for (keep, max) in [(false, 8), (true, 1 << 20)] {
+        let (b, id) = design();
+        let path = b.folder("Design").join("big.md");
+        std::fs::write(&path, b"0123456789").unwrap();
+        let theirs = {
+            let path = path.clone();
+            move || {
+                let mut file = std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&path)
+                    .unwrap();
+                file.write_all(b"theirs").unwrap();
+            }
+        };
+        let fs = b
+            .another()
+            .with_pre_image_max(max)
+            .at_each_step(once_at(Step::Half, theirs));
+        let big = at(CHAT, &id, "Design", "big.md");
+        let refused = wait(fs.write_with(&big, "mine", true, &call(1), keep));
+        assert_eq!(refused.unwrap_err().code, code::NOT_FOUND, "keep: {keep}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"0123456789theirs");
+        let names: Vec<String> = b.snapshot("Design").into_iter().map(|e| e.0).collect();
+        assert!(
+            names.iter().all(|n| !n.contains("isonomic-partial")),
+            "{names:?}"
+        );
+        assert!(fs.changes(&AppId::from(CHAT)).is_empty());
+    }
+}

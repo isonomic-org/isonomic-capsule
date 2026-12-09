@@ -119,3 +119,85 @@ fn a_folder_a_change_made_stays_for_a_later_change_that_emptied_it() {
         assert_eq!(b.snapshot("Design"), before, "trash: {trash}");
     }
 }
+
+/// Another program adds a file to a moved folder, then the engine writes
+/// and undoes its own change inside: the move's undo still sees the
+/// other program's file, and is refused.
+#[test]
+fn an_outside_change_before_an_inner_change_still_counts() {
+    let (b, id) = design();
+    let fs = &b.files;
+    let app = AppId::from(CHAT);
+    wait(fs.rename(&icons_of(&id), &at(CHAT, &id, "Design", "art"), &call(1))).unwrap();
+    b.put("Design", "art/theirs.svg", b"<theirs/>");
+    let home = at(CHAT, &id, "Design", "art/home.svg");
+    wait(fs.write(&home, "<new/>", false, &call(2))).unwrap();
+    wait(fs.undo(&app, &call(2))).unwrap();
+    let before = b.snapshot("Design");
+    assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::UNDO_CONFLICT);
+    assert_eq!(b.snapshot("Design"), before);
+    // The same after the engine's change: noted over by nothing.
+    let (b, id) = design();
+    let fs = &b.files;
+    wait(fs.rename(&icons_of(&id), &at(CHAT, &id, "Design", "art"), &call(1))).unwrap();
+    let home = at(CHAT, &id, "Design", "art/home.svg");
+    wait(fs.write(&home, "<new/>", false, &call(2))).unwrap();
+    b.put("Design", "art/theirs.svg", b"<theirs/>");
+    std::fs::remove_file(b.folder("Design").join("art/theirs.svg")).unwrap();
+    b.put("Design", "art/theirs2.svg", b"<theirs/>");
+    wait(fs.undo(&app, &call(2))).unwrap();
+    assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::UNDO_CONFLICT);
+}
+
+/// A moved folder that could not be read as the move left it: its undo
+/// is refused rather than made unchecked.
+#[test]
+fn an_undo_of_a_move_of_a_folder_that_could_not_be_read_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let (b, id) = design();
+    let fs = &b.files;
+    let odd = std::ffi::OsStr::from_bytes(b"odd\xff");
+    std::fs::create_dir(b.folder("Design").join("icons").join(odd)).unwrap();
+    wait(fs.rename(&icons_of(&id), &at(CHAT, &id, "Design", "art"), &call(1))).unwrap();
+    let app = AppId::from(CHAT);
+    assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::UNDO_CONFLICT);
+    assert!(b.folder("Design").join("art/home.svg").is_file());
+}
+
+/// An item the person has since taken out of the Trash, or emptied it of:
+/// its undo says so.
+#[test]
+fn an_undo_of_a_trash_emptied_since_says_so() {
+    let (b, id) = design();
+    let fs = &b.files;
+    wait(fs.trash(&at(CHAT, &id, "Design", "notes.md"), &call(1))).unwrap();
+    std::fs::remove_file(b.trash().join("files/notes.md")).unwrap();
+    let refused = wait(fs.undo(&AppId::from(CHAT), &call(1))).unwrap_err();
+    assert_eq!(refused.code, code::NOT_FOUND);
+    assert!(
+        refused.message.contains("no longer in the Trash"),
+        "{}",
+        refused.message
+    );
+}
+
+/// A folder kept for a later session's changes goes once that session is
+/// purged.
+#[test]
+fn a_kept_folder_goes_when_the_changes_holding_it_are_forgotten() {
+    let (b, id) = design();
+    let fs = &b.files;
+    let app = AppId::from(CHAT);
+    let other = |n: u32| ChangeId {
+        session: SessionId::from("s2"),
+        call: CallId::from(format!("cal_{n:04}").as_str()),
+    };
+    let q = at(CHAT, &id, "Design", "new/q.md");
+    wait(fs.write(&at(CHAT, &id, "Design", "new/a.md"), "a", false, &call(1))).unwrap();
+    wait(fs.write(&q, "q", false, &other(2))).unwrap();
+    wait(fs.trash(&q, &other(3))).unwrap();
+    wait(fs.undo(&app, &call(1))).unwrap();
+    assert!(b.folder("Design").join("new").is_dir());
+    wait(fs.forget(&[SessionId::from("s2")])).unwrap();
+    assert!(!b.folder("Design").join("new").exists());
+}

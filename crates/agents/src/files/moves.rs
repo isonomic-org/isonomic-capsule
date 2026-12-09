@@ -13,7 +13,7 @@ use harness_toolkit::files::{ChangeId, FsError, FsResult, Place};
 
 use super::change::{changed, failed, protected, Folder};
 use super::guard::{self, Held};
-use super::journal::{Change, Did};
+use super::journal::{Change, Did, Left};
 use super::sys::{self, id_at, Id};
 use super::walk::open_dir;
 use super::{EngineFiles, Step};
@@ -134,6 +134,9 @@ impl EngineFiles {
             ));
         }
         let (sdir, sname, id) = self.movable(&f, from, &src)?;
+        let end = journal.changes.len();
+        let roots = [src.clone(), dst.clone()];
+        let watch = self.watch(&journal, end, &f, (&from.folder, &roots));
         let mut made = Vec::new();
         let (ddir, dname) = self.parent(&f, to, &dst, Some(&mut made))?;
         self.step(Step::Moving);
@@ -166,8 +169,8 @@ impl EngineFiles {
         };
         // A folder's contents as it left them: its undo needs them so.
         let held = match id.dir && !id.link {
-            true => open_dir(&ddir, &dname).ok().as_ref().and_then(contents),
-            false => None,
+            true => Left::Folder(open_dir(&ddir, &dname).ok().as_ref().and_then(contents)),
+            false => Left::Item,
         };
         let did = Did::Moved {
             from: src.clone(),
@@ -175,6 +178,7 @@ impl EngineFiles {
             id,
             held,
         };
+        self.watched(&mut journal, &f, watch);
         let change = Change::new(from, by, vec![src, dst], did, made);
         self.record(&mut journal, change);
         Ok(())
@@ -189,6 +193,8 @@ impl EngineFiles {
         }
         let (dir, name, id) = self.movable(&f, at, &real)?;
         let changes = self.changes.as_ref().ok_or_else(|| changed(at))?;
+        let end = journal.changes.len();
+        let watch = self.watch(&journal, end, &f, (&at.folder, std::slice::from_ref(&real)));
         let original = f.linked.path.join(&real);
         self.step(Step::Moving);
         let now = changes.clock.now_unix();
@@ -210,6 +216,7 @@ impl EngineFiles {
             path: real.clone(),
             item,
         };
+        self.watched(&mut journal, &f, watch);
         let change = Change::new(at, by, vec![real], did, Vec::new());
         self.record(&mut journal, change);
         Ok(())
