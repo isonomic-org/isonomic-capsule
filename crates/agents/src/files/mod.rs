@@ -86,6 +86,9 @@ pub enum Step<'a> {
     Moving,
     /// An undo checked the file a change made and is about to remove it.
     Removing,
+    /// An undo told to overwrite moved what was in the way to the Trash
+    /// and is about to put its change back.
+    Cleared,
 }
 
 /// What changing files needs: where what a change replaces is kept, the

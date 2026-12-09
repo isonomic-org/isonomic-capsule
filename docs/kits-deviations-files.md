@@ -114,13 +114,21 @@ Writes, moves, moves to the Trash, undo and forget (`agents::files`).
     no content, so for a moved folder only what was added inside it
     since, at a path it did not hold, goes to the Trash; a file edited
     in place inside it, or a moved file edited since, goes back as it is
-    now, and a folder of over 4,096 entries when noted goes back whole.
+    now, and a folder of over 4,096 entries when noted, or one that could
+    not be read then, goes back whole, with what was added. An added
+    entry whose name is not text is not told apart from the ones noted,
+    so it stays and goes back with the folder. A file the change made
+    under a folder removed since is gone with it: nothing is removed.
     A moved item that is no longer the one moved (replaced or gone) is
     refused, as is a trashed item no longer in the Trash; one changed in
     the Trash comes back as it is. Every place, both ends of a move and
-    the folders above are checked before anything moves; a folder above
-    that is now a file, a protected place, a later change still to be
-    undone and the permission checks refuse it, changing nothing. Should
+    the folders above are checked before anything moves, what a write
+    kept and a protected place to move back to included; a folder above
+    that is now a file, a protected place, what was kept no longer being
+    there, a later change still to be undone and the permission checks
+    refuse it, changing nothing. Should
     putting back fail after that, what went to the Trash comes back. An
     undo that moved something to the Trash is noted, with what it moved
-    (`EngineFiles::overwritten(app)`, the last 4,096, in memory).
+    (`EngineFiles::overwritten(app)`, in memory: the last 4,096 such
+    undos of all apps together, so one app's many overwrites can push
+    out another's; a purged session's go with it).

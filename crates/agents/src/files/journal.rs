@@ -133,7 +133,8 @@ pub struct Journal {
     pending: Vec<(AppId, String, String, String)>,
     /// The undos that overwrote what was changed outside the engine
     /// since, newest last, each with what it moved to the Trash; at most
-    /// [`MAX_CHANGES`] of them.
+    /// [`MAX_CHANGES`] of them, for all apps together. A purged session's
+    /// go with it.
     overwrote: std::collections::VecDeque<(AppId, ChangeId, Vec<String>)>,
 }
 
@@ -236,7 +237,8 @@ impl EngineFiles {
 
     /// The undos for `app` that overwrote what was changed outside the
     /// engine since their change, oldest first, each with the paths inside
-    /// its folder that it moved to the Trash.
+    /// its folder that it moved to the Trash: of the last [`MAX_CHANGES`]
+    /// such undos of every app, less those of purged sessions.
     pub fn overwritten(&self, app: &AppId) -> Vec<(ChangeId, Vec<String>)> {
         let journal = self.journal();
         let mine = journal.overwrote.iter().filter(|(a, _, _)| a == app);
@@ -419,6 +421,9 @@ impl EngineFiles {
             c.forgotten = true;
         }
         self.let_go(blobs);
+        journal
+            .overwrote
+            .retain(|(_, by, _)| !sessions.contains(&by.session));
         // Their places no longer keep the folders made before them.
         self.sweep(&mut journal);
         Ok(())

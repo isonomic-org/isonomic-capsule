@@ -37,6 +37,12 @@ impl EngineFiles {
                 after,
             } => {
                 let at = change.place(path);
+                // Told to overwrite, a file the change made under a folder
+                // removed since is gone with it: nothing to remove. A
+                // folder above that is now a file still refuses.
+                if overwrite && before.is_none() && self.above(f, change, path)?.is_none() {
+                    return Ok(());
+                }
                 let (dir, name) = self.parent(f, &at, path, None).map_err(|_| conflict(&at))?;
                 // Told to overwrite, the place may be empty by now.
                 let empty = overwrite && matches!(id_at(&dir, &name), Ok(None));
@@ -50,12 +56,7 @@ impl EngineFiles {
                         None => Ok(()),
                     };
                 };
-                let old = self.kept(&change.app, &before.blob).ok_or_else(|| {
-                    FsError::new(
-                        code::NOT_FOUND,
-                        format!("What {} held before is no longer kept.", at.logical()),
-                    )
-                })?;
+                let old = self.kept_before(change, &at, &before.blob)?;
                 let temp = sys::temp_name(&name);
                 sys::write_new(&dir, &temp, Some(before.mode & 0o777), &old, &|| {})
                     .map_err(|e| failed(&at, &e))?;
@@ -97,6 +98,16 @@ impl EngineFiles {
                     })
             }
         }
+    }
+
+    /// What `change` kept of `at` before it, from the blob store.
+    pub(super) fn kept_before(&self, change: &Change, at: &Place, blob: &str) -> FsResult<Vec<u8>> {
+        self.kept(&change.app, blob).ok_or_else(|| {
+            FsError::new(
+                code::NOT_FOUND,
+                format!("What {} held before is no longer kept.", at.logical()),
+            )
+        })
     }
 
     /// Whether `item` can come back from the Trash to `at`: still there,

@@ -11,8 +11,9 @@
 //!
 //! All or nothing: every place and every folder above them is checked
 //! before anything is moved; a folder above a place that is now a file,
-//! a protected place, an item no longer in the Trash, or a moved item
-//! that is no longer the one moved, refuses the undo and nothing changes.
+//! a protected place, what a write kept no longer there, an item no
+//! longer in the Trash, or a moved item that is no longer the one moved,
+//! refuses the undo and nothing changes.
 //! Should putting back fail after that, what went to the Trash comes back.
 
 use cap_std::fs::Dir;
@@ -27,7 +28,7 @@ use super::noted::added;
 use super::sys::{id_at, Id};
 use super::trash::Trashed;
 use super::walk::open_dir;
-use super::EngineFiles;
+use super::{EngineFiles, Step};
 
 /// What an overwriting undo moved to the Trash, with the path inside the
 /// folder each was at, and the folders it made again.
@@ -72,7 +73,12 @@ fn join(dir: &str, name: &str) -> String {
 impl EngineFiles {
     /// The folder `real` is in and its name, or `None` when a folder above
     /// it is gone (to be made again). Refused if one is no longer a folder.
-    fn above(&self, f: &Folder, change: &Change, real: &str) -> FsResult<Option<(Dir, String)>> {
+    pub(super) fn above(
+        &self,
+        f: &Folder,
+        change: &Change,
+        real: &str,
+    ) -> FsResult<Option<(Dir, String)>> {
         let (dir, name) = real.rsplit_once('/').unwrap_or(("", real));
         let mut here = f
             .root
@@ -195,6 +201,9 @@ impl EngineFiles {
                 let at = change.place(path);
                 let written =
                     |dir: &Dir, name: &str| self.as_written(&at, (dir, name), after).is_ok();
+                if let Some(before) = before {
+                    self.kept_before(change, &at, &before.blob)?;
+                }
                 let aside = self.in_the_way(f, change, path, &written)?;
                 let put = before.as_ref().map(|_| path.clone());
                 (aside.into_iter().collect::<Vec<_>>(), put)
@@ -207,6 +216,10 @@ impl EngineFiles {
                 (aside.into_iter().collect(), Some(path.clone()))
             }
             Did::Moved { from, to, .. } => {
+                let back = change.place(from);
+                if back.protected() || guard::path_named(from) {
+                    return Err(protected(&back));
+                }
                 let mut aside = self.added_inside(f, change, to)?;
                 aside.extend(self.in_the_way(f, change, from, &nothing)?);
                 (aside, Some(from.clone()))
@@ -236,6 +249,7 @@ impl EngineFiles {
                 return Err(e);
             }
         }
+        self.step(Step::Cleared);
         Ok(cleared)
     }
 
