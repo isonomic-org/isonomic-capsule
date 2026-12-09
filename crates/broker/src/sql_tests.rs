@@ -216,3 +216,50 @@ async fn a_write_reruns_only_the_live_queries_that_may_read_it() {
     assert_eq!(ran(&db, &reader), 3);
     assert_eq!(ran(&db, &b), 3);
 }
+
+#[tokio::test]
+async fn the_windows_live_query_runs_again_after_any_apps_write() {
+    let db = Arc::new(StandIn::default());
+    let sql = Sql::new(db.clone());
+    db.respond(QUERY, count(1));
+    let call = Call::SqlSubscribe {
+        sql: QUERY.into(),
+        params: vec![],
+        schema: Some("notes".into()),
+    };
+    let Ok(Answer::Live(_, live)) = sql.answer(None, call).await else {
+        panic!("the window's subscribe was refused");
+    };
+    let (tx, mut rx) = crate::Outbox::new(1 << 20);
+    let _task = live.start(1, tx);
+    // An app that owns nothing the window named, and lists nothing.
+    db.respond(QUERY, count(2));
+    write(&sql, &manifest("elsewhere", &["elsewhere"], &[])).await;
+    assert_eq!(next(&mut rx).await, count(2));
+}
+
+#[tokio::test]
+async fn a_live_query_that_fell_behind_runs_once_to_catch_up() {
+    let db = Arc::new(StandIn::default());
+    let sql = Sql::new(db.clone());
+    let a = manifest("a", &["a"], &[]);
+    db.respond(QUERY, count(1));
+    let (tx, mut rx) = crate::Outbox::new(1 << 20);
+    let _task = subscribe(&sql, &a, "a").await.start(1, tx);
+    let ran = || db.ran().iter().filter(|(_, _, t)| t == QUERY).count();
+
+    // More writes than the signal holds, before the live query's task has
+    // had a turn (the stand-in answers without yielding): it falls behind,
+    // runs once, and sends the latest result.
+    for n in 0..100 {
+        db.respond(QUERY, count(n + 2));
+        write(&sql, &a).await;
+    }
+    assert_eq!(next(&mut rx).await, count(101));
+    // One more write: one more run, the writes it caught up on not run
+    // one by one after it.
+    db.respond(QUERY, count(200));
+    write(&sql, &a).await;
+    assert_eq!(next(&mut rx).await, count(200));
+    assert_eq!(ran(), 3, "the first run, the catch-up and the last write");
+}
