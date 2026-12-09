@@ -1,0 +1,44 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The recovery kit's record in the Capsule (`identity/kit`): when it was
+//! last exported and saved. Read through [`crate::kit`].
+
+use std::path::{Path, PathBuf};
+
+use crate::files::write_whole;
+
+/// When the kit was last exported and when the person said they saved it:
+/// `identity/kit`. A restore clears both, since the old kit is spent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KitStatus {
+    pub exported_at: Option<u64>,
+    pub saved_at: Option<u64>,
+}
+
+fn status_file(root: &Path) -> PathBuf {
+    root.join("identity").join("kit")
+}
+
+pub fn status(root: &Path) -> KitStatus {
+    let text = std::fs::read_to_string(status_file(root)).unwrap_or_default();
+    let field = |name: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(name)?.trim().parse().ok())
+    };
+    KitStatus {
+        exported_at: field("exported_at "),
+        saved_at: field("saved_at "),
+    }
+}
+
+pub fn set_status(root: &Path, status: KitStatus) -> std::io::Result<()> {
+    let mut text = String::new();
+    if let Some(at) = status.exported_at {
+        text.push_str(&format!("exported_at {at}\n"));
+    }
+    if let Some(at) = status.saved_at {
+        text.push_str(&format!("saved_at {at}\n"));
+    }
+    write_whole(&status_file(root), text.as_bytes())
+}

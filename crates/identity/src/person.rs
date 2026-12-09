@@ -29,6 +29,7 @@ use id_keys::{KeyError, KeyHandle, KeyStore, StoredKey};
 
 use crate::directory::Logs;
 use crate::recovery::{new_seed, recovery_public_key, SEED_BYTES};
+use crate::secret::Seed;
 use crate::secrets::Secrets;
 
 /// The key store and secrets a person's ID is made with.
@@ -250,7 +251,7 @@ impl Person {
 
     /// The recovery seed the person's ID commits to, for the kit. Read from
     /// the key store; never made here.
-    pub(crate) fn recovery_seed(&self) -> Result<[u8; SEED_BYTES], IdentityError> {
+    pub(crate) fn recovery_seed(&self) -> Result<Seed, IdentityError> {
         let backend = self.backend()?;
         let kept = backend
             .secrets
@@ -259,8 +260,7 @@ impl Person {
             .ok_or_else(|| {
                 IdentityError::KeyStore("no recovery seed is kept for this ID".into())
             })?;
-        kept.try_into()
-            .map_err(|_| IdentityError::KeyStore("the kept recovery seed is not 32 bytes".into()))
+        as_seed(kept)
     }
 
     /// Adopt `kept` (a recovery kit's log, already checked against `seed`)
@@ -272,7 +272,7 @@ impl Person {
         &self,
         mut kept: Log,
         seed: &[u8; SEED_BYTES],
-    ) -> Result<(Log, [u8; SEED_BYTES]), IdentityError> {
+    ) -> Result<(Log, Seed), IdentityError> {
         let mut known = self.known.lock().unwrap_or_else(|p| p.into_inner());
         let backend = self.backend()?;
         // The first generation past this one with no kept seed: an attempt
@@ -283,6 +283,7 @@ impl Person {
             .secrets
             .get(&self.label_at(generation, "recovery-seed"))
             .map_err(IdentityError::KeyStore)?
+            .map(zeroize::Zeroizing::new)
             .is_some()
         {
             generation = generation
@@ -294,7 +295,7 @@ impl Person {
         let fresh = new_seed().map_err(|_| IdentityError::KeyStore("no random bytes".into()))?;
         backend
             .secrets
-            .put(&label("recovery-seed"), &fresh)
+            .put(&label("recovery-seed"), fresh.as_slice())
             .map_err(IdentityError::KeyStore)?;
         let signing = key(&backend.keys, &label("device-signing"), KeyAlg::P256)?;
         let rotation = key(&backend.keys, &label("device-rotation"), KeyAlg::P256)?;
@@ -349,6 +350,30 @@ impl Person {
         Ok(to)
     }
 
+    /// Undo [`Self::set_aside`] after a restore that did not finish: what
+    /// it wrote is removed, and the records in `from` come back whole, so
+    /// this Capsule's own ID is as it was.
+    pub(crate) fn put_back(&self, from: &Path) -> std::io::Result<()> {
+        let dir = self.root.join("identity");
+        for entry in std::fs::read_dir(&dir)?.flatten() {
+            let path = entry.path();
+            if path == from || entry.file_name().to_string_lossy().starts_with("replaced-") {
+                continue;
+            }
+            if entry.file_type()?.is_dir() {
+                std::fs::remove_dir_all(&path)?;
+            } else {
+                std::fs::remove_file(&path)?;
+            }
+        }
+        for entry in std::fs::read_dir(from)?.flatten() {
+            std::fs::rename(entry.path(), dir.join(entry.file_name()))?;
+        }
+        std::fs::remove_dir(from)?;
+        *self.known.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        Ok(())
+    }
+
     fn make(&self) -> Result<Log, IdentityError> {
         let backend = self.backend()?;
         let seed = self.seed(backend.secrets.as_ref())?;
@@ -368,15 +393,15 @@ impl Person {
     }
 
     /// The recovery seed: kept before anything commits to it.
-    fn seed(&self, secrets: &dyn Secrets) -> Result<[u8; SEED_BYTES], IdentityError> {
+    fn seed(&self, secrets: &dyn Secrets) -> Result<Seed, IdentityError> {
         let name = self.label("recovery-seed");
         if let Some(kept) = secrets.get(&name).map_err(IdentityError::KeyStore)? {
-            return kept.try_into().map_err(|_| {
-                IdentityError::KeyStore("the kept recovery seed is not 32 bytes".into())
-            });
+            return as_seed(kept);
         }
         let seed = new_seed().map_err(|_| IdentityError::KeyStore("no random bytes".into()))?;
-        secrets.put(&name, &seed).map_err(IdentityError::KeyStore)?;
+        secrets
+            .put(&name, seed.as_slice())
+            .map_err(IdentityError::KeyStore)?;
         Ok(seed)
     }
 
@@ -394,6 +419,19 @@ impl Person {
         crate::files::write_log(&self.file, log.entries())
             .map_err(|e| IdentityError::Save(e.to_string()))
     }
+}
+
+/// A seed the key store kept, its bytes zeroed once copied.
+fn as_seed(kept: Vec<u8>) -> Result<Seed, IdentityError> {
+    let kept = zeroize::Zeroizing::new(kept);
+    let mut seed: Seed = zeroize::Zeroizing::new([0u8; SEED_BYTES]);
+    if kept.len() != SEED_BYTES {
+        return Err(IdentityError::KeyStore(
+            "the kept recovery seed is not 32 bytes".into(),
+        ));
+    }
+    seed.copy_from_slice(&kept);
+    Ok(seed)
 }
 
 /// The key under `label`, made with `alg` if it is not kept yet.

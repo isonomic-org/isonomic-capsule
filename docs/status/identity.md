@@ -2,6 +2,16 @@
 
 Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check on every app call. Moved here from `docs/status.md`.
 
+## 2026-12-09 · Recovery kit: words compared in constant time and cleared after use; a failed restore puts the ID back (#81, #147)
+
+- **Constant-time comparisons.** Everything the typed words lead to is compared with `secret::same` (constant time, `subtle`): the recovery key's fingerprint against the log's entries and its recovery commitment, the kit's `recovery` field, and the document's `check`. A typed word is looked up by comparing it with every word of the list, padded to a fixed length, and the words' checksum byte is compared the same way, so the time a refusal takes says nothing about which word was typed or how close the words were. The refusals and their messages are as before.
+- **Cleared after use** (`zeroize`). A recovery seed is a `secret::Seed`, zeroed when dropped: the one the words spell, the one read from the key store (its kept bytes too), and the new one a restore makes. Every working buffer of `words::encode` and `decode` is zeroed. The words the engine makes are `secret::Words` (`kit::Exported`, `kit::Restored`): cleared when dropped, never shown by `Debug`, compared in constant time; they move into the reply without a copy. A restore's kit document is cleared once the restore is done.
+- **What is not covered yet.** The words in a request and in a reply are the wire type `RecoveryWords`, plain strings that are not cleared when dropped, and the engine cannot take them out; asked of the SDK in `docs/requests.md` (S1). The frame the broker read and serde's decoding work on their own buffers, before the engine sees the request; and nothing here controls what the allocator, the operating system or a swap file kept of memory before it was cleared. The recovery key pair the key library makes from the seed, for the restore's one signature, is that library's memory, not cleared by this change.
+- **A restore is all or nothing** (closes #147's second part). A restore that fails after this Mac's unused ID was set aside, while writing the restored ID, now puts that ID back: what the failed restore wrote is removed and the records come back from `identity/replaced-<stamp>/` (`Person::put_back`). The refusal says so: its message ends "This Mac's own Isonomic ID is still in place." (`RecoveryError::PutBack`, `identity_unavailable` as before). If the ID cannot be put back, the refusal says where it is kept (`RecoveryError::NotPutBack`). The first part (an unreadable registry counts as in use) was already done.
+- **Behaviour changes:** the refusal after a failed restore over a set-aside ID (was the bare save error, with the computer left without an ID; now the ID is back and the message says so). Nothing else changes on the wire.
+- **Files:** the kit's status record moved to `kit_status.rs`; the entries of 17 to 29 Nov moved to [Identity, 17 to 29 Nov](identity-2026-11.md).
+- **Tested:** `secret.rs` (the comparison, `Words` taken, cleared and hidden, a seed zeroed), `words.rs` (every listed word found where it is, near misses not), `tests/kit_put_back.rs` (a fault where the restored ID is written: refused, the identity files byte for byte as before, the same ID, then the same kit restores; a wrong word, a misplaced word and another kit's words refused as before, the right words in any case restore).
+
 ## 2026-12-09 · Recovery kit: an export reads inside the lock; an unreadable registry says so
 
 - **An export takes the kit's lock before it reads the ID and its seed** (`kit::kit_export`), so a restore setting this Mac's unused ID aside either comes first or waits: a kit is never given for an ID set aside meanwhile.
@@ -62,60 +72,3 @@ Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check
 - **A permission grant is judged under the manifest current when it is made** (`identity::permissions`). The kit check and the folder link or web switch now happen under the permissions lock, the one a newly approved manifest narrows under, and the app's manifest is read again under it. A grant made while the shell approves a manifest without its kit is either dropped with the kit or refused (`capability_denied`); it never leaves the app holding a folder, a switch or web grants for a kit its manifest does not name. A revoke reads the manifest under the same lock. Lock order: the permissions memory, then the approved apps' store. Tested by interleaving a grant and an approval both ways at fixed points (`permissions/at_once.rs`).
 - **"Allow for this chat" is kept once** per session, app, effect and scope: two tools with the same effect on the same folder or site leave one approval in `permissions.list`, so revoking it by its id ends it and the session is asked again.
 - **Moved out of this file:** the entries of 16 Nov and before, to [Identity, 16 Nov and earlier](identity-earlier.md).
-
-## 2026-11-29 · Linked folders, grants and the permissions calls (#88)
-
-- **The `permissions` interface is served** (`identity::permissions`): `grant`, `list` and `revoke` for the window, `list` for an app's own. A linked folder is a folder resource the person owns plus signed grants to the app (read; write marked "ask first"); web access is two grants; other kits are a switch (not asked, on, off). `permissions.request` is refused for everyone until a token for it can be minted (SDK open points).
-- **Never linkable:** the Capsule directory, key stores, other apps' data, system folders, the home folder and what holds it answer `not_linkable` and write nothing.
-- **The agents host checks these grants** (`agents::EngineGrants`): the identity check function over grants held in memory, so a warm check reads nothing from disk. Session approvals live in memory and go on purge. No kit tool is offered yet: the file service is #89.
-- **Conformance passes with the permissions group on.** Deviations: `docs/kits-deviations.md`. The check's cost: `cargo test --release -p identity --test permissions_warm -- --ignored --nocapture`.
-
-## 2026-11-25 · SDK_REF at the SDK's recovery kit merge
-
-- **`SDK_REF`** moves from the recovery kit pull request's head (`1b7f2a5`) to its merge commit on the SDK's main (`ca0e4d8`). The SDK code is the same; only its CI files changed.
-
-## 2026-11-25 · Identity: the recovery kit on the wire
-
-- **The four calls** the SDK added (`identity.kit_export`, `kit_restore`, `kit_saved`, `kit_status`) are answered by the broker, for the shell only. `broker::Identity` has them, refused by default; `IdentityService` does the work off the runtime (`identity::kit_calls`).
-- **Errors:** every refusal is `recovery_refused`, with the identity crate's fixed sentences. A word is named by its position, never by what was typed, and the kit is never quoted. A key store or disk failure is `identity_unavailable`. Nothing in the broker logs a call or a reply.
-- **`kit_saved` before any export** is refused, as the interface says.
-- **Through the whole engine** (`agents/tests/recovery_kit.rs`): export on one Capsule, a fresh Capsule with its own key store, wrong words, a mistyped word and a planted file refused, restore to the same ID with a new kit, and a new app approval working with grants from the restored ID.
-- **A title no longer misses a prompt sent right after its reply** (`agents::model`). The title began listening for the person's next turn only once it started, so a prompt sent between the reply's end and the title's start went unseen, and the title held it for the whole quiet period. The title now also yields at once when a turn began after the reply it names. Found by `title_yields` failing on CI; a delayed title start reproduces it.
-- **`SDK_REF`** points at the head of the SDK's recovery kit pull request (`1b7f2a5`) until it merges; it moves to the merge commit then. `UI_REF` follows that SDK commit's.
-
-## 2026-11-17 · Identity: the recovery kit, engine side (no wire calls yet)
-
-- **The kit document** (`identity::kit`, format `isonomic-recovery-kit`, version 1) is JSON holding:
-  - the ID and when the kit was made;
-  - `recovery`, a 16-character fingerprint of the recovery key;
-  - the person's key log, each signed entry in hex;
-  - `check`, the SHA-256 of the rest.
-  A document that is not a kit, is newer, fails its check, or whose log does not verify is refused, in plain words.
-- **The words are not in the file.** Export gives them beside the document, for the person to write down on paper; version 1 has no printing. Restore needs both, so a found file alone gives nobody the ID.
-- **The words never reach** the engine's log, a problem report or an error message:
-  - a refusal names a word by its position, never by what was typed;
-  - the export and restore results' debug print hides the words.
-- **The words** (`identity::words`) use the standard 24-word encoding of 32 bytes, with an 8-bit checksum. The standard 2048-word English list is bundled (`recovery_words.txt`) and pinned by its published SHA-256, and the standard's own vectors pass. A wrong count, an unknown word, or a mistyped or swapped word is refused before any key work; case and spaces are ignored.
-- **Export** (`IdentityService::kit_export`) needs `person_asked`. It reads the seed from the key store, records `exported_at` in `identity/kit`, and logs `identity: recovery kit exported`, never the seed.
-- **Restore** (`IdentityService::kit_restore`):
-  - **checks:** the document verifies, the words' checksum holds, and the words derive the recovery key that the log's last entry commits to;
-  - **new keys:** new device keys and a new recovery seed go in this Mac's key store, under the next generation (`identity/keys`);
-  - **the entry:** one entry signed by the kit's recovery key retires every old signing key and commits the new keys. The ID does not change.
-  - **the kit is spent:** a rotation key is used once, so the old kit cannot restore again from the new record. The restore returns a new kit, and `saved_at` is cleared until the person saves it.
-  - **what the person is told:** the restore's `note` says the ID is back, that the kit used (with its date) is spent, to save the new kit and then destroy the old one, and that changes the old Mac made after the kit's date are set aside. The engine logs the same, without the words.
-  - **one limit:** "spent" can be told only from the newer record. A spent kit used on yet another empty Mac still restores, making another fork, since that Mac knows nothing newer. That is why the person is told to destroy the old kit.
-- **Where a restore is allowed:**
-  - on a Capsule with no ID, always;
-  - on a Capsule with an unused ID (no approved app, session or stored file), only with `replace_unused`. The old ID is moved to `identity/replaced-<stamp>/`, never deleted;
-  - otherwise it is refused, and nothing changes.
-- **An older kit,** exported before a later device rotation, still restores: device rotations cannot change the recovery commitment. Its entry then parts ways with the lost Mac's longer log. The library never resolves a fork: on the new Mac the restored log stays in force, and the longer one, if it turns up, is kept in `identity/forks/` and never adopted.
-- **The resource records** are now cached by owner, so a new ID reopens them.
-- **Checked** (`crates/identity/tests/kit.rs`, in-memory key stores, one per Mac):
-  - export, then a fresh Mac, then restore: the same ID; the old signing keys are no longer current, and a new one is;
-  - a new app's approval passes the check, and the kit's saved flag works;
-  - the spent kit is refused;
-  - refused plainly: wrong or swapped words, another kit's words, a damaged document, not a kit, a Capsule with apps, an unused ID without `replace_unused`, and export with no ID;
-  - with `replace_unused`, an unused ID is set aside;
-  - an older kit restores after a device rotation, and the lost Mac's log becomes a fork at entry 1;
-  - **planted words:** after export, restore and refusals, no two words of either kit in a row appear in the document, the log ring, a refusal or a debug print, and a mistyped word is never echoed.
-- **Not yet:** the wire calls (`identity.kit_export`, `kit_restore`, `kit_saved`, `kit_status`) wait for the SDK request. The broker will map these refusals to the new `recovery_refused` code.

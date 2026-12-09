@@ -10,8 +10,11 @@
 //! mistyped or swapped word before any key is touched.
 
 use sha2::{Digest, Sha256};
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
+use zeroize::Zeroizing;
 
 use crate::recovery::SEED_BYTES;
+use crate::secret::Seed;
 
 /// The bundled list, one word per line.
 const LIST: &str = include_str!("recovery_words.txt");
@@ -36,12 +39,43 @@ fn list() -> Vec<&'static str> {
     LIST.lines().collect()
 }
 
+/// The longest word of the list, in bytes.
+const LONGEST: usize = 8;
+
+/// A word as fixed bytes for comparing: its length, then its letters,
+/// padded with zeros. Every word of the list fits.
+fn padded(word: &str) -> Option<Zeroizing<[u8; LONGEST + 1]>> {
+    let bytes = word.as_bytes();
+    if bytes.len() > LONGEST {
+        return None;
+    }
+    let mut out = Zeroizing::new([0u8; LONGEST + 1]);
+    out[0] = bytes.len() as u8;
+    out[1..=bytes.len()].copy_from_slice(bytes);
+    Some(out)
+}
+
+/// Where `word` is in the list. Every word of the list is compared, in
+/// constant time, so the time taken says nothing about which word it is.
+fn index_of(list: &[&str], word: &str) -> Option<u16> {
+    let typed = padded(word)?;
+    let mut found = Choice::from(0);
+    let mut index = 0u16;
+    for (i, entry) in list.iter().enumerate() {
+        let entry = padded(entry).expect("every listed word fits");
+        let hit = typed.as_slice().ct_eq(entry.as_slice());
+        index.conditional_assign(&(i as u16), hit);
+        found |= hit;
+    }
+    bool::from(found).then_some(index)
+}
+
 /// The 24 words for `seed`.
 pub fn encode(seed: &[u8; SEED_BYTES]) -> Vec<String> {
     let list = list();
-    let check = Sha256::digest(seed)[0];
-    let mut bits: Vec<bool> = Vec::with_capacity(264);
-    for byte in seed.iter().chain(std::iter::once(&check)) {
+    let check = Zeroizing::new(Sha256::digest(seed)[0]);
+    let mut bits: Zeroizing<Vec<bool>> = Zeroizing::new(Vec::with_capacity(264));
+    for byte in seed.iter().chain(std::iter::once(&*check)) {
         bits.extend((0..8).rev().map(|i| byte >> i & 1 == 1));
     }
     bits.chunks(11)
@@ -53,24 +87,25 @@ pub fn encode(seed: &[u8; SEED_BYTES]) -> Vec<String> {
 }
 
 /// The seed `words` spell, if they are 24 of the list's words and their
-/// checksum holds. Case and surrounding spaces are ignored.
-pub fn decode(words: &[String]) -> Result<[u8; SEED_BYTES], WordsError> {
+/// checksum holds. Case and surrounding spaces are ignored. Every buffer
+/// the words pass through is zeroed before this returns.
+pub fn decode(words: &[String]) -> Result<Seed, WordsError> {
     if words.len() != WORDS {
         return Err(WordsError::Count(words.len()));
     }
     let list = list();
-    let mut bits: Vec<bool> = Vec::with_capacity(264);
+    let mut bits: Zeroizing<Vec<bool>> = Zeroizing::new(Vec::with_capacity(264));
     for (i, word) in words.iter().enumerate() {
-        let word = word.trim().to_lowercase();
-        let index = list
-            .binary_search(&word.as_str())
-            .map_err(|_| WordsError::Unknown { position: i + 1 })?;
+        let word = Zeroizing::new(word.trim().to_lowercase());
+        let index = index_of(&list, &word).ok_or(WordsError::Unknown { position: i + 1 })?;
         bits.extend((0..11).rev().map(|b| index >> b & 1 == 1));
     }
     let byte = |chunk: &[bool]| chunk.iter().fold(0u8, |n, &b| n << 1 | u8::from(b));
-    let bytes: Vec<u8> = bits.chunks(8).map(byte).collect();
-    let seed: [u8; SEED_BYTES] = bytes[..SEED_BYTES].try_into().expect("32 bytes");
-    if Sha256::digest(seed)[0] != bytes[SEED_BYTES] {
+    let bytes: Zeroizing<Vec<u8>> = Zeroizing::new(bits.chunks(8).map(byte).collect());
+    let mut seed: Seed = Zeroizing::new([0u8; SEED_BYTES]);
+    seed.copy_from_slice(&bytes[..SEED_BYTES]);
+    let check = Zeroizing::new(Sha256::digest(*seed));
+    if !bool::from(check[0].ct_eq(&bytes[SEED_BYTES])) {
         return Err(WordsError::Checksum);
     }
     Ok(seed)
@@ -108,16 +143,16 @@ mod tests {
         ];
         for (seed, text) in cases {
             assert_eq!(encode(&seed).join(" "), text);
-            assert_eq!(decode(&words(text)).unwrap(), seed);
+            assert_eq!(*decode(&words(text)).unwrap(), seed);
         }
         let seed: [u8; 32] = std::array::from_fn(|i| i as u8 * 7 + 3);
-        assert_eq!(decode(&encode(&seed)).unwrap(), seed);
+        assert_eq!(*decode(&encode(&seed)).unwrap(), seed);
     }
 
     #[test]
     fn wrong_words_are_refused_plainly() {
         let mut w = encode(&[7u8; 32]);
-        assert_eq!(decode(&w[..23]), Err(WordsError::Count(23)));
+        assert_eq!(decode(&w[..23]).unwrap_err(), WordsError::Count(23));
         w[3] = "notaword".into();
         assert!(matches!(
             decode(&w),
@@ -125,13 +160,24 @@ mod tests {
         ));
         let mut w = encode(&[7u8; 32]);
         w.swap(0, 1);
-        assert_eq!(decode(&w), Err(WordsError::Checksum));
+        assert_eq!(decode(&w).unwrap_err(), WordsError::Checksum);
         let mut w = encode(&[7u8; 32]);
         w[5] = format!("  {} ", w[5].to_uppercase());
         assert_eq!(
-            decode(&w).unwrap(),
+            *decode(&w).unwrap(),
             [7u8; 32],
             "case and spaces are ignored"
         );
+    }
+
+    #[test]
+    fn every_word_is_found_where_it_is_listed_and_no_other_is() {
+        let list = list();
+        for (i, word) in list.iter().enumerate() {
+            assert_eq!(index_of(&list, word), Some(i as u16), "{word}");
+        }
+        for typed in ["", "abando", "abandons", "zoozoozoo", "abc\0", "abandon\0"] {
+            assert_eq!(index_of(&list, typed), None, "{typed:?}");
+        }
     }
 }
