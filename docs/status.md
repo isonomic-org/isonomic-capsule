@@ -17,6 +17,13 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): entries of 8 Dec and before, moved out of this file.
 
+
+## 2026-12-09 · Supervisor, engine core, packaging and reports: safer stops and writes
+
+- **Supervisor:** a leftover service is stopped only if it started before its pid file was written; a stop kills helpers left in the group; output lines are cut at 16 KiB; services start in their data folder; registry writes for state changes leave the runtime thread ([Engine core and supervisor](status/engine-supervisor.md)).
+- **Engine core:** the log reopens after a failed open; the RAM ledger times reservations on a monotonic clock and asks its probes outside its lock (same file).
+- **Packaging:** files that only share the universal magic are not binaries; a program that is not a Mac executable fails an Apple target ([Packaging](status/packaging.md)).
+- **Reports** are synced and never share a name; a killed save's part file is swept ([Problem reports](status/reports.md)).
 ## 2026-12-09 · Built on SDK 73d0aae and harness 2a3109c
 
 - **Pins:** `SDK_REF` `73d0aae`, the harness crates at `2a3109c` (the SDK's). No wire change. The agents crate's tests also use `harness-tools` at the same commit, to call the files tools directly.

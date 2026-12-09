@@ -134,8 +134,8 @@ fn slice_minimum(
 }
 
 /// Each slice's architecture and minimum. Empty when the file is not Mach-O
-/// or states no macOS minimum. Other files share the universal magic (Java
-/// class files do): one whose slice table does not fit in it, or whose
+/// or states no macOS minimum. Other files share the universal magic
+/// (compiled class files do): one whose slice table does not fit in it, or whose
 /// slices lie past its end, is not a binary.
 pub fn minimums(path: &Path) -> std::io::Result<Vec<(String, MacVersion)>> {
     let mut file = std::fs::File::open(path)?;
