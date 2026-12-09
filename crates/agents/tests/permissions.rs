@@ -82,6 +82,31 @@ fn the_engines_grants_pass_the_contract() {
     });
 }
 
+/// The revoking rule: revoking a grant ends the session approvals that
+/// rest on it, and nothing else.
+#[test]
+fn the_engines_grants_pass_the_revoking_contract() {
+    let issue = |g: &OnACapsule, grant: Standing| {
+        let permissions = &(g.0).0;
+        let app = grant.app.as_str();
+        permissions
+            .issue(app, &grant.effect, &grant.scope, grant.ask_first)
+            .unwrap();
+    };
+    let make = |standing: Vec<Standing>| {
+        let dir = tempfile::tempdir().unwrap();
+        let g = OnACapsule(EngineGrants(identity(dir.path(), None).permissions()), dir);
+        for grant in standing {
+            issue(&g, grant);
+        }
+        g
+    };
+    let revoke = |g: &OnACapsule, app: &AppId, scope: &Scope| {
+        (g.0).0.revoke_on(app.as_str(), scope).unwrap();
+    };
+    harness_toolkit::grants::revoking::run(make, issue, revoke);
+}
+
 fn chat() -> Manifest {
     Manifest {
         id: CHAT.into(),
