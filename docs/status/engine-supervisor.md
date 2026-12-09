@@ -2,6 +2,15 @@
 
 Newest first. Every deviation and deferral is recorded here.
 
+## 2026-12-09 · Supervisor: a lazy start holds its memory while it starts
+
+- **A gated tier-2 service reserves its memory in the RAM ledger for as long as it starts** (`Stack::ensure_started`, `crates/supervisor/src/stack.rs`). It used to ask the ledger only as a plain gate: checked against what is free less what is reserved, but reserving nothing itself, so two lazy starts, or one beside a model load, could each pass and together ask for more memory than the machine has. Admission and reservation are now one step, under the ledger's lock, as a model worker's start already was.
+- **`Stack::with_ledger(Arc<RamLedger>)`** takes the engine's one ledger, the one the model gateway reserves through, so lazy starts and model loads are counted against each other; the engine's stack is made with it (`bin/isonomic-capsule/src/memory.rs`). `Stack::with_gate` still works and makes a ledger of the stack's own over the gate.
+- **The reservation follows the service's state, not its caller.** It stands while the service is Starting and ends when the state moves on: Healthy (the system's own reading shows the memory from then on), Stopped or Degraded (the start failed or was stopped), or at the start's time limit plus 30 seconds. A caller that stops waiting ends neither the start, which runs on in its own task, nor the reservation. A start refused at once, without its state moving, gives its reservation up when it answers.
+- **One probe for both reservations:** `capsule_core::while_starting(watch, starting)` answers "still starting" from a state watch's moves since the reservation; the model gateway's worker gate now uses it in place of its own copy, unchanged in behaviour.
+- **Unchanged:** `ServiceSupervisor` (it already had `subscribe`), the monitor's restarts, tier 3, and the vector database, which declares no memory footprint and is not asked.
+- **Tested** (`crates/supervisor/src/reserve_tests.rs`, manual clock, fixed machine, a readiness probe the test holds): two gated services that each fit alone, where the second is refused with the numbers while the first starts; a gated start and a model reservation refusing each other; the reservation ending on Healthy, on a failed start and at the time limit; a start whose caller gave up keeping its reservation until it is healthy; a start refused before it begins ending its reservation at once. In the engine (`memory.rs` tests), a service still starting is counted against a model, as a model still starting already was against a service. The ledger's stress test now checks two reserving starts at once, exactly one admitted.
+
 ## 2026-12-09 · Supervisor: socket folders, pid files and the vector database's port
 
 A change to ported code under rule 10; what changes is only what follows, and the ported tests are unchanged.
@@ -27,7 +36,7 @@ A change to ported code, approved by Omar under rule 10 as one change. **His app
 **Open choices (the safer one each time)**
 
 - *How long is a healthy run?* The breaker window, 10 minutes. The backoff forgets a crash when the breaker does, and a service that crashes every few minutes keeps its long waits.
-- *Which first starts are retried?* Only an exit or a timeout, and only on the core tiers. A spawn that fails (a missing binary, a config file that cannot be written) is not retried, as a respawn that fails is not. A lazy service is never retried unasked: its next caller asks again, and the RAM gate is consulted first.
+- *Which first starts are retried?* Only an exit or a timeout, and only on the core tiers. A spawn that fails (a missing binary, a config file that cannot be written) is not retried, as a respawn that fails is not. A lazy service is never retried unasked: its next caller asks again, and the RAM ledger is consulted first.
 - *A start while the monitor is restarting the service* now waits for that restart and takes its outcome. It used to launch a second child beside the monitor's. With retries this would have become common, so it is closed here.
 - *A stop that overlaps a newer start* no longer overwrites that start's state or pid note.
 

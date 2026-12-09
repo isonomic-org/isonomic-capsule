@@ -243,6 +243,7 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]

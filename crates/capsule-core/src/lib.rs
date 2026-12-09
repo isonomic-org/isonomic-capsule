@@ -28,5 +28,5 @@ pub use paths::CapsulePaths;
 pub use ram_gate::{
     Load, ProfileRamGate, RamDenial, RamGate, DEFAULT_HEADROOM_BYTES, MIN_HEADROOM_BYTES,
 };
-pub use ram_ledger::{RamLedger, Starting};
+pub use ram_ledger::{while_starting, RamLedger, Starting};
 pub use state::{ServiceState, Tier};

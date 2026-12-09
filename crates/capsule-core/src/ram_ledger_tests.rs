@@ -299,3 +299,35 @@ fn memory_given_back_never_raises_what_is_held() {
     machine.set(GIB);
     assert_eq!(ledger.reserved_bytes(), 0);
 }
+
+#[test]
+fn a_state_watch_says_starting_until_its_state_moves_on() {
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Phase {
+        Stopped,
+        Starting,
+        Ready,
+    }
+    // Asked while still stopped: a first start is admitted before it moves.
+    let (tx, rx) = watch::channel(Phase::Stopped);
+    let mut probe = while_starting(rx, Phase::Starting);
+    assert!(probe(), "not moved yet");
+    tx.send_replace(Phase::Starting);
+    assert!(probe(), "starting");
+    assert!(probe(), "still starting");
+    tx.send_replace(Phase::Ready);
+    assert!(!probe(), "ready ends it");
+
+    // Already starting when asked: the start being joined still counts.
+    let (tx, rx) = watch::channel(Phase::Starting);
+    let mut probe = while_starting(rx, Phase::Starting);
+    assert!(probe());
+    tx.send_replace(Phase::Stopped);
+    assert!(!probe(), "a failed start ends it");
+
+    // The state's owner is gone.
+    let (tx, rx) = watch::channel(Phase::Stopped);
+    let mut probe = while_starting(rx, Phase::Starting);
+    drop(tx);
+    assert!(!probe());
+}

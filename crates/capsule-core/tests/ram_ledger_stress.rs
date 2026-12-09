@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use capsule_core::ram_gate::{RamGate, MIN_HEADROOM_BYTES};
+use capsule_core::ram_gate::MIN_HEADROOM_BYTES;
 use capsule_core::{
     FixedHardware, Hardware, HardwareSource, ManualClock, Pressure, Profile, ProfileRamGate,
     RamLedger, Starting,
@@ -338,11 +338,11 @@ fn a_small_busy_machine_refuses_with_sensible_numbers() {
     assert_eq!(ledger.reserved_bytes(), 0, "a refusal reserves nothing");
 }
 
-/// Two starts that only ask the ledger as a plain gate both pass, though
-/// only one fits: `admit` reserves nothing.
+/// Two starts that reserve through the ledger at once, as gated lazy
+/// services do: either fits, both do not, so exactly one is admitted and
+/// its memory stays held while it starts.
 #[test]
-#[ignore = "fails today: RamGate::admit on the ledger reserves nothing, so two admits race"]
-fn two_plain_admits_through_the_ledger_do_not_both_pass() {
+fn two_reserving_starts_through_the_ledger_do_not_both_pass() {
     let hardware = FixedHardware(Hardware {
         total_memory_bytes: 64 * GIB,
         available_memory_bytes: 8 * GIB,
@@ -355,16 +355,28 @@ fn two_plain_admits_through_the_ledger_do_not_both_pass() {
     ));
     // 4 GiB plus 2 GiB headroom each: either fits in 8 GiB, both do not.
     let both: Vec<_> = (0..2)
-        .map(|_| {
+        .map(|i| {
             let ledger = Arc::clone(&ledger);
-            std::thread::spawn(move || ledger.admit(4 * GIB).is_ok())
+            std::thread::spawn(move || {
+                ledger
+                    .reserve(
+                        &format!("service:{i}"),
+                        4 * GIB,
+                        4 * GIB,
+                        START,
+                        Box::new(|| true),
+                    )
+                    .is_ok()
+            })
         })
+        .collect::<Vec<_>>()
+        .into_iter()
         .map(|t| t.join().unwrap())
         .collect();
-    assert_eq!(ledger.reserved_bytes(), 0, "admit reserved nothing");
     assert_eq!(
         both.iter().filter(|ok| **ok).count(),
         1,
-        "both plain admits passed: {both:?}"
+        "exactly one start is admitted: {both:?}"
     );
+    assert_eq!(ledger.reserved_bytes(), 4 * GIB, "and its memory is held");
 }

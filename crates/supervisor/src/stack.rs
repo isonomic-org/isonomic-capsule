@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
-use capsule_core::{RamDenial, RamGate, ServiceState, Tier};
+use capsule_core::{while_starting, RamDenial, RamGate, RamLedger, ServiceState, Tier};
 use registry::ServiceRegistry;
 
 use crate::service::{ServiceConfig, ServiceError, ServiceSupervisor};
@@ -30,7 +30,7 @@ pub enum LazyError {
     NotLazy(String),
     #[error("{name} did not start: {reason}")]
     Failed { name: String, reason: String },
-    /// The RAM gate refused it; nothing was started.
+    /// The RAM ledger refused it; nothing was started.
     #[error("{name} was not started: {denial}")]
     Refused { name: String, denial: RamDenial },
 }
@@ -44,13 +44,19 @@ struct LazyStart {
     last: StdMutex<Option<Result<(), LazyError>>>,
 }
 
+/// Past a lazy start's own time limit, how long its reservation may stand:
+/// a last bound, should a start end without its state ever moving.
+const LIMIT_MARGIN: Duration = Duration::from_secs(30);
+
 /// One service's placement in the stack.
 pub struct StackService {
     pub tier: Tier,
     pub supervisor: Arc<ServiceSupervisor>,
-    /// Bytes the RAM gate must admit before each start. Only tier-2 services
-    /// carry one.
+    /// Bytes the RAM ledger must admit, and holds for it while it starts,
+    /// before each start. Only tier-2 services carry one.
     pub memory_bytes: Option<u64>,
+    /// How long a start may take, from the service's configuration.
+    start_timeout: Duration,
     lazy: Arc<LazyStart>,
 }
 
@@ -59,7 +65,7 @@ pub struct Stack {
     services: BTreeMap<String, StackService>,
     order: Vec<String>,
     registry: Option<Arc<ServiceRegistry>>,
-    gate: Option<Arc<dyn RamGate>>,
+    ledger: Option<Arc<RamLedger>>,
 }
 
 impl Stack {
@@ -68,15 +74,23 @@ impl Stack {
             services: BTreeMap::new(),
             order: Vec::new(),
             registry,
-            gate: None,
+            ledger: None,
         }
     }
 
-    /// The RAM gate consulted before starting a service added with
-    /// `add_gated`. The engine passes the profile gate; tests pass their own.
-    pub fn with_gate(mut self, gate: Arc<dyn RamGate>) -> Self {
-        self.gate = Some(gate);
+    /// The RAM ledger that admits a service added with `add_gated` and
+    /// holds its memory while it starts. The engine passes its one ledger,
+    /// the one the model gateway reserves through, so a lazy start and a
+    /// model load are counted against each other.
+    pub fn with_ledger(mut self, ledger: Arc<RamLedger>) -> Self {
+        self.ledger = Some(ledger);
         self
+    }
+
+    /// A ledger of this stack's own over `gate`, for a stack that shares
+    /// none: its lazy starts are still counted against each other.
+    pub fn with_gate(self, gate: Arc<dyn RamGate>) -> Self {
+        self.with_ledger(Arc::new(RamLedger::new(gate)))
     }
 
     /// Register a service at a tier. Insertion order within a tier is the
@@ -90,8 +104,9 @@ impl Stack {
         self.insert(name.into(), tier, config, None)
     }
 
-    /// Register a lazy service that the RAM gate must admit, at
-    /// `memory_bytes`, before every start.
+    /// Register a lazy service that the RAM ledger must admit, at
+    /// `memory_bytes`, before every start, and that holds that much in the
+    /// ledger while it starts.
     pub fn add_gated(
         &mut self,
         name: impl Into<String>,
@@ -110,9 +125,10 @@ impl Stack {
     ) -> Arc<ServiceSupervisor> {
         // A core service that fails its first start is retried on the
         // backoff schedule, under the breaker. A lazy service is not: its
-        // next caller asks again, and the RAM gate is consulted first.
+        // next caller asks again, and the RAM ledger is consulted first.
         let mut config = config;
         config.retry_first_start |= matches!(tier, Tier::T0 | Tier::T1);
+        let start_timeout = config.start_timeout;
         let supervisor = Arc::new(ServiceSupervisor::new(config, self.registry.clone()));
         self.services.insert(
             name.clone(),
@@ -120,6 +136,7 @@ impl Stack {
                 tier,
                 supervisor: Arc::clone(&supervisor),
                 memory_bytes,
+                start_timeout,
                 lazy: Arc::default(),
             },
         );
@@ -186,8 +203,10 @@ impl Stack {
     /// Start a tier-2 service on first use and wait for it to be healthy.
     /// Concurrent callers share one start; a failure is reported to every
     /// caller that waited on it, and the next call tries again. A gated
-    /// service is checked against the RAM gate before each start, and a
-    /// refusal starts nothing.
+    /// service is admitted by the RAM ledger before each start, which then
+    /// holds its memory until the start settles: healthy, failed, or out of
+    /// time. A caller that stops waiting ends neither the start nor the
+    /// reservation. A refusal starts nothing.
     pub async fn ensure_started(&self, name: &str) -> Result<(), LazyError> {
         let entry = self
             .services
@@ -208,18 +227,15 @@ impl Stack {
                 return outcome;
             }
         }
-        let outcome = match self.admit(name, entry) {
+        let outcome = match self.reserve(name, entry) {
             Err(refused) => Err(refused),
             Ok(()) => {
-                entry
-                    .supervisor
-                    .start()
-                    .await
-                    .map(|_| ())
-                    .map_err(|error| LazyError::Failed {
-                        name: name.to_string(),
-                        reason: error.to_string(),
-                    })
+                let started = entry.supervisor.start().await;
+                self.settle(name, entry);
+                started.map(|_| ()).map_err(|error| LazyError::Failed {
+                    name: name.to_string(),
+                    reason: error.to_string(),
+                })
             }
         };
         *lazy.last.lock().expect("lazy outcome") = Some(outcome.clone());
@@ -229,7 +245,7 @@ impl Stack {
 
     /// Start a service again after its breaker tripped (`system.retry`):
     /// clear its restart window, then start it as its tier does, a lazy
-    /// one through the RAM gate. The outcome shows in its state.
+    /// one through the RAM ledger. The outcome shows in its state.
     pub async fn retry(&self, name: &str) -> Result<(), LazyError> {
         let entry = self
             .services
@@ -246,22 +262,41 @@ impl Stack {
         })
     }
 
-    /// The RAM gate's verdict for a gated service. A gated service without a
-    /// gate is refused to start rather than started unchecked.
-    fn admit(&self, name: &str, entry: &StackService) -> Result<(), LazyError> {
+    /// Admit a gated service's start through the RAM ledger and reserve
+    /// its memory, as one step. The reservation is tied to the service's
+    /// state, not to this caller: it stands while the start runs, in its own
+    /// task even once every caller has gone, and ends when the state moves
+    /// on from Starting, or at the start's time limit. A gated service
+    /// without a ledger is refused to start rather than started unchecked.
+    fn reserve(&self, name: &str, entry: &StackService) -> Result<(), LazyError> {
         let Some(bytes) = entry.memory_bytes else {
             return Ok(());
         };
-        let Some(gate) = &self.gate else {
+        let Some(ledger) = &self.ledger else {
             return Err(LazyError::Failed {
                 name: name.to_string(),
-                reason: "it needs the RAM gate and none is configured".to_string(),
+                reason: "it needs the RAM ledger and none is configured".to_string(),
             });
         };
-        gate.admit(bytes).map_err(|denial| LazyError::Refused {
-            name: name.to_string(),
-            denial,
-        })
+        let limit = entry.start_timeout + LIMIT_MARGIN;
+        let starting = while_starting(entry.supervisor.subscribe(), ServiceState::Starting);
+        ledger
+            .reserve(&ledger_key(name), bytes, bytes, limit, starting)
+            .map_err(|denial| LazyError::Refused {
+                name: name.to_string(),
+                denial,
+            })
+    }
+
+    /// A start that answered without moving its state (it was refused at
+    /// once) has nothing to end its reservation: drop it. One still
+    /// starting, a first start being retried, keeps it.
+    fn settle(&self, name: &str, entry: &StackService) {
+        if let (Some(ledger), Some(_)) = (&self.ledger, entry.memory_bytes) {
+            if entry.supervisor.state() != ServiceState::Starting {
+                ledger.release(&ledger_key(name));
+            }
+        }
     }
 
     /// Aggregate status light: Degraded if any
@@ -300,6 +335,11 @@ impl Stack {
             }
         }
     }
+}
+
+/// A service's key in the RAM ledger, apart from the models' keys there.
+fn ledger_key(name: &str) -> String {
+    format!("service:{name}")
 }
 
 /// Start a core service. When its first start fails and the supervisor
@@ -356,3 +396,7 @@ pub fn idle_lazy(tier: Tier, state: ServiceState) -> bool {
 #[cfg(all(test, unix))]
 #[path = "stack_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "reserve_tests.rs"]
+mod reserve_tests;
