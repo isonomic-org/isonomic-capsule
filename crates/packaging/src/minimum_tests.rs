@@ -219,7 +219,7 @@ fn the_licence_is_kept_and_the_notice_names_every_bundled_program() {
     assert!(missing.is_empty(), "{missing:?}");
     assert!(path.ends_with("sidecars/NOTICES.txt"));
     let notice = std::fs::read_to_string(path).unwrap();
-    assert!(notice.starts_with("Isonomic includes the following programs"));
+    assert!(notice.starts_with("Isonomic includes the following programs and libraries"));
     assert!(notice.contains("postgres 1 (PostgreSQL)"), "{notice}");
     assert!(
         notice.contains("Copyright (c) the database's authors"),
