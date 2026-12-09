@@ -220,6 +220,11 @@ fn build_from_source(
     let field = |key: &str| build.get(key).and_then(Value::as_str).map(fill);
     let command = field("command").unwrap_or_default();
     let produces = field("producesPath").unwrap_or_default();
+    // The manifest's check holds for the filled-in path; checked again here.
+    if crate::manifest::check_triple(triple).is_err() || produces.split('/').any(|p| p == "..") {
+        let why = format!("the build's output {produces:?} is not inside its folder");
+        return Err(InstallError::Archive(label.to_string(), why));
+    }
     let args: Vec<String> = build
         .get("args")
         .and_then(Value::as_array)

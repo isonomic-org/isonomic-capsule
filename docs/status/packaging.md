@@ -2,6 +2,11 @@
 
 Newest first.
 
+## 2026-12-09 · A target is one plain name
+
+- **Every target triple in `sidecars.json` is one plain name** (`manifest::check_triple`): letters, digits, `_`, `.` and `-`, not `.` or `..`, and its architecture part (what `{arch}` becomes) too. Install folders are named after it (`<name>-<triple>`), so a target can no longer name a folder outside `outDir`. `cargo xtask fetch-sidecars --target=` takes only such a name.
+- **A build's `producesPath` is checked with `{arch}` filled in**, for every target it runs for, and checked again before the build runs.
+
 ## 2026-12-09 · Packaging: nothing from a download lands outside its folder
 
 - **An archive is checked before it is unpacked.** One entry that is absolute or climbs out with `..`, a symbolic link that points outside the archive's folder, a hard link to anything but a file (or a hard link to one) earlier in the archive, an entry below a link of the same archive, or a device or pipe refuses the whole archive, and nothing of it is written (`crates/packaging/src/unpack.rs`). On macOS, names that differ only in case count as one. Links inside the folder (a library's versioned names, `bin/lib -> ../lib`) unpack as before.

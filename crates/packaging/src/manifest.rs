@@ -258,7 +258,10 @@ impl Manifest {
                 ));
             }
             if let Some(build) = &sidecar.build {
-                check_build(name, build)?;
+                // Shared by every target: checked as each will run it.
+                for triple in sidecar.targets.keys() {
+                    check_build(name, build, triple)?;
+                }
             }
             check_sidecar_paths(sidecar)?;
             // A licence fetched on its own is pinned like any download, and
@@ -290,6 +293,7 @@ impl Manifest {
                 ));
             }
             for triple in sidecar.targets.keys() {
+                check_triple(triple).map_err(|e| ManifestError::Invalid(format!("{name}: {e}")))?;
                 let place = format!("{name}[{triple}]");
                 let Some(target) = sidecar.target(triple) else {
                     return fail(format!("{place}: needs url and archive"));
@@ -309,7 +313,7 @@ impl Manifest {
                     ));
                 }
                 if let Some(build) = &target.build {
-                    check_build(&place, build)?;
+                    check_build(&place, build, triple)?;
                 }
                 if let Some(path) = &target.path_in_archive {
                     check_path(&format!("{place}: pathInArchive"), path)?;
@@ -348,7 +352,7 @@ mod tests;
 /// A build is a command run in the source directory, and the path it leaves
 /// behind: the program for a file install, the installed tree for a
 /// directory install.
-fn check_build(place: &str, build: &Value) -> Result<(), ManifestError> {
+fn check_build(place: &str, build: &Value, triple: &str) -> Result<(), ManifestError> {
     let fail = |message: String| Err(ManifestError::Invalid(message));
     let Some(build) = build.as_object() else {
         return fail(format!("{place}: build must be an object"));
@@ -362,10 +366,29 @@ fn check_build(place: &str, build: &Value) -> Result<(), ManifestError> {
             "{place}: build.producesPath is required - name what the build leaves behind"
         ));
     }
-    check_path(
-        &format!("{place}: build.producesPath"),
-        text("producesPath"),
-    )
+    // Checked as the build will use it, with `{arch}` filled in.
+    let produces = text("producesPath").replace("{arch}", crate::place::arch_name(triple));
+    check_path(&format!("{place}: build.producesPath"), &produces)
+}
+
+/// A target triple names folders the install makes (`<name>-<triple>`), so
+/// it is one plain name: letters, digits, `_`, `.` and `-`, and not `.` or
+/// `..`. Its architecture part, filled in for `{arch}`, is one too.
+pub fn check_triple(triple: &str) -> Result<(), String> {
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+    };
+    if plain(triple) && plain(crate::place::arch_name(triple)) {
+        return Ok(());
+    }
+    Err(format!(
+        "the target {triple:?} must be one plain name (letters, digits, _, . and -)"
+    ))
 }
 
 /// The paths a sidecar names inside its archive and install directory.
