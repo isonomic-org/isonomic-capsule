@@ -196,9 +196,15 @@ Writes, moves, moves to the Trash, undo and forget (`agents::files`).
    asked, so the person is asked once about a change that cannot be
    undone (`reversible: false`); the write is then made with nothing
    kept, still through a temporary file renamed over the name, and its
-   undo answers `files.too_large`, saying it cannot be undone. A file
-   that grows past the limit after the ask is refused with
-   `files.too_large`, since the ask said it could be undone. The answer
+   undo answers `files.too_large`, saying it cannot be undone. The
+   service notes each place it answered no for, by app, folder and path
+   (the ask carries no session; at most 1,024 notes, each taken by the
+   next change there and dropped by a later yes), and a write goes ahead
+   unkept only on such a note. A file that grew past the limit after a
+   yes, or whose size was not looked at because the app may not read the
+   folder now (the ask never tells it the size), is refused with
+   `files.too_large` and left as it is: the ask said the change could be
+   undone. The answer
    is about the place, not the act: a move or a move to the Trash of
    such a file also asks as one that cannot be undone, although moves
    and the Trash keep no content, have no limit and are still undone by

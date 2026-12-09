@@ -3,8 +3,9 @@
 
 //! Changing files in real linked folders: the path escape table for
 //! changes, the protected places in every spelling, the Trash, the grant
-//! asked at the moment of each change, and undo. Hermetic: temporary folders, the in-memory key store, a fixed
-//! clock, the desktop trash in a temporary data folder.
+//! asked at the moment of each change, and undo. Hermetic: temporary
+//! folders, the in-memory key store, a fixed clock, the desktop trash in a
+//! temporary data folder.
 
 mod files_bench;
 

@@ -12,9 +12,10 @@
 //!
 //! A write keeps what was there in the blob store first, tied to its
 //! call (a file over [`super::PRE_IMAGE_MAX`] is not kept, and its change
-//! cannot be undone), then writes the new content to a temporary file beside it and
-//! renames that over the old name in one step: whatever stops the engine,
-//! the name holds the old content or the new.
+//! cannot be undone, if it was asked about as such: `asked`), then writes
+//! the new content to a temporary file beside it and renames that over
+//! the old name in one step: whatever stops the engine, the name holds
+//! the old content or the new.
 
 use std::io::Read as _;
 use std::os::unix::fs::MetadataExt as _;
@@ -266,7 +267,7 @@ impl EngineFiles {
         &self,
         at: &Place,
         text: &str,
-        append: bool,
+        (append, asked): (bool, bool),
         by: &ChangeId,
     ) -> FsResult<()> {
         let mut journal = self.journal();
@@ -274,7 +275,7 @@ impl EngineFiles {
         let (real, _) = self.target(&f, at)?;
         let mut made = Vec::new();
         let (dir, name) = self.parent(&f, at, &real, Some(&mut made))?;
-        match self.write_in(at, (&dir, &name), (text, append), by) {
+        match self.write_in(at, (&dir, &name), (text, append, asked), by) {
             Ok(wrote) => {
                 let path = real.clone();
                 let did = match wrote {
@@ -297,7 +298,14 @@ impl EngineFiles {
     }
 
     /// What is at `name` in `dir` before a write: its id, content and mode.
-    fn before(&self, at: &Place, dir: &Dir, name: &str) -> FsResult<Option<(Id, Old, u32)>> {
+    /// A file over what is kept is taken unkept only when the change was
+    /// `asked` about as one that cannot be undone.
+    fn before(
+        &self,
+        at: &Place,
+        (dir, name): (&Dir, &str),
+        asked: bool,
+    ) -> FsResult<Option<(Id, Old, u32)>> {
         let Some(id) = id_at(dir, name).map_err(|e| failed(at, &e))? else {
             return Ok(None);
         };
@@ -332,11 +340,13 @@ impl EngineFiles {
             return Err(protected(at));
         }
         let max = self.pre_image_max;
+        // Over the limit, when the change was said to be one that can be
+        // undone: it grew since it was asked about, or was not looked at.
         let too_large = |len: u64| {
             FsError::new(
                 code::TOO_LARGE,
                 format!(
-                    "{} is {len} bytes, over the {max} bytes that are kept so a change can be undone.",
+                    "{} is {len} bytes, over the {max} bytes that are kept so a change can be undone, and this change was asked about as one that can be undone; nothing was changed.",
                     at.logical()
                 ),
             )
@@ -345,13 +355,14 @@ impl EngineFiles {
         // set-user-id or set-group-id bit.
         let mode = meta.mode() & 0o777;
         if meta.len() > max {
+            if !asked {
+                return Err(too_large(meta.len()));
+            }
             return Ok(Some((id, Old::Unkept(file), mode)));
         }
         let mut bytes = Vec::new();
         let read = file.take(max.saturating_add(1)).read_to_end(&mut bytes);
         read.map_err(|e| failed(at, &e))?;
-        // It grew past the limit after it was looked at, when the change
-        // was already said to be one that can be undone.
         if bytes.len() as u64 > max {
             return Err(too_large(bytes.len() as u64));
         }
@@ -365,10 +376,10 @@ impl EngineFiles {
         &self,
         at: &Place,
         (dir, name): (&Dir, &str),
-        (text, append): (&str, bool),
+        (text, append, asked): (&str, bool, bool),
         by: &ChangeId,
     ) -> FsResult<Option<(Option<Before>, [u8; 32])>> {
-        let mut old = self.before(at, dir, name)?;
+        let mut old = self.before(at, (dir, name), asked)?;
         let mut new = match (&old, append) {
             (Some((_, Old::Kept(bytes), _)), true) => bytes.clone(),
             _ => Vec::new(),

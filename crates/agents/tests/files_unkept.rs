@@ -4,7 +4,9 @@
 //! A change to a file over what is kept for an undo: asked as one that
 //! cannot be undone, made with nothing kept, and its undo says it cannot
 //! be undone. A file at the limit is kept as before, and moves keep
-//! answering as before. Hermetic: temporary folders, sparse large files.
+//! answering as before. A write over the limit that was not asked about
+//! as such is refused. Hermetic: temporary folders, sparse large files
+//! (an append to one copies about 16 MiB of zeros into its new file).
 
 mod files_bench;
 
@@ -12,9 +14,10 @@ use std::sync::Arc;
 
 use agents::files::PRE_IMAGE_MAX;
 use files_bench::{at, Bench, CHAT};
+use harness_core::access::{GrantAnswer, Scope};
 use harness_core::future::BoxFuture;
 use harness_core::kits::files_errors as code;
-use harness_core::{AppId, CallId, SessionId, Value};
+use harness_core::{AppId, CallId, Effect, ScopeKind, SessionId, Value};
 use harness_toolkit::files::contract::wait;
 use harness_toolkit::files::{files_kit, ChangeId, FileSystem, FsResult};
 use harness_tools::{Tool, ToolCtx, ToolOutput};
@@ -140,9 +143,11 @@ fn a_write_over_the_limit_is_made_and_cannot_be_undone() {
     wait(fs.write(&big, "4567", true, &call(1))).unwrap();
     wait(fs.write(&big, "89", true, &call(2))).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"0123456789");
-    // Over it now: made, nothing kept.
+    // Over it now: asked about as such, made, nothing kept.
+    assert!(!fs.reversible_at(&big));
     wait(fs.write(&big, "x", true, &call(3))).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"0123456789x");
+    assert!(!fs.reversible_at(&big));
     wait(fs.write(&big, "replaced", false, &call(4))).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"replaced");
     for n in [4, 3] {
@@ -158,6 +163,7 @@ fn a_write_over_the_limit_is_made_and_cannot_be_undone() {
     // Moves and the Trash: undone as before.
     b.put("Design", "large.md", b"0123456789");
     let large = at(CHAT, &id, "Design", "large.md");
+    assert!(!fs.reversible_at(&large));
     wait(fs.trash(&large, &call(5))).unwrap();
     wait(fs.undo(&app, &call(5))).unwrap();
     assert_eq!(wait(fs.read(&large, 99)).unwrap(), "0123456789");
@@ -165,6 +171,46 @@ fn a_write_over_the_limit_is_made_and_cannot_be_undone() {
     wait(fs.rename(&large, &moved, &call(6))).unwrap();
     wait(fs.undo(&app, &call(6))).unwrap();
     assert_eq!(wait(fs.read(&large, 99)).unwrap(), "0123456789");
+}
+
+/// A write over the limit when the ask said it could be undone is
+/// refused and changes nothing: the file grew since it was asked about,
+/// or its size was not looked at (the app may not read the folder now,
+/// and the ask does not tell it the size). The ask's answer is used once.
+#[test]
+fn a_write_over_the_limit_asked_about_as_undoable_is_refused() {
+    let (b, id) = design();
+    let fs = b.another().with_pre_image_max(8);
+    b.put("Design", "grows.md", b"0123");
+    let grows = at(CHAT, &id, "Design", "grows.md");
+    let path = b.folder("Design").join("grows.md");
+    assert!(fs.reversible_at(&grows));
+    std::fs::write(&path, b"0123456789").unwrap();
+    let refused = wait(fs.write(&grows, "x", true, &call(1)));
+    assert_eq!(err(refused), code::TOO_LARGE);
+    assert_eq!(std::fs::read(&path).unwrap(), b"0123456789");
+    // Asked about as it is now, then made; the next write asks again.
+    assert!(!fs.reversible_at(&grows));
+    wait(fs.write(&grows, "x", true, &call(2))).unwrap();
+    let again = wait(fs.write(&grows, "y", true, &call(3)));
+    assert_eq!(err(again), code::TOO_LARGE);
+    assert_eq!(std::fs::read(&path).unwrap(), b"0123456789x");
+    // The folder's grants now allow changes but no reads: the size is not
+    // looked at.
+    let scope = Scope {
+        kind: ScopeKind::Folder,
+        id: id.clone(),
+        label: "Design".into(),
+    };
+    b.permissions.revoke_on(CHAT, &scope).unwrap();
+    b.allow_changes(CHAT, &id, "Design");
+    let read = Effect::ReadsPrivateData;
+    let answer = b.permissions.standing(&AppId::from(CHAT), &read, &scope);
+    assert_ne!(answer, GrantAnswer::Allow);
+    assert!(fs.reversible_at(&grows), "the size is not told");
+    let refused = wait(fs.write(&grows, "z", true, &call(4)));
+    assert_eq!(err(refused), code::TOO_LARGE);
+    assert_eq!(std::fs::read(&path).unwrap(), b"0123456789x");
 }
 
 /// A move counts its destination too; one whose destination folder is

@@ -19,6 +19,7 @@
 //! on. A search checks the folder's link and grant again as it enters
 //! each folder and before it answers, so a revoke stops it.
 
+mod asked;
 mod change;
 pub mod guard;
 mod journal;
@@ -100,6 +101,8 @@ pub struct EngineFiles {
     changes: Option<Arc<Changes>>,
     /// Every change, for its undo; held for the whole of each change.
     journal: Arc<Mutex<journal::Journal>>,
+    /// The places `reversible_at` last answered no for (`asked`).
+    asked: Arc<Mutex<asked::Asked>>,
     pre_image_max: u64,
     max_changes: usize,
 }
@@ -112,6 +115,7 @@ impl EngineFiles {
             step: None,
             changes: None,
             journal: Arc::default(),
+            asked: Arc::default(),
             pre_image_max: PRE_IMAGE_MAX,
             max_changes: MAX_CHANGES,
         }
@@ -306,33 +310,6 @@ impl EngineFiles {
         walk(&root, &folder.path, at, &|_| {})
     }
 
-    /// Whether `at` is a file over what a change keeps now, as far as the
-    /// app may see it: an answer about a place it may not read is no.
-    /// Asked before a change, so no check hook is called.
-    fn too_large_to_keep(&self, at: &Place) -> bool {
-        let app = at.app.as_str();
-        let linked = self.permissions.linked(app);
-        let Some(folder) = linked.into_iter().find(|f| f.id == at.folder) else {
-            return false;
-        };
-        let scope = Scope {
-            kind: ScopeKind::Folder,
-            id: folder.id.clone(),
-            label: folder.name.clone(),
-        };
-        let read = Effect::ReadsPrivateData;
-        if self.permissions.standing(&at.app, &read, &scope) != GrantAnswer::Allow {
-            return false;
-        }
-        let Some(root) = self.permissions.folder(app, &at.folder) else {
-            return false;
-        };
-        match walk(&root, &folder.path, at, &|_| {}).map(|w| w.spot) {
-            Ok(Spot::File(file)) => file.metadata().is_ok_and(|m| m.len() > self.pre_image_max),
-            _ => false,
-        }
-    }
-
     fn stat_now(&self, at: &Place) -> FsResult<Option<Entry>> {
         let name = at.name();
         Ok(match self.walked(at)?.spot {
@@ -510,8 +487,9 @@ impl FileSystem for EngineFiles {
         append: bool,
         by: &'a ChangeId,
     ) -> BoxFuture<'a, FsResult<()>> {
+        let asked = self.take_asked(at);
         let (me, at, text, by) = (self.clone(), at.clone(), text.to_owned(), by.clone());
-        blocking(move || me.write_now(&at, &text, append, &by))
+        blocking(move || me.write_now(&at, &text, (append, asked), &by))
     }
 
     fn rename<'a>(
@@ -520,11 +498,14 @@ impl FileSystem for EngineFiles {
         to: &'a Place,
         by: &'a ChangeId,
     ) -> BoxFuture<'a, FsResult<()>> {
+        self.take_asked(from);
+        self.take_asked(to);
         let (me, from, to, by) = (self.clone(), from.clone(), to.clone(), by.clone());
         blocking(move || me.rename_now(&from, &to, &by))
     }
 
     fn trash<'a>(&'a self, at: &'a Place, by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {
+        self.take_asked(at);
         let (me, at, by) = (self.clone(), at.clone(), by.clone());
         blocking(move || me.trash_now(&at, &by))
     }
@@ -545,7 +526,7 @@ impl FileSystem for EngineFiles {
     /// or a move to the Trash of such a file (which keep no content) is
     /// answered the same way. Elsewhere, the folder's answer.
     fn reversible_at(&self, at: &Place) -> bool {
-        self.reversible(&at.folder) && !self.too_large_to_keep(at)
+        self.reversible(&at.folder) && self.ask(at)
     }
 
     fn forget<'a>(&'a self, sessions: &'a [SessionId]) -> BoxFuture<'a, FsResult<()>> {
