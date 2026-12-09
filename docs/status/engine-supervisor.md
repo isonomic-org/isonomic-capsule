@@ -2,6 +2,16 @@
 
 Newest first. Every deviation and deferral is recorded here.
 
+## 2026-12-09 · Supervisor: socket folders, pid files and the vector database's port
+
+A change to ported code under rule 10; what changes is only what follows, and the ported tests are unchanged.
+
+- **One helper for user-only folders and files** (`capsule_core::private`): a folder is made with mode 0700, opened without following a link, checked to be a directory of this user's, and set to 0700 through that handle; a file is opened without following a link and must be a plain file of this user's. The run directory already worked this way and now uses it.
+- **The cache's and the database's socket folders (`run/<name>`) and the vector database's data folder** use it: a link, a file or another user's folder in their place is refused and left as it is, where its mode used to be changed through the link. That service then does not start; the refusal is in its error.
+- **Pid files are written and read without following a link** (`vector.pid`, and the database's own `postmaster.pid` when it is read). A link in place of one is not written through and names no pid. A pid file is now user-only (0600).
+- **The vector database counts as ready only once it holds its port itself.** It has no Unix-socket listener, so the engine picks a loopback port just before each start. An answer on that port now counts only when the child is seen listening on it (`ServiceConfig::port_held_by_child`, `crates/supervisor/src/listener.rs`); until then the start keeps waiting, says so once in the service's log, and ends on its usual timeout, exit or stop. No other service changes. **Where it stops:** the check uses the system's socket table and is made on Linux. On macOS there is no such lookup through the interfaces the engine uses, so an answer is taken as before; there, a program of another local user could still take the port in the moment between the pick and the start. Passing a bound socket to the service, or a Unix socket, would close it and needs the service to support one.
+- **Tested:** a link in place of `run/cache`, `run/postgres` and a pid file refused with what it points at untouched; a service whose port another program answers on stays Starting and stops cleanly, while one that does not ask takes the answer (`tests/held_port.rs`); the vector database through a real start, restart and stop with the check on (`tests/vector_service.rs`).
+
 ## 2026-12-06 · Supervisor: seven fixes to the ported lifecycle
 
 A change to ported code, approved by Omar under rule 10 as one change. **His approval explicitly covers the behaviour that goes beyond a straight port:** the retries of a failed first start, a second `start` that joins a restart under way, and the new `ServiceError::Stopped`. The ported tests are kept unchanged; the new ones are beside them in `crates/supervisor/src/`.
