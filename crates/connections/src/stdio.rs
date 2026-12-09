@@ -199,31 +199,45 @@ impl Drop for StdioServer {
     }
 }
 
+/// The input, held by one write. Dropped once the server is closed (the
+/// write gave up, or was itself dropped mid-write), it closes the input:
+/// `close` could not take it while it was held.
+struct Held<'a> {
+    pipe: tokio::sync::MutexGuard<'a, Option<ChildStdin>>,
+    closed: &'a watch::Sender<bool>,
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        if *self.closed.borrow() {
+            self.pipe.take();
+        }
+    }
+}
+
 async fn write_line(input: &Input, message: &Value) -> Result<(), Failure> {
     let mut line = serde_json::to_vec(message).map_err(|e| Failure::failed(e.to_string()))?;
     line.push(b'\n');
     let mut closed = input.closed.subscribe();
-    let mut pipe = tokio::select! {
-        pipe = input.pipe.lock() => pipe,
+    // A close comes first: a write started after it never reaches the pipe.
+    let pipe = tokio::select! {
+        biased;
         _ = closed.wait_for(|c| *c) => return Err(stopped()),
+        pipe = input.pipe.lock() => pipe,
     };
-    let stdin = pipe.as_mut().ok_or_else(stopped)?;
+    let mut held = Held {
+        pipe,
+        closed: &input.closed,
+    };
+    let stdin = held.pipe.as_mut().ok_or_else(stopped)?;
     let written = async {
         stdin.write_all(&line).await?;
         stdin.flush().await
     };
-    let written = tokio::select! {
-        written = written => Some(written),
-        _ = closed.wait_for(|c| *c) => None,
-    };
-    match written {
-        Some(written) => written.map_err(|_| stopped()),
-        // Closed mid-write: the input is let go of here, as `close` could
-        // not take it while this held it.
-        None => {
-            pipe.take();
-            Err(stopped())
-        }
+    tokio::select! {
+        biased;
+        _ = closed.wait_for(|c| *c) => Err(stopped()),
+        written = written => written.map_err(|_| stopped()),
     }
 }
 

@@ -4,7 +4,7 @@ Newest first. The host for agent sessions (`crates/agents`), over the harness ho
 
 ## 2026-12-09 · Agents: a cancelled step stops waiting on a host that stopped reading
 
-- **A model step cancelled while its stream is full ends at once** (`GatewayModel::stream`, `model_events::send`): every event it passes on mid-reply (text, reasoning, tool calls, the title, its end or its error) now also waits on the cancel token, so a host that cancels but keeps the stream unread no longer holds the model request open until it drops the stream. An event with room still goes through as before.
+- **A model step cancelled while its stream is full ends at once** (`GatewayModel::stream`, `model_events::send`): every event it passes on mid-reply (text, reasoning, tool calls, the title, its end or its error) now also waits on the cancel token, so a host that cancels but keeps the stream unread no longer holds the model request open until it drops the stream. An event with room still goes through as before. A text or reasoning send that fails (stream dropped or step cancelled) now ends the step through `settle.stopped`, as the wait on a dropped stream already did, so the next reply waits for the stopped one's slot.
 - **Tests:** against a scripted provider sending more text than the stream holds and then keeping its side open, a step cancelled once its stream is full closes its connection (`tests/dropped_streams.rs`); `model_events` tests a send on a full channel giving way to the cancel.
 
 ## 2026-12-09 · Agents: a model step given up lets go of its request at once

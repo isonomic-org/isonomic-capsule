@@ -6,8 +6,8 @@
 //! step's stream while the reply sends only tool-call pieces (nothing the
 //! step passes on), and when the step is cancelled while the server has
 //! not answered at all, and when the step is cancelled while the host
-//! holds its stream unread and full. Against a scripted provider that keeps its side
-//! of each connection open.
+//! holds its stream unread and full. Against a scripted provider that
+//! keeps its side of each connection open.
 
 mod support;
 
