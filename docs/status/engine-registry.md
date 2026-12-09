@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 2026-12-09 · A registry stop is counted when the run folder cannot be written
+
+- **A fallback count** (`failures::record`): when `run/registry-check.failures` cannot be written, the stop is counted in `<root>/registry-check.last-stop` by time alone, every stop as the same failure whatever its key, so the starts still wait longer and reports stay few. A start that gets past the check clears both.
+- **A damaged count file** whose report total is negative counts as no reports yet (before: as the most, so none were written).
+- Tests: `failures::tests` (the fallback, the negative total), `set_aside::tests::a_link_to_no_folder_at_unreadable_is_not_followed_and_nothing_moves`.
+
 ## 2026-12-09 · A registry stop is counted on what failed, not on its message
 
 - **One key per failure** (`CheckError::key`, `crates/registry/src/check_error.rs`): the case (not begun, unfinished), the folder or copy, the error's kind and its text, with every set-aside stamp and copy number (`registry-<stamp>-<n>.db`, "set aside at <stamp>") taken out. `run/registry-check.failures` counts on that key; the message shown in the log and the report is unchanged and still names the files of the moment. Before, a set-aside that could not begin named a new copy each second, so every start counted as the first: no pacing, and a report each time. A count written by the earlier build starts again at 1.

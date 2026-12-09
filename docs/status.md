@@ -17,6 +17,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): entries of 8 Dec and before, moved out of this file.
 
+## 2026-12-09 · Restores take turns, safe writes at once, and smaller fixes
+
+- Identity: one recovery kit restore at a time; a registry that cannot be read counts as in use; the kit's status, identity files and the resources cache are safe with calls at once ([identity](status/identity.md)). Connections: a connection that could not be saved leaves no token ([connections](status/connections.md)). App databases: the time limit's words name 60 s as a default ([broker](status/engine-broker.md)). Registry: a stop is counted even when the run folder cannot be written ([registry](status/engine-registry.md)). Files and blobs: tests and notes ([agents](status/agents.md), [gateway](status/gateway.md)).
+
 ## 2026-12-09 · Built on SDK 73d0aae and harness 2a3109c
 
 - **Pins:** `SDK_REF` `73d0aae`, the harness crates at `2a3109c` (the SDK's). No wire change. The agents crate's tests also use `harness-tools` at the same commit, to call the files tools directly.

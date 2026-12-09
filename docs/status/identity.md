@@ -2,6 +2,15 @@
 
 Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check on every app call. Moved here from `docs/status.md`.
 
+## 2026-12-09 · Recovery kit restores take turns; identity files are written safely at once
+
+- **One restore at a time** (`kit::kit_restore`): a lock held from the checks on this Capsule (an ID here already, apps in use) to the last write. A second restore at once waits, then finds the ID the first restored and is refused ("This Mac already has an Isonomic ID"); before, both could append a recovery entry from the same seed, and one reply's new kit matched nothing on disk.
+- **A registry that cannot be read counts as in use** (`kit::in_use`): only a Capsule with no `registry.db` at all is unused. A registry that is busy, damaged, missing a table or not a file refuses a restore that would set this Capsule's ID aside ("…with apps or chats. Nothing was changed."), where before any error read as unused.
+- **The kit's status** (`identity/kit`: exported, saved) is read and written under the same lock, so an export and "I saved it" at once keep both.
+- **Identity files** (key logs, grants, the kit status, the key labels) are written by `capsule_core::durable`: a part file under a name no other write uses, synced, renamed, the folder synced. Two writers of one file no longer share one `.part` name.
+- **The resources cache** is cleared before and after each write, with a generation number: a row read while a write was under way is not kept after it commits (it could give a wrong refusal until the next write).
+- Tests: `identity/tests/kit_at_once.rs`, `identity/src/resources_tests.rs`.
+
 ## 2026-12-09 · A session approval is not carried into a fork (#88)
 
 - **Tested over the socket:** after one finished turn and an "allow for this chat" on a linked folder, the session is forked through `sessions.fork`, after the turn and before it. Each fork asks again for the same act on the same folder, holds no approval of its own, and `permissions.list` still names the one approval, in the session it was given in, where it still allows. No behaviour changed: a fork has a session id of its own, and approvals are held by session id.
