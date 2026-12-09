@@ -64,6 +64,18 @@
           "sha256": "624b91b4af91212631a0a2518ba8405b9cd9f14cad50498d27c3d421453d1b3c",
           "archive": "tar.gz",
           "pathInArchive": "llama-b12387"
+        },
+        "x86_64-unknown-linux-gnu": {
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12387/llama-b12387-bin-ubuntu-x64.tar.gz",
+          "sha256": "9c58ebcd5a704e879cfadf2bbcb1fb1ec8ad4a5bec761fc58b3515864dd5e37a",
+          "archive": "tar.gz",
+          "pathInArchive": "llama-b12387"
+        },
+        "aarch64-unknown-linux-gnu": {
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12387/llama-b12387-bin-ubuntu-arm64.tar.gz",
+          "sha256": "cb6acd002e11ebdad9eca716c72a7a5275afbb0ae9be36d25a9199bf306a67bf",
+          "archive": "tar.gz",
+          "pathInArchive": "llama-b12387"
         }
       }
     },
@@ -82,11 +94,6 @@
           "-j4",
           "valkey-server"
         ],
-        "env": {
-          "CFLAGS": "-arch {arch} -mmacosx-version-min=13.3",
-          "LDFLAGS": "-arch {arch} -mmacosx-version-min=13.3",
-          "MACOSX_DEPLOYMENT_TARGET": "13.3"
-        },
         "producesPath": "src/valkey-server"
       },
       "targets": {
@@ -94,15 +101,54 @@
           "url": "https://github.com/valkey-io/valkey/archive/refs/tags/9.1.1.tar.gz",
           "sha256": "7d7232acd1b8a49b4e05d07a00b3ca8c801ae06ab633ca6a3423bc5f385ab7ee",
           "archive": "tar.gz",
-          "pathInArchive": "valkey-9.1.1"
+          "pathInArchive": "valkey-9.1.1",
+          "build": {
+            "command": "make",
+            "args": [
+              "-j4",
+              "valkey-server"
+            ],
+            "env": {
+              "CFLAGS": "-arch {arch} -mmacosx-version-min=13.3",
+              "LDFLAGS": "-arch {arch} -mmacosx-version-min=13.3",
+              "MACOSX_DEPLOYMENT_TARGET": "13.3"
+            },
+            "producesPath": "src/valkey-server"
+          }
         },
         "x86_64-apple-darwin": {
           "url": "https://github.com/valkey-io/valkey/archive/refs/tags/9.1.1.tar.gz",
           "sha256": "7d7232acd1b8a49b4e05d07a00b3ca8c801ae06ab633ca6a3423bc5f385ab7ee",
           "archive": "tar.gz",
+          "pathInArchive": "valkey-9.1.1",
+          "build": {
+            "command": "make",
+            "args": [
+              "-j4",
+              "valkey-server"
+            ],
+            "env": {
+              "CFLAGS": "-arch {arch} -mmacosx-version-min=13.3",
+              "LDFLAGS": "-arch {arch} -mmacosx-version-min=13.3",
+              "MACOSX_DEPLOYMENT_TARGET": "13.3"
+            },
+            "producesPath": "src/valkey-server"
+          }
+        },
+        "x86_64-unknown-linux-gnu": {
+          "url": "https://github.com/valkey-io/valkey/archive/refs/tags/9.1.1.tar.gz",
+          "sha256": "7d7232acd1b8a49b4e05d07a00b3ca8c801ae06ab633ca6a3423bc5f385ab7ee",
+          "archive": "tar.gz",
+          "pathInArchive": "valkey-9.1.1"
+        },
+        "aarch64-unknown-linux-gnu": {
+          "url": "https://github.com/valkey-io/valkey/archive/refs/tags/9.1.1.tar.gz",
+          "sha256": "7d7232acd1b8a49b4e05d07a00b3ca8c801ae06ab633ca6a3423bc5f385ab7ee",
+          "archive": "tar.gz",
           "pathInArchive": "valkey-9.1.1"
         }
-      }
+      },
+      "$note": "Built from the release's source. The Apple targets carry their own build, for macOS 13.3 and each slice's architecture; Linux builds with the defaults."
     },
     {
       "name": "qdrant",
@@ -128,8 +174,15 @@
           "sha256": "bf0b7d2ce2e0608ceecc135e6803133849385ad317226c2749fdb2c126b63cf6",
           "archive": "tar.gz",
           "pathInArchive": "qdrant"
+        },
+        "aarch64-unknown-linux-gnu": {
+          "url": "https://github.com/qdrant/qdrant/releases/download/v1.20.1/qdrant-aarch64-unknown-linux-musl.tar.gz",
+          "sha256": "d608764d7d8e331633cba9f953ac15270e1330b55a2ff61cd1a6748222f97355",
+          "archive": "tar.gz",
+          "pathInArchive": "qdrant"
         }
-      }
+      },
+      "$note": "The release has no glibc build for Linux arm64; its statically linked (musl) one runs there."
     },
     {
       "name": "postgres",
@@ -178,9 +231,15 @@
           "sha256": "65c06cf318b9a57525d842d658d6d18cd461d12b3a89b57d6d8ed7cccbe2db53",
           "archive": "tar.gz",
           "pathInArchive": "postgresql-18.4.0-x86_64-unknown-linux-gnu"
+        },
+        "aarch64-unknown-linux-gnu": {
+          "url": "https://github.com/theseus-rs/postgresql-binaries/releases/download/18.4.0/postgresql-18.4.0-aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": "569984d426365c6ca3c197d2b3a999b73161ff1f3abc963824a8c3624620e5dd",
+          "archive": "tar.gz",
+          "pathInArchive": "postgresql-18.4.0-aarch64-unknown-linux-gnu"
         }
       },
-      "$note": "A distribution tree, not one binary: the server needs its bin, lib and share siblings. On the Mac it is built from the official 18.4 source (hash checked against the project's published .sha256) for macOS 13.3, with only what the engine uses: no ICU, readline, OpenSSL or XML, so it links only the system's libraries. Install names are rewritten relative to each file and the files signed ad hoc, as the tree moves into the app. Needs the developer tools (clang, bison, flex, perl). The Linux tree is the prebuilt download. Only the two programs the engine runs are kept from bin."
+      "$note": "A distribution tree, not one binary: the server needs its bin, lib and share siblings. On the Mac it is built from the official 18.4 source (hash checked against the project's published .sha256) for macOS 13.3, with only what the engine uses: no ICU, readline, OpenSSL or XML, so it links only the system's libraries. Install names are rewritten relative to each file and the files signed ad hoc, as the tree moves into the app. Needs the developer tools (clang, bison, flex, perl). The Linux trees are the prebuilt downloads (hashes equal to their published .sha256). Only the two programs the engine runs are kept from bin."
     }
   ],
   "$note": "Pinned downloads of the services the engine runs. Binaries are never committed: `cargo xtask fetch-sidecars` downloads them and verifies each against the sha256 here. An entry marked draft is declared but not yet pinned; one marked deferred is pinned but not bundled until its milestone. Everything else fails closed.",
