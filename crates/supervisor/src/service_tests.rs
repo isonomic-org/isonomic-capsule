@@ -476,3 +476,35 @@ async fn a_reused_pid_running_something_else_is_left_alone() {
         libc::kill(stranger as libc::pid_t, libc::SIGKILL);
     }
 }
+
+/// After a restart of the computer the pid in a stale file may be the
+/// person's own server of the same name: it started after the file was
+/// written, so it is left alone. The reaping is done when `start` returns.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reused_pid_that_started_after_its_pid_file_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, _server) = spawn_pong_server().await;
+    let program = stand_in(dir.path(), "cache-server");
+    let theirs = earlier_engines(&program);
+    let pid_file = dir.path().join("cache.pid");
+    std::fs::write(&pid_file, format!("{theirs}\n")).unwrap();
+    let before_the_restart = std::time::SystemTime::now() - Duration::from_secs(3600);
+    let file = std::fs::File::options()
+        .write(true)
+        .open(&pid_file)
+        .unwrap();
+    file.set_modified(before_the_restart).unwrap();
+
+    let sup = ServiceSupervisor::new(stand_in_config(program, addr.port(), pid_file), None);
+    sup.start().await.unwrap();
+    assert_eq!(
+        unsafe { libc::kill(theirs as libc::pid_t, 0) },
+        0,
+        "it runs"
+    );
+    assert!(!sup.last_logs().iter().any(|l| l.contains("earlier engine")));
+    sup.stop().await;
+    unsafe {
+        libc::kill(-(theirs as libc::pid_t), libc::SIGKILL);
+    }
+}

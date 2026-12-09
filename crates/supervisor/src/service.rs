@@ -232,14 +232,24 @@ impl Shared {
 }
 
 impl Shared {
-    pub(crate) fn set_state(&self, state: ServiceState) {
+    /// Callers hold the control lock, so the row is written and synced on
+    /// a blocking thread: the runtime thread is never held up by the disk.
+    pub(crate) async fn set_state(&self, state: ServiceState) {
         // Registry first, watch second: anyone woken by the watch must never
         // observe a stale registry row (a test caught exactly this race).
         if let Some(registry) = &self.registry {
-            let result = if state == ServiceState::Healthy {
-                registry.record_healthy(&self.config.name)
-            } else {
-                registry.record_state(&self.config.name, state.as_str())
+            let (registry, name) = (Arc::clone(registry), self.config.name.clone());
+            let written = tokio::task::spawn_blocking(move || {
+                if state == ServiceState::Healthy {
+                    registry.record_healthy(&name)
+                } else {
+                    registry.record_state(&name, state.as_str())
+                }
+            })
+            .await;
+            let result = match written {
+                Ok(result) => result.map_err(|error| error.to_string()),
+                Err(lost) => Err(lost.to_string()),
             };
             if let Err(error) = result {
                 self.logs.append(&format!("registry write failed: {error}"));
@@ -403,7 +413,7 @@ impl ServiceSupervisor {
         };
 
         self.shared.stopping.store(false, Ordering::SeqCst);
-        self.shared.set_state(ServiceState::Starting);
+        self.shared.set_state(ServiceState::Starting).await;
         // Released before the launch: reaping, spawning and the readiness
         // wait can take minutes, and a stop must not wait behind them.
         drop(ctl);
@@ -448,7 +458,11 @@ impl ServiceSupervisor {
     /// "Report + retry": clear the breaker window and return to Stopped.
     pub async fn reset(&self) {
         stop_with(&self.shared, &self.control).await;
-        self.shared.restarts.lock().expect("restarts lock").clear();
+        self.shared
+            .restarts
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
     }
 }
 
@@ -480,7 +494,7 @@ async fn stop_with(shared: &Arc<Shared>, control: &Arc<Mutex<ControlState>>) {
     if shared.stopping.load(Ordering::SeqCst) {
         shared.pgid.store(0, Ordering::SeqCst);
         crate::orphan::forget(&shared.config);
-        shared.set_state(ServiceState::Stopped);
+        shared.set_state(ServiceState::Stopped).await;
     }
 }
 
