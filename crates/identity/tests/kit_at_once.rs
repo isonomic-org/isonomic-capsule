@@ -174,8 +174,11 @@ fn a_registry_with_app_data_is_in_use() {
     let db = dir.path().join("registry.db");
     GrantStore::open(&db).unwrap();
     let conn = rusqlite::Connection::open(&db).unwrap();
-    conn.execute("INSERT INTO sessions VALUES ('one', 'com.isonomic.chat', '{}')", [])
-        .unwrap();
+    conn.execute(
+        "INSERT INTO sessions VALUES ('one', 'com.isonomic.chat', '{}')",
+        [],
+    )
+    .unwrap();
     assert_eq!(app_data(dir.path()), AppData::Some);
     assert!(in_use(dir.path()));
 }
@@ -203,9 +206,8 @@ async fn an_export_reads_the_id_inside_the_lock_a_restore_waits_for() {
                 if step == KitStep::ExportRead && restore.lock().unwrap().is_none() {
                     // A restore starts while this export has read its ID.
                     let (document, words) = (document.clone(), words.clone());
-                    let started = std::thread::spawn(move || {
-                        me.kit_restore(&document, &words, true)
-                    });
+                    let started =
+                        std::thread::spawn(move || me.kit_restore(&document, &words, true));
                     *restore.lock().unwrap() = Some(started);
                 }
             })

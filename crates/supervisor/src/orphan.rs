@@ -55,7 +55,9 @@ pub(crate) async fn reap(config: &ServiceConfig) -> Option<u32> {
         .into_iter()
         .flatten()
         .find(|(pid, written)| {
-            alive(*pid) && same_program(*pid, &config.binary_path) && started_by(*pid, *written, now)
+            alive(*pid)
+                && same_program(*pid, &config.binary_path)
+                && started_by(*pid, *written, now)
         })
         .map(|(pid, _)| pid)?;
     // Its own stop signal first (fast shutdown for the database), then the

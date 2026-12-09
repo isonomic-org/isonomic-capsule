@@ -24,8 +24,8 @@ pub mod postgres;
 pub mod probe;
 pub mod service;
 mod spawn;
-mod state;
 pub mod stack;
+mod state;
 pub mod vector;
 
 use std::time::Duration;

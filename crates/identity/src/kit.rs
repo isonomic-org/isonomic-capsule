@@ -96,7 +96,9 @@ pub enum KitError {
     InUse,
     /// This Capsule's registry could not be read, so whether its ID holds
     /// app data is not known.
-    #[error("Isonomic couldn't check this Mac's data, so nothing was changed. Try again in a moment.")]
+    #[error(
+        "Isonomic couldn't check this Mac's data, so nothing was changed. Try again in a moment."
+    )]
     Unchecked,
     #[error("This Mac already has an Isonomic ID. Nothing was changed.")]
     HasId,

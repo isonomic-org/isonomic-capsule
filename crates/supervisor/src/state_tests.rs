@@ -15,7 +15,11 @@ use registry::ServiceRegistry;
 use crate::service::{ServiceConfig, ServiceSupervisor};
 
 /// A hook that tells the test the write is held, then waits for leave.
-fn held() -> (crate::state::WriteHook, mpsc::Receiver<()>, mpsc::Sender<()>) {
+fn held() -> (
+    crate::state::WriteHook,
+    mpsc::Receiver<()>,
+    mpsc::Sender<()>,
+) {
     let (at_tx, at_rx) = mpsc::channel();
     let (go_tx, go_rx) = mpsc::channel::<()>();
     let go_rx = Mutex::new(go_rx);
