@@ -5,7 +5,7 @@
 //! The host writes each call to the session's log, which the app reads on
 //! its subscription, and resolves it with the app's `tools.result`. What
 //! the engine adds is who is connected: an app counts as connected while
-//! at least one broker connection it has called on is open.
+//! at least one session stream of its own is live (`crate::presence`).
 //!
 //! The host writes a call to the log a moment before it starts waiting for
 //! its result, and drops a result that comes in between as late. An app
@@ -24,7 +24,7 @@ use harness_log::SessionStore;
 
 use crate::stop_gate::StopGate;
 
-/// The apps with a live broker connection, and how many each has.
+/// The apps with a live session stream, and how many each has.
 #[derive(Debug, Default)]
 pub struct ConnectedApps {
     open: Mutex<HashMap<AppId, usize>>,
@@ -42,14 +42,28 @@ pub struct ConnectedApps {
 const HANDOVER: Duration = Duration::from_secs(5);
 
 impl ConnectedApps {
-    /// A connection of `app` opened (`coming`) or closed; tell `host` when
-    /// that brings the app back or leaves it gone. Counted even while the
-    /// engine stops, so the counts stay balanced; only the host is spared.
-    pub(crate) async fn change(&self, app: &AppId, coming: bool, host: &Host, gate: &StopGate) {
+    /// A stream of `app` opened (`coming`) or ended. The host hears the
+    /// app come back when its first stream opens, and hears it go when its
+    /// last one ends only if a call handed to it is still open: telling
+    /// it writes a status into each of the app's sessions, and a call
+    /// made while the app is away is held for it anyway (`is_connected`).
+    /// Counted even while the engine stops, so the counts stay balanced;
+    /// only the host is spared.
+    pub(crate) async fn change(
+        &self,
+        app: &AppId,
+        coming: bool,
+        host: &Host,
+        gate: &StopGate,
+        store: &dyn SessionStore,
+    ) {
         let _order = self.order.lock().await;
         let news = match coming {
             true => self.connect(app),
-            false => self.disconnect(app),
+            false => match self.leave(app) {
+                Some(calls) => self.any_open(calls, store).await,
+                None => false,
+            },
         };
         if !news {
             return;
@@ -60,6 +74,43 @@ impl ConnectedApps {
                 false => host.client_disconnected(app).await,
             }
         }
+    }
+
+    /// One stream of `app` ended. When it was the last, the calls handed
+    /// to the app, taken under the same lock as `invoke` hands one over,
+    /// so none is handed to an app that has just gone.
+    fn leave(&self, app: &AppId) -> Option<Vec<(SessionId, CallId)>> {
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        match open.get_mut(app) {
+            Some(count) if *count > 1 => {
+                *count -= 1;
+                None
+            }
+            Some(_) => {
+                open.remove(app);
+                let handed = self.lock_handed();
+                let mine = handed.iter().filter(|(_, owner)| *owner == app);
+                Some(mine.map(|(key, _)| key.clone()).collect())
+            }
+            None => None,
+        }
+    }
+
+    /// Whether any of `calls` is still open in its session's log. Those
+    /// closed (by a timeout or a cancel, which the app never answers) or
+    /// gone with their session are forgotten.
+    async fn any_open(&self, calls: Vec<(SessionId, CallId)>, store: &dyn SessionStore) -> bool {
+        let mut open = false;
+        for (session, call) in calls {
+            let log = in_log(store, &session, &call).await;
+            match log.made && !log.closed {
+                true => open = true,
+                false => {
+                    self.lock_handed().remove(&(session, call));
+                }
+            }
+        }
+        open
     }
 
     /// Hold an app's result for `call` until the host has handed the call
@@ -93,7 +144,7 @@ impl ConnectedApps {
         self.handed.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// One more connection of `app`. True when it is the first, so the
+    /// One more stream of `app`. True when it is the first, so the
     /// app has just come back.
     pub fn connect(&self, app: &AppId) -> bool {
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
@@ -102,21 +153,16 @@ impl ConnectedApps {
         *count == 1
     }
 
-    /// One connection of `app` closed. True when it was the last, so the
-    /// app is gone. A close with no open connection changes nothing.
+    /// One stream of `app` ended. True when it was the last, so the
+    /// app is gone. An end with no open stream changes nothing.
     pub fn disconnect(&self, app: &AppId) -> bool {
-        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
-        match open.get_mut(app) {
-            Some(count) if *count > 1 => {
-                *count -= 1;
-                false
-            }
-            Some(_) => {
-                open.remove(app);
-                true
-            }
-            None => false,
-        }
+        self.leave(app).is_some()
+    }
+
+    /// How many live streams `app` has.
+    pub fn streams(&self, app: &AppId) -> usize {
+        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        open.get(app).copied().unwrap_or(0)
     }
 }
 
@@ -163,15 +209,17 @@ impl ClientToolChannel for ConnectedApps {
         session: &SessionId,
         call: &ToolCall,
     ) -> BoxFuture<'static, Result<(), ChannelError>> {
-        match self.is_connected(app) {
-            true => {
-                let key = (session.clone(), call.call.clone());
-                self.lock_handed().insert(key, app.clone());
-                self.ticks.send_modify(|n| *n += 1);
-                ready(Ok(()))
-            }
-            false => ready(Err(ChannelError("the app is not connected".into()))),
+        // Handed over under the count's lock, so an app's last stream
+        // ending sees every call handed to it (`leave`).
+        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        if !open.contains_key(app) {
+            return ready(Err(ChannelError("the app is not connected".into())));
         }
+        let key = (session.clone(), call.call.clone());
+        self.lock_handed().insert(key, app.clone());
+        drop(open);
+        self.ticks.send_modify(|n| *n += 1);
+        ready(Ok(()))
     }
 
     fn is_connected(&self, app: &AppId) -> bool {
@@ -185,18 +233,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_app_is_connected_until_its_last_connection_closes() {
+    fn an_app_is_connected_until_its_last_stream_ends() {
         let apps = ConnectedApps::default();
         let notes = AppId::from("com.isonomic.notes");
         assert!(!apps.is_connected(&notes));
-        assert!(apps.connect(&notes), "the first connection brings it back");
+        assert!(apps.connect(&notes), "the first stream brings it back");
         assert!(!apps.connect(&notes), "a second one is not news");
         assert!(apps.is_connected(&notes));
-        assert!(!apps.disconnect(&notes), "one connection is still open");
+        assert!(!apps.disconnect(&notes), "one stream is still open");
         assert!(apps.is_connected(&notes));
-        assert!(apps.disconnect(&notes), "the last one closed");
+        assert!(apps.disconnect(&notes), "the last one ended");
         assert!(!apps.is_connected(&notes));
-        assert!(!apps.disconnect(&notes), "closing again changes nothing");
+        assert!(!apps.disconnect(&notes), "ending again changes nothing");
         assert!(!apps.is_connected(&notes));
     }
 
@@ -264,6 +312,35 @@ mod tests {
         // One never handed over waits out the bound, then goes on.
         apps.handed(&session, &CallId::from("cal_4"), &made()).await;
         assert_eq!(start.elapsed(), HANDOVER);
+    }
+
+    #[tokio::test]
+    async fn the_last_stream_ending_names_the_calls_handed_to_the_app() {
+        let apps = ConnectedApps::default();
+        let (rooms, notes) = (
+            AppId::from("com.isonomic.rooms"),
+            AppId::from("com.isonomic.notes"),
+        );
+        apps.connect(&rooms);
+        apps.connect(&rooms);
+        apps.connect(&notes);
+        let session = SessionId::from("ses_1");
+        apps.invoke(&rooms, &session, &call("cal_1")).await.unwrap();
+        apps.invoke(&notes, &session, &call("cal_2")).await.unwrap();
+        assert_eq!(apps.streams(&rooms), 2);
+        assert_eq!(apps.leave(&rooms), None, "one stream is still open");
+        assert_eq!(apps.streams(&rooms), 1);
+        let calls = apps.leave(&rooms).expect("the last stream ended");
+        assert_eq!(calls, [(session.clone(), CallId::from("cal_1"))]);
+        assert!(!apps.is_connected(&rooms));
+        // Gone: nothing more is handed to it.
+        assert!(apps.invoke(&rooms, &session, &call("cal_3")).await.is_err());
+
+        // A call its log does not hold open is forgotten, and not news.
+        let store = harness_log::MemoryStore::new();
+        assert!(!apps.any_open(calls, &store).await);
+        let left: Vec<_> = apps.lock_handed().values().cloned().collect();
+        assert_eq!(left, [notes]);
     }
 
     #[tokio::test]

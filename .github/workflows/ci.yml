@@ -18,7 +18,7 @@ jobs:
   rust:
     # A full commit of isonomic-sdk main. Move it by hand after reading what
     # changed in the shared workflow.
-    uses: isonomic-org/isonomic-sdk/.github/workflows/rust-ci-shared.yml@7ad4e89271e2970a9102a940b06709bdefb96603
+    uses: isonomic-org/isonomic-sdk/.github/workflows/rust-ci-shared.yml@66c95cf8ac3141143e2e26d666d2d778f0694cd1
     secrets:
       SDK_DEPLOY_KEY: ${{ secrets.SDK_DEPLOY_KEY }}
       UI_DEPLOY_KEY: ${{ secrets.UI_DEPLOY_KEY }}
@@ -26,6 +26,8 @@ jobs:
       ID_DEPLOY_KEY: ${{ secrets.ID_DEPLOY_KEY }}
     with:
       toolchain: "1.97"
+      # A test that hangs fails the job after this many minutes.
+      timeout-minutes: 20
       sdk: true
       # The SDK workspace names isonomic-ui; cargo needs it to read the
       # manifests. Nothing here builds it.

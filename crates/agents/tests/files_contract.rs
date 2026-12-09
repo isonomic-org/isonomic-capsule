@@ -158,6 +158,16 @@ impl FileSystem for Contract {
         Box::pin(async move { self.fs().undo(&of, by).await })
     }
 
+    fn undo_with<'a>(
+        &'a self,
+        of: &'a AppId,
+        by: &'a ChangeId,
+        overwrite: bool,
+    ) -> BoxFuture<'a, FsResult<()>> {
+        let of = AppId::from(app(of.as_str()));
+        Box::pin(async move { self.fs().undo_with(&of, by, overwrite).await })
+    }
+
     fn reversible(&self, folder: &str) -> bool {
         let real = self.folder(folder).map_or(folder.to_owned(), |f| f.0);
         self.fs().reversible(&real)
