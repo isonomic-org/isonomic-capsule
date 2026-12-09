@@ -2,6 +2,10 @@
 
 Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`. Remote model providers have their own file: [Remote model providers](providers.md).
 
+## 2026-12-09 · The time since a stop read from a clock
+
+- `Gateway::with_stop_clock` sets where the time since the person's last stop is read; by default it is the system's monotonic clock, so the engine is unchanged. `settle_after_stop` asks for the slot list only within `slots::AFTER_STOP` on that clock. The agents' stop test drives it, and the reply's own settle, from one manual clock.
+
 ## 2026-12-09 · Downloads: the progress callback tested on its own
 
 - The callback a download reports its bytes through is `downloads::Report`; a unit test shows it tells bytes and the total, and tells nothing once the download was cancelled. No behaviour changed.

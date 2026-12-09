@@ -6,9 +6,12 @@
 //! - **The list** is `providers.json` in the engine's own folder: each
 //!   provider's id, name, format and address, and the models it listed
 //!   last. Written whole to a temporary file and renamed into place.
-//! - **The keys** are in a [`Vault`] (the computer's key store),
-//!   under `provider:<id>`. A key is never written to the file, a log, a
-//!   reply or an event.
+//! - **The keys** are in a [`Vault`] (the computer's key store). The
+//!   file keeps each provider's [`KeyHandle`] (`provider:<id>`), and the
+//!   key is read by that handle for every request ([`crate::provider_keys`]).
+//!   A key is never written to the file, a log, a reply or an event. A key
+//!   the vault would not delete is kept as an orphaned handle and deleted
+//!   again later.
 //! - **A provider's models** have the id `<provider id>/<its own id>`.
 //! - **What they used** is in `remote-usage.json` beside the list
 //!   ([`crate::remote_usage`]).
@@ -20,10 +23,11 @@ use isonomic_proto::providers::{AddProvider, ModelProvider, ProviderFormat, Prov
 use isonomic_proto::{ErrorCode, ModelInfo, WireError};
 use serde::{Deserialize, Serialize};
 
+use crate::provider_keys::{KeyHandle, Keys};
+use crate::provider_rules::{address, invalid, numbered, slug};
 use crate::remote::{Listed, Refusal, Remote};
 use crate::remote_usage::UsageBook;
 
-use vault::names::provider_key as key_name;
 use vault::Vault;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -34,14 +38,29 @@ struct Record {
     key: Option<String>,
     format: ProviderFormat,
     url: String,
+    /// Where its key is; a record from before handles has none, and gets
+    /// its id's.
+    #[serde(default)]
+    secret: Option<KeyHandle>,
     #[serde(default)]
     models: Vec<Listed>,
+}
+
+impl Record {
+    fn handle(&self) -> KeyHandle {
+        self.secret
+            .clone()
+            .unwrap_or_else(|| KeyHandle::of(&self.id))
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
 struct File {
     version: u32,
     providers: Vec<Record>,
+    /// Handles whose key could not be deleted yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    orphaned: Vec<KeyHandle>,
 }
 
 struct Held {
@@ -83,7 +102,7 @@ pub(crate) struct Found {
 
 pub struct Providers {
     path: PathBuf,
-    keys: Arc<dyn Vault>,
+    keys: Keys,
     held: Mutex<Vec<Held>>,
     /// How long a provider may go quiet before a call to it ends.
     quiet: std::time::Duration,
@@ -95,64 +114,6 @@ pub struct Providers {
 
 fn refused(message: impl Into<String>) -> WireError {
     WireError::new(ErrorCode::ProviderRefused, message)
-}
-
-/// Lowercase letters, digits and dashes, from the catalogue key or the
-/// name; never empty, never with a slash.
-fn slug(text: &str) -> String {
-    slug_of(text, ID_LENGTH)
-}
-
-/// The id of the `n`th provider under one name: the slug, cut so that the
-/// number fits and the whole is still a slug.
-fn numbered(base: &str, n: usize) -> String {
-    let number = format!("-{n}");
-    let stem = slug_of(base, ID_LENGTH.saturating_sub(number.len()));
-    format!("{stem}{number}")
-}
-
-/// The most characters an id has.
-const ID_LENGTH: usize = 48;
-
-fn slug_of(text: &str, length: usize) -> String {
-    let mut slug = String::new();
-    for c in text.trim().chars().take(length) {
-        match c {
-            c if c.is_ascii_alphanumeric() => slug.push(c.to_ascii_lowercase()),
-            _ if !slug.ends_with('-') && !slug.is_empty() => slug.push('-'),
-            _ => {}
-        }
-    }
-    match slug.trim_end_matches('-') {
-        "" => "provider".to_string(),
-        slug => slug.to_string(),
-    }
-}
-
-/// The address as the engine will call it: `https`, or `http` to this
-/// computer alone; no sign-in in the address, no query.
-fn address(url: &str) -> Result<String, WireError> {
-    let bad = || refused("A provider's address must be a web address that starts with https://.");
-    let parsed = reqwest::Url::parse(url.trim()).map_err(|_| bad())?;
-    let host = parsed.host_str().ok_or_else(bad)?;
-    let local = host == "localhost"
-        || host
-            .trim_matches(['[', ']'])
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback());
-    let allowed = match parsed.scheme() {
-        "https" => true,
-        "http" => local,
-        _ => false,
-    };
-    let plain = parsed.username().is_empty()
-        && parsed.password().is_none()
-        && parsed.query().is_none()
-        && parsed.fragment().is_none();
-    match allowed && plain {
-        true => Ok(parsed.as_str().trim_end_matches('/').to_string()),
-        false => Err(bad()),
-    }
 }
 
 fn info(provider: &str, model: &Listed) -> ModelInfo {
@@ -171,21 +132,25 @@ impl Providers {
     pub fn open(dir: &Path, keys: Arc<dyn Vault>) -> Result<Self, String> {
         let path = dir.join("providers.json");
         let unreadable = |e: String| format!("the providers file could not be read: {e}");
-        let records = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice::<File>(&bytes)
-                .map(|f| f.providers)
-                .map_err(|e| unreadable(e.to_string()))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        let file = match std::fs::read(&path) {
+            Ok(bytes) => {
+                serde_json::from_slice::<File>(&bytes).map_err(|e| unreadable(e.to_string()))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => File::default(),
             Err(e) => return Err(unreadable(e.to_string())),
         };
+        let (records, orphaned) = (file.providers, file.orphaned);
         // The file is not trusted: a record whose address the rule would
         // refuse today is left out, so an edited file cannot send a key
         // anywhere a person could not have typed.
         let held = records
             .into_iter()
             .filter(|record| {
+                // A record's key is its own id's: a handle naming another
+                // secret would send that secret to the provider.
                 let kept = address(&record.url).is_ok_and(|url| url == record.url)
-                    && slug(&record.id) == record.id;
+                    && slug(&record.id) == record.id
+                    && record.handle() == KeyHandle::of(&record.id);
                 if !kept {
                     let line =
                         format!("providers: left out {}: its record is not valid", record.id);
@@ -193,15 +158,22 @@ impl Providers {
                 }
                 kept
             })
-            .map(|record| Held {
-                http: Remote::client(&record.url, crate::remote::QUIET),
-                record,
-                error: None,
+            .map(|mut record| {
+                record.secret = Some(record.handle());
+                Held {
+                    http: Remote::client(&record.url, crate::remote::QUIET),
+                    record,
+                    error: None,
+                }
             })
-            .collect();
+            .collect::<Vec<Held>>();
+        // A handle a kept provider still uses is never to delete: an
+        // edited file cannot get a live key deleted at the next start.
+        let mut orphaned = orphaned;
+        orphaned.retain(|h| !held.iter().any(|kept| kept.record.handle() == *h));
         Ok(Self {
             path,
-            keys,
+            keys: Keys::new(keys, orphaned),
             held: Mutex::new(held),
             quiet: crate::remote::QUIET,
             hold: crate::remote_hold::HOLD,
@@ -239,6 +211,7 @@ impl Providers {
         let file = File {
             version: 1,
             providers: held.iter().map(|h| h.record.clone()).collect(),
+            orphaned: self.keys.orphaned(),
         };
         let bytes = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
         if let Some(dir) = self.path.parent() {
@@ -279,8 +252,8 @@ impl Providers {
                 .clone();
             (found.record.clone(), listed, found.http.clone())
         };
-        let key = self.keys.get(&key_name(provider)).ok().flatten()?;
-        let key = String::from_utf8(key).ok()?;
+        // The key is read by its handle now, for this request alone.
+        let key = self.keys.resolve(&record.handle())?;
         let remote = Remote::on(record.format, &record.url, key, http);
         Some(Found {
             info: info(provider, &listed),
@@ -303,20 +276,20 @@ impl Providers {
     /// key, then the record. Nothing is kept when any step fails.
     pub async fn add(&self, request: AddProvider) -> Result<ModelProvider, WireError> {
         if request.name.trim().is_empty() {
-            let message = "a provider needs a name";
-            return Err(WireError::new(ErrorCode::BadRequest, message));
+            return Err(invalid("name", "must not be empty"));
         }
         if !matches!(
             request.format,
             ProviderFormat::Chat | ProviderFormat::Messages
         ) {
-            return Err(refused("This engine does not know that provider format."));
+            return Err(invalid("format", "must be chat or messages"));
         }
         let url = address(&request.url)?;
         let key = request.secret.reveal().trim().to_string();
         if key.is_empty() {
-            return Err(refused("A provider needs a key."));
+            return Err(invalid("secret", "must not be empty"));
         }
+        self.retry_orphans();
         let http = Remote::client(&url, self.quiet);
         let remote = Remote::on(request.format, &url, key.clone(), http);
         let models = remote.models().await.map_err(|Refusal(why)| refused(why))?;
@@ -327,12 +300,15 @@ impl Providers {
         let base = slug(request.key.as_deref().unwrap_or(&request.name));
         let mut id = base.clone();
         let mut n = 1;
-        while held.iter().any(|h| h.record.id == id) {
+        // An id whose old key is still to delete is not given out: the
+        // retry would delete the new key.
+        while held.iter().any(|h| h.record.id == id) || self.keys.is_orphaned(&KeyHandle::of(&id)) {
             n += 1;
             id = numbered(&base, n);
         }
+        let handle = KeyHandle::of(&id);
         self.keys
-            .set(&key_name(&id), key.as_bytes())
+            .keep(&handle, &key)
             .map_err(|_| refused("The key could not be kept in this computer's key store."))?;
         held.push(Held {
             record: Record {
@@ -341,6 +317,7 @@ impl Providers {
                 key: request.key,
                 format: request.format,
                 url,
+                secret: Some(handle.clone()),
                 models,
             },
             error: None,
@@ -348,7 +325,7 @@ impl Providers {
         });
         if let Err(e) = self.save(&held) {
             held.pop();
-            let _ = self.keys.delete(&key_name(&id));
+            self.keys.forget(&handle);
             let message = format!("the provider could not be saved: {e}");
             return Err(WireError::new(ErrorCode::Internal, message));
         }
@@ -369,98 +346,91 @@ impl Providers {
             let message = format!("the provider could not be removed: {e}");
             return Err(WireError::new(ErrorCode::Internal, message));
         }
-        if let Err(e) = self.keys.delete(&key_name(id)) {
-            capsule_core::log::line(&format!("providers: {id}'s key was not deleted: {e}"));
+        // A key the vault will not delete now is orphaned and saved as
+        // such, so it is deleted again later.
+        let retried = self.keys.retry();
+        let deleted = self.keys.forget(&removed.record.handle());
+        if retried || !deleted {
+            if let Err(e) = self.save(&held) {
+                capsule_core::log::line(&format!("providers: not saved: {e}"));
+            }
         }
         capsule_core::log::line(&format!("providers: disconnected {id}"));
         Ok(())
     }
 
-    /// List every provider's models again (at engine start). One that
-    /// cannot be listed keeps the models it had and shows why.
+    /// Delete the keys of removed providers that the vault refused to
+    /// delete before, and save what is left to delete.
+    pub fn retry_orphans(&self) {
+        if self.keys.retry() {
+            let held = self.held();
+            if let Err(e) = self.save(&held) {
+                capsule_core::log::line(&format!("providers: not saved: {e}"));
+            }
+        }
+    }
+
+    /// The handles of removed providers' keys still to delete.
+    pub fn orphaned(&self) -> Vec<KeyHandle> {
+        self.keys.orphaned()
+    }
+
+    /// Test the provider `id`: list its models with the key its handle
+    /// names, read now. Its state, models and error show the outcome.
+    pub async fn test(&self, id: &str) -> Result<ModelProvider, WireError> {
+        self.retry_orphans();
+        if !self.relist(id).await {
+            let message = format!("no provider {id}");
+            return Err(WireError::new(ErrorCode::ProviderNotFound, message));
+        }
+        let held = self.held();
+        let shown = held.iter().find(|h| h.record.id == id).map(Held::shown);
+        shown
+            .ok_or_else(|| WireError::new(ErrorCode::ProviderNotFound, format!("no provider {id}")))
+    }
+
+    /// List every provider's models again (at engine start), after
+    /// deleting orphaned keys. One that cannot be listed keeps the models
+    /// it had and shows why.
     pub async fn refresh(&self) {
+        self.retry_orphans();
         let ids: Vec<String> = self.held().iter().map(|h| h.record.id.clone()).collect();
         for id in ids {
-            let remote = {
-                let held = self.held();
-                let Some(h) = held.iter().find(|h| h.record.id == id) else {
-                    continue;
-                };
-                let key = self.keys.get(&key_name(&id)).ok().flatten();
-                let key = key.and_then(|k| String::from_utf8(k).ok());
-                key.map(|key| Remote::on(h.record.format, &h.record.url, key, h.http.clone()))
+            self.relist(&id).await;
+        }
+    }
+
+    /// List the provider `id`'s models again; `false` when there is none.
+    async fn relist(&self, id: &str) -> bool {
+        let remote = {
+            let held = self.held();
+            let Some(h) = held.iter().find(|h| h.record.id == id) else {
+                return false;
             };
-            let outcome = match remote {
-                Some(remote) => remote.models().await,
-                None => Err(Refusal(
-                    "Its key is not in this computer's key store. Connect it again.".into(),
-                )),
-            };
-            let mut held = self.held();
-            let Some(h) = held.iter_mut().find(|h| h.record.id == id) else {
-                continue;
-            };
-            match outcome {
-                Ok(models) if !models.is_empty() => {
-                    h.record.models = models;
-                    h.error = None;
-                    if let Err(e) = self.save(&held) {
-                        capsule_core::log::line(&format!("providers: not saved: {e}"));
-                    }
+            let key = self.keys.resolve(&h.record.handle());
+            key.map(|key| Remote::on(h.record.format, &h.record.url, key, h.http.clone()))
+        };
+        let outcome = match remote {
+            Some(remote) => remote.models().await,
+            None => Err(Refusal(
+                "Its key is not in this computer's key store. Connect it again.".into(),
+            )),
+        };
+        let mut held = self.held();
+        let Some(h) = held.iter_mut().find(|h| h.record.id == id) else {
+            return false;
+        };
+        match outcome {
+            Ok(models) if !models.is_empty() => {
+                h.record.models = models;
+                h.error = None;
+                if let Err(e) = self.save(&held) {
+                    capsule_core::log::line(&format!("providers: not saved: {e}"));
                 }
-                Ok(_) => h.error = Some("The provider lists no models for this key.".into()),
-                Err(Refusal(why)) => h.error = Some(why),
             }
+            Ok(_) => h.error = Some("The provider lists no models for this key.".into()),
+            Err(Refusal(why)) => h.error = Some(why),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_https_or_this_computer_is_an_address() {
-        assert_eq!(
-            address("https://models.example.com/v1/").unwrap(),
-            "https://models.example.com/v1"
-        );
-        assert!(address("http://127.0.0.1:8080/v1").is_ok());
-        assert!(address("http://localhost:1234").is_ok());
-        for bad in [
-            "http://models.example.com/v1",
-            "https://user:pass@models.example.com",
-            "https://models.example.com/v1?key=1",
-            "file:///etc/passwd",
-            "models.example.com",
-            "",
-        ] {
-            let error = address(bad).unwrap_err();
-            assert_eq!(error.code, ErrorCode::ProviderRefused, "{bad}");
-        }
-    }
-
-    #[test]
-    fn an_id_is_a_slug_and_never_has_a_slash() {
-        assert_eq!(slug("Example Models"), "example-models");
-        assert_eq!(slug("a/b//c"), "a-b-c");
-        assert_eq!(slug(" -- "), "provider");
-    }
-
-    #[test]
-    fn a_numbered_id_is_still_a_slug_however_long_the_name() {
-        for length in [1, 46, 47, 48, 60] {
-            let base = slug(&"a".repeat(length));
-            for n in [2, 10, 100] {
-                let id = numbered(&base, n);
-                assert_eq!(slug(&id), id, "{length} {n}");
-                assert!(id.ends_with(&format!("-{n}")), "{id}");
-            }
-        }
-        assert_eq!(numbered("example", 2), "example-2");
-        assert_eq!(
-            numbered(&slug(&format!("{}-b", "a".repeat(45))), 2).len(),
-            47
-        );
+        true
     }
 }

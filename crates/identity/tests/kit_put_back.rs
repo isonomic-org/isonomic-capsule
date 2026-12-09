@@ -155,7 +155,19 @@ async fn a_set_aside_that_fails_part_way_moves_back_what_it_moved() {
     old.get().await.unwrap();
     let kit = old.kit_export(true).unwrap();
 
-    let (dir, fresh) = mac_with(|_, _| {});
+    // Once the first record is moved, the second record's place in the
+    // set-aside folder is taken, so the second move fails.
+    let taken: Arc<std::sync::Mutex<Option<PathBuf>>> = Arc::default();
+    let (dir, fresh) = mac_with({
+        let taken = taken.clone();
+        move |_, step| {
+            if step == KitStep::MovedOne {
+                if let Some(taken) = taken.lock().unwrap().take() {
+                    std::fs::create_dir_all(taken.join("taken")).unwrap();
+                }
+            }
+        }
+    });
     let own = fresh.get().await.unwrap().id;
     let identity = dir.path().join("identity");
     let mut names: Vec<_> = std::fs::read_dir(&identity)
@@ -164,11 +176,8 @@ async fn a_set_aside_that_fails_part_way_moves_back_what_it_moved() {
         .collect();
     names.sort();
     assert!(names.len() >= 2, "{names:?}");
-    // The second record's place in the set-aside folder is taken, so the
-    // second move fails after the first one was made.
     let stamp = registry::check::stamp(1_800_000_000);
-    let taken = identity.join(format!("replaced-{stamp}")).join(&names[1]);
-    std::fs::create_dir_all(taken.join("taken")).unwrap();
+    *taken.lock().unwrap() = Some(identity.join(format!("replaced-{stamp}")).join(&names[1]));
     let before = identity_files(dir.path());
 
     let refused = fresh

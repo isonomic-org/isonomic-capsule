@@ -12,11 +12,12 @@ use std::time::Duration;
 
 use capsule_core::{FixedHardware, Hardware, Pressure, Profile, ProfileRamGate};
 use gateway::Gateway;
-use isonomic_inference_testkit::{wait_until, write_script, FakeModelServer};
+use isonomic_inference_testkit::{write_script, FakeModelServer};
 use isonomic_model_library::Manifest;
 use isonomic_proto::auth::Caller;
 use isonomic_proto::models::{Message, ModelState, StreamRequest};
 use isonomic_proto::ErrorCode;
+use test_support::bound::until;
 
 const MIB: u64 = 1 << 20;
 
@@ -124,7 +125,7 @@ async fn two_cold_starts_at_once_do_not_both_pass() {
     rig.server.set_hung(true);
 
     let big = rig.open("chat-big");
-    wait_until("the first model to be starting", || {
+    until("the first model to be starting", || {
         ledger.reserved_bytes() > 0
     })
     .await;
@@ -174,7 +175,7 @@ async fn a_failed_start_gives_its_reservation_back() {
     rig.server.set_hung(true);
 
     let big = rig.open("chat-big");
-    wait_until("the model to be starting", || ledger.reserved_bytes() > 0).await;
+    until("the model to be starting", || ledger.reserved_bytes() > 0).await;
     assert!(ledger.check("chat-small", SMALL, running(SMALL)).is_err());
 
     // The worker dies before it is ready.
