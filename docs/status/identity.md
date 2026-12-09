@@ -2,6 +2,13 @@
 
 Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check on every app call. Moved here from `docs/status.md`.
 
+## 2026-12-09 · The identity library pin moves to b16468e
+
+- **`ID_REF` is `b16468e`** (was `d39a507`), the commit R7 names. It brings signed one-use approvals (`id_grants::Approval`, `id_check::verify_approval`, the `id_check::Approvals` trait) for the "ask first" step, owner moves checked against both owners' consents (`id_core::transfer`), the recovery kit's 24 words (`id-recovery`) and chained streams with signed checkpoints (`id-stream`). The engine uses none of these yet; it builds and behaves as before, with no code change.
+- **What changes underneath:** a key committed under both roles now signs as a recovery key (the engine always commits two different keys, so its logs are unaffected); appending to a log already at `MAX_ENTRIES` is refused with `TooLong` instead of on the next accept; an added key of the wrong length is `Malformed`. Version 1 bytes verify unchanged: the library's own `identities.rs` and `vectors.rs` pass in `identity/tests/library.rs` at the new pin.
+- **Licence:** the library is now GPL-3.0-or-later. See [What the bundled programs' licences ask of us](../third-party-notices.md#the-identity-library).
+- The later commits on the library's default branch add tests, fuzz targets and CI only, so `b16468e` stays the pin.
+
 ## 2026-12-09 · Revoked grants stay revoked; a schema stays with its first app
 
 - **The revoked grants list fails closed.** `AppIds::revoked` is now an error, never an empty list, when `identity/revoked` cannot be read or has a line that is not a grant id (no file still means none revoked). While it is so, no app data call is allowed (`identity_unavailable`) and no linked folder, kit switch or remembered approval is honoured; the engine logs why. Revoking, or changing an app's grants, adds to the list only when it reads whole, so it is never replaced by a shorter one.

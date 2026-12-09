@@ -4,7 +4,7 @@ What the window's apps need from the engine, filed by the SDK session. Newest fi
 
 ## R7 · Identity: the Isonomic ID, grants and the check function
 
-**Status:** open. **From:** isonomic-account (formerly isonomic-id). **`ID_REF`:** `b16468e63743a1a854acf754332624d164b5c6b5` (updated 9 Dec 2026 from `d39a507`; version 1 bytes verify unchanged, one key-log rule was clarified after the freeze: a key committed under both roles signs as a recovery key, pinned by the `dual` lines in `vectors/v1/vectors.txt`; everything else since is additive). **Spec:** isonomic-account `docs/spec.md` (version 1, frozen); reference bytes in `vectors/v1/vectors.txt`.
+**Status:** open. **From:** isonomic-account (formerly isonomic-id). **`ID_REF`:** `b16468e63743a1a854acf754332624d164b5c6b5` (updated 9 Dec 2026 from `d39a507`, and the engine's `ID_REF` now names it too; version 1 bytes verify unchanged, one key-log rule was clarified after the freeze: a key committed under both roles signs as a recovery key, pinned by the `dual` lines in `vectors/v1/vectors.txt`; everything else since is additive). **Spec:** isonomic-account `docs/spec.md` (version 1, frozen); reference bytes in `vectors/v1/vectors.txt`.
 
 The window's protocol does not change: app tokens stay as R1 describes. What changes is what stands behind them.
 
