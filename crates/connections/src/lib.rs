@@ -319,8 +319,19 @@ impl Connections {
                 self.set_state(id, State::NeedsSignIn, None, hint);
                 Err("The connection needs a sign-in again.".into())
             }
+            Err(Failure::TokenRefused) => {
+                self.token_refused(id);
+                Err(rpc::TOKEN_REFUSED.into())
+            }
             Err(Failure::Failed(message)) => Err(message),
         }
+    }
+
+    /// The server refused the pasted token: it is not kept, and the
+    /// connection fails saying so, until the person pastes a new one.
+    fn token_refused(&self, id: &str) {
+        let _ = self.vault.delete(&vault::token_name(id));
+        self.set_state(id, State::Failed, Some(rpc::TOKEN_REFUSED.into()), None);
     }
 
     /// Start a remote server's sign-in: the page to open in the person's
@@ -486,6 +497,7 @@ impl Connections {
     }
 
     fn settle(&self, id: &str, attempt: u64, result: Result<(Session, Vec<ToolInfo>), Failure>) {
+        let refused = matches!(result, Err(Failure::TokenRefused));
         let view = {
             let mut live = lock(&self.live);
             let Some(l) = live.iter_mut().find(|l| l.record.id == id) else {
@@ -506,6 +518,10 @@ impl Connections {
                     l.error = None;
                     l.hint = hint;
                 }
+                Err(Failure::TokenRefused) => {
+                    l.state = State::Failed;
+                    l.error = Some(rpc::TOKEN_REFUSED.into());
+                }
                 Err(Failure::Failed(e)) => {
                     l.state = State::Failed;
                     l.error = Some(e);
@@ -513,6 +529,10 @@ impl Connections {
             }
             l.view()
         };
+        if refused {
+            // A superseded attempt returned above without deleting anything.
+            let _ = self.vault.delete(&vault::token_name(id));
+        }
         let _ = self.events.send(view);
     }
 }
