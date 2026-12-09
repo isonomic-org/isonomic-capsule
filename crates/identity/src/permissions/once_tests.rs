@@ -101,7 +101,9 @@ fn grant(p: &Permissions, app: &str, effect: &Effect, scope: &Scope) -> Held {
 
 /// The approval held for `call` of session `s1`, minted by allowing once.
 fn minted(p: &Permissions, on: &Scope, id: &str) -> SignedApproval {
-    assert!(p.approve_once(&chat(), &s("s1"), &WRITE, on, &call(id)).unwrap());
+    assert!(p
+        .approve_once(&chat(), &s("s1"), &WRITE, on, &call(id))
+        .unwrap());
     let kept = p.with(|open| {
         let m = open.minted.get(&(s("s1"), call(id))).expect("held");
         m.approval_for_tests().clone()
@@ -157,24 +159,49 @@ fn allow_once_allows_one_use_and_leaves_nothing() {
     let w = world();
     let (chat, s1) = (chat(), s("s1"));
     assert_eq!(w.p.check(&chat, &s1, &WRITE, &folder(1)), GrantAnswer::Ask);
-    assert_eq!(w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c1")), GrantAnswer::Ask);
+    assert_eq!(
+        w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c1")),
+        GrantAnswer::Ask
+    );
 
-    assert!(w.p.approve_once(&chat, &s1, &WRITE, &folder(1), &call("c1")).unwrap());
+    assert!(w
+        .p
+        .approve_once(&chat, &s1, &WRITE, &folder(1), &call("c1"))
+        .unwrap());
     // The answer is for that call alone.
-    assert_eq!(w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c2")), GrantAnswer::Ask);
-    assert_eq!(w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c1")), GrantAnswer::Allow);
+    assert_eq!(
+        w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c2")),
+        GrantAnswer::Ask
+    );
+    assert_eq!(
+        w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c1")),
+        GrantAnswer::Allow
+    );
     assert_eq!(used_rows(&w), 1);
     // Used: nothing is left after it, not in memory and not for the check.
     assert!(w.p.with(|open| open.minted.is_empty()).unwrap());
-    assert_eq!(w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c1")), GrantAnswer::Ask);
+    assert_eq!(
+        w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c1")),
+        GrantAnswer::Ask
+    );
     assert_eq!(w.p.check(&chat, &s1, &WRITE, &folder(1)), GrantAnswer::Ask);
-    assert!(w.p.held(&chat, &s1).iter().all(|h| h.ask_first || h.effect != WRITE));
+    assert!(w
+        .p
+        .held(&chat, &s1)
+        .iter()
+        .all(|h| h.ask_first || h.effect != WRITE));
 
     // An allowed use needs no approval and records none.
     let read = Effect::ReadsPrivateData;
-    assert_eq!(w.p.act(&chat, &s1, &read, &folder(1), &call("c3")), GrantAnswer::Allow);
+    assert_eq!(
+        w.p.act(&chat, &s1, &read, &folder(1), &call("c3")),
+        GrantAnswer::Allow
+    );
     // Nothing asks first for it: there is nothing to approve.
-    assert!(!w.p.approve_once(&chat, &s1, &read, &folder(1), &call("c4")).unwrap());
+    assert!(!w
+        .p
+        .approve_once(&chat, &s1, &read, &folder(1), &call("c4"))
+        .unwrap());
     assert_eq!(used_rows(&w), 1);
 }
 
@@ -187,19 +214,34 @@ fn each_wrong_approval_is_refused() {
     let other = grant(p, CHAT, &WRITE, &folder(2));
 
     let wrong_caller = signed(p, |a| a.caller = notes.clone());
-    assert_eq!(refused(try_spend(p, &held, &wrong_caller)), ApprovalError::WrongCaller);
+    assert_eq!(
+        refused(try_spend(p, &held, &wrong_caller)),
+        ApprovalError::WrongCaller
+    );
     let wrong_action = signed(p, |a| a.action = Action::new("read").unwrap());
-    assert_eq!(refused(try_spend(p, &held, &wrong_action)), ApprovalError::WrongAction);
+    assert_eq!(
+        refused(try_spend(p, &held, &wrong_action)),
+        ApprovalError::WrongAction
+    );
     let wrong_resource = signed(p, |a| a.resource = other.resource);
-    assert_eq!(refused(try_spend(p, &held, &wrong_resource)), ApprovalError::WrongResource);
+    assert_eq!(
+        refused(try_spend(p, &held, &wrong_resource)),
+        ApprovalError::WrongResource
+    );
     let wrong_chain = signed(p, |a| a.leaf = other.grant.id());
-    assert_eq!(refused(try_spend(p, &held, &wrong_chain)), ApprovalError::WrongChain);
+    assert_eq!(
+        refused(try_spend(p, &held, &wrong_chain)),
+        ApprovalError::WrongChain
+    );
 
     let late = minted(p, &folder(1), "late");
     w.clock.advance(ONCE_FOR_SECS as i64);
     assert_eq!(refused(try_spend(p, &held, &late)), ApprovalError::Expired);
     // Expired by the clock at the moment of acting, too.
-    assert_eq!(p.act(&chat(), &s("s1"), &WRITE, &folder(1), &call("late")), GrantAnswer::Ask);
+    assert_eq!(
+        p.act(&chat(), &s("s1"), &WRITE, &folder(1), &call("late")),
+        GrantAnswer::Ask
+    );
 
     let good = minted(p, &folder(1), "good");
     try_spend(p, &held, &good).expect("the right approval is spent");
@@ -208,7 +250,10 @@ fn each_wrong_approval_is_refused() {
 
     let after = minted(p, &folder(1), "after");
     p.revoke_on(CHAT, &folder(1)).unwrap();
-    assert!(matches!(refused(try_spend(p, &held, &after)), ApprovalError::Proof(_)));
+    assert!(matches!(
+        refused(try_spend(p, &held, &after)),
+        ApprovalError::Proof(_)
+    ));
     // None of the refused ones was recorded.
     assert_eq!(used_rows(&w), 1);
 }
@@ -219,17 +264,32 @@ fn an_approval_never_rescues_a_deny() {
     let (chat, s1) = (chat(), s("s1"));
     // Another app's call is not this one's.
     let notes = AppId::from(NOTES);
-    assert!(w.p.approve_once(&chat, &s1, &WRITE, &folder(1), &call("c0")).unwrap());
-    assert_eq!(w.p.act(&notes, &s1, &WRITE, &folder(1), &call("c0")), GrantAnswer::Ask);
-    assert!(w.p.approve_once(&chat, &s1, &WRITE, &folder(1), &call("c1")).unwrap());
+    assert!(w
+        .p
+        .approve_once(&chat, &s1, &WRITE, &folder(1), &call("c0"))
+        .unwrap());
+    assert_eq!(
+        w.p.act(&notes, &s1, &WRITE, &folder(1), &call("c0")),
+        GrantAnswer::Ask
+    );
+    assert!(w
+        .p
+        .approve_once(&chat, &s1, &WRITE, &folder(1), &call("c1"))
+        .unwrap());
     w.p.revoke_on(CHAT, &folder(1)).unwrap();
     assert!(denied(w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c1"))));
 
     // An approval held for a call names its folder: on a folder no grant
     // covers, the call is denied, and the approval is gone with the use.
-    assert!(w.p.approve_once(&chat, &s1, &WRITE, &folder(2), &call("c2")).unwrap());
+    assert!(w
+        .p
+        .approve_once(&chat, &s1, &WRITE, &folder(2), &call("c2"))
+        .unwrap());
     assert!(denied(w.p.act(&chat, &s1, &WRITE, &folder(3), &call("c2"))));
-    assert_eq!(w.p.act(&chat, &s1, &WRITE, &folder(2), &call("c2")), GrantAnswer::Ask);
+    assert_eq!(
+        w.p.act(&chat, &s1, &WRITE, &folder(2), &call("c2")),
+        GrantAnswer::Ask
+    );
     assert_eq!(used_rows(&w), 0);
 }
 
@@ -245,8 +305,14 @@ fn a_restart_between_record_and_act_asks_again() {
     drop(w.p);
 
     let p = service(w.dir.path(), Arc::clone(&w.clock));
-    assert_eq!(p.act(&chat(), &s("s1"), &WRITE, &folder(1), &call("c1")), GrantAnswer::Ask);
-    assert_eq!(refused(try_spend(&p, &held, &approval)), ApprovalError::Used);
+    assert_eq!(
+        p.act(&chat(), &s("s1"), &WRITE, &folder(1), &call("c1")),
+        GrantAnswer::Ask
+    );
+    assert_eq!(
+        refused(try_spend(&p, &held, &approval)),
+        ApprovalError::Used
+    );
     let w = World { p, ..w };
     assert_eq!(used_rows(&w), 1);
 }
@@ -258,26 +324,42 @@ fn allow_for_this_chat_covers_the_same_folder_or_site_only() {
     let w = world();
     let (chat, s1, s2) = (chat(), s("s1"), s("s2"));
     w.p.remember(&chat, &s1, &WRITE, &folder(1), &Remember::Session);
-    assert_eq!(w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c1")), GrantAnswer::Allow);
+    assert_eq!(
+        w.p.act(&chat, &s1, &WRITE, &folder(1), &call("c1")),
+        GrantAnswer::Allow
+    );
     assert_eq!(w.p.check(&chat, &s1, &WRITE, &folder(2)), GrantAnswer::Ask);
     assert_eq!(w.p.check(&chat, &s2, &WRITE, &folder(1)), GrantAnswer::Ask);
 
-    w.p.issue(CHAT, &ACT, &scope(ScopeKind::Site, ANY), true).unwrap();
-    let (here, there) = (scope(ScopeKind::Site, "example.org"), scope(ScopeKind::Site, "example.net"));
+    w.p.issue(CHAT, &ACT, &scope(ScopeKind::Site, ANY), true)
+        .unwrap();
+    let (here, there) = (
+        scope(ScopeKind::Site, "example.org"),
+        scope(ScopeKind::Site, "example.net"),
+    );
     w.p.remember(&chat, &s1, &ACT, &here, &Remember::Session);
     assert_eq!(w.p.check(&chat, &s1, &ACT, &here), GrantAnswer::Allow);
     assert_eq!(w.p.check(&chat, &s1, &ACT, &there), GrantAnswer::Ask);
     assert_eq!(w.p.check(&chat, &s2, &ACT, &here), GrantAnswer::Ask);
     // Once, on a site: the approval names the web grant's resource.
-    assert!(w.p.approve_once(&chat, &s2, &ACT, &there, &call("c2")).unwrap());
-    assert_eq!(w.p.act(&chat, &s2, &ACT, &here, &call("c2")), GrantAnswer::Ask);
+    assert!(w
+        .p
+        .approve_once(&chat, &s2, &ACT, &there, &call("c2"))
+        .unwrap());
+    assert_eq!(
+        w.p.act(&chat, &s2, &ACT, &here, &call("c2")),
+        GrantAnswer::Ask
+    );
     assert_eq!(used_rows(&w), 0);
 }
 
 type Hook = Arc<dyn Fn(Point) + Send + Sync>;
 
 /// Stop at `at` until told to go.
-fn stop_at(p: &Permissions, at: Point) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+fn stop_at(
+    p: &Permissions,
+    at: Point,
+) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
     let (reached, here) = channel();
     let (go, wait) = channel::<()>();
     let wait = Mutex::new(wait);
@@ -296,7 +378,10 @@ fn stop_at(p: &Permissions, at: Point) -> (std::sync::mpsc::Receiver<()>, std::s
 #[test]
 fn a_call_waiting_on_a_revoke_is_denied() {
     let w = world();
-    assert!(w.p.approve_once(&chat(), &s("s1"), &WRITE, &folder(1), &call("c1")).unwrap());
+    assert!(w
+        .p
+        .approve_once(&chat(), &s("s1"), &WRITE, &folder(1), &call("c1"))
+        .unwrap());
     let (here, go) = stop_at(&w.p, Point::Acting);
     let answer = thread::scope(|scope| {
         let kept = w.p.open().unwrap();
@@ -306,7 +391,8 @@ fn a_call_waiting_on_a_revoke_is_denied() {
         // The call is about to take the lock; the revoke holds it.
         let mut kept = kept;
         let open = kept.as_mut().unwrap();
-        open.revoke(&w.p.0, |g| g.scope.id == "folder-1" && g.app == CHAT).unwrap();
+        open.revoke(&w.p.0, |g| g.scope.id == "folder-1" && g.app == CHAT)
+            .unwrap();
         drop(kept);
         acting.join().unwrap()
     });
@@ -320,7 +406,10 @@ fn a_call_waiting_on_a_revoke_is_denied() {
 #[test]
 fn a_revoke_waiting_on_a_spent_call_ends_the_grant_after_it() {
     let w = world();
-    assert!(w.p.approve_once(&chat(), &s("s1"), &WRITE, &folder(1), &call("c1")).unwrap());
+    assert!(w
+        .p
+        .approve_once(&chat(), &s("s1"), &WRITE, &folder(1), &call("c1"))
+        .unwrap());
     let (here, go) = stop_at(&w.p, Point::Spent);
     let answer = thread::scope(|scope| {
         let acting = scope.spawn(|| w.p.act(&chat(), &s("s1"), &WRITE, &folder(1), &call("c1")));
@@ -335,7 +424,14 @@ fn a_revoke_waiting_on_a_spent_call_ends_the_grant_after_it() {
     assert_eq!(answer, GrantAnswer::Allow);
     assert_eq!(used_rows(&w), 1);
     *w.p.0.permissions.hook.lock().unwrap() = None;
-    let later = w.p.approve_once(&chat(), &s("s1"), &WRITE, &folder(1), &call("c2"));
+    let later =
+        w.p.approve_once(&chat(), &s("s1"), &WRITE, &folder(1), &call("c2"));
     assert!(!later.unwrap(), "approved under a revoked grant");
-    assert!(denied(w.p.act(&chat(), &s("s1"), &WRITE, &folder(1), &call("c2"))));
+    assert!(denied(w.p.act(
+        &chat(),
+        &s("s1"),
+        &WRITE,
+        &folder(1),
+        &call("c2")
+    )));
 }

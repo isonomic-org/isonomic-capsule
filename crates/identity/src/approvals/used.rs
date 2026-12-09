@@ -125,7 +125,7 @@ impl UsedApprovals {
         if changed != 1 {
             return Err(Refused::Used);
         }
-        if (self.records.fetch_add(1, Ordering::Relaxed) + 1) % SWEEP_EVERY == 0 {
+        if (self.records.fetch_add(1, Ordering::Relaxed) + 1).is_multiple_of(SWEEP_EVERY) {
             // The use is recorded; a sweep that fails only keeps rows.
             if let Err(e) = self.sweep() {
                 capsule_core::log::line(&format!("identity: used approvals not swept: {e}"));

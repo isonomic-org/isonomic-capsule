@@ -167,7 +167,10 @@ impl Permissions {
             g.app == app.as_str()
                 && g.effect == *effect
                 && covers(&g.scope, scope)
-                && matches!(inner.permissions.chains.check(&request, &world), Decision::Ask(_))
+                && matches!(
+                    inner.permissions.chains.check(&request, &world),
+                    Decision::Ask(_)
+                )
         });
         let Some(held) = asking else {
             return Ok(false);
@@ -228,9 +231,8 @@ impl Permissions {
                 GrantAnswer::Ask => {}
                 answer => return answer,
             }
-            let minted = minted.filter(|m| {
-                m.app == app.as_str() && m.effect == *effect && same(&m.scope, scope)
-            });
+            let minted = minted
+                .filter(|m| m.app == app.as_str() && m.effect == *effect && same(&m.scope, scope));
             match minted {
                 Some(m) => self.once(open, &before, &principal, (app, effect, scope), &m.approval),
                 None => GrantAnswer::Ask,

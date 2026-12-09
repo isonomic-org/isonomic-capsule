@@ -78,7 +78,10 @@ impl Permissions {
     ) -> GrantAnswer {
         let inner = &self.0;
         let approved = open.approvals.iter().any(|a| {
-            a.session == *session && a.app == app.as_str() && a.effect == *effect && same(&a.scope, scope)
+            a.session == *session
+                && a.app == app.as_str()
+                && a.effect == *effect
+                && same(&a.scope, scope)
         });
         let world = CapsuleWorld {
             logs: inner.person.logs(),

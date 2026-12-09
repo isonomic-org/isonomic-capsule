@@ -18,13 +18,14 @@ use broker::agents::{AgentsAnswer, BoxFuture, Starter};
 use harness_core::{AppId, SessionId};
 use harness_host::{
     AnswerInput, AppKind, Caller, ClientOutcome, CreateOptions, Host, HostError, Input,
-    Subscription, Update, UserActionToken,
+    Subscription, Update,
 };
 use harness_log::SessionStore;
 use isonomic_proto::agents::{EndReason, SessionEnded};
 use isonomic_proto::{Call, ErrorCode, Event, Manifest, Reply, ServerMessage, WireError};
 
 use gateway::Gateway;
+use identity::permissions::Permissions;
 
 use crate::stop_gate::StopGate;
 use crate::{convert, ConnectedApps, EngineScopes};
@@ -50,6 +51,8 @@ pub struct EngineAgents {
     presets: crate::preset_order::PresetOrder,
     /// The blobs attachments name; `None` leaves them to the host's store.
     blobs: Option<Arc<crate::EngineBlobs>>,
+    /// Signs an "allow once" answer (`once`); `None` signs none.
+    approvals: Option<Permissions>,
 }
 
 /// The longest model name `sessions.create` takes, as the SDK checks it.
@@ -82,6 +85,7 @@ impl EngineAgents {
             gate: StopGate::default(),
             presets: Default::default(),
             blobs: None,
+            approvals: None,
         }
     }
 
@@ -105,6 +109,12 @@ impl EngineAgents {
     /// with, so its client tool calls reach apps that are connected.
     pub fn with_clients(mut self, clients: Arc<ConnectedApps>) -> Self {
         self.clients = clients;
+        self
+    }
+
+    /// Sign "allow once" answers with the person's `permissions`.
+    pub fn with_approvals(mut self, permissions: Permissions) -> Self {
+        self.approvals = Some(permissions);
         self
     }
 
@@ -306,11 +316,7 @@ impl EngineAgents {
                 Reply::Approvals(wanted.map(convert::approval).collect())
             }
             Call::ApprovalsDecide(d) => {
-                let token = d.user_action.map(UserActionToken);
-                let decision = convert::decision(d.decision);
-                let decided =
-                    host.decide_approval(who, &d.session, &d.approval, decision, d.remember, token);
-                done(decided.await)?
+                crate::once::decide(host, self.approvals.as_ref(), who, d).await?
             }
             // `proto::auth` lets only the shell mint one.
             Call::ApprovalsUserAction(m) => {

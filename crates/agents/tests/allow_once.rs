@@ -1,0 +1,198 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! "Allow once" through `approvals.decide`: a kit call under an "ask
+//! first" grant waits for the person; their allow, with a verified
+//! user-action token, becomes a signed approval of that one call, which
+//! the engine's permissions take when the call acts. A decision the host
+//! refuses leaves none. Hermetic: the host's manual spawner and clock, a
+//! scripted model, files in memory, a temporary Capsule.
+
+use std::sync::Arc;
+
+use agents::{EngineAgents, EngineGrants, EngineScopes};
+use broker::agents::AgentsAnswer;
+use broker::{Agents, Apps, TokenKey};
+use capsule_core::ManualClock;
+use harness_core::access::{GrantAnswer, Scope};
+use harness_core::{AppId, Block, Effect, PresetId, ScopeKind, SessionId};
+use harness_host::{
+    memory_config, AppKind, Caller, CreateOptions, Deps, FixedLocale, Host, InProcessExecutor,
+    Input, MemoryBlobs, MemoryClients, MemorySpawner, PendingApproval, ScriptedModel,
+};
+use harness_log::MemoryStore;
+use harness_toolkit::files::MemoryFs;
+use identity::permissions::Permissions;
+use isonomic_proto::agents::{DecideApproval, DecisionInput};
+use isonomic_proto::{Call, Capabilities, Manifest};
+use registry::GrantStore;
+
+const CHAT: &str = "com.isonomic.chat";
+const WRITE: Effect = Effect::ModifiesData;
+
+fn design() -> Scope {
+    Scope {
+        kind: ScopeKind::Folder,
+        id: "f1".into(),
+        label: "Design".into(),
+    }
+}
+
+fn manifest() -> Manifest {
+    Manifest {
+        id: CHAT.into(),
+        name: "Chat".into(),
+        version: "0.1.0".into(),
+        icon: "sparkle".into(),
+        capabilities: Capabilities::default(),
+        schemas: vec![],
+    }
+}
+
+struct World {
+    _dir: tempfile::TempDir,
+    host: Host,
+    agents: EngineAgents,
+    scopes: Arc<EngineScopes>,
+    spawner: Arc<MemorySpawner>,
+    model: Arc<ScriptedModel>,
+    permissions: Permissions,
+    chat: Caller,
+    session: SessionId,
+}
+
+impl World {
+    fn block_on<T>(&self, fut: impl std::future::Future<Output = T>) -> T {
+        let out = self.spawner.block_on(fut);
+        self.spawner.run();
+        out
+    }
+
+    /// The model writes in Design; the call waits for the person.
+    fn write(&self, name: &str) -> PendingApproval {
+        let input = format!("{{\"path\":\"Design/{name}\",\"text\":\"x\"}}");
+        self.model.calls(&[("write_file", input.as_str())]);
+        let say = Input {
+            content: vec![Block::text("Write.")],
+            client_ref: None,
+        };
+        self.block_on(self.host.send(&self.chat, &self.session, say))
+            .unwrap();
+        let pending = self.block_on(self.host.list_approvals(&self.chat)).unwrap();
+        assert_eq!(pending.len(), 1, "{pending:?}");
+        pending.into_iter().next().unwrap()
+    }
+
+    fn decide(&self, pending: &PendingApproval, token: Option<String>) -> bool {
+        let call = Call::ApprovalsDecide(DecideApproval {
+            session: self.session.clone(),
+            approval: pending.request.approval.clone(),
+            decision: DecisionInput::Allow,
+            user_action: token,
+            remember: None,
+        });
+        let m = manifest();
+        let answer = self.block_on(self.agents.answer(Some(&m), call));
+        matches!(answer, Ok(AgentsAnswer::Reply(_)))
+    }
+
+    fn act(&self, pending: &PendingApproval) -> GrantAnswer {
+        let call = pending.request.call.clone().expect("a kit call");
+        let scope = pending.request.scope.clone().expect("a kit scope");
+        let app = AppId::from(CHAT);
+        self.permissions
+            .act(&app, &self.session, &WRITE, &scope, &call)
+    }
+}
+
+/// Chat may write in Design, asking first.
+fn world() -> World {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(ManualClock::at(1_800_000_000));
+    let key = "dddddddddddddddddddddddddddddddd";
+    let person = identity::Person::new(dir.path(), key, identity::memory_backend(), clock.clone());
+    let permissions = identity::IdentityService::new(person).permissions();
+    permissions.issue(CHAT, &WRITE, &design(), true).unwrap();
+    let read = Effect::ReadsPrivateData;
+    permissions.issue(CHAT, &read, &design(), false).unwrap();
+
+    let fs = Arc::new(MemoryFs::new());
+    fs.link(CHAT, "f1", "Design", false);
+    let apps = Arc::new(Apps::new(
+        GrantStore::open(&dir.path().join("registry.db")).unwrap(),
+        TokenKey::fixed([7; 32]),
+    ));
+    let scopes = Arc::new(EngineScopes::new(apps, clock));
+    let host_clock = Arc::new(harness_host::ManualClock::new(1_800_000_000_000));
+    let spawner = Arc::new(MemorySpawner::new(host_clock.clone()));
+    let model = Arc::new(ScriptedModel::default());
+    let store = Arc::new(MemoryStore::new());
+    let deps = Deps {
+        store: store.clone(),
+        model: model.clone(),
+        clients: Arc::new(MemoryClients::default()),
+        scopes: scopes.clone(),
+        blobs: Arc::new(MemoryBlobs::default()),
+        spawner: spawner.clone(),
+        clock: host_clock,
+        executor: Arc::new(InProcessExecutor::new(spawner.clone())),
+        locale: Arc::new(FixedLocale),
+        grants: Some(Arc::new(EngineGrants(permissions.clone()))),
+        files: Some(fs),
+        skills: None,
+        web: Default::default(),
+        exec: None,
+    };
+    let host = Host::new(deps, memory_config());
+    let agents = EngineAgents::new(host.clone(), store, None)
+        .with_scopes(scopes.clone())
+        .with_approvals(permissions.clone());
+    let chat = Caller::app(CHAT, AppKind::FirstParty);
+    let created = spawner.block_on(host.create_session(
+        &chat,
+        &PresetId::from("test"),
+        CreateOptions::default(),
+    ));
+    World {
+        _dir: dir,
+        host,
+        agents,
+        scopes,
+        spawner,
+        model,
+        permissions,
+        chat,
+        session: created.unwrap(),
+    }
+}
+
+#[test]
+fn an_allow_once_is_a_signed_approval_of_that_one_call() {
+    let w = world();
+    let pending = w.write("a.md");
+    // Asked, and not answered yet: nothing allows the call.
+    assert_eq!(w.act(&pending), GrantAnswer::Ask);
+
+    let token = w
+        .scopes
+        .mint(&w.chat, &w.session, &pending.request.approval)
+        .unwrap();
+    assert!(w.decide(&pending, Some(token.0)));
+    // The call acts once on the person's answer, and only once.
+    assert_eq!(w.act(&pending), GrantAnswer::Allow);
+    assert_eq!(w.act(&pending), GrantAnswer::Ask);
+}
+
+#[test]
+fn a_decision_the_host_refuses_leaves_no_approval() {
+    let w = world();
+    let pending = w.write("b.md");
+    // No user-action token: the host refuses the decision.
+    assert!(!w.decide(&pending, None));
+    assert_eq!(w.act(&pending), GrantAnswer::Ask);
+    // A token for another approval does not verify either.
+    let other = harness_core::ApprovalId::from("elsewhere");
+    let token = w.scopes.mint(&w.chat, &w.session, &other).unwrap();
+    assert!(!w.decide(&pending, Some(token.0)));
+    assert_eq!(w.act(&pending), GrantAnswer::Ask);
+}
