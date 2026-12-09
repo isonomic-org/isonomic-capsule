@@ -13,6 +13,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use appdb::{Database, PgDatabase, Runner};
 use capsule_core::{CapsulePaths, Profile, Tier};
@@ -168,14 +169,41 @@ async fn a_schema_listed_for_reading_can_only_be_read() {
         "a live query wrote"
     );
 
-    // A call starts with the session as it was, whatever the last one set.
+    // A call starts with the session as it was, whatever the last one set:
+    // the limit an app's connection is opened with.
     db.execute(n, "notes", "set statement_timeout = 1234", &[])
         .await
         .unwrap();
     let timeout = "select current_setting('statement_timeout')";
     for _ in 0..4 {
         let now = db.query(n, "notes", timeout, &[]).await.unwrap();
-        assert_eq!(now.rows, [[SqlValue::Text("0".into())]]);
+        assert_eq!(now.rows, [[SqlValue::Text("1min".into())]]);
+    }
+
+    // A call given up while its statement runs has the statement stopped.
+    let sleep = "select pg_sleep(50)::text";
+    let active = "select count(*) from pg_catalog.pg_stat_activity \
+                  where query = 'select pg_sleep(50)::text' and state = 'active'";
+    let running = || async {
+        let rows = db.query(n, "notes", active, &[]).await.unwrap();
+        rows.rows[0][0] == SqlValue::Int(1)
+    };
+    {
+        let call = db.query(n, "notes", sleep, &[]);
+        tokio::pin!(call);
+        let started = tokio::time::Instant::now();
+        while !running().await {
+            assert!(started.elapsed() < Duration::from_secs(20), "never ran");
+            tokio::select! {
+                _ = &mut call => panic!("the sleep answered"),
+                () = tokio::time::sleep(Duration::from_millis(20)) => {}
+            }
+        }
+    }
+    let stopped = tokio::time::Instant::now();
+    while running().await {
+        assert!(stopped.elapsed() < Duration::from_secs(20), "it still runs");
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
     // Text holding a NUL character is refused, as statement or value.
