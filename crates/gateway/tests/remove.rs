@@ -47,7 +47,10 @@ async fn streamed(shell: &Client) -> Result<(), ErrorCode> {
 async fn appears(path: &Path) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     while !path.exists() {
-        assert!(tokio::time::Instant::now() < deadline, "{path:?} never came");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{path:?} never came"
+        );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
 }

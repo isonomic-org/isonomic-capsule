@@ -12,15 +12,19 @@
 //! estimate is reserved for it in the same step. Two cold starts at once
 //! can then no longer both pass on memory only one of them can have.
 //!
-//! The reservation stands while the worker is starting. It ends on the
-//! worker's next move to anything else: healthy (the system's own reading
-//! shows the memory from then on), stopped or degraded (the start failed).
-//! The ledger asks on each read, so no task has to be there to release it.
+//! The reservation stands while the worker is starting. The supervisor
+//! holds it, as a [`Reservation`], until the worker is healthy (the
+//! system's own reading shows the memory from then on) or its start has
+//! ended in any way, a start nobody waits for any more included; it is
+//! given back then. As a last bound it also ends on the worker's next move
+//! to anything but starting, which the ledger asks on each read.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use capsule_core::{RamDenial, RamLedger};
+use isonomic_inference_core::Reservation;
 use isonomic_llama::{LlamaSupervisor, ServiceState};
 use isonomic_proto::{MemoryRefusal, WireError};
 use tokio::sync::watch;
@@ -48,6 +52,9 @@ pub(crate) struct WorkerGate {
     ledger: Arc<RamLedger>,
     model: String,
     worker: OnceLock<Watched>,
+    /// Counts reservations made, so one given back late never ends the
+    /// reservation of a start after it.
+    made: Arc<AtomicU64>,
 }
 
 impl WorkerGate {
@@ -56,6 +63,7 @@ impl WorkerGate {
             ledger,
             model: model.to_string(),
             worker: OnceLock::new(),
+            made: Arc::default(),
         }
     }
 
@@ -69,24 +77,47 @@ impl WorkerGate {
     }
 }
 
-impl isonomic_inference_core::RamGate for WorkerGate {
-    fn admit(&self, bytes: u64) -> Result<(), isonomic_inference_core::RamDenial> {
-        let running = crate::fit::running_bytes(bytes);
-        let admitted = match self.worker.get() {
-            Some(worker) => self.ledger.reserve(
-                &self.model,
-                bytes,
-                running,
-                worker.limit,
-                capsule_core::while_starting(worker.state.clone(), ServiceState::Starting),
-            ),
-            // No worker to watch: nothing could end a reservation.
-            None => self.ledger.check(&self.model, bytes, running),
-        };
-        admitted.map_err(|d| isonomic_inference_core::RamDenial {
-            required_bytes: d.required_bytes,
-            available_bytes: d.available_bytes,
-            reason: d.reason,
-        })
+fn denial(d: RamDenial) -> isonomic_inference_core::RamDenial {
+    isonomic_inference_core::RamDenial {
+        required_bytes: d.required_bytes,
+        available_bytes: d.available_bytes,
+        reason: d.reason,
     }
 }
+
+impl isonomic_inference_core::RamGate for WorkerGate {
+    /// Whether the load fits now; nothing is reserved.
+    fn admit(&self, bytes: u64) -> Result<(), isonomic_inference_core::RamDenial> {
+        let running = crate::fit::running_bytes(bytes);
+        self.ledger
+            .check(&self.model, bytes, running)
+            .map_err(denial)
+    }
+
+    fn reserve(&self, bytes: u64) -> Result<Reservation, isonomic_inference_core::RamDenial> {
+        let Some(worker) = self.worker.get() else {
+            // No worker to watch: nothing could end a reservation.
+            return self.admit(bytes).map(|()| Reservation::none());
+        };
+        let running = crate::fit::running_bytes(bytes);
+        let starting = capsule_core::while_starting(worker.state.clone(), ServiceState::Starting);
+        let this = self.made.fetch_add(1, Ordering::SeqCst) + 1;
+        self.ledger
+            .reserve(&self.model, bytes, running, worker.limit, starting)
+            .map_err(denial)?;
+        let (ledger, model, made) = (
+            Arc::clone(&self.ledger),
+            self.model.clone(),
+            Arc::clone(&self.made),
+        );
+        Ok(Reservation::on_release(move || {
+            if made.load(Ordering::SeqCst) == this {
+                ledger.release(&model);
+            }
+        }))
+    }
+}
+
+#[cfg(test)]
+#[path = "admission_tests.rs"]
+mod tests;

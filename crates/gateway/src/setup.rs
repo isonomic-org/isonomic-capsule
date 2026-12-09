@@ -147,7 +147,11 @@ impl Gateway {
     /// After a call on `worker`, `id`'s: as [`Self::unless_stopping`], and
     /// likewise when the model was removed while the call held its worker,
     /// which the call may have started again on a file about to go.
-    pub(crate) async fn unless_gone(&self, id: &str, worker: &Arc<LocalLlama>) -> Result<(), WireError> {
+    pub(crate) async fn unless_gone(
+        &self,
+        id: &str,
+        worker: &Arc<LocalLlama>,
+    ) -> Result<(), WireError> {
         self.unless_stopping(worker).await?;
         let current = {
             let workers = self.workers.lock().unwrap_or_else(|p| p.into_inner());
