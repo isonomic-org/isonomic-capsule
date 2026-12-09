@@ -17,6 +17,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-09 · Tests across the engine: every open-ended wait has an upper limit
+
+- **Tests:** outside the supervisor too, the tests' waits for a channel, a notify, a joined task or thread, a stand-in's connection or a child's file are bounded by one shared limit in `test-support` (`bound::within` and its siblings for polls, threads and blocking work), so a hang fails its test instead of holding the run. The limit is a safety net only: no outcome depends on it. Polls that slept between looks now yield instead, or wait on the change itself. No engine code changed.
+
 ## 2026-12-09 · Supervisor tests: every wait has an upper limit
 
 - **Tests:** every wait in the supervisor's tests for a start, a shutdown, a caller or a held protocol answer is bounded by one shared limit, so a hang fails its test instead of holding the run. The limit is a safety net only: no outcome depends on it. The poll for a stand-in's signal handler no longer sleeps.
