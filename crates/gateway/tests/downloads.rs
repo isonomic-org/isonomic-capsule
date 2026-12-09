@@ -488,3 +488,28 @@ async fn the_room_a_running_download_still_needs_is_not_offered_to_another() {
         Some(DownloadOutcome::Installed)
     );
 }
+
+/// Rounds of the test below: whether a chunk lands after the cancel is
+/// up to the scheduler, so it runs several times.
+const LATE_ROUNDS: usize = 8;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chunk_that_lands_after_a_cancel_never_hides_it() {
+    let rig = rig(16 << 30).await;
+    let models = rig.shell.models();
+    for round in 0..LATE_ROUNDS {
+        rig.hold.send_replace(true);
+        let mut stream = models.download("big").await.unwrap();
+        halfway(&mut stream).await;
+        // The rest is sent as the download is cancelled.
+        models.cancel_download("big").await.unwrap();
+        rig.hold.send_replace(false);
+        let end = last(&mut stream).await;
+        assert_eq!(
+            end.outcome,
+            Some(DownloadOutcome::Cancelled),
+            "round {round}"
+        );
+        models.remove("big").await.unwrap();
+    }
+}

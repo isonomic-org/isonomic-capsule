@@ -185,7 +185,7 @@ impl Downloads {
             let mut total = known;
             let mut report = |bytes: u64, of: Option<u64>| {
                 total = of.or(total);
-                updates.send_replace(progress(&id, bytes, total));
+                unless_ended(&updates, progress(&id, bytes, total));
             };
             let result = crate::fetch::fetch(&client, &spec, &dir, &stall, &mut report).await;
             let received = updates.borrow().received_bytes;
@@ -226,11 +226,22 @@ impl Downloads {
             return Err(WireError::new(ErrorCode::NotDownloading, message));
         };
         r.cancel.send_replace(true);
-        let now = r.progress.borrow().clone();
         r.progress
-            .send_replace(finished(now, DownloadOutcome::Cancelled));
+            .send_modify(|now| now.outcome = Some(DownloadOutcome::Cancelled));
         Ok(())
     }
+}
+
+/// Tell `next` unless the download's end was told already: a write that
+/// finishes after a cancel must not take the cancel's place.
+fn unless_ended(updates: &watch::Sender<DownloadProgress>, next: DownloadProgress) -> bool {
+    updates.send_if_modified(|now| match now.outcome {
+        Some(_) => false,
+        None => {
+            *now = next;
+            true
+        }
+    })
 }
 
 /// The single event an installed model's `models.download` gets.
@@ -242,4 +253,23 @@ pub fn already_installed(entry: &ModelEntry) -> (Option<u64>, Starter) {
         DownloadOutcome::Installed,
     );
     (size, follow(Some(done), None))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_after_the_end_is_not_told() {
+        let (tx, mut rx) = watch::channel(progress("m", 10, Some(100)));
+        assert!(unless_ended(&tx, progress("m", 20, Some(100))));
+        tx.send_modify(|now| now.outcome = Some(DownloadOutcome::Cancelled));
+        rx.mark_unchanged();
+        // A write that lands after the cancel.
+        assert!(!unless_ended(&tx, progress("m", 30, Some(100))));
+        assert!(!rx.has_changed().unwrap());
+        let now = rx.borrow().clone();
+        assert_eq!(now.outcome, Some(DownloadOutcome::Cancelled));
+        assert_eq!(now.received_bytes, 20);
+    }
 }
