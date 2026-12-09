@@ -227,6 +227,25 @@ impl Stack {
         outcome
     }
 
+    /// Start a service again after its breaker tripped (`system.retry`):
+    /// clear its restart window, then start it as its tier does, a lazy
+    /// one through the RAM gate. The outcome shows in its state.
+    pub async fn retry(&self, name: &str) -> Result<(), LazyError> {
+        let entry = self
+            .services
+            .get(name)
+            .ok_or_else(|| LazyError::Unknown(name.to_string()))?;
+        entry.supervisor.reset().await;
+        if entry.tier == Tier::T2 {
+            return self.ensure_started(name).await;
+        }
+        let started = entry.supervisor.start().await;
+        started.map(|_| ()).map_err(|error| LazyError::Failed {
+            name: name.to_string(),
+            reason: error.to_string(),
+        })
+    }
+
     /// The RAM gate's verdict for a gated service. A gated service without a
     /// gate is refused to start rather than started unchecked.
     fn admit(&self, name: &str, entry: &StackService) -> Result<(), LazyError> {
