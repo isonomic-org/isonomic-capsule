@@ -23,7 +23,8 @@ pub(crate) fn record(config: &ServiceConfig, pid: u32) {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = std::fs::write(path, format!("{pid}\n"));
+        // Never through a link left in its place.
+        let _ = capsule_core::private::write_user_only_file(path, format!("{pid}\n").as_bytes());
     }
 }
 
@@ -52,8 +53,9 @@ pub(crate) async fn reap(config: &ServiceConfig) -> Option<u32> {
 }
 
 /// The pid on a file's first line, if it names one.
+/// A link in place of the file names nothing.
 fn first_pid(path: &Path) -> Option<u32> {
-    std::fs::read_to_string(path)
+    capsule_core::private::read_plain_file(path)
         .ok()?
         .lines()
         .next()?
@@ -99,4 +101,33 @@ fn program_of(pid: u32) -> Option<PathBuf> {
 #[cfg(not(target_os = "macos"))]
 fn program_of(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pid_file_is_never_written_or_read_through_a_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let elsewhere = tmp.path().join("elsewhere");
+        std::fs::write(&elsewhere, b"4242\n").unwrap();
+        let mut config = ServiceConfig::new("vector", PathBuf::from("/bundle/vector"));
+        let pid_file = tmp.path().join("run/vector.pid");
+        config.pid_file = Some(pid_file.clone());
+        std::fs::create_dir_all(tmp.path().join("run")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &pid_file).unwrap();
+
+        record(&config, 77);
+        assert_eq!(std::fs::read(&elsewhere).unwrap(), b"4242\n");
+        assert_eq!(first_pid(&pid_file), None, "a link names no pid");
+
+        // A plain file is written user-only and read back.
+        std::fs::remove_file(&pid_file).unwrap();
+        record(&config, 77);
+        assert_eq!(first_pid(&pid_file), Some(77));
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&pid_file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
 }

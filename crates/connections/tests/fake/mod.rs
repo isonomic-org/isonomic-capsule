@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Notify;
 
 #[derive(Default)]
 pub struct State {
@@ -47,6 +48,11 @@ pub struct State {
     /// The issuer the sign-in server's description names, in place of
     /// its own.
     pub issuer: Option<String>,
+    /// Fields put in the sign-in server's description, over its own.
+    pub described: Vec<(String, Value)>,
+    /// When set, a refresh says it arrived on the first and waits for the
+    /// second before it answers.
+    pub hold_refresh: Option<(Arc<Notify>, Arc<Notify>)>,
     /// Whether each refresh gives a new refresh token.
     pub rotate: bool,
     /// How many times the engine registered itself.
@@ -201,6 +207,9 @@ async fn serve(mut socket: TcpStream, port: u16, state: Arc<Mutex<State>>) {
                 if let Some(issuer) = &s.issuer {
                     fields.insert("issuer".into(), json!(issuer));
                 }
+                for (name, value) in &s.described {
+                    fields.insert(name.clone(), value.clone());
+                }
             }
             reply(&mut socket, "200 OK", &[json_type], &body.to_string()).await;
         }
@@ -213,6 +222,13 @@ async fn serve(mut socket: TcpStream, port: u16, state: Arc<Mutex<State>>) {
         }
         ("POST", "/auth/token") => {
             let f = form(&req.body);
+            let hold = state.lock().unwrap().hold_refresh.clone();
+            if let Some((arrived, release)) =
+                hold.filter(|_| f.get("grant_type").map(String::as_str) == Some("refresh_token"))
+            {
+                arrived.notify_one();
+                release.notified().await;
+            }
             let body = {
                 let mut s = state.lock().unwrap();
                 s.token_forms.push(f.clone());

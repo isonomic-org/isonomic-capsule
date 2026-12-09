@@ -193,3 +193,78 @@ fn a_wrong_path_in_the_archive_lists_what_is_there() {
         "{error}"
     );
 }
+
+/// `archive` for x86_64 with more entries: `(path, Some(link target))` for
+/// a link, `(path, None)` for a small file.
+fn archive_with(extra: &[(&str, Option<&str>)]) -> Vec<u8> {
+    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::fast(),
+    ));
+    let file = |tar: &mut tar::Builder<_>, path: &str, bytes: &[u8]| {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o755);
+        header.set_cksum();
+        tar.append_data(&mut header, path, bytes).unwrap();
+    };
+    file(&mut tar, "pkg/bin/postgres", &macho::thin_header("x86_64"));
+    file(&mut tar, "pkg/bin/initdb", &macho::thin_header("x86_64"));
+    for (path, link) in extra {
+        match link {
+            Some(target) => {
+                let mut header = tar::Header::new_gnu();
+                header.set_entry_type(tar::EntryType::Symlink);
+                header.set_size(0);
+                header.set_mode(0o777);
+                tar.append_link(&mut header, path, target).unwrap();
+            }
+            None => file(&mut tar, path, b"text"),
+        }
+    }
+    tar.into_inner().unwrap().finish().unwrap()
+}
+
+/// Install `payload` with `extra` manifest fields, beside a file
+/// `<root>/sidecars/victim`; the error, and the victim's text afterwards.
+fn install_beside_a_victim(payload: Vec<u8>, extra: serde_json::Value) -> (String, String) {
+    let root = tempfile::tempdir().unwrap();
+    let victim = root.path().join("sidecars/victim");
+    std::fs::create_dir_all(victim.parent().unwrap()).unwrap();
+    std::fs::write(&victim, b"kept").unwrap();
+    let mut manifest = manifest(&sha256_hex(&payload), extra);
+    let served = Served(payload, AtomicU32::new(0));
+    let error = install_one(root.path(), &mut manifest, 0, X86, false, &served)
+        .unwrap_err()
+        .to_string();
+    let dest = destination(root.path(), &manifest, "postgres", X86);
+    assert!(!dest.join(STAMP).exists(), "a refused install is stamped");
+    (error, std::fs::read_to_string(&victim).unwrap())
+}
+
+#[test]
+fn a_stamp_link_beside_the_install_is_refused_and_writes_nothing_there() {
+    let payload = archive_with(&[("pkg/.sha256", Some("../victim"))]);
+    let (error, victim) = install_beside_a_victim(payload, json!({}));
+    assert!(error.contains("outside the archive's folder"), "{error}");
+    assert_eq!(victim, "kept");
+}
+
+#[test]
+fn a_licence_link_beside_the_install_is_refused_and_writes_nothing_there() {
+    let payload = archive_with(&[("pkg/COPYRIGHT", None), ("pkg/.license", Some("../victim"))]);
+    let (error, victim) =
+        install_beside_a_victim(payload, json!({ "licenseFiles": ["COPYRIGHT"] }));
+    assert!(error.contains("outside the archive's folder"), "{error}");
+    assert_eq!(victim, "kept");
+}
+
+#[test]
+fn a_link_out_of_the_installed_folder_is_refused_even_inside_the_archive() {
+    let payload = archive_with(&[("other", None), ("pkg/share/up", Some("../../other"))]);
+    let (error, _) = install_beside_a_victim(payload, json!({}));
+    assert!(
+        error.contains("share/up") && error.contains("outside the archive's folder"),
+        "{error}"
+    );
+}

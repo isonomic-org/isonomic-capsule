@@ -13,6 +13,7 @@ pub mod hardware;
 pub mod log;
 pub mod memory;
 pub mod paths;
+pub mod private;
 pub mod ram_gate;
 pub mod ram_ledger;
 pub mod state;
