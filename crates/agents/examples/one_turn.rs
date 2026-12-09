@@ -122,6 +122,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         _ => {}
                     }
                 }
+                SessionUpdate::Behind { .. } => {
+                    return Err("the stream fell behind and ended".into())
+                }
+                _ => {}
             }
         }
         let total = sent.elapsed();

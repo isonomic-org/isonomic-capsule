@@ -47,6 +47,7 @@ fn kind(update: &SessionUpdate) -> String {
         SessionUpdate::Delta(_) => "delta".into(),
         SessionUpdate::Ended(_) => "ended".into(),
         SessionUpdate::Gap { .. } => "gap".into(),
+        _ => "other".into(),
     }
 }
 

@@ -39,6 +39,8 @@ impl Gateway {
             .filter(|e| {
                 e.meta.supports(Capability::Chat) || e.meta.supports(Capability::Embeddings)
             })
+            // A model that could not answer on this machine is not offered.
+            .filter(|e| crate::Gateway::answers_here(e))
             .map(|e| {
                 let id = e.meta.id.as_str();
                 let chat = e.meta.supports(Capability::Chat);
@@ -125,4 +127,22 @@ impl Gateway {
 /// stopping.
 pub(crate) fn stopping() -> WireError {
     crate::unavailable("the engine is stopping; send this again once it is back")
+}
+
+#[cfg(test)]
+mod answers_tests {
+    use isonomic_model_library::Manifest;
+    use isonomic_provider::ReasoningPolicy;
+
+    #[test]
+    fn a_model_that_always_reasons_answers_only_where_reasoning_may_be_on() {
+        let manifest = Manifest::builtin();
+        let mut entry = manifest.entries()[0].clone();
+        entry.always_reasons = false;
+        assert!(crate::answers_under(&entry, ReasoningPolicy::AlwaysOff));
+        assert!(crate::answers_under(&entry, ReasoningPolicy::PerRequest));
+        entry.always_reasons = true;
+        assert!(!crate::answers_under(&entry, ReasoningPolicy::AlwaysOff));
+        assert!(crate::answers_under(&entry, ReasoningPolicy::PerRequest));
+    }
 }

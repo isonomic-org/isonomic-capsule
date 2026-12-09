@@ -2,6 +2,12 @@
 
 Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`. Remote model providers have their own file: [Remote model providers](providers.md).
 
+## 2026-12-09 · Built on SDK 3d1c130 and inference d197971; models that always reason
+
+- **Pins:** `SDK_REF` `3d1c130` (the harness stays at `78b8f36`, the SDK's pin), `INFERENCE_REF` `d197971`. The model library now brings faster readiness, metrics and state reasons, keeping a model loaded for a set time, resumable downloads and entries made of several files; the engine keeps its own download path for now.
+- **A model that always reasons is marked so** (`LocalLlama::with_always_reasons`, from the catalogue's `always_reasons`): a request that would ask it to answer with reasoning off is refused with a plain reason before the server starts. Its title asks with no reasoning choice, so the title still comes (cleaned of thinking). On a machine where reasoning is always off, such a model could never answer, so it is not offered in `models.catalogue` there.
+- Session streams in the SDK's client may now end as "fell behind" (`SessionUpdate::Behind`); the engine's tests and example handle it.
+
 ## 2026-12-09 · Gateway: bounded model replies and download hops
 
 - **Model replies are bounded** (`gateway::reply_bounds`), for local models and remote providers alike, on every `Gateway::chat` stream: 8 MiB of text, reasoning, tool names and arguments together; 128 tool calls; 2 MiB of arguments per call; 256 bytes per tool name. A remote reply's event-stream line is read up to 1 MiB and an event up to 4 MiB. Past a bound the stream ends with "The model's reply was larger than this computer accepts: ...", the offending chunk is not handed on, and nothing more is read.

@@ -329,9 +329,20 @@ impl Gateway {
         let supervisor = Arc::new(LlamaSupervisor::new(config, gate.clone()));
         gate.watch(&supervisor);
         (self.on_worker)(&id, &supervisor);
-        let worker = Arc::new(LocalLlama::for_model(supervisor, &entry.meta));
+        let worker = LocalLlama::for_model(supervisor, &entry.meta)
+            .with_always_reasons(entry.always_reasons);
+        let worker = Arc::new(worker);
         workers.insert(id, Arc::clone(&worker));
         Ok(worker)
+    }
+
+    /// Whether `entry` can answer at all on this machine: a model that
+    /// always reasons cannot where reasoning is always off.
+    pub fn answers_here(entry: &ModelEntry) -> bool {
+        answers_under(
+            entry,
+            isonomic_provider::ReasoningPolicy::for_this_machine(),
+        )
     }
 
     /// What `entry`'s worker is launched with in `mode`; `None` without the
@@ -450,4 +461,9 @@ fn message(m: isonomic_proto::models::Message) -> ChatMessage {
         tool_calls: m.tool_calls.into_iter().map(tools::call).collect(),
         tool_call_id: m.tool_call_id,
     }
+}
+
+/// Whether `entry` can answer under `policy` (see [`Gateway::answers_here`]).
+pub fn answers_under(entry: &ModelEntry, policy: isonomic_provider::ReasoningPolicy) -> bool {
+    !(entry.always_reasons && policy == isonomic_provider::ReasoningPolicy::AlwaysOff)
 }
