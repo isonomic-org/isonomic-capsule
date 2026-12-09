@@ -67,6 +67,13 @@ impl GatewayModel {
         }
     }
 
+    /// Measure the time since a stopped reply on `clock` (the system's
+    /// monotonic clock unless set).
+    pub fn with_settle_clock(mut self, clock: Arc<dyn capsule_core::Clock>) -> Self {
+        self.settle = Arc::new(crate::settle::Settle::with_clock(clock));
+        self
+    }
+
     /// Titles yield to the person: each waits `quiet` after its turn, and
     /// a turn that begins meanwhile, or while the title is being written,
     /// ends it at once, its model request dropped so the server stops it.
