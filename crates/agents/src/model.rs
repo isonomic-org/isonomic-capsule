@@ -232,6 +232,8 @@ impl ModelClient for GatewayModel {
                 capsule_core::log::line(&waiting);
                 tokio::select! {
                     _ = tokio::time::sleep(quiet) => {}
+                    _ = cancel.cancelled() => return,
+                    _ = tx.closed() => return,
                     _ = person.changed() => {
                         capsule_core::log::line("title: yielded before it was sent");
                         let _ = tx.send(Err(yielded())).await;
@@ -245,10 +247,17 @@ impl ModelClient for GatewayModel {
             } else {
                 // A reply right after a stop waits for the stopped reply's
                 // slot, which holds the conversation, to be freed.
-                after_stop(&gateway, model_id.as_deref(), &settle).await;
+                tokio::select! {
+                    _ = after_stop(&gateway, model_id.as_deref(), &settle) => {}
+                    _ = cancel.cancelled() => return,
+                    _ = tx.closed() => return,
+                }
             }
             let opened = tokio::select! {
                 opened = gateway.chat(Caller::Shell, request) => opened,
+                // Dropping the request frees its place on the server.
+                _ = cancel.cancelled() => return,
+                _ = tx.closed() => return,
                 _ = person.changed(), if quiet.is_some() => {
                     capsule_core::log::line("title: yielded while the server opened it");
                     let _ = tx.send(Err(yielded())).await;
@@ -276,6 +285,17 @@ impl ModelClient for GatewayModel {
             loop {
                 let item = tokio::select! {
                     item = stream.next() => item,
+                    // Stopped, or the host let go of the reply (a shutdown,
+                    // a purge, a hang): its request is dropped now, so the
+                    // server's slot is freed even if no chunk would be sent.
+                    _ = cancel.cancelled() => {
+                        settle.stopped(gap);
+                        return;
+                    }
+                    _ = tx.closed() => {
+                        settle.stopped(gap);
+                        return;
+                    }
                     // The person stopped a reply: if it is this one, drop
                     // its request now, not at its next token.
                     _ = stops.changed() => {
