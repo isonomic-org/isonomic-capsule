@@ -209,10 +209,10 @@ pub(crate) struct Shared {
     /// The running child's guardian (`guardian`): it stops the child if
     /// the engine dies without doing so itself.
     pub(crate) guardian: std::sync::Mutex<Option<crate::guardian::Guardian>>,
-    /// Held by each state change from its registry write to its publish
-    /// (`state`), so changes are kept and told in order.
     /// Launches whose task has not ended yet (`launch::spawn_launch`).
     pub(crate) in_flight: AtomicU64,
+    /// Held by each state change from its registry write to its publish
+    /// (`state`), so changes are kept and told in order.
     pub(crate) state_turn: Arc<Mutex<()>>,
     #[cfg(test)]
     pub(crate) write_hook: std::sync::Mutex<Option<crate::state::WriteHook>>,

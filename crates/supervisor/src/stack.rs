@@ -402,6 +402,8 @@ where
 /// may still be writing its move to Starting) and the service is not
 /// Starting (a launch settling, or the monitor restarting it). Otherwise
 /// the reservation stays, and the probe ends it as that start settles.
+/// The start's time limit covers the brief window after a failed launch
+/// has published Stopped but before its task has ended.
 struct Unlaunched<'a> {
     held: Option<(&'a RamLedger, String)>,
     supervisor: &'a ServiceSupervisor,

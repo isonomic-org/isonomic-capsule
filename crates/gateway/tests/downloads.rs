@@ -80,10 +80,16 @@ async fn file_server(body: Vec<u8>, hold: watch::Receiver<bool>) -> u16 {
                     return;
                 }
                 let _ = socket.flush().await;
-                while *hold.borrow_and_update() {
-                    if hold.changed().await.is_err() {
-                        return;
+                let held = test_support::bound::within("the test to release the body", async {
+                    while *hold.borrow_and_update() {
+                        if hold.changed().await.is_err() {
+                            return false;
+                        }
                     }
+                    true
+                });
+                if !held.await {
+                    return;
                 }
                 let _ = socket.write_all(&body[half..]).await;
             });

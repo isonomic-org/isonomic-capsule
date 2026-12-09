@@ -149,7 +149,11 @@ async fn many_apps_store_and_read_their_own_blobs_at_once() {
     }
     let mut all = Vec::new();
     for task in tasks {
-        all.push(task.await.unwrap());
+        all.push(
+            test_support::bound::within("an app's blobs to be stored", task)
+                .await
+                .unwrap(),
+        );
     }
     // No app reaches another's blob: it answers as unknown.
     let stranger = shell.scoped(shell.grant(manifest("stranger")).await.unwrap());
@@ -195,7 +199,9 @@ async fn a_flood_of_connections_is_served_and_leaves_the_broker_serving() {
         }));
     }
     for task in tasks {
-        task.await.unwrap();
+        test_support::bound::within("a broken connection to be sent", task)
+            .await
+            .unwrap();
     }
     let mut stream = greeted(&socket).await;
     assert!(matches!(
@@ -318,7 +324,9 @@ async fn many_apps_write_large_blobs_at_once() {
         }));
     }
     for task in tasks {
-        task.await.unwrap();
+        test_support::bound::within("an app's blob to go in and out", task)
+            .await
+            .unwrap();
     }
     println!("64 apps x 4 MiB in and out in {:?}", started.elapsed());
 }
