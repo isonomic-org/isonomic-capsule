@@ -189,6 +189,9 @@ async fn a_stopped_reply_continues_from_its_partial_text() {
     })
     .await
     .unwrap();
+    // Whether the replies in flight were woken by a stop.
+    let mut stops = gateway.stops();
+    stops.borrow_and_update();
     let services = Services {
         apps,
         blobs: Blobs::open(&paths.blobs_dir(), &paths.registry_db()).unwrap(),
@@ -228,7 +231,13 @@ async fn a_stopped_reply_continues_from_its_partial_text() {
         },
         schemas: vec![],
     };
+    let notes = isonomic_proto::Manifest {
+        id: "com.isonomic.notes".into(),
+        name: "Notes".into(),
+        ..manifest.clone()
+    };
     let chat = shell.scoped(shell.grant(manifest).await.unwrap());
+    let notes = shell.scoped(shell.grant(notes).await.unwrap());
     let session = chat.agents().create("chat").await.unwrap();
     let mut stream = chat.agents().subscribe(&session, 0).await.unwrap();
     server.hold_stream_after_first_event();
@@ -242,10 +251,30 @@ async fn a_stopped_reply_continues_from_its_partial_text() {
     loop {
         let next = tokio::time::timeout(Duration::from_secs(10), stream.next()).await;
         match next.expect("no update within 10 s").expect("stream ended") {
-            SessionUpdate::Delta(_) => {
+            SessionUpdate::Delta(_) if !saw_text => {
                 saw_text = true;
+                // Another app's cancel, or one for a session that does not
+                // exist, is not found and wakes no reply.
+                let made_up = harness_core::SessionId::from("ses_made_up");
+                for refused in [
+                    notes.agents().cancel(&session).await,
+                    chat.agents().cancel(&made_up).await,
+                ] {
+                    match refused {
+                        Err(isonomic_client::ClientError::Engine(e)) => {
+                            assert_eq!(e.code, isonomic_proto::ErrorCode::NotFound)
+                        }
+                        other => panic!("expected not_found, got {other:?}"),
+                    }
+                }
+                assert!(
+                    !stops.has_changed().unwrap(),
+                    "a refused cancel woke the replies"
+                );
                 chat.agents().cancel(&session).await.unwrap();
+                assert!(stops.has_changed().unwrap(), "the stop woke no reply");
             }
+            SessionUpdate::Delta(_) => {}
             SessionUpdate::Event(e) => {
                 let value = serde_json::to_value(&*e).unwrap();
                 if value["type"] == "turn.end" {
