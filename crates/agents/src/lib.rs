@@ -17,6 +17,7 @@ pub mod deps;
 pub mod files;
 mod grants;
 mod model;
+mod model_events;
 mod model_request;
 mod once;
 mod preset_order;
