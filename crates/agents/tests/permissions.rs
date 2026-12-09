@@ -27,6 +27,7 @@ use isonomic_proto::permissions::{
 use isonomic_proto::{Capabilities, ErrorCode, Manifest};
 use registry::GrantStore;
 use supervisor::Stack;
+use test_support::bound::within;
 
 const CHAT: &str = "com.isonomic.chat";
 
@@ -241,7 +242,7 @@ async fn a_revoked_folder_stays_refused_after_a_restart_over_the_socket() {
     // Stop the engine and start it again on the same Capsule.
     drop(shell);
     server.abort();
-    let _ = server.await;
+    let _ = within("the server to stop", server).await;
     let (shell, permissions, _server) = engine(&capsule).await;
     let grants = EngineGrants(permissions);
     let refused = grants.check(&app, &s1, &read, &folder(&design));

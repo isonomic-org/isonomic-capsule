@@ -69,7 +69,10 @@ fn of_two_threads_using_one_approval_exactly_one_goes() {
                 })
             })
             .collect();
-        let answers: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+        let answers: Vec<_> = threads
+            .into_iter()
+            .map(|t| test_support::bound::join_within("a use to be recorded", t))
+            .collect();
         let went = answers.iter().filter(|a| a.is_ok()).count();
         let replays = answers
             .iter()

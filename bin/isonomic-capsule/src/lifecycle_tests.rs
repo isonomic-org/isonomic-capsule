@@ -169,7 +169,9 @@ fn a_blocking_call_that_never_returns_does_not_keep_the_engine_from_exiting() {
         began.send(()).unwrap();
         let _ = released.recv();
     });
-    has_begun.recv().unwrap();
+    has_begun
+        .recv_timeout(test_support::bound::BOUND)
+        .expect("the blocking call to begin");
 
     leave(runtime, Duration::ZERO);
     drop(release);

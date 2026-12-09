@@ -21,6 +21,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - **App databases:** each write now works out which apps it reaches through any right granted at run time on a schema or on anything in it, as well as through manifest read lists, transitively, asked in the write's own transaction; a right everyone holds or a role no placed app has, a large object written, or a change to the catalogue's schemas, tables, columns, functions or default rights (a revoke, a drop) makes it reach everything, and so does removing an app's data. Scoped live-query reruns stay off: every write still runs every live query again, as before. A measurement of what reruns cost, run by hand on a real server, is added (part of #215; [Broker](status/engine-broker.md)). **Supervisor:** two doc comments fixed. No wire change.
 
+## 2026-12-09 · Tests across the engine: every open-ended wait has an upper limit
+
+- **Tests:** outside the supervisor too, the tests' waits for a channel, a notify, a joined task or thread, a stand-in's connection or a child's file are bounded by one shared limit in `test-support` (`bound::within` and its siblings for polls, threads and blocking work), so a hang fails its test instead of holding the run. The limit is a safety net only: no outcome depends on it. Polls that slept between looks now yield instead, or wait on the change itself. No engine code changed.
+
 ## 2026-12-09 · Supervisor: a lazy start given up before it launches frees its memory at once
 
 - **Supervisor:** a gated lazy start whose caller stops waiting while nothing is starting the service (it waited its turn, the control lock, or its data folder) started nothing; its RAM reservation now ends at once. Before, the service's state never moved, so the reservation stood until its time limit and could refuse other starts. A caller that leaves while a launch is in flight (counted from before its task is spawned until the task ends) or while the service is Starting keeps the reservation, which ends as that start settles. The launch task moves to `launch.rs`.

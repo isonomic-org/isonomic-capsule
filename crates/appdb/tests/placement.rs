@@ -13,6 +13,7 @@ use appdb::{role_name, Database, PgDatabase, Runner, Written, APPS_DATABASE, SHE
 use isonomic_proto::manifest::Schema;
 use isonomic_proto::{Capabilities, Manifest};
 use support::{FakeDatabase, PORT};
+use test_support::bound::within;
 
 const ADMIN: &str = "isonomic";
 const READ: &str = "select body from items";
@@ -123,13 +124,23 @@ async fn each_write_says_whose_schemas_it_may_have_changed() {
         schemas: vec!["drafts".to_string(), "notes".to_string()].into(),
         readers: Vec::new().into(),
     };
-    assert_eq!(written.recv().await.unwrap(), by_notes);
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap(),
+        by_notes
+    );
 
     // The window's write in the app's schema, as its role: the same.
     db.execute(Runner::Shell, "notes", WRITE, &[])
         .await
         .unwrap();
-    assert_eq!(written.recv().await.unwrap(), by_notes);
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap(),
+        by_notes
+    );
 
     // A write through rights another app granted counts that app's schema
     // too; one through a right whose changes are not counted, anything.
@@ -142,19 +153,34 @@ async fn each_write_says_whose_schemas_it_may_have_changed() {
         schemas: vec!["drafts".into(), "notes".into(), "other".into()].into(),
         readers: Vec::new().into(),
     };
-    assert_eq!(written.recv().await.unwrap(), with_other);
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap(),
+        with_other
+    );
     *server.seen.rows.lock().unwrap() = vec![(TOUCHED.into(), vec!["any".into()])];
     db.execute(Runner::App(&notes), "notes", WRITE, &[])
         .await
         .unwrap();
-    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap(),
+        Written::Any
+    );
     server.seen.rows.lock().unwrap().clear();
 
     // The window's write anywhere else could have changed anything.
     db.execute(Runner::Shell, "loose", WRITE, &[])
         .await
         .unwrap();
-    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap(),
+        Written::Any
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -270,7 +296,12 @@ async fn an_apps_data_is_removed_in_steps_that_can_run_again() {
     assert_eq!(steps(before, failed), failed_steps);
     // Every live query is told it may have changed: who could read the
     // app's schemas is gone with them.
-    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap(),
+        Written::Any
+    );
 
     // Its place is gone: the window's statements there are asked again.
     db.query(Runner::Shell, "notes", READ, &[]).await.unwrap();
@@ -345,7 +376,12 @@ async fn what_other_apps_made_over_its_objects_is_never_dropped_unasked() {
     assert_eq!(removed.schemas, ["notes"]);
     assert_eq!(drops(&server), 1);
     // Other apps' objects went too: any live query may see the change.
-    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap(),
+        Written::Any
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

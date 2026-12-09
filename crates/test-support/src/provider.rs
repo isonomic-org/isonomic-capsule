@@ -8,7 +8,7 @@
 //! does, and the engine must stand.
 
 use std::collections::VecDeque;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -137,9 +137,15 @@ impl ScriptedProvider {
 
     fn left_open(&self, index: usize) -> std::sync::MutexGuard<'_, Vec<TcpStream>> {
         let open = self.state.open.lock().expect("the connections");
-        (self.state.left_open)
-            .wait_while(open, |open| open.len() <= index)
-            .expect("the connections")
+        let (open, waited) = (self.state.left_open)
+            .wait_timeout_while(open, crate::bound::BOUND, |open| open.len() <= index)
+            .expect("the connections");
+        assert!(
+            !waited.timed_out(),
+            "connection {index} was not left open within {:?}",
+            crate::bound::BOUND
+        );
+        open
     }
 
     /// Block until the engine closes the `index`th connection left open
@@ -149,8 +155,23 @@ impl ScriptedProvider {
         let mut stream = open[index].try_clone().expect("a second handle");
         drop(open);
         // The engine sends nothing more: a read ends only when it closes.
+        // The read timeout only bounds a failing test.
+        stream
+            .set_read_timeout(Some(crate::bound::BOUND))
+            .expect("a read timeout");
         let mut buf = [0u8; 256];
-        while matches!(stream.read(&mut buf), Ok(n) if n > 0) {}
+        loop {
+            match stream.read(&mut buf) {
+                Ok(n) if n > 0 => {}
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    panic!(
+                        "connection {index} was not closed within {:?}",
+                        crate::bound::BOUND
+                    )
+                }
+                _ => return,
+            }
+        }
     }
 
     /// How many requests arrived, whatever they asked for.

@@ -8,8 +8,6 @@
 
 mod support;
 
-use std::time::Duration;
-
 use isonomic_client::ClientError;
 use isonomic_proto::models::StopReason;
 use isonomic_proto::ErrorCode;
@@ -39,14 +37,10 @@ async fn shutdown_stops_the_running_worker_and_no_later_stream_starts_one() {
     // The model server answers on its own, so the reply can end before
     // the stand-in worker's program has written its process id: wait for
     // it (an upper bound only; the line decides).
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    while worker_pids(dir.path()).is_empty() {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the worker never started"
-        );
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    test_support::bound::until("the worker to start", || {
+        !worker_pids(dir.path()).is_empty()
+    })
+    .await;
     let started = worker_pids(dir.path());
     assert_eq!(started.len(), 1, "{started:?}");
     assert!(alive(started[0]));
@@ -86,10 +80,11 @@ async fn a_stream_whose_worker_is_starting_at_shutdown_is_refused_and_leaves_non
         tokio::spawn(async move { shell.models().stream(hello()).await.map(|_| ()) })
     };
     // The call has its worker, and the worker's program runs.
-    while worker_pids(dir.path()).is_empty() {
+    test_support::bound::until("the call's worker to start", || {
         assert!(!stream.is_finished(), "the stream ended before its worker");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+        !worker_pids(dir.path()).is_empty()
+    })
+    .await;
 
     // The shutdown begins while that start is still going: it waits for
     // the start, which the model server now lets finish.
