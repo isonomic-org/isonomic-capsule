@@ -231,3 +231,84 @@ fn only_a_register_entry_is_signed_in_to_in_the_browser() {
         }
     }
 }
+
+const CLIENTS: &str = r#"{"version": 1, "clients": [{"name": "notes-desktop",
+    "vendor": "Notes Inc", "client_id": "id-1.apps.notes.example",
+    "issuer": "https://login.notes.example/oauth", "redirect": "loopback-any-port"}]}"#;
+
+fn with_clients(entry: &str) -> Result<Catalogue, String> {
+    let text = format!(r#"{{"version": 1, "entries": [{entry}]}}"#);
+    let clients = Clients::parse(CLIENTS, &|_| None).unwrap();
+    Catalogue::parse_with(&[("test.json", &text)], clients)
+}
+
+#[test]
+fn a_registered_entry_names_a_known_client() {
+    let auth = r#"{"kind": "registered", "client": "notes-desktop"}"#;
+    let list = with_clients(&entry("notes", "https://notes.example/mcp", auth)).unwrap();
+    let notes = list.get("notes").unwrap();
+    assert!(notes.may_sign_in().is_ok());
+    let client = list.client_of(notes).unwrap();
+    assert_eq!(client.client_id, "id-1.apps.notes.example");
+
+    let unknown = r#"{"kind": "registered", "client": "somebody-else"}"#;
+    let error = with_clients(&entry("notes", "https://notes.example/mcp", unknown)).unwrap_err();
+    assert!(error.contains("no such registered client"), "{error}");
+    // The built-in clients do not have it either.
+    assert!(one(&entry("notes", "https://notes.example/mcp", auth)).is_err());
+}
+
+#[test]
+fn a_metadata_document_entry_gives_an_https_address() {
+    let good = r#"{"kind": "metadata_document", "url": "https://app.example/client.json"}"#;
+    let list = one(&entry("notes", "https://notes.example/mcp", good)).unwrap();
+    assert!(list.get("notes").unwrap().may_sign_in().is_ok());
+    for url in [
+        "http://app.example/client.json",
+        "https://app.example/client.json?x=1",
+        "client.json",
+    ] {
+        let auth = format!(r#"{{"kind": "metadata_document", "url": "{url}"}}"#);
+        assert!(
+            one(&entry("notes", "https://notes.example/mcp", &auth)).is_err(),
+            "{url}"
+        );
+    }
+}
+
+#[test]
+fn rebasing_moves_a_registered_clients_issuer_too() {
+    let auth = r#"{"kind": "registered", "client": "notes-desktop"}"#;
+    let list = with_clients(&entry("notes", "https://notes.example/mcp", auth)).unwrap();
+    let moved = list.rebased("http://127.0.0.1:4100").unwrap();
+    let client = moved.clients().get("notes-desktop").unwrap();
+    assert_eq!(client.issuer, "http://127.0.0.1:4100/oauth");
+}
+
+#[test]
+fn an_entrys_scopes_come_before_its_clients() {
+    let mut endpoints = oauth::Endpoints {
+        issuer: "https://login.notes.example".into(),
+        authorization: "https://login.notes.example/authorize".into(),
+        token: "https://login.notes.example/token".into(),
+        registration: None,
+        metadata_documents: false,
+        resource: "https://notes.example/mcp".into(),
+        scopes: vec!["server".into()],
+    };
+    let text = r#"{"version": 1, "clients": [{"name": "c", "vendor": "V",
+        "client_id": "x", "issuer": "https://login.notes.example",
+        "redirect": "loopback-any-port", "scopes": ["client"]}]}"#;
+    let clients = Clients::parse(text, &|_| None).unwrap();
+    let client = clients.get("c");
+    let bare = one(&entry("notes", "https://notes.example/mcp", REGISTER)).unwrap();
+    bare.get("notes").unwrap().scope(&mut endpoints, None);
+    assert_eq!(endpoints.scopes, ["server"]);
+    bare.get("notes").unwrap().scope(&mut endpoints, client);
+    assert_eq!(endpoints.scopes, ["client"]);
+    let scoped = entry("notes", "https://notes.example/mcp", REGISTER)
+        .replace("\"auth\"", r#""scopes": ["entry"], "auth""#);
+    let scoped = one(&scoped).unwrap();
+    scoped.get("notes").unwrap().scope(&mut endpoints, client);
+    assert_eq!(endpoints.scopes, ["entry"]);
+}

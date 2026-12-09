@@ -15,7 +15,7 @@ use crate::record::ToolInfo;
 
 /// The protocol revision the engine speaks; a server may answer with an
 /// older one it supports, which the engine accepts.
-pub const PROTOCOL_VERSION: &str = "2025-06-18";
+pub const PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// At most this many pages of `tools/list`, so a server cannot keep the
 /// engine listing forever.

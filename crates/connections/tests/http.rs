@@ -70,6 +70,12 @@ async fn a_pasted_token_is_sent_as_a_bearer_and_tools_are_called() {
         !seen.is_empty() && seen.iter().all(|s| s == "session-1"),
         "{seen:?}"
     );
+    // The engine asks for its revision and takes the older one the server
+    // answers with, sending it on every later request.
+    let asked = server.state().asked_version.clone();
+    assert_eq!(asked.as_deref(), Some(connections::rpc::PROTOCOL_VERSION));
+    let versions = server.state().versions_seen.clone();
+    assert!(versions.iter().all(|v| v == "2025-06-18"), "{versions:?}");
     // The token is in the vault, never in the file.
     let file = std::fs::read_to_string(dir.path().join("connections.json")).unwrap();
     assert!(!file.contains("pasted-1"));

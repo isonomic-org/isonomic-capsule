@@ -31,6 +31,10 @@ pub trait Bearer: Send + Sync {
     fn token(&self) -> Option<String>;
     /// Try to get a fresh token after a refusal; true if there is one.
     fn refresh(&self) -> BoxFuture<'_, bool>;
+    /// Before a request: get a fresh token if this one is about to end.
+    fn ahead(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
     /// The header the token goes in as given. None: `Authorization`, as
     /// `Bearer <token>`.
     fn header(&self) -> Option<&HeaderName> {
@@ -145,6 +149,9 @@ impl Http {
     }
 
     async fn post(&self, message: &Value) -> Result<reqwest::Response, Failure> {
+        if let Some(bearer) = &self.bearer {
+            bearer.ahead().await;
+        }
         let mut refreshed = false;
         loop {
             let mut request = self

@@ -5,7 +5,9 @@
 //! on a loopback port: the protocol over HTTP (JSON and event-stream
 //! answers, a session id), the protected-resource and authorization-server
 //! metadata, client registration, and a token endpoint that checks the
-//! PKCE verifier. Tokens it accepts can be changed mid-test.
+//! PKCE verifier and, for clients registered ahead of time, their secret.
+//! Tokens it accepts can be changed mid-test, and refresh tokens can
+//! rotate.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -33,6 +35,30 @@ pub struct State {
     pub key_header: Option<String>,
     /// Tools a call to which is refused 403 for want of a scope.
     pub forbidden: Vec<String>,
+    /// Client ids taken at the token step besides the registered
+    /// `client-1`, each with the secret it must send, if any.
+    pub clients: Vec<(String, Option<String>)>,
+    /// Whether the sign-in server says it takes client id metadata
+    /// documents.
+    pub metadata_documents: bool,
+    /// The authorization server the resource metadata names, in place of
+    /// this one's.
+    pub auth_server: Option<String>,
+    /// Whether each refresh gives a new refresh token.
+    pub rotate: bool,
+    /// How many times the engine registered itself.
+    pub registrations: u32,
+    /// Each form sent to the token endpoint.
+    pub token_forms: Vec<HashMap<String, String>>,
+    /// The token on each request the tool server took.
+    pub tokens_seen: Vec<String>,
+    /// `used <token>` for each request the tool server took; tests add
+    /// their own lines, to check what happened first.
+    pub log: Vec<String>,
+    /// The protocol revision `initialize` asked for, and the one each
+    /// later request said.
+    pub asked_version: Option<String>,
+    pub versions_seen: Vec<String>,
 }
 
 pub struct Fake {
@@ -145,8 +171,10 @@ async fn serve(mut socket: TcpStream, port: u16, state: Arc<Mutex<State>>) {
     let json_type = ("Content-Type", "application/json".to_string());
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/.well-known/oauth-protected-resource/tools") => {
+            let issuer = state.lock().unwrap().auth_server.clone();
+            let issuer = issuer.unwrap_or_else(|| format!("{base}/auth"));
             let body = json!({"resource": format!("{base}/tools"),
-                              "authorization_servers": [format!("{base}/auth")],
+                              "authorization_servers": [issuer],
                               "scopes_supported": ["notes"]});
             reply(&mut socket, "200 OK", &[json_type], &body.to_string()).await;
         }
@@ -158,16 +186,22 @@ async fn serve(mut socket: TcpStream, port: u16, state: Arc<Mutex<State>>) {
                 "registration_endpoint": format!("{base}/auth/register"),
                 "code_challenge_methods_supported": ["S256"],
             });
-            if state.lock().unwrap().no_registration {
-                body.as_object_mut()
-                    .unwrap()
-                    .remove("registration_endpoint");
+            {
+                let s = state.lock().unwrap();
+                let fields = body.as_object_mut().unwrap();
+                if s.no_registration {
+                    fields.remove("registration_endpoint");
+                }
+                if s.metadata_documents {
+                    fields.insert("client_id_metadata_document_supported".into(), json!(true));
+                }
             }
             reply(&mut socket, "200 OK", &[json_type], &body.to_string()).await;
         }
         ("POST", "/auth/register") => {
             let asked: Value = serde_json::from_slice(&req.body).unwrap();
             assert_eq!(asked["token_endpoint_auth_method"], "none");
+            state.lock().unwrap().registrations += 1;
             let body = json!({"client_id": "client-1"});
             reply(&mut socket, "201 Created", &[json_type], &body.to_string()).await;
         }
@@ -175,11 +209,22 @@ async fn serve(mut socket: TcpStream, port: u16, state: Arc<Mutex<State>>) {
             let f = form(&req.body);
             let body = {
                 let mut s = state.lock().unwrap();
+                s.token_forms.push(f.clone());
+                let id = f.get("client_id").cloned().unwrap_or_default();
+                let secret = f.get("client_secret").cloned();
+                let known = id == "client-1" && secret.is_none()
+                    || s.clients
+                        .iter()
+                        .any(|(c, want)| *c == id && *want == secret);
+                let rotated = format!("ref-{}", s.refreshed + 1);
+                let current = if s.rotate { rotated.as_str() } else { "ref-1" };
+                let refresh_ok =
+                    known && f.get("refresh_token").map(String::as_str) == Some(current);
                 match f.get("grant_type").map(String::as_str) {
                     Some("authorization_code") => {
                         let verifier = f.get("code_verifier").cloned().unwrap_or_default();
                         let ok = f.get("code").map(String::as_str) == Some("code-1")
-                            && f.get("client_id").map(String::as_str) == Some("client-1")
+                            && known
                             && s.challenge.as_deref()
                                 == Some(&b64(&Sha256::digest(verifier.as_bytes())));
                         ok.then(|| {
@@ -187,11 +232,15 @@ async fn serve(mut socket: TcpStream, port: u16, state: Arc<Mutex<State>>) {
                                       "expires_in": 3600, "token_type": "Bearer"})
                         })
                     }
-                    Some("refresh_token")
-                        if f.get("refresh_token").map(String::as_str) == Some("ref-1") =>
-                    {
+                    Some("refresh_token") if refresh_ok => {
                         s.refreshed += 1;
-                        Some(json!({"access_token": "tok-2", "token_type": "Bearer"}))
+                        let n = s.refreshed + 1;
+                        let mut answer = json!({"access_token": format!("tok-{n}"),
+                                                "expires_in": 3600, "token_type": "Bearer"});
+                        if s.rotate {
+                            answer["refresh_token"] = json!(format!("ref-{n}"));
+                        }
+                        Some(answer)
                     }
                     _ => None,
                 }
@@ -217,8 +266,13 @@ async fn tool_server(socket: &mut TcpStream, base: &str, req: Request, state: &M
             .and_then(|a| a.strip_prefix("Bearer "))
             .map(str::to_string),
     };
-    let allowed = token.is_some_and(|t| state.lock().unwrap().accepted.contains(&t));
-    if !allowed {
+    let allowed = token.filter(|t| state.lock().unwrap().accepted.contains(t));
+    if let Some(token) = &allowed {
+        let mut s = state.lock().unwrap();
+        s.tokens_seen.push(token.clone());
+        s.log.push(format!("used {token}"));
+    }
+    if allowed.is_none() {
         let challenge = format!(
             "Bearer resource_metadata=\"{base}/.well-known/oauth-protected-resource/tools\""
         );
@@ -233,13 +287,16 @@ async fn tool_server(socket: &mut TcpStream, base: &str, req: Request, state: &M
     }
     let message: Value = serde_json::from_slice(&req.body).unwrap();
     let method = message["method"].as_str().unwrap_or_default().to_string();
-    if method != "initialize" {
-        let session = req
-            .headers
-            .get("mcp-session-id")
-            .cloned()
-            .unwrap_or_default();
-        state.lock().unwrap().sessions_seen.push(session);
+    if method == "initialize" {
+        let asked = message["params"]["protocolVersion"]
+            .as_str()
+            .map(str::to_string);
+        state.lock().unwrap().asked_version = asked;
+    } else {
+        let header = |name: &str| req.headers.get(name).cloned().unwrap_or_default();
+        let mut s = state.lock().unwrap();
+        s.sessions_seen.push(header("mcp-session-id"));
+        s.versions_seen.push(header("mcp-protocol-version"));
     }
     let id = message["id"].clone();
     let events = ("Content-Type", "text/event-stream".to_string());
