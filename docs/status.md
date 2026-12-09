@@ -16,6 +16,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
 
+## 2026-12-09 · Built on SDK 19046b1 and harness 78b8f36
+
+- **Pins:** `SDK_REF` `19046b1`, the harness crates at `78b8f36` (the SDK's). The host now lets only the shell or the app that owns a session answer its questions (`not_allowed_to_decide` otherwise, nothing written); an "allow for this session" answer covers the same tool on the same folder or site only, and never comes back once its grant is revoked; the host reads standing grants with an empty session id, which the engine's grants answer from standing grants alone (the harness's grants contract passes).
+
 ## 2026-12-09 · Built on SDK e49e3d5, harness 5418771 and inference feafa26
 
 - **Pins:** `SDK_REF` `e49e3d5`, the harness at `5418771` (the SDK's), `INFERENCE_REF` `feafa26`. The host now writes a session's row before its events reach a subscriber, and cleans titles of thinking.
