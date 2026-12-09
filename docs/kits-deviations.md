@@ -124,5 +124,42 @@ the SDK records them.
     only for the call's own scope. A restart forgets the hold, and the
     person is asked again. A kit's service calls `Permissions::act` as it
     acts, which verifies the approval and records it as used before the
-    check allows the call. No kit service in the engine acts on a folder
-    or site yet, so nothing calls `act` outside its tests.
+    check allows the call. The file service calls it at every read
+    (#89).
+
+## The file service, reading (#89)
+
+The harness's `FileSystem` over the person's linked folders
+(`agents::files`). The harness's files kit at the pinned commit is the
+reference behaviour; its contract suite is the measure.
+
+1. **Changing files is not available yet.** The service reads only:
+   every folder is offered as linked for reading only, whatever its link
+   allows, so the change tools refuse before asking anyone, and a change
+   that reaches the service answers `files.read_only`. Undo and forget
+   find nothing kept. The write half follows.
+2. **The contract suite runs as its read rows.** The harness exposes the
+   suite as one function over every row, writes included, and a service
+   that cannot write fails it. `tests/files_read.rs` runs each read row
+   as the suite has it, over real folders. A harness entry point for the
+   read rows alone would let the suite itself run here.
+3. **A read's grant is checked without a session.** The trait's read
+   calls carry no session or call, so `Permissions::act` is asked with
+   the empty session, which no session has: the standing grant's answer
+   alone. A read grant never asks first, so nothing a session approved
+   is lost.
+4. **The walk is the engine's own.** Neither the harness nor the
+   capability-handle crate gives a walk that both follows links inside a
+   folder and tells the path they really reach (the crate refuses every
+   full-path link; the version-control check needs the real path). It is
+   built from single-name opens that follow no link, relative to a held
+   folder, and tested by the path table, the swaps and invariant 6. Full
+   paths are compared by whole names only.
+5. **A link that steps out and back in stays out.** `sub/../../Design/x`
+   from inside `Design` leaves the folder on the way and is refused, even
+   though it would name a place inside again.
+6. **Invariant 7 and the matcher belong to the write half.** Changes and
+   their undos, and `edit_file`'s match ladder, come with writing. No fuzz
+   setup exists in the engine yet: generated paths (from `files::resolve`
+   to the service) run as a property test instead, and fuzz targets for
+   the walk and the matcher wait for one.

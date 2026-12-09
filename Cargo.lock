@@ -14,6 +14,7 @@ version = "0.9.0"
 dependencies = [
  "appdb",
  "broker",
+ "cap-std",
  "capsule-core",
  "connections",
  "futures-util",
@@ -32,6 +33,7 @@ dependencies = [
  "isonomic-model-library",
  "isonomic-proto",
  "libc",
+ "proptest",
  "registry",
  "rusqlite",
  "serde",
