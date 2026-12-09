@@ -26,7 +26,7 @@ use registry::ServiceRegistry;
 
 use crate::endpoint::Endpoint;
 use crate::env::ChildEnv;
-use crate::launch::first_start;
+use crate::launch::spawn_launch;
 use crate::logsink::{LogSink, DEFAULT_ROTATE_BYTES};
 use crate::probe::Readiness;
 use crate::restart_backoff_secs;
@@ -211,6 +211,8 @@ pub(crate) struct Shared {
     pub(crate) guardian: std::sync::Mutex<Option<crate::guardian::Guardian>>,
     /// Held by each state change from its registry write to its publish
     /// (`state`), so changes are kept and told in order.
+    /// Launches whose task has not ended yet (`launch::spawn_launch`).
+    pub(crate) in_flight: AtomicU64,
     pub(crate) state_turn: Arc<Mutex<()>>,
     #[cfg(test)]
     pub(crate) write_hook: std::sync::Mutex<Option<crate::state::WriteHook>>,
@@ -281,6 +283,7 @@ impl ServiceSupervisor {
                 monitor_gen: AtomicU64::new(NO_MONITOR),
                 guardian: std::sync::Mutex::new(None),
                 state_turn: Arc::new(Mutex::new(())),
+                in_flight: AtomicU64::new(0),
                 #[cfg(test)]
                 write_hook: std::sync::Mutex::new(None),
             }),
@@ -385,30 +388,24 @@ impl ServiceSupervisor {
 
         self.shared.stopping.store(false, Ordering::SeqCst);
 
-        // In a task of its own, with the turn, from the move to Starting
-        // on: a caller that stops waiting (the engine giving up a start
-        // that never settles) cancels nothing half way, not even between
-        // Starting being told and the launch beginning. The launch runs to
-        // its end, the next start waits for it, and a stop ends it like
-        // any other.
-        let (shared, control) = (Arc::clone(&self.shared), Arc::clone(&self.control));
-        let launch = tokio::spawn({
-            let addr = addr.clone();
-            async move {
-                let _turn = turn;
-                shared.set_state(ServiceState::Starting).await;
-                // Released before the launch: reaping, spawning and the
-                // readiness wait can take minutes, and a stop must not
-                // wait behind them.
-                drop(ctl);
-                first_start(&shared, &control, &addr, generation).await
-            }
-        });
+        let launch = spawn_launch(&self.shared, &self.control, turn, ctl, &addr, generation);
         match launch.await {
             Ok(launched) => launched?,
             Err(lost) => return Err(ServiceError::Io(std::io::Error::other(lost))),
         }
         Ok(addr)
+    }
+
+    /// Holds the control lock until the guard is dropped, so a test can
+    /// stop a start before its launch begins.
+    #[cfg(test)]
+    pub(crate) async fn hold_control(&self) -> impl Send {
+        Arc::clone(&self.control).lock_owned().await
+    }
+
+    /// Whether a start's launch is still running in its own task.
+    pub(crate) fn launch_in_flight(&self) -> bool {
+        self.shared.in_flight.load(Ordering::SeqCst) > 0
     }
 
     /// The monitor is restarting the service: its outcome is this start's.
