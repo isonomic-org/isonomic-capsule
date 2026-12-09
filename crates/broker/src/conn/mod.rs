@@ -33,7 +33,7 @@ use crate::writer::{error, write_loop};
 use crate::{Services, System, ENGINE_VERSIONS};
 
 use apps_here::AppsHere;
-use subscriptions::{forget_finished, over_limit, Open, Subscriptions};
+use subscriptions::{forget_finished, over_limit, Kind, Open, Subscriptions};
 
 /// Serve one connection. `slot` is its place in the socket's connection
 /// limit, given back when the connection ends.
@@ -176,8 +176,8 @@ pub(crate) async fn handle(
         let mut then_shut_down = false;
         let mut then_forward: Option<(u64, StatusFeed)> = None;
         // A subscription that starts forwarding once its reply is out, and
-        // whether it is a live query.
-        let mut then_listen: Option<(u64, Starter, bool)> = None;
+        // what it follows.
+        let mut then_listen: Option<(u64, Starter, Kind)> = None;
         let mut then_stream: Option<(u64, StreamStarter)> = None;
         let call = match crate::system_calls::answer(&*system, call) {
             Answered::Done(outcome) => {
@@ -198,12 +198,15 @@ pub(crate) async fn handle(
                     snapshot: system.status(),
                 })
             }
-            Call::SystemUnsubscribe { subscription }
-            | Call::EventsUnsubscribe { subscription }
-            | Call::SqlUnsubscribe { subscription }
-            | Call::SessionsUnsubscribe { subscription } => {
+            Call::SystemUnsubscribe { .. }
+            | Call::EventsUnsubscribe { .. }
+            | Call::SqlUnsubscribe { .. }
+            | Call::SessionsUnsubscribe { .. } => {
+                let (kind, subscription) = Kind::ended_by(&call).expect("an unsubscribe");
+                // Each method ends only its own kind: a model stream ends
+                // with its `stop` chunk, never by another interface's call.
                 match subscriptions.get(&subscription) {
-                    Some(open) if open.owner == token => {
+                    Some(open) if open.owner == token && open.kind == kind => {
                         if let Some(open) = subscriptions.remove(&subscription) {
                             open.task.abort();
                         }
@@ -266,7 +269,7 @@ pub(crate) async fn handle(
                     }) => {
                         let subscription = next_subscription;
                         next_subscription += 1;
-                        then_listen = Some((subscription, start, false));
+                        then_listen = Some((subscription, start, Kind::Download));
                         Outcome::Result(Reply::Downloading {
                             subscription,
                             model,
@@ -304,7 +307,7 @@ pub(crate) async fn handle(
                     Ok(AgentsAnswer::Stream(start)) => {
                         let subscription = next_subscription;
                         next_subscription += 1;
-                        then_listen = Some((subscription, start, false));
+                        then_listen = Some((subscription, start, Kind::Session));
                         Outcome::Result(Reply::SessionStream { subscription })
                     }
                     Err(error) => Outcome::Error(error),
@@ -317,7 +320,7 @@ pub(crate) async fn handle(
                         let subscription = next_subscription;
                         next_subscription += 1;
                         let start: Starter = Box::new(move |s, out| live.start(s, out));
-                        then_listen = Some((subscription, start, true));
+                        then_listen = Some((subscription, start, Kind::Live));
                         Outcome::Result(Reply::LiveQuery { subscription, rows })
                     }
                     Err(error) => Outcome::Error(error),
@@ -342,7 +345,7 @@ pub(crate) async fn handle(
                         let subscription = next_subscription;
                         next_subscription += 1;
                         let start: Starter = Box::new(move |s, out| listener.start(s, out));
-                        then_listen = Some((subscription, start, false));
+                        then_listen = Some((subscription, start, Kind::Events));
                         Outcome::Result(Reply::Listening { subscription })
                     }
                     Err(error) => Outcome::Error(error),
@@ -360,18 +363,18 @@ pub(crate) async fn handle(
         let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
         // The reply is out, so no event can arrive before it.
         let owner = token.clone();
-        let open = |task, live| Open { task, owner, live };
+        let open = |task, kind| Open { task, owner, kind };
         if let Some((subscription, feed)) = then_forward {
             let task = feed.start(subscription, outbox.clone());
-            subscriptions.insert(subscription, open(task, false));
-        } else if let Some((subscription, start, live)) = then_listen {
+            subscriptions.insert(subscription, open(task, Kind::System));
+        } else if let Some((subscription, start, kind)) = then_listen {
             let task = start(subscription, outbox.clone());
-            subscriptions.insert(subscription, open(task, live));
+            subscriptions.insert(subscription, open(task, kind));
         } else if let Some((subscription, start)) = then_stream {
             let (cancel, cancelled) = oneshot::channel();
             let task = start(subscription, outbox.clone(), cancelled);
             cancels.insert(subscription, cancel);
-            subscriptions.insert(subscription, open(task, false));
+            subscriptions.insert(subscription, open(task, Kind::Stream));
         }
         if then_shut_down {
             system.request_shutdown();

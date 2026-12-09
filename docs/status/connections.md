@@ -2,6 +2,12 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-09 · Local tool servers: stopped whole, lines capped
+
+- **A local tool server runs as the leader of a process group of its own** (`stdio::StdioServer`), and closing it (`remove`, a restart) stops the whole group, so a launcher that forks the real server leaves nothing running. Its input is closed and its output no longer read. A server dropped without a close is stopped the same way.
+- **A line from a local tool server may be at most 8 MiB** (`stdio::MAX_LINE`, the most an answer over HTTP may be). A server that sends a longer one is stopped and logged; every request waiting on it, and every later one, fails at once with "The tool server stopped."
+- **Tests:** a stand-in that starts a helper in the background leaves it running neither after a close nor after a drop, and one that sends a line one byte over the cap is stopped (`tests/stdio_group.rs`). The event-stream fake records each message before it accepts it, so `answers_come_back_on_the_stream` sees the order the engine sent them in (`initialize`, `notifications/initialized`, `tools/list`, `tools/call`); the engine sends each message only after the one before it was accepted.
+
 ## 2026-12-09 · A connection that could not be saved leaves no token
 
 - `Connections::add` keeps the token, then saves the list; a list that could not be saved now takes the token away again, so the vault holds nothing no connection names. Test: `connections/tests/add_kept.rs`.

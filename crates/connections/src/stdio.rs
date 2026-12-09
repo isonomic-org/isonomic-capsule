@@ -12,59 +12,145 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
 
 use crate::rpc::{answer_server, id_of, is_response, BoxFuture, Failure, Transport};
 
 /// How long a request waits for its answer.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 
-type Pending = Arc<Mutex<HashMap<String, oneshot::Sender<Value>>>>;
+/// The longest line a server may send: the most an answer over HTTP may
+/// be. A server that sends a longer one is stopped.
+pub const MAX_LINE: usize = crate::http::MAX_BODY;
+
+/// The requests waiting on an answer; `None` once the server is gone, so
+/// no request made after that waits.
+type Pending = Arc<Mutex<Option<HashMap<String, oneshot::Sender<Value>>>>>;
+type Stdin = Arc<tokio::sync::Mutex<Option<ChildStdin>>>;
+
+/// The server's process group: it and whatever it started, as one.
+#[derive(Clone, Copy)]
+struct Group(Option<u32>);
+
+impl Group {
+    /// Stop every process in the group at once. The group is the server's
+    /// own (it leads it), so a launcher that forks the real server leaves
+    /// nothing running.
+    fn kill(self) {
+        #[cfg(unix)]
+        if let Some(pid) = self.0 {
+            // SAFETY: a plain system call on a group the server leads.
+            unsafe {
+                libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+            }
+        }
+    }
+}
 
 pub struct StdioServer {
     child: tokio::sync::Mutex<Option<Child>>,
-    stdin: Arc<tokio::sync::Mutex<ChildStdin>>,
+    group: Group,
+    stdin: Stdin,
     pending: Pending,
+    reader: JoinHandle<()>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// One line read, at most `max` bytes before its newline.
+enum Line {
+    Read,
+    End,
+    TooLong,
+}
+
+async fn read_line(
+    reader: &mut (impl AsyncBufRead + Unpin),
+    line: &mut Vec<u8>,
+    max: usize,
+) -> Line {
+    line.clear();
+    loop {
+        let available = match reader.fill_buf().await {
+            Ok(available) => available,
+            Err(_) => return Line::End,
+        };
+        if available.is_empty() {
+            return if line.is_empty() {
+                Line::End
+            } else {
+                Line::Read
+            };
+        }
+        let (taken, done) = match available.iter().position(|&b| b == b'\n') {
+            Some(at) => (at, true),
+            None => (available.len(), false),
+        };
+        if line.len() + taken > max {
+            return Line::TooLong;
+        }
+        line.extend_from_slice(&available[..taken]);
+        reader.consume(taken + usize::from(done));
+        if done {
+            return Line::Read;
+        }
+    }
+}
+
 impl StdioServer {
-    /// Start `command` with `args`, in an environment of `env` only.
+    /// Start `command` with `args`, in an environment of `env` only, as
+    /// the leader of a process group of its own.
     pub fn start(
         command: &str,
         args: &[String],
         env: &[(String, String)],
     ) -> Result<Self, Failure> {
-        let mut child = Command::new(command)
+        let mut command_line = Command::new(command);
+        command_line
             .args(args)
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| {
-                Failure::failed(format!("The tool server {command} did not start: {e}"))
-            })?;
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        command_line.process_group(0);
+        let mut child = command_line.spawn().map_err(|e| {
+            Failure::failed(format!("The tool server {command} did not start: {e}"))
+        })?;
+        let group = Group(child.id());
         let stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
-        let stdin = Arc::new(tokio::sync::Mutex::new(stdin));
-        let pending: Pending = Arc::default();
+        let stdin: Stdin = Arc::new(tokio::sync::Mutex::new(Some(stdin)));
+        let pending: Pending = Arc::new(Mutex::new(Some(HashMap::new())));
         let (reader_pending, reader_stdin) = (Arc::clone(&pending), Arc::clone(&stdin));
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let Ok(message) = serde_json::from_str::<Value>(&line) else {
+        let reader = tokio::spawn(async move {
+            let mut stdout = BufReader::new(stdout);
+            let mut line = Vec::new();
+            loop {
+                match read_line(&mut stdout, &mut line, MAX_LINE).await {
+                    Line::Read => {}
+                    Line::End => break,
+                    Line::TooLong => {
+                        capsule_core::log::line(&format!(
+                            "connections: a local tool server sent a line over {MAX_LINE} bytes; stopped"
+                        ));
+                        group.kill();
+                        break;
+                    }
+                }
+                let Ok(message) = serde_json::from_slice::<Value>(&line) else {
                     continue;
                 };
                 if is_response(&message) {
-                    let waiter = id_of(&message).and_then(|id| lock(&reader_pending).remove(&id));
+                    let waiter =
+                        id_of(&message).and_then(|id| lock(&reader_pending).as_mut()?.remove(&id));
                     if let Some(waiter) = waiter {
                         let _ = waiter.send(message);
                     }
@@ -73,23 +159,40 @@ impl StdioServer {
                 }
             }
             // The server is gone: every waiter learns so.
-            lock(&reader_pending).clear();
+            lock(&reader_pending).take();
         });
         Ok(Self {
             child: tokio::sync::Mutex::new(Some(child)),
+            group,
             stdin,
             pending,
+            reader,
         })
     }
 }
 
+impl Drop for StdioServer {
+    /// A server let go of without `close` leaves nothing running either.
+    fn drop(&mut self) {
+        self.reader.abort();
+        if let Ok(child) = self.child.try_lock() {
+            if child.is_some() {
+                self.group.kill();
+            }
+        }
+    }
+}
+
 async fn write_line(
-    stdin: &tokio::sync::Mutex<ChildStdin>,
+    stdin: &tokio::sync::Mutex<Option<ChildStdin>>,
     message: &Value,
 ) -> Result<(), Failure> {
     let mut line = serde_json::to_vec(message).map_err(|e| Failure::failed(e.to_string()))?;
     line.push(b'\n');
     let mut stdin = stdin.lock().await;
+    let stdin = stdin
+        .as_mut()
+        .ok_or_else(|| Failure::failed("The tool server stopped."))?;
     stdin
         .write_all(&line)
         .await
@@ -105,16 +208,19 @@ impl Transport for StdioServer {
         Box::pin(async move {
             let id = id_of(&message).ok_or_else(|| Failure::failed("a request without an id"))?;
             let (tx, rx) = oneshot::channel();
-            lock(&self.pending).insert(id.clone(), tx);
+            match lock(&self.pending).as_mut() {
+                Some(pending) => pending.insert(id.clone(), tx),
+                None => return Err(Failure::failed("The tool server stopped.")),
+            };
             if let Err(e) = write_line(&self.stdin, &message).await {
-                lock(&self.pending).remove(&id);
+                lock(&self.pending).as_mut().map(|p| p.remove(&id));
                 return Err(e);
             }
             match tokio::time::timeout(ANSWER_TIMEOUT, rx).await {
                 Ok(Ok(response)) => Ok(response),
                 Ok(Err(_)) => Err(Failure::failed("The tool server stopped.")),
                 Err(_) => {
-                    lock(&self.pending).remove(&id);
+                    lock(&self.pending).as_mut().map(|p| p.remove(&id));
                     Err(Failure::failed("The tool server did not answer in time."))
                 }
             }
@@ -128,8 +234,14 @@ impl Transport for StdioServer {
     fn close(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             if let Some(mut child) = self.child.lock().await.take() {
+                // The whole group, then the leader reaped; its input closed
+                // and its output no longer read.
+                self.group.kill();
                 let _ = child.kill().await;
             }
+            self.stdin.lock().await.take();
+            self.reader.abort();
+            lock(&self.pending).take();
         })
     }
 }

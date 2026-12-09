@@ -13,13 +13,44 @@ use tokio::task::JoinHandle;
 use crate::limits::Limits;
 use crate::Outbox;
 
+/// What a subscription follows, and so which call may end it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// `system.subscribe`, ended by `system.unsubscribe`.
+    System,
+    /// `events.subscribe`, ended by `events.unsubscribe`.
+    Events,
+    /// A live query, ended by `sql.unsubscribe`.
+    Live,
+    /// A session's stream, ended by `sessions.unsubscribe`.
+    Session,
+    /// A model stream, ended only by `models.cancel` (with its `stop`
+    /// chunk) or on its own.
+    Stream,
+    /// A download being followed: the engine's, ended by no call.
+    Download,
+}
+
+impl Kind {
+    /// The kind of subscription an unsubscribe `call` may end, if it is one.
+    pub(super) fn ended_by(call: &Call) -> Option<(Kind, u64)> {
+        match *call {
+            Call::SystemUnsubscribe { subscription } => Some((Kind::System, subscription)),
+            Call::EventsUnsubscribe { subscription } => Some((Kind::Events, subscription)),
+            Call::SqlUnsubscribe { subscription } => Some((Kind::Live, subscription)),
+            Call::SessionsUnsubscribe { subscription } => Some((Kind::Session, subscription)),
+            _ => None,
+        }
+    }
+}
+
 /// One open subscription: its forwarding task, the token that opened it
-/// (only that caller may end it, even on the same connection) and whether
-/// it is a live query.
+/// (only that caller may end it, even on the same connection) and what it
+/// follows (only its own unsubscribe ends it).
 pub(super) struct Open {
     pub(super) task: JoinHandle<()>,
     pub(super) owner: Option<Token>,
-    pub(super) live: bool,
+    pub(super) kind: Kind,
 }
 
 pub(super) type Subscriptions = HashMap<u64, Open>;
@@ -82,7 +113,7 @@ pub(super) fn over_limit(
             format!("{who} may hold at most {most} subscriptions on a connection; end one first"),
         ));
     }
-    let live = own().filter(|open| open.live).count();
+    let live = own().filter(|open| open.kind == Kind::Live).count();
     if matches!(call, Call::SqlSubscribe { .. }) && live >= limits.live_queries_per_caller {
         let most = limits.live_queries_per_caller;
         return Some(WireError::new(
@@ -104,7 +135,8 @@ mod tests {
     }
 
     fn owned(task: JoinHandle<()>, owner: Option<Token>, live: bool) -> Open {
-        Open { task, owner, live }
+        let kind = if live { Kind::Live } else { Kind::Events };
+        Open { task, owner, kind }
     }
 
     #[tokio::test]
@@ -142,6 +174,29 @@ mod tests {
         assert!(!outbox.has_ended(1));
         assert!(outbox.has_ended(2));
         subscriptions[&2].task.abort();
+    }
+
+    #[test]
+    fn each_unsubscribe_names_its_own_kind() {
+        let ended = |call| Kind::ended_by(&call).map(|(kind, _)| kind);
+        let s = 7;
+        assert_eq!(
+            ended(Call::SystemUnsubscribe { subscription: s }),
+            Some(Kind::System)
+        );
+        assert_eq!(
+            ended(Call::EventsUnsubscribe { subscription: s }),
+            Some(Kind::Events)
+        );
+        assert_eq!(
+            ended(Call::SqlUnsubscribe { subscription: s }),
+            Some(Kind::Live)
+        );
+        assert_eq!(
+            ended(Call::SessionsUnsubscribe { subscription: s }),
+            Some(Kind::Session)
+        );
+        assert_eq!(ended(Call::ModelsCancel { subscription: s }), None);
     }
 
     #[tokio::test]
