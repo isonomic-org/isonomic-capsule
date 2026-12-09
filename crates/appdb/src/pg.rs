@@ -327,46 +327,22 @@ impl PgDatabase {
         drop(admin);
         // Any connection of its that was out meanwhile is not kept either.
         self.pools.close(&role);
-        let mut schemas = self.lock_placement().remove(app);
+        self.lock_placement().remove(app);
         self.lock_ready().clear();
-        schemas.extend(removed.schemas.iter().cloned());
-        schemas.sort();
-        schemas.dedup();
-        let app = app.to_string();
-        let schemas = schemas.into();
-        // Other apps' views and functions dropped along change what their
-        // own live queries may see.
-        let written = match removed.dropped.is_empty() {
-            true => Written::App { app, schemas },
-            false => Written::Any,
-        };
+        // Who could read the app's schemas, and what other apps made over
+        // them, is gone with them: any live query may see a change.
+        let written = Written::Any;
         let _ = self.written.send(written);
         Ok(removed)
     }
 
-    /// What a write by `role` may have changed: the schemas placed for its
-    /// app, and any other schema it changed rows in through rights another
-    /// app granted it; then the schemas of every app that reads any of
-    /// those, through views it made over them, and so on. Anything, when it
-    /// holds a right whose changes the database does not count, or when it
-    /// is the window's own role or one no app is placed with.
+    /// What a write by `role` may have changed ([`Placement::written_by`]).
     fn written_by(&self, role: &str, touched: Touched) -> Written {
-        if touched.any {
-            return Written::Any;
-        }
-        let placement = self.lock_placement();
-        let Some(app) = placement.app_of_role(role) else {
-            return Written::Any;
-        };
-        let mut schemas = placement.schemas_of(app);
-        schemas.extend(touched.schemas);
-        schemas.sort();
-        schemas.dedup();
-        // A view another app made over them changes too, and one over that.
-        let schemas = placement.read_through(schemas);
-        Written::App {
-            app: app.to_string(),
-            schemas: schemas.into(),
+        match touched.any {
+            true => Written::Any,
+            false => self
+                .lock_placement()
+                .written_by(role, touched.schemas, &touched.usage),
         }
     }
 

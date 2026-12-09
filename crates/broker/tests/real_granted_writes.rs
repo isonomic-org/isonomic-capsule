@@ -3,7 +3,8 @@
 
 //! A live query over an app's schema follows a write another app makes
 //! there through a right the owner granted, and one over another app's
-//! view of it follows a write to it, on a real database server.
+//! view of it follows a write to it, as does one over a view made through
+//! a grant at run time, on a real database server.
 //! Not part of the hermetic suite: it needs the server binaries and must
 //! not run as root.
 //!
@@ -150,6 +151,77 @@ async fn a_write_reruns_a_live_query_over_another_apps_view_of_it() {
     // app's view of it runs again.
     execute(&sql, &source, "insert into items values (1)").await;
     assert_eq!(next(&mut rx).await, [[SqlValue::Int(1)]]);
+
+    stack.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
+async fn a_write_reruns_a_live_query_over_a_view_made_through_a_run_time_grant() {
+    let (_dir, stack, sql) = start().await;
+    let source = manifest("source", &[]);
+    let reader = manifest("reader", &[]);
+    execute(&sql, &source, "create table items (id int8 primary key)").await;
+    execute(&sql, &reader, "create table own (id int8)").await;
+    // The source lets the reader see its table, though the reader's
+    // manifest does not list its schema; the reader makes a view over it.
+    let grantee = format!("\"{}\"", role_name(&reader.id));
+    execute(
+        &sql,
+        &source,
+        &format!("grant usage on schema source to {grantee}"),
+    )
+    .await;
+    execute(
+        &sql,
+        &source,
+        &format!("grant select on items to {grantee}"),
+    )
+    .await;
+    let view = "create view seen as select count(*) as n from source.items";
+    execute(&sql, &reader, view).await;
+    let (rows, mut rx) = live(&sql, &reader, "select n from seen").await;
+    assert_eq!(rows, [[SqlValue::Int(0)]]);
+
+    // The source writes its own table: the reader's query runs again.
+    execute(&sql, &source, "insert into items values (1)").await;
+    assert_eq!(next(&mut rx).await, [[SqlValue::Int(1)]]);
+
+    stack.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
+async fn taking_a_right_back_reruns_the_live_query_of_the_app_that_held_it() {
+    let (_dir, stack, sql) = start().await;
+    let source = manifest("source", &[]);
+    let reader = manifest("reader", &[]);
+    execute(&sql, &source, "create table items (id int8 primary key)").await;
+    execute(&sql, &reader, "create table own (id int8)").await;
+    let grantee = format!("\"{}\"", role_name(&reader.id));
+    execute(
+        &sql,
+        &source,
+        &format!("grant select on items to {grantee}"),
+    )
+    .await;
+    // The reader's live count of the rights it holds on the source's table,
+    // read from the system catalogue.
+    let held = "select count(*) from pg_catalog.pg_class c, pg_catalog.aclexplode(c.relacl) a \
+                where c.relname = 'items' and a.grantee = \
+                (select oid from pg_catalog.pg_roles where rolname = current_user)";
+    let (rows, mut rx) = live(&sql, &reader, held).await;
+    assert_eq!(rows, [[SqlValue::Int(1)]]);
+
+    // The source takes it back: that changes no row of an app's table, yet
+    // the reader's query runs again and sees the right gone.
+    execute(
+        &sql,
+        &source,
+        &format!("revoke select on items from {grantee}"),
+    )
+    .await;
+    assert_eq!(next(&mut rx).await, [[SqlValue::Int(0)]]);
 
     stack.shutdown().await;
 }

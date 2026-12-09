@@ -175,7 +175,7 @@ async fn next(rx: &mut crate::OutboxReceiver) -> Rows {
 }
 
 #[tokio::test]
-#[ignore = "scoped reruns are off (appdb::SCOPED_RERUNS) until readers through grants are followed"]
+#[ignore = "scoped reruns are off (appdb::SCOPED_RERUNS): every write reruns every live query"]
 async fn a_write_reruns_only_the_live_queries_that_may_read_it() {
     let db = Arc::new(StandIn::default());
     let sql = Sql::new(db.clone());
