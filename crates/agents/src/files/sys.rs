@@ -64,6 +64,21 @@ pub fn create_new(dir: &Dir, name: &str, mode: u32) -> io::Result<File> {
     Ok(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
 }
 
+/// Open the file `name` in `dir`, which this process just made, to add
+/// to its end. Follows no link.
+pub fn open_append(dir: &Dir, name: &str) -> io::Result<File> {
+    let name = c(name)?;
+    let flags =
+        libc::O_WRONLY | libc::O_APPEND | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NOCTTY;
+    // SAFETY: as above; the descriptor returned is owned here alone.
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `fd` was just opened and is not owned anywhere else.
+    Ok(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
+}
+
 /// Move `from` in `src` to `to` in `dst`. With `replace`, what is at `to`
 /// is replaced in one step (the system's rename, which never follows a
 /// link at either name). Without it, the move fails with `AlreadyExists`

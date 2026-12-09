@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! A change to a file over what is kept for an undo: asked as one that
-//! cannot be undone, and refused, the file left as it is. A file under
-//! the limit is kept and undone as before; moves and the Trash keep no
-//! content and answer as before. Hermetic: temporary folders, sparse
-//! large files.
+//! cannot be undone, and made with nothing kept; its undo answers that
+//! it cannot be undone. Told it can be, it is refused and the file left
+//! as it is. A file under the limit is kept and undone as before; moves
+//! and the Trash keep no content and answer as before. Hermetic:
+//! temporary folders, sparse large files.
 
 mod files_bench;
 
@@ -87,43 +88,121 @@ fn asked_and_done(t: &Arc<dyn Tool>, input: &Value, n: u32) -> (bool, Option<Str
     (reversible, done.error.map(|e| e.code.to_string()))
 }
 
+/// The last `n` bytes of the file at `path`, read without loading it.
+fn tail(path: &std::path::Path, n: u64) -> Vec<u8> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).unwrap();
+    file.seek(SeekFrom::End(-(n as i64))).unwrap();
+    let mut out = Vec::new();
+    file.read_to_end(&mut out).unwrap();
+    out
+}
+
 /// The write tool over a file over the limit asks as a change that cannot
-/// be undone and is refused, the file unchanged. A file just under the
-/// limit is kept and undone as before.
+/// be undone and makes it with nothing kept, whole or appended; its undo
+/// answers that it cannot be undone, and the listing says so. A file just
+/// under the limit is kept and undone as before.
 #[test]
-fn a_change_to_a_file_over_the_limit_asks_as_one_that_cannot_be_undone() {
+fn a_change_to_a_file_over_the_limit_is_made_as_one_that_cannot_be_undone() {
     let (b, _) = design();
     let fs: Arc<dyn FileSystem> = Arc::new(b.files.clone());
     let tools = files_kit(Arc::clone(&fs));
     let write = tool(&tools, "write_file");
+    let app = AppId::from(CHAT);
     sparse(&b, "big.bin", PRE_IMAGE_MAX + 1);
+    let big = b.folder("Design").join("big.bin");
     let append = Value::object([
         ("path", Value::from("Design/big.bin")),
-        ("text", Value::from("x")),
+        ("text", Value::from("xy")),
         ("append", Value::from(true)),
     ]);
-    let too_large = Some(code::TOO_LARGE.to_owned());
-    assert_eq!(
-        asked_and_done(&write, &append, 1),
-        (false, too_large.clone())
-    );
+    assert_eq!(asked_and_done(&write, &append, 1), (false, None));
+    assert_eq!(std::fs::metadata(&big).unwrap().len(), PRE_IMAGE_MAX + 3);
+    assert_eq!(tail(&big, 4), b"\0\0xy");
+    let refused = err(wait(fs.undo(&app, &call(1))));
+    assert_eq!(refused, code::NOT_FOUND);
+    assert_eq!(tail(&big, 2), b"xy");
+    // Whole: written over it, nothing kept, nothing left beside it.
     let whole = args([("path", "Design/big.bin"), ("text", "x")]);
-    assert_eq!(asked_and_done(&write, &whole, 2), (false, too_large));
-    let big = b.folder("Design").join("big.bin");
-    let bytes = std::fs::read(&big).unwrap();
-    assert_eq!(bytes.len() as u64, PRE_IMAGE_MAX + 1);
-    assert!(bytes.iter().all(|&b| b == 0));
+    assert_eq!(asked_and_done(&write, &whole, 2), (false, None));
+    assert_eq!(std::fs::read(&big).unwrap(), b"x");
+    assert_eq!(err(wait(fs.undo(&app, &call(2)))), code::NOT_FOUND);
+    let names: Vec<_> = b.snapshot("Design").into_iter().map(|(p, _)| p).collect();
+    assert_eq!(names, ["big.bin", "notes.md"]);
+    let listed = b.files.changes(&app);
+    let undoable: Vec<_> = listed.iter().map(|c| c.undoable).collect();
+    assert_eq!(undoable, [false, false]);
     // Just under the limit: kept, and undone.
     sparse(&b, "under.bin", PRE_IMAGE_MAX - 1);
     let under = args([("path", "Design/under.bin"), ("text", "small")]);
     assert_eq!(asked_and_done(&write, &under, 3), (true, None));
     let under = b.folder("Design").join("under.bin");
     assert_eq!(std::fs::read(&under).unwrap(), b"small");
-    wait(fs.undo(&AppId::from(CHAT), &call(3))).unwrap();
+    assert!(b.files.changes(&app)[2].undoable);
+    wait(fs.undo(&app, &call(3))).unwrap();
     assert_eq!(std::fs::metadata(&under).unwrap().len(), PRE_IMAGE_MAX - 1);
     // Elsewhere in the folder, as before.
     let notes = args([("path", "Design/notes.md"), ("text", "three\n")]);
     assert_eq!(asked_and_done(&write, &notes, 4), (true, None));
+}
+
+/// A file that grew past the limit after its call was told the change can
+/// be undone: refused, the file as it is.
+#[test]
+fn a_file_grown_past_the_limit_after_an_undoable_ask_is_refused() {
+    let (b, _) = design();
+    let fs: Arc<dyn FileSystem> = Arc::new(b.files.clone());
+    let write = tool(&files_kit(Arc::clone(&fs)), "write_file");
+    let input = args([("path", "Design/notes.md"), ("text", "x")]);
+    let access = poll(write.access(&input, &cx(1)).expect("a change is checked"));
+    assert!(access.expect("allowed").reversible);
+    sparse(&b, "notes.md", PRE_IMAGE_MAX + 1);
+    let ToolOutput::Done(done) = poll(write.call(&input, &cx(1))) else {
+        panic!("a change is done at once")
+    };
+    assert_eq!(done.error.expect("refused").code, code::TOO_LARGE);
+    let notes = b.folder("Design").join("notes.md");
+    assert_eq!(std::fs::metadata(&notes).unwrap().len(), PRE_IMAGE_MAX + 1);
+    assert_eq!(tail(&notes, 1), b"\0");
+    assert!(b.files.changes(&AppId::from(CHAT)).is_empty());
+}
+
+/// At the service, told the change cannot be undone: a file over the
+/// limit is appended to, its mode kept, and an earlier change on the same
+/// place can no longer be undone either. One within the limit is still
+/// kept. Moves and the Trash are made and undone whatever they are told.
+#[test]
+fn a_change_told_it_cannot_be_undone_keeps_nothing_over_the_limit() {
+    use std::os::unix::fs::PermissionsExt;
+    let (b, id) = design();
+    let fs = b.another().with_pre_image_max(8);
+    let app = AppId::from(CHAT);
+    let notes = at(CHAT, &id, "Design", "notes.md");
+    let path = b.folder("Design").join("notes.md");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+    // Within the limit: kept although told otherwise, and undoable.
+    wait(fs.write_with(&notes, "0123456789", false, &call(1), false)).unwrap();
+    assert!(fs.changes(&app)[0].undoable);
+    // Now over it: nothing kept.
+    wait(fs.write_with(&notes, "!", true, &call(2), false)).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"0123456789!");
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o640);
+    assert_eq!(err(wait(fs.undo(&app, &call(2)))), code::NOT_FOUND);
+    assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::NOT_FOUND);
+    assert_eq!(std::fs::read(&path).unwrap(), b"0123456789!");
+    let undoable: Vec<_> = fs.changes(&app).iter().map(|c| c.undoable).collect();
+    assert_eq!(undoable, [false, false]);
+    // Moves and the Trash: made and undone as before.
+    wait(fs.trash_with(&notes, &call(3), false)).unwrap();
+    wait(fs.undo(&app, &call(3))).unwrap();
+    let moved = at(CHAT, &id, "Design", "moved.md");
+    wait(fs.rename_with(&notes, &moved, &call(4), false)).unwrap();
+    assert!(fs.changes(&app)[2].undoable);
+    wait(fs.undo(&app, &call(4))).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"0123456789!");
+    let names: Vec<_> = b.snapshot("Design").into_iter().map(|(p, _)| p).collect();
+    assert_eq!(names, ["notes.md"]);
 }
 
 /// At the service: a write over the limit, whole or appended, is refused

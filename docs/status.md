@@ -15,7 +15,14 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Identity, 16 Nov and earlier](status/identity-earlier.md): its older entries.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
-- [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): entries of 8 Dec and before, moved out of this file.
+- [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
+
+## 2026-12-09 · Built on SDK 263987f and harness ffbc903: changes over the kept limit, undo conflicts
+
+- **Pins:** `SDK_REF` `263987f`, the harness crates at `ffbc903` (the SDK's). No wire change.
+- **Files, a change over the kept limit** (closes #89's last item): each change is now told its call's own `reversible_at` answer (`write_with`, `rename_with`, `trash_with`). Told it cannot be undone, a write to a file over 16 MiB is made with nothing kept, an append copying the old file into the temporary one as it reads it; its undo, and the undo of an earlier change on the same place, answer that it cannot be undone. Told it can, a file grown past the limit since is refused with `files.too_large` and left as it is ([Agents](status/agents.md), `docs/kits-deviations.md`).
+- **Files, undo conflicts:** an undo whose places were changed some other way since, or a folder above one is gone or no longer a folder, now answers `files.undo_conflict` (was `files.changed_since`, which stays for a later change still to be undone), changing nothing. A moved folder's contents count too, noted again only after the engine's own changes inside it. A write renames over the old file only if it is untouched since it was read.
+- **Conformance:** the SDK's 11 new checks pass. The test engine now serves `models` through the engine's gateway, with a stand-in worker, a loopback model server for a default embeddings model, and no remote providers.
 
 ## 2026-12-09 · Identity, supervisor, engine core and connections: small fixes
 
@@ -61,67 +68,6 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **Two variables for such a test** (details in [Gateway](status/gateway.md)): `ISONOMIC_MODEL_MANIFEST=<absolute path>`, a model catalogue read in place of the built-in one, whose models may come from a plain address on this computer; and `ISONOMIC_MODEL_MEMORY_FLOOR=<bytes>`, a lower memory floor, read only together with a test catalogue.
 - **What a test may leave out:** nothing has to be on Linux any more: the database, the cache, the vector database and the model server all fetch for x86_64 and arm64 Linux. The vector database starts on first use only. A test that gives the database and the cache stand-ins that exit sees `core services did not start` in the log, by design: the engine serves on, and models, downloads and agent sessions (kept in the registry) work without them; only `sql` calls need the database. The database refuses to run as root.
 - **Tested:** `bin/isonomic-capsule/tests/model_turn.rs` starts the engine binary on a scratch Capsule with a test catalogue served by the test, a floor of zero and the stand-in server, then over the SDK's client: `models.recommended`, `models.download`, a turn stopped after its first word and continued to `done`, the continued request ending with the reply kept, and shutdown. It needs nothing fetched.
-
-## 2026-12-09 · Built on SDK 19046b1 and harness 78b8f36
-
-- **Pins:** `SDK_REF` `19046b1`, the harness crates at `78b8f36` (the SDK's). The host now lets only the shell or the app that owns a session answer its questions (`not_allowed_to_decide` otherwise, nothing written); an "allow for this session" answer covers the same tool on the same folder or site only, and never comes back once its grant is revoked; the host reads standing grants with an empty session id, which the engine's grants answer from standing grants alone (the harness's grants contract passes).
-
-## 2026-12-09 · Built on SDK e49e3d5, harness 5418771 and inference feafa26
-
-- **Pins:** `SDK_REF` `e49e3d5`, the harness at `5418771` (the SDK's), `INFERENCE_REF` `feafa26`. The host now writes a session's row before its events reach a subscriber, and cleans titles of thinking.
-- **A model server's error reaches the person.** When the local model server ends a reply with an error, or the reply ends before the server marks it complete, the model client now says so; the turn fails with that reason (transient, so the host may try again) instead of only "the stream ended early".
-- **A title asks for no thinking**, whatever its step's parameters say, so a small model gives the title straight away.
-- **A model worker on its way out counts as stopped**; the next request starts it again.
-- **A crashed model server's report names how it ended again** (`INFERENCE_REF` `6ad9678`): its log line carries the exit status once more, in the standard library's wording (`exit status: 1`, `signal: 9 (SIGKILL)`), which the engine's reports read as `exit code 1` and `signal 9`, as for every other service.
-
-## 2026-12-09 · Continue after a stop in the reasoning
-
-- **A reply stopped before its first words is asked for afresh on Continue** (`agents::model_request`). When only the model's reasoning had come, the reply left to continue is empty. A local model server asked to continue an empty reply starts inside the model's reasoning: some models then put the rest of the reasoning and its closing tag into the answer, and some refuse the request mid-stream, which ended the turn as "The model stream ended early". The request now leaves the empty reply out, so the model answers in full, its reasoning and text apart; a reply that had words is still continued from them. Closes #116 and #120.
-
-## 2026-12-09 · Built on SDK 5cc7f6b and harness 91b1c17
-
-- **`SDK_REF` moves to `5cc7f6b` and the harness crates to `91b1c17`**, the commit that SDK pins, so one harness is built. The engine follows the host's new contracts: an invalid input from the host answers `bad_request`; the engine's grants pass the new revoking contract (`identity::Permissions::revoke_on`): revoking a grant clears every session approval it covered, also where another grant still covers that scope, so the person is asked again there; the web and shell kits are not served yet (`web` default, `exec` none), and neither the files kit nor skills are, so the skill store and files contracts do not apply yet. Client tool calls now time out after the host's client timeout even while the app is connected.
-
-## 2026-12-09 · A model's title is cleaned before it is used
-
-- **A title the model writes is made fit to show before the harness takes it** (`agents::title_text`). A small model asked for a title can answer with its chat template's turn header, a thinking block, quotes, markdown or several lines; the engine keeps one short line (at most 80 characters) and drops a thinking block, closed or not. A reply with nothing left, such as one still thinking when its 64 tokens ran out, sends no text, so the chat gets its quick title from the first prompt as before. The title step's reasoning is never shown. Part of #119; that the session's summary carries the title by the time its `title` event arrives belongs to the harness host.
-
-## 2026-12-09 · `system.retry`
-
-- **The shell can retry a degraded service** (`system.retry`, `supervisor::Stack::retry`). The engine clears the service's restart window and starts it again in the background, a lazy one through the RAM gate, and answers `retrying {}`; the outcome (`starting`, then `healthy` or `degraded`) arrives as `service_status` events. A retry already under way answers `retrying` and starts no second one. Clearing the window stops the service first, so subscribers see `stopped` before `starting`. A name the engine does not run answers `unknown_service`, a service that is not degraded `not_degraded`. Closes #112.
-- The `system` calls that need nothing of their connection (status, logs, profile, retry) are answered in `broker::system_calls`.
-
-## 2026-12-09 · A preset's models: the manifest's rule first, for all of them
-
-- **An app's own preset is checked against the manifest for every model it names before the gateway is asked about any** (`agents::service::check_preset_model`). A reply model the manifest allows but the gateway does not know no longer hides a title model outside the manifest: the app gets `capability_denied`, not `unknown_model`, whatever else the preset names. Closes #114.
-
-## 2026-12-09 · Model downloads: the disk check on a new Capsule, files larger than the catalogue
-
-- **The free-space check runs on a Capsule that has never held a model** (`gateway::disk::SystemDisk`). It read the `models` folder, which does not exist before the first download, and an unreadable volume was not refused; it now reads the nearest folder that exists. A first download that cannot fit is refused with `too_large` and how much to free, instead of filling the disk. Closes #113.
-- **A file larger than the catalogue says is never kept** (`gateway::fetch`). A server that announces a different size is refused before anything is written; one that sends more than the model's size is cut off as soon as it does, and its part file is removed, as one that fails its checksum is. Only a short part is kept for the next try. Closes #121.
-
-## 2026-12-09 · Built on SDK 890dea8: one owner per schema, exact numbers
-
-- **`SDK_REF` moves to `890dea8`** and `UI_REF` to `07898bc`, the commit that SDK builds on.
-- **`apps.grant` refuses a manifest that declares a schema another app declared** (`Manifest::check_owners` against every app ever approved, revoked ones too, checked under the same lock as the write, so two approvals cannot both take one). Schema names are checked by the SDK's `validate`: lowercase, at most 63 bytes, none of the names the engine keeps for itself. The database's own roles still refuse a schema another app owns.
-- **A float the wire cannot carry arrives as text.** NaN and infinities read from the apps' database are answered as `"NaN"`, `"Infinity"` and `"-Infinity"` (the database's own spelling); the wire refuses them as numbers. Integers come only from integer columns of at most 64 bits; `numeric` still asks for a cast.
-
-## 2026-12-09 · An app's quick answer to a client tool call is kept
-
-- **A `tools.result` that arrives before the host starts waiting for it is held, not dropped** (`agents::ConnectedApps::handed`). The host writes a client tool call to the session's log a moment before it hands the call over; an app that read the call and answered at once could land in between, and the host dropped the answer as late, so the turn never ended. The answer now waits for the handover, at most 5 s. It goes straight on when the session's log shows the host holding the call for an app that was away (the host never hands those over), or the call closed already.
-
-## 2026-12-09 · Events have a size limit
-
-- **`events.publish` refuses an event over 64 KiB as JSON** (topic, data and sender) with `too_large`; larger content belongs in a blob or the app's database, with the event naming it. A scope keeps one shared copy of each event for all its subscribers, so what it holds for subscribers that fall behind is bounded (256 events × 64 KiB).
-
-## 2026-12-09 · The socket folder must be the user's own
-
-- **The run directory is checked through a handle that does not follow symlinks** (`capsule_core::CapsulePaths::create_dirs`). A symlink or a file in its place, or a directory that belongs to another user, is refused; a directory of the user's own is set back to user-only. This matters most for the short form under the shared temporary folder, used when the Capsule's path is too deep for a socket path.
-- **The Capsule root, `logs` and `services` are created user-only** when the engine creates them; existing ones keep their permissions.
-
-## 2026-12-09 · Built on SDK c40e613
-
-- **`SDK_REF` moves to `c40e613`**, and the harness crates come from its public HTTPS address at the same commit (`d9511fb`), as the SDK's do, so one harness is built, not two. Purging sessions is the shell's alone now: an app's `sessions.purge` answers `capability_denied` (checked by `proto::auth`); the tests and the one-turn example purge from the shell, naming the app.
 
 ## Known limitations of version 1
 

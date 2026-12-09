@@ -13,7 +13,7 @@ use harness_toolkit::files::{ChangeId, FsError, FsResult, Place};
 
 use super::change::{changed, failed, protected, Folder};
 use super::guard::{self, Held};
-use super::journal::{Change, Did};
+use super::journal::{Change, Did, Left};
 use super::sys::{self, id_at, Id};
 use super::walk::open_dir;
 use super::{EngineFiles, Step};
@@ -44,6 +44,49 @@ pub(super) fn holds_none(dir: &Dir, name: &str, id: &Id, at: &Place) -> FsResult
             ),
         )),
     }
+}
+
+/// What the folder `dir` holds, at every depth, as one digest: each
+/// entry's path, kind and file numbers, and for all but folders its time
+/// of writing and size. Links are not followed. `None` past
+/// [`guard::MAX_HELD`] entries or when a folder cannot be read.
+pub(super) fn contents(dir: &Dir) -> Option<[u8; 32]> {
+    use cap_std::fs::MetadataExt as _;
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    let mut todo = vec![(String::new(), dir.try_clone().ok()?)];
+    let mut seen = 0usize;
+    while let Some((path, here)) = todo.pop() {
+        let mut names: Vec<_> = here
+            .entries()
+            .ok()?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<Result<_, _>>()
+            .ok()?;
+        names.sort();
+        for name in names {
+            seen += 1;
+            if seen > guard::MAX_HELD {
+                return None;
+            }
+            let shown = super::walk::shown(&name);
+            let m = here.symlink_metadata(&name).ok()?;
+            let full = format!("{path}/{shown}");
+            let dir = m.is_dir();
+            hash.update(full.as_bytes());
+            hash.update([0, u8::from(dir), u8::from(m.file_type().is_symlink())]);
+            hash.update(m.dev().to_le_bytes());
+            hash.update(m.ino().to_le_bytes());
+            if dir {
+                todo.push((full, open_dir(&here, &shown).ok()?));
+            } else {
+                hash.update(m.mtime().to_le_bytes());
+                hash.update(m.mtime_nsec().to_le_bytes());
+                hash.update(m.size().to_le_bytes());
+            }
+        }
+    }
+    Some(hash.finalize().into())
 }
 
 impl EngineFiles {
@@ -91,6 +134,9 @@ impl EngineFiles {
             ));
         }
         let (sdir, sname, id) = self.movable(&f, from, &src)?;
+        let end = journal.changes.len();
+        let roots = [src.clone(), dst.clone()];
+        let watch = self.watch(&journal, end, &f, (&from.folder, &roots));
         let mut made = Vec::new();
         let (ddir, dname) = self.parent(&f, to, &dst, Some(&mut made))?;
         self.step(Step::Moving);
@@ -121,11 +167,18 @@ impl EngineFiles {
             Ok(Some(now)) if now.same(&id) => now,
             _ => id,
         };
+        // A folder's contents as it left them: its undo needs them so.
+        let held = match id.dir && !id.link {
+            true => Left::Folder(open_dir(&ddir, &dname).ok().as_ref().and_then(contents)),
+            false => Left::Item,
+        };
         let did = Did::Moved {
             from: src.clone(),
             to: dst.clone(),
             id,
+            held,
         };
+        self.watched(&mut journal, &f, watch);
         let change = Change::new(from, by, vec![src, dst], did, made);
         self.record(&mut journal, change);
         Ok(())
@@ -140,6 +193,8 @@ impl EngineFiles {
         }
         let (dir, name, id) = self.movable(&f, at, &real)?;
         let changes = self.changes.as_ref().ok_or_else(|| changed(at))?;
+        let end = journal.changes.len();
+        let watch = self.watch(&journal, end, &f, (&at.folder, std::slice::from_ref(&real)));
         let original = f.linked.path.join(&real);
         self.step(Step::Moving);
         let now = changes.clock.now_unix();
@@ -161,6 +216,7 @@ impl EngineFiles {
             path: real.clone(),
             item,
         };
+        self.watched(&mut journal, &f, watch);
         let change = Change::new(at, by, vec![real], did, Vec::new());
         self.record(&mut journal, change);
         Ok(())

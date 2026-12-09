@@ -8,9 +8,10 @@
 //!
 //! An undo puts back the places its change touched and nothing else. It is
 //! refused with `files.changed_since`, changing nothing, while a later
-//! change on the same places is not undone, and also when the place is no
-//! longer as the change left it (another program changed it since): an
-//! undo never replaces work it did not make. A folder a change made goes
+//! change on the same places is not undone, and with `files.undo_conflict`
+//! when a place is no longer as the change left it, or a folder above it
+//! is no longer a folder (another program changed it since): an undo
+//! never replaces work it did not make. A folder a change made goes
 //! once nothing is left in it; one still holding something is tried again
 //! after each later undo.
 
@@ -45,10 +46,29 @@ pub enum Did {
         before: Option<Before>,
         after: [u8; 32],
     },
-    /// Moved `id` from `from` to `to`.
-    Moved { from: String, to: String, id: Id },
+    /// Wrote `path`, a file over the kept limit, as a change its call was
+    /// told cannot be undone: nothing was kept.
+    Unkept { path: String },
+    /// Moved `id` from `from` to `to`, and what it left there (`held`).
+    Moved {
+        from: String,
+        to: String,
+        id: Id,
+        held: Left,
+    },
     /// Moved `path` to the Trash.
     Trashed { path: String, item: Trashed },
+}
+
+/// What a move left at its destination, beyond the item itself.
+#[derive(Clone, Debug)]
+pub enum Left {
+    /// Not a folder: the item's own numbers say it all.
+    Item,
+    /// A folder, and what it should hold now
+    /// ([`contents`](super::moves::contents); kept current by `watch`).
+    /// `None`: it could not be read, and the move's undo is refused.
+    Folder(Option<[u8; 32]>),
 }
 
 /// One change, kept for its undo.
@@ -121,17 +141,78 @@ fn overlap(a: &str, b: &str) -> bool {
     under(a, b) || under(b, a)
 }
 
-pub(super) fn since(at: &Place) -> FsError {
+/// The place no longer holds what the change left there: changed some
+/// other way since, and the undo would replace that.
+pub(super) fn conflict(at: &Place) -> FsError {
     FsError::new(
-        code::CHANGED_SINCE,
+        code::UNDO_CONFLICT,
         format!(
-            "{} was changed since; undo that change first, or leave it.",
+            "{} was changed since this change was made, so undoing it would overwrite that. Nothing was undone.",
             at.logical()
         ),
     )
 }
 
+/// The place of change `i`, or of a later change on its places, that kept
+/// nothing: change `i` can no longer be undone.
+fn unkept(changes: &[Change], i: usize) -> Option<&str> {
+    let change = &changes[i];
+    changes[i..].iter().find_map(|c| match &c.did {
+        Did::Unkept { path }
+            if c.folder == change.folder
+                && change
+                    .roots
+                    .iter()
+                    .any(|r| c.roots.iter().any(|o| overlap(r, o))) =>
+        {
+            Some(path.as_str())
+        }
+        _ => None,
+    })
+}
+
+/// One change as the service lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub by: ChangeId,
+    /// The linked folder's id.
+    pub folder: String,
+    /// The places it touched, inside the folder.
+    pub places: Vec<String>,
+    /// Whether it can still be undone: it kept what it replaced, its
+    /// session was not purged, and no later change on its places kept
+    /// nothing.
+    pub undoable: bool,
+}
+
 impl EngineFiles {
+    /// The answer to an undo that a change to `path`, which kept nothing,
+    /// stands in the way of.
+    pub(super) fn cannot_undo(&self, path: &str) -> FsError {
+        FsError::new(
+            code::NOT_FOUND,
+            format!(
+                "This change cannot be undone: a change to {path} kept nothing, since the file was over the {} bytes kept for an undo.",
+                self.pre_image_max
+            ),
+        )
+    }
+
+    /// The changes kept for `app`, oldest first.
+    pub fn changes(&self, app: &AppId) -> Vec<Listed> {
+        let journal = self.journal();
+        let all = &journal.changes;
+        let listed = all.iter().enumerate().filter(|(_, c)| c.app == *app);
+        listed
+            .map(|(i, c)| Listed {
+                by: c.by.clone(),
+                folder: c.folder.clone(),
+                places: c.roots.clone(),
+                undoable: !c.forgotten && unkept(all, i).is_none(),
+            })
+            .collect()
+    }
+
     /// Keep `change` for its undo, once it is made.
     pub(super) fn record(&self, journal: &mut Journal, change: Change) {
         if journal.changes.len() >= self.max_changes {
@@ -143,6 +224,8 @@ impl EngineFiles {
                 }
                 journal.dropped.push_back((oldest.app, oldest.by));
             }
+            // A folder it kept for its own undo may go now.
+            self.sweep(journal);
         }
         journal.changes.push(change);
     }
@@ -170,6 +253,9 @@ impl EngineFiles {
         if change.forgotten {
             return Ok(());
         }
+        if let Some(path) = unkept(&journal.changes, i) {
+            return Err(self.cannot_undo(path));
+        }
         let later = journal.changes[i + 1..].iter().find_map(|later| {
             let touched = |r: &&String| later.roots.iter().any(|o| overlap(r, o));
             (later.folder == change.folder)
@@ -191,13 +277,15 @@ impl EngineFiles {
             ));
         }
         let f = self.opened(&first, linked)?;
+        let watch = self.watch(&journal, i, &f, (&change.folder, &change.roots));
         self.put_back(&f, &change)?;
+        self.watched(&mut journal, &f, watch);
         // What was put back is, for the earlier change that left the place
         // as it was before, the very item it left there: a file put back by
         // a write's undo is a new file with the old content. An earlier
         // move to that place now names what is there.
         let restored = match &change.did {
-            Did::Wrote { path, .. } | Did::Trashed { path, .. } => path,
+            Did::Wrote { path, .. } | Did::Trashed { path, .. } | Did::Unkept { path } => path,
             Did::Moved { from, .. } => from,
         };
         let at = change.place(restored);
@@ -232,7 +320,8 @@ impl EngineFiles {
         Ok(())
     }
 
-    /// Remove the folders undone changes made that are empty now.
+    /// Remove the folders undone changes made that are empty now and that
+    /// no change still to be undone has a place in.
     fn sweep(&self, journal: &mut Journal) {
         // Deepest first, so a folder emptied of an emptied folder goes too.
         journal
@@ -240,6 +329,17 @@ impl EngineFiles {
             .sort_by_key(|(_, _, _, path)| std::cmp::Reverse(path.matches('/').count()));
         let pending = std::mem::take(&mut journal.pending);
         for (app, folder, label, path) in pending {
+            // A change still to be undone has a place in it (moved or
+            // trashed out, to come back with its undo): it stays for now.
+            let held = journal.changes.iter().any(|c| {
+                !c.forgotten
+                    && c.folder == folder
+                    && c.roots.iter().any(|r| r != &path && under(r, &path))
+            });
+            if held {
+                journal.pending.push((app, folder, label, path));
+                continue;
+            }
             let at = Place {
                 app: app.clone(),
                 folder: folder.clone(),
@@ -282,6 +382,8 @@ impl EngineFiles {
             c.forgotten = true;
         }
         self.let_go(blobs);
+        // Their places no longer keep the folders made before them.
+        self.sweep(&mut journal);
         Ok(())
     }
 }

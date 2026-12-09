@@ -300,7 +300,7 @@ fn trashed_items_go_to_the_desktop_trash() {
     }
     // The second file is back where the first one was: nothing replaces it.
     assert_eq!(wait(fs.read(&notes, 99)).unwrap(), "second");
-    assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::CHANGED_SINCE);
+    assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::UNDO_CONFLICT);
     std::fs::remove_file(&path).unwrap();
     wait(fs.undo(&app, &call(1))).unwrap();
     assert_eq!(wait(fs.read(&notes, 99)).unwrap(), "one\ntwo\n");
@@ -410,7 +410,7 @@ fn an_undo_leaves_a_change_made_since_by_another_program() {
     let notes = at(CHAT, &id, "Design", "notes.md");
     wait(fs.write(&notes, "mine", false, &call(1))).unwrap();
     std::fs::write(&path, b"theirs").unwrap();
-    assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::CHANGED_SINCE);
+    assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::UNDO_CONFLICT);
     assert_eq!(std::fs::read(&path).unwrap(), b"theirs");
     std::fs::write(&path, b"mine").unwrap();
     wait(fs.undo(&app, &call(1))).unwrap();
@@ -423,7 +423,7 @@ fn an_undo_leaves_a_change_made_since_by_another_program() {
     let at_moved = b.folder("Design").join("moved.md");
     std::fs::remove_file(&at_moved).unwrap();
     std::fs::write(&at_moved, b"other").unwrap();
-    assert_eq!(err(wait(fs.undo(&app, &call(2)))), code::CHANGED_SINCE);
+    assert_eq!(err(wait(fs.undo(&app, &call(2)))), code::UNDO_CONFLICT);
     assert_eq!(std::fs::read(&at_moved).unwrap(), b"other");
 }
 

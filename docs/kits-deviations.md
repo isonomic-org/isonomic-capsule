@@ -193,28 +193,39 @@ reference behaviour; its contract suite is the measure.
 
 Writes, moves, moves to the Trash, undo and forget (`agents::files`).
 
-1. **A file over the kept limit is not changed.** A write keeps what it
-   replaces, up to 16 MiB; a larger file is refused with
-   `files.too_large` and left as it is. The service answers
-   `reversible_at(place)` no for such a file as it is when asked (no
-   size is looked at for an app that may not read the folder now), so
-   the approval already says the change cannot be undone. Making such a
-   change with nothing kept waits for the harness to say which call an
-   ask is for (isonomic-harness#156). The answer is about the place, not
-   the act: a move or a move to the Trash of such a file also asks as
-   one that cannot be undone, although moves and the Trash keep no
-   content, have no limit and are made and undone as before.
+1. **A change over the kept limit keeps nothing.** A write keeps what it
+   replaces, up to 16 MiB. The service answers `reversible_at(place)` no
+   for a larger file as it is when asked (no size is looked at for an app
+   that may not read the folder now), so the approval says the change
+   cannot be undone, and the change is told that answer (`write_with`):
+   it is then made as one that cannot be undone, with nothing kept, and
+   its undo, or the undo of an earlier change on the same place, answers
+   `files.not_found`, saying it cannot be undone (the contract has no
+   code for it). A change told it can be undone, to a file over the limit
+   by then, is refused with `files.too_large` and left as it is. The
+   answer is about the place, not the act: a move or a move to the Trash
+   of such a file also asks as one that cannot be undone, although moves
+   and the Trash keep no content, have no limit and are made and undone
+   as before.
 2. **The undo record lives in memory.** After a restart an undo finds
    nothing and changes nothing; the kept content stays in the blob store
    until the session is purged. At most 4,096 changes are kept; past
    that the oldest is let go, and its undo answers `files.not_found`,
    saying it can no longer be undone (the contract has no code for it).
 3. **An undo leaves what another program changed since.** Besides the
-   contract's rule on later changes, an undo is refused with
-   `files.changed_since` when its place is not as the change left it: a
+   contract's rule on later changes (`files.changed_since`), an undo is
+   refused with `files.undo_conflict` when its place is not as the change
+   left it, or a folder above it is gone or no longer a folder: a
    write's file by the digest of what was written, a moved or trashed
    item by its file numbers and, for a file, its time of writing and
-   size. An undo of a new file removes it (its content is exactly what
+   size; a moved folder also by what it holds (each entry's path, kind,
+   file numbers and, for a file, time of writing and size), noted again
+   after each change or undo of the engine's own inside it only if it
+   held just before what was noted; a folder that cannot be read when
+   moved or when undone (over 100,000 entries, or holding a folder whose
+   name is not text) is a conflict too. An item no longer in the Trash
+   (emptied, or taken out by the person) answers `files.not_found`,
+   saying so. An undo of a new file removes it (its content is exactly what
    was written) rather than trashing it: the file opened and checked
    must be the one named, it is moved aside under a fresh name without
    replacing anything, checked again there and only then removed; a file
@@ -222,7 +233,9 @@ Writes, moves, moves to the Trash, undo and forget (`agents::files`).
    is refused (`files.protected`) when the name it moves back to, or a
    folder it moves back, is or holds a protected place now. The undo itself needs the
    folder linked for changes now, and asks no grant: the person asked
-   for it.
+   for it. A folder a change made stays after its undo while a later
+   change still to be undone has a place in it (moved or trashed out),
+   and goes once the last of them is undone.
 4. **A change acts only on an allow at its moment.** `Permissions::act`
    for the call's session and call: on "ask first" the call's one-use
    approval is taken then. No approval, or a deny, refuses with
@@ -237,7 +250,9 @@ Writes, moves, moves to the Trash, undo and forget (`agents::files`).
    from the system's own Trash window; it is not exercised here (it needs a Mac).
 6. **Whole writes.** The new content goes to a temporary file beside the
    old (`.<name>.<random>-<n>.isonomic-partial`), reaches the disk, and
-   is renamed over the name; folders made on the way reach the disk in
+   is renamed over the name only if the old file is untouched since it
+   was read (same file, time of writing and size; else `files.not_found`,
+   saying it changed); folders made on the way reach the disk in
    their parent first. A stop in between leaves the old file and possibly
    the temporary one, which nothing removes yet. The replaced file's
    permission bits are kept, never its set-user-id or set-group-id bits;
