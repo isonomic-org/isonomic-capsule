@@ -126,11 +126,12 @@ async fn each_apps_role_is_the_real_guard() {
         db.execute(r, "notes", "delete from items", &[]).await,
         "permission denied",
     );
-    // Through `sql.query` too: the role, not the method, is the guard.
+    // Through `sql.query` too: a read where the app may only read runs
+    // where nothing can change, and the role refuses it besides.
     refused(
         db.query(r, "notes", "delete from items returning id", &[])
             .await,
-        "permission denied",
+        "read-only transaction",
     );
     // An unlisted schema is out of reach, and so is the engine's role.
     refused(

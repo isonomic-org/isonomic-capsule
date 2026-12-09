@@ -15,7 +15,7 @@
 //! window wrote. Its connections search `pg_catalog` alone, so no object an
 //! app names can stand in for a system one there.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex as SyncMutex;
 
@@ -49,7 +49,9 @@ pub struct PgDatabase {
     /// One app is set up at a time, whichever connection does it.
     provisioning: Mutex<()>,
     /// Apps whose setup is complete for their current manifest.
-    ready: SyncMutex<HashSet<String>>,
+    /// Each app set up, with the approval it was set up under: another
+    /// approval sets it up again.
+    ready: SyncMutex<HashMap<String, String>>,
     written: broadcast::Sender<()>,
 }
 
@@ -80,7 +82,8 @@ fn unavailable(error: impl std::fmt::Display) -> WireError {
 
 /// One call, as the three methods put it.
 enum Call<'a> {
-    Query(&'a str, &'a [SqlValue]),
+    /// A read; the flag runs it where nothing can be changed.
+    Query(&'a str, &'a [SqlValue], bool),
     Execute(&'a str, &'a [SqlValue]),
     Batch(&'a [Statement]),
 }
@@ -103,7 +106,7 @@ impl PgDatabase {
             created: OnceCell::new(),
             pools: Pools::new(),
             provisioning: Mutex::new(()),
-            ready: SyncMutex::new(HashSet::new()),
+            ready: SyncMutex::new(HashMap::new()),
             written: broadcast::channel(64).0,
         }
     }
@@ -171,14 +174,16 @@ impl PgDatabase {
                 .map_err(sql_error)?
                 .unwrap_or_else(|| roles::SHELL_ROLE.to_string()));
         };
-        if !self.lock_ready().contains(&manifest.id) {
+        let approval = approval_of(manifest);
+        let current = |ready: &HashMap<String, String>| ready.get(&manifest.id) == Some(&approval);
+        if !current(&self.lock_ready()) {
             let _one = self.provisioning.lock().await;
             // Another call may have set the app up meanwhile.
-            if !self.lock_ready().contains(&manifest.id) {
+            if !current(&self.lock_ready()) {
                 let admin = self.lease(&self.admin).await?;
                 match roles::provision(&admin.client, APPS_DATABASE, manifest).await {
                     Ok(Setup::Complete) => {
-                        self.lock_ready().insert(manifest.id.clone());
+                        self.lock_ready().insert(manifest.id.clone(), approval);
                     }
                     Ok(Setup::Waiting) => {}
                     Err(message) => return Err(sql_error(message)),
@@ -217,7 +222,7 @@ impl PgDatabase {
         }
     }
 
-    fn lock_ready(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+    fn lock_ready(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
         self.ready.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
@@ -271,6 +276,41 @@ fn rows_of(
     Ok(Rows { columns, rows: out })
 }
 
+/// Whether a read in `schema` must change nothing: an app's read in a
+/// schema it does not own, one it only lists for reading.
+fn only_reads(runner: Runner<'_>, schema: &str) -> bool {
+    match runner {
+        Runner::App(manifest) => !manifest.schemas.iter().any(|s| s.name == schema),
+        Runner::Shell => false,
+    }
+}
+
+/// The approval an app is set up under, as one comparable string.
+fn approval_of(manifest: &Manifest) -> String {
+    format!("{manifest:?}")
+}
+
+/// Text holding a NUL character is refused before it reaches the
+/// database: statement text and text values alike.
+fn refuse_nul(call: &Call<'_>) -> Result<(), Refused> {
+    let nul = |sql: &str, params: &[SqlValue]| {
+        sql.contains('\0')
+            || params
+                .iter()
+                .any(|p| matches!(p, SqlValue::Text(t) if t.contains('\0')))
+    };
+    let found = match *call {
+        Call::Query(sql, params, _) | Call::Execute(sql, params) => nul(sql, params),
+        Call::Batch(statements) => statements.iter().any(|s| nul(&s.sql, &s.params)),
+    };
+    match found {
+        true => Err(Refused::Call(sql_error(
+            "text may not hold a NUL character",
+        ))),
+        false => Ok(()),
+    }
+}
+
 /// One try at a call: a transaction with the search path set to `schema`
 /// for it alone, the statements, and whether they wrote. Leaving early
 /// drops the transaction, which rolls it back.
@@ -284,12 +324,23 @@ async fn attempt(
     schema: &str,
     call: &Call<'_>,
 ) -> Result<(Answer, bool), Refused> {
+    refuse_nul(call)?;
     let Conn { client, kept } = conn;
-    let tx = client.transaction().await?;
-    let path = format!("SET LOCAL search_path TO {}", quote(schema));
+    let read_only = matches!(call, Call::Query(_, _, true));
+    let tx = client
+        .build_transaction()
+        .read_only(read_only)
+        .start()
+        .await?;
+    // Whatever an earlier call on this connection set for the session goes
+    // first: its settings, what it listened for and the locks it holds.
+    let path = format!(
+        "RESET ALL; UNLISTEN *; SELECT pg_advisory_unlock_all(); SET LOCAL search_path TO {}",
+        quote(schema)
+    );
     tx.batch_execute(&path).await?;
     let (answer, wrote) = match *call {
-        Call::Query(sql, params) => {
+        Call::Query(sql, params, _) => {
             let prepared = kept.statement(&tx, schema, sql, params).await?;
             let values = refs(params);
             let values = dyn_refs(&values);
@@ -328,7 +379,32 @@ impl Database for PgDatabase {
         params: &'a [SqlValue],
     ) -> BoxFuture<'a, Result<Rows, WireError>> {
         Box::pin(async move {
-            match self.run(runner, schema, Call::Query(sql, params)).await? {
+            match self
+                .run(
+                    runner,
+                    schema,
+                    Call::Query(sql, params, only_reads(runner, schema)),
+                )
+                .await?
+            {
+                Answer::Rows(rows) => Ok(rows),
+                _ => Err(unavailable("a query answered without rows")),
+            }
+        })
+    }
+
+    fn read<'a>(
+        &'a self,
+        runner: Runner<'a>,
+        schema: &'a str,
+        sql: &'a str,
+        params: &'a [SqlValue],
+    ) -> BoxFuture<'a, Result<Rows, WireError>> {
+        Box::pin(async move {
+            match self
+                .run(runner, schema, Call::Query(sql, params, true))
+                .await?
+            {
                 Answer::Rows(rows) => Ok(rows),
                 _ => Err(unavailable("a query answered without rows")),
             }

@@ -151,6 +151,40 @@ async fn a_schema_listed_for_reading_can_only_be_read() {
         "something was made in the listed schema"
     );
 
+    // A read where the app may only read runs where nothing can change.
+    let mode = "select current_setting('transaction_read_only')";
+    let on = SqlValue::Text("on".into());
+    let off = SqlValue::Text("off".into());
+    let seen = db.query(r, "notes", mode, &[]).await.unwrap();
+    assert_eq!(seen.rows, [[on.clone()]]);
+    let own = db.query(r, "reader", mode, &[]).await.unwrap();
+    assert_eq!(own.rows, [[off]]);
+    // A live query's runs change nothing, even in the app's own schema.
+    let live = db.read(n, "notes", mode, &[]).await.unwrap();
+    assert_eq!(live.rows, [[on]]);
+    let write = "insert into items values (3, 'third') returning id";
+    assert!(
+        db.read(n, "notes", write, &[]).await.is_err(),
+        "a live query wrote"
+    );
+
+    // A call starts with the session as it was, whatever the last one set.
+    db.execute(n, "notes", "set statement_timeout = 1234", &[])
+        .await
+        .unwrap();
+    let timeout = "select current_setting('statement_timeout')";
+    for _ in 0..4 {
+        let now = db.query(n, "notes", timeout, &[]).await.unwrap();
+        assert_eq!(now.rows, [[SqlValue::Text("0".into())]]);
+    }
+
+    // Text holding a NUL character is refused, as statement or value.
+    let nul = db.query(n, "notes", "select 1\0", &[]).await;
+    assert!(nul.unwrap_err().message.contains("NUL"));
+    let value = [SqlValue::Text("a\0b".into())];
+    let nul = db.query(n, "notes", "select $1::text", &value).await;
+    assert!(nul.unwrap_err().message.contains("NUL"));
+
     // The reader's own schema stays its own.
     db.execute(r, "reader", "create table mine (i int)", &[])
         .await

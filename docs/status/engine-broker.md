@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 2026-12-09 · Reads that change nothing, a fresh session for every call
+
+- **A read where an app may only read runs in a read-only transaction** (`appdb`): an app's `sql.query` in a schema it lists but does not own, and every run of every live query, the app's own schemas included. The database refuses any write there whatever the statement, on top of the role, which holds no right to change a listed schema (no `CREATE`, no row rights, no temporary tables, nothing through `PUBLIC`).
+- **Each call starts with the session as it was**: settings an earlier call on the same connection made, what it listened for and the advisory locks it held are reset first.
+- **Text holding a NUL character is refused** before it reaches the database, as statement or as value.
+- **An app's database rights are set up again whenever its approval changes**, even when a call made under the earlier approval set them up in between.
+- Tested against a real server (`appdb --test real_read_only`, ignored by default), PostgreSQL 15 or later.
+
 ## 2026-12-09 · Broker: live queries follow the app's current approval
 
 - **Every run of a live query** (`sql.subscribe`) uses its app's approval as it stands then, not the one the query was opened under (`broker::sql`). A new approval also runs the query again at once.

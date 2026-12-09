@@ -153,7 +153,7 @@ impl Sql {
                 let schema = authorize_schema(manifest, schema.as_deref(), false)?;
                 // Listen before the first run, so no write falls between.
                 let written = self.db.written();
-                let rows = fits(self.db.query(who, &schema, &sql, &params).await?)?;
+                let rows = fits(self.db.read(who, &schema, &sql, &params).await?)?;
                 let live = LiveQuery {
                     db: Arc::clone(&self.db),
                     approval: manifest.map(|m| self.follow(m)),
@@ -247,7 +247,7 @@ impl LiveQuery {
                 let who = runner(current.as_deref());
                 // A failed run (the database restarting, say) sends nothing;
                 // the next write tries again.
-                let Ok(rows) = db.query(who, &schema, &sql, &params).await else {
+                let Ok(rows) = db.read(who, &schema, &sql, &params).await else {
                     continue;
                 };
                 let Ok(rows) = fits(rows) else { continue };
