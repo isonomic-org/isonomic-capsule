@@ -45,14 +45,7 @@ async fn streamed(shell: &Client) -> Result<(), ErrorCode> {
 
 /// Wait for `path` to appear (an upper bound only; the file decides).
 async fn appears(path: &Path) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    while !path.exists() {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "{path:?} never came"
-        );
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    test_support::bound::until(&format!("{path:?} to appear"), || path.exists()).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -100,7 +93,10 @@ async fn a_stream_during_a_removal_is_refused_and_starts_no_worker() {
     assert_eq!(streamed(&other).await, Err(ErrorCode::ModelUnavailable));
 
     std::fs::write(program.with_extension("go"), "").unwrap();
-    remove.await.unwrap().unwrap();
+    test_support::bound::within("the removal to finish", remove)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(!file.exists());
     let made = made.lock().unwrap();
     assert_eq!(made.len(), 1, "a second worker was made");

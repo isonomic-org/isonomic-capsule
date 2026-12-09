@@ -283,7 +283,8 @@ async fn only_the_opener_cancels_and_the_stream_ends_cancelled() {
     rig.server.hold_stream_after_first_event();
     let chat = app(&rig, &[]).await;
     let mut stream = chat.models().stream(hello(None)).await.unwrap();
-    let first = stream.next().await.unwrap().unwrap();
+    let first = test_support::bound::within("the first event", stream.next()).await;
+    let first = first.unwrap().unwrap();
     assert!(first.stop.is_none());
 
     let subscription = stream.subscription();
@@ -330,10 +331,7 @@ async fn a_chat_worker_has_a_slot_for_titles_and_keeps_each_slots_context() {
     chat.models().stream(hello(None)).await.unwrap();
     let file = rig.program.with_extension("args");
     // The worker writes it as it starts; a limit, not a wait for a policy.
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while !file.exists() && std::time::Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    test_support::bound::until("the worker to write its arguments", || file.exists()).await;
     let args = std::fs::read_to_string(&file).unwrap();
     let args: Vec<&str> = args.split_whitespace().collect();
     let after = |flag: &str| args.iter().position(|a| *a == flag).map(|i| args[i + 1]);
