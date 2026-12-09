@@ -21,7 +21,7 @@ use isonomic_proto::auth::too_large;
 use isonomic_proto::blobs::CHUNK_BYTES;
 use isonomic_proto::{BlobInfo, Bytes, Call, ErrorCode, Reply, WireError};
 use registry::Store;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 /// The engine's own limit on one blob, on top of each manifest's: 64 MiB.
 pub const DEFAULT_LIMIT: u64 = 64 * 1024 * 1024;
@@ -190,6 +190,74 @@ impl Blobs {
         content_type: String,
         size: u64,
     ) -> Result<BlobInfo, WireError> {
+        self.create_and(app, content_type, size, |_, _| Ok(()))
+    }
+
+    /// `blobs.create` for `app`, with `also` run in the same registry
+    /// transaction as the new row, given its handle: both are written or
+    /// neither is. Blocking.
+    pub fn create_with<F>(
+        &self,
+        app: Option<&str>,
+        content_type: String,
+        size: u64,
+        also: F,
+    ) -> Result<BlobInfo, WireError>
+    where
+        F: FnOnce(&rusqlite::Transaction, &str) -> rusqlite::Result<()> + Send + 'static,
+    {
+        let _order = self.lock();
+        if size > self.limit {
+            return Err(too_large(size, self.limit));
+        }
+        self.within_quota(app, size)?;
+        self.create_and(app, content_type, size, also)
+    }
+
+    /// Delete the blobs `pick` chooses, in one registry write transaction
+    /// that `pick` runs in first (it may change other tables in it), then
+    /// their files. Returns how many rows were deleted. A handle whose row
+    /// is already gone counts for nothing, so a rerun after a crash is
+    /// harmless; a crash between the rows and the files leaves files with
+    /// no row, which count in no quota. Blocking.
+    pub fn delete_picked<F>(&self, pick: F) -> Result<u64, WireError>
+    where
+        F: FnOnce(&rusqlite::Transaction) -> rusqlite::Result<Vec<String>> + Send + 'static,
+    {
+        let _order = self.lock();
+        let (picked, deleted) = self
+            .store
+            .write_blocking(move |conn| {
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let picked = pick(&tx)?;
+                let mut deleted = 0;
+                for handle in &picked {
+                    deleted +=
+                        tx.execute("DELETE FROM blobs WHERE handle = ?1", params![handle])?;
+                }
+                tx.commit()?;
+                Ok((picked, deleted as u64))
+            })
+            .map_err(internal)?;
+        for handle in picked {
+            match std::fs::remove_file(self.path(&handle)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(internal(e)),
+                _ => {}
+            }
+        }
+        Ok(deleted)
+    }
+
+    fn create_and<F>(
+        &self,
+        app: Option<&str>,
+        content_type: String,
+        size: u64,
+        also: F,
+    ) -> Result<BlobInfo, WireError>
+    where
+        F: FnOnce(&rusqlite::Transaction, &str) -> rusqlite::Result<()> + Send + 'static,
+    {
         let handle = format!(
             "blob-{}",
             crate::random::hex(&crate::random::bytes::<16>().map_err(internal)?)
@@ -197,16 +265,25 @@ impl Blobs {
         File::create(self.path(&handle))
             .and_then(|f| f.sync_all())
             .map_err(internal)?;
-        self.execute(
-            "INSERT INTO blobs (handle, owner, content_type, size, written)
-             VALUES (?1, ?2, ?3, ?4, 0)",
-            (
-                handle.clone(),
-                app.map(str::to_string),
-                content_type.clone(),
-                size,
-            ),
-        )?;
+        let (key, owner, kind) = (
+            handle.clone(),
+            app.map(str::to_string),
+            content_type.clone(),
+        );
+        let row = self.store.write_blocking(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute(
+                "INSERT INTO blobs (handle, owner, content_type, size, written)
+                 VALUES (?1, ?2, ?3, ?4, 0)",
+                params![key, owner, kind, size],
+            )?;
+            also(&tx, &key)?;
+            tx.commit()
+        });
+        if let Err(e) = row {
+            let _ = std::fs::remove_file(self.path(&handle));
+            return Err(internal(e));
+        }
         Ok(BlobInfo {
             handle,
             content_type,

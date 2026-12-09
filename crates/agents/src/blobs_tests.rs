@@ -47,6 +47,15 @@ fn links(engine: &EngineBlobs) -> Vec<(String, String)> {
         .unwrap()
 }
 
+fn sends(engine: &EngineBlobs) -> i64 {
+    engine
+        .store
+        .read_blocking(|conn| {
+            conn.query_row("SELECT COUNT(*) FROM session_blob_sends", [], |r| r.get(0))
+        })
+        .unwrap()
+}
+
 #[tokio::test]
 async fn the_link_is_written_before_the_send_and_removed_if_it_is_refused() {
     let f = fixture(u64::MAX);
@@ -56,24 +65,30 @@ async fn the_link_is_written_before_the_send_and_removed_if_it_is_refused() {
     );
     f.engine.link("s1", vec![kept.clone()]).await.unwrap();
 
-    // The send sees both links in the registry.
-    let seen = linked(&f.engine, "s1", vec![kept.clone(), new.clone()], async {
-        Ok::<_, HostError>(links(&f.engine))
-    })
-    .await
-    .unwrap();
-    assert_eq!(seen.len(), 2, "{seen:?}");
-
-    // A refused send removes only the links it made.
-    f.engine.unlink("s1", vec![new.clone()]).await.unwrap();
-    let refused = linked(&f.engine, "s1", vec![kept.clone(), new.clone()], async {
-        assert_eq!(links(&f.engine).len(), 2);
-        Err::<(), _>(HostError::SessionFailed)
-    })
+    // A refused send removes only the links it made, and sees them all.
+    let refused = linked(
+        &f.engine,
+        APP,
+        "s1",
+        vec![kept.clone(), new.clone()],
+        async {
+            assert_eq!(links(&f.engine).len(), 2);
+            Err::<(), _>(HostError::SessionFailed)
+        },
+    )
     .await
     .unwrap_err();
     assert_ne!(refused.code, ErrorCode::Internal);
-    assert_eq!(links(&f.engine), vec![("s1".to_string(), kept)]);
+    assert_eq!(links(&f.engine), vec![("s1".to_string(), kept.clone())]);
+
+    // A taken one keeps them, and leaves no send holding them.
+    linked(&f.engine, APP, "s1", vec![new.clone()], async {
+        Ok::<_, HostError>(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(links(&f.engine).len(), 2);
+    assert_eq!(sends(&f.engine), 0);
 }
 
 #[tokio::test]
@@ -179,3 +194,6 @@ async fn a_purge_deletes_only_blobs_the_host_stored_that_no_other_session_links(
         other => panic!("{other:?}"),
     }
 }
+
+#[path = "blobs_race_tests.rs"]
+mod race;
