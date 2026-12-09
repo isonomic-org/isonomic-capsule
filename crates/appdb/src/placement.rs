@@ -178,17 +178,16 @@ impl Placement {
 
     /// What a write by `role` may have changed: the schemas placed for its
     /// app, and `changed`, the other schemas it changed rows in through
-    /// rights another app granted it; then the schemas of every app that
-    /// reads any of those, through views it made over them, and so on.
+    /// rights another app granted it; then every app that reads any of
+    /// those, through views it made over them, its schemas, and so on.
     ///
-    /// An app reads a schema when its manifest lists it, and also when it
-    /// holds `USAGE` on it (`usage`, each schema with a role that holds it,
-    /// `None` for everyone), as a right granted at run time. Anything, when
-    /// everyone may read a schema written, when a role that may read one is
-    /// no placed app's (the window's own aside, whose live queries every
-    /// write concerns), or is the role of an app with no schema of its own
-    /// to count; and when `role` is the window's own or one no app is
-    /// placed with.
+    /// An app reads a schema when its manifest lists it, and also when its
+    /// role holds a right granted at run time on the schema or on anything
+    /// in it, or owns something in it (`usage`, each schema with such a
+    /// role, `None` for everyone). Anything, when everyone holds one on a
+    /// schema written, or a role no placed app has (the window's own aside,
+    /// whose live queries every write concerns); and when `role` is the
+    /// window's own or one no app is placed with.
     pub fn written_by(
         &self,
         role: &str,
@@ -202,39 +201,48 @@ impl Placement {
         schemas.extend(changed);
         schemas.sort();
         schemas.dedup();
+        let mut readers: Vec<String> = Vec::new();
         loop {
+            let mut found: Vec<&str> = Vec::new();
             // A view another app made over them changes too, and one over that.
-            schemas = self.read_through(schemas);
-            let mut more = Vec::new();
-            for (schema, reader) in usage {
+            for (reader, reads) in &self.reads {
+                if reads.iter().any(|r| schemas.contains(r)) {
+                    found.push(reader);
+                }
+            }
+            for (schema, holder) in usage {
                 if !schemas.contains(schema) {
                     continue;
                 }
-                let Some(reader) = reader else {
+                let Some(holder) = holder else {
                     return Written::Any;
                 };
-                if reader == role || reader == SHELL_ROLE {
+                if holder == SHELL_ROLE {
                     continue;
                 }
-                let theirs = match self.app_of_role(reader) {
-                    Some(reader) => self.schemas_of(reader),
+                match self.app_of_role(holder) {
+                    Some(reader) => found.push(reader),
                     None => return Written::Any,
-                };
-                if theirs.is_empty() {
-                    return Written::Any;
                 }
-                more.extend(theirs.into_iter().filter(|s| !schemas.contains(s)));
             }
-            if more.is_empty() {
+            found.retain(|r| *r != app && !readers.iter().any(|known| known == r));
+            found.sort();
+            found.dedup();
+            if found.is_empty() {
                 break;
             }
-            schemas.extend(more);
+            for reader in found {
+                schemas.extend(self.schemas_of(reader));
+                readers.push(reader.to_string());
+            }
             schemas.sort();
             schemas.dedup();
         }
+        readers.sort();
         Written::App {
             app: app.to_string(),
             schemas: schemas.into(),
+            readers: readers.into(),
         }
     }
 
@@ -328,47 +336,67 @@ mod tests {
     }
 
     #[test]
-    fn a_write_reaches_every_app_granted_usage_on_a_schema_it_wrote() {
+    fn a_write_reaches_every_app_granted_a_right_on_a_schema_it_wrote() {
         let source = app("source", &["source"]);
         let grantee = app("grantee", &["grantee"]);
         let mut reader = app("reader", &["reader"]);
-        let empty = app("empty", &[]);
+        let (second, empty) = (app("second", &["second"]), app("empty", &[]));
         reader.capabilities.sql = Some(isonomic_proto::manifest::SqlAccess {
             schemas: vec!["grantee".into()],
         });
-        let placement = Placement::from_manifests([&source, &grantee, &reader, &empty]);
+        let all = [&source, &grantee, &reader, &second, &empty];
+        let placement = Placement::from_manifests(all);
         let role = role_name(&source.id);
-        let granted = |schema: &str, to: Option<&Manifest>| {
+        // `to` holds a right on `schema`, or everyone does.
+        let held = |schema: &str, to: Option<&Manifest>| {
             (schema.to_string(), to.map(|m| role_name(&m.id)))
         };
-        let scoped = |usage: &[(String, Option<String>)]| match placement.written_by(
+        // The schemas and readers the source's write reaches, or `None`
+        // for anything.
+        let reach = |usage: &[(String, Option<String>)]| match placement.written_by(
             &role,
             Vec::new(),
             usage,
         ) {
-            Written::App { schemas, .. } => Some(schemas.to_vec()),
+            Written::App {
+                schemas, readers, ..
+            } => Some((schemas.to_vec(), readers.to_vec())),
             Written::Any => None,
         };
-        assert_eq!(scoped(&[]).unwrap(), ["source"]);
-        // Granted on a schema written: the grantee's schemas, then their
-        // readers' through the manifest.
-        let usage = [granted("source", Some(&grantee))];
-        assert_eq!(scoped(&usage).unwrap(), ["grantee", "reader", "source"]);
-        // On one reached only through that: followed too.
-        let usage = [granted("reader", Some(&empty)), granted("grantee", None)];
-        assert_eq!(scoped(&usage[..1]).unwrap(), ["source"], "not reached");
-        let usage = [usage[0].clone(), granted("source", Some(&grantee))];
-        assert_eq!(scoped(&usage), None, "a reader with no schema to count");
+        let ids = |apps: &[&Manifest]| apps.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        assert_eq!(reach(&[]).unwrap(), (vec!["source".into()], vec![]));
+
+        // A right on a schema written: the holder is a reader, its schemas
+        // count, and so do those of an app whose manifest lists one of them.
+        let (schemas, readers) = reach(&[held("source", Some(&grantee))]).unwrap();
+        assert_eq!(schemas, ["grantee", "reader", "source"]);
+        assert_eq!(readers, ids(&[&grantee, &reader]));
+
+        // One on a schema the write does not reach counts for nothing.
+        assert_eq!(reach(&[held("second", Some(&empty))]).unwrap().1, ids(&[]));
+
+        // A chain of two grants: on the source's schema to the grantee, and
+        // on the grantee's to the second app.
+        let chain = [
+            held("grantee", Some(&second)),
+            held("source", Some(&grantee)),
+        ];
+        let (schemas, readers) = reach(&chain).unwrap();
+        assert_eq!(schemas, ["grantee", "reader", "second", "source"]);
+        assert_eq!(readers, ids(&[&grantee, &reader, &second]));
+
+        // An app with no schema of its own is still a reader by its id.
+        let (_, readers) = reach(&[held("source", Some(&empty))]).unwrap();
+        assert_eq!(readers, ids(&[&empty]));
+
         // Everyone, a role no app is placed with, or the window's own.
-        assert_eq!(scoped(&[granted("source", None)]), None);
+        assert_eq!(reach(&[held("source", None)]), None);
         let stranger = ("source".to_string(), Some("stranger".to_string()));
-        assert_eq!(scoped(&[stranger]), None);
+        assert_eq!(reach(&[stranger]), None);
         let window = ("source".to_string(), Some(SHELL_ROLE.to_string()));
-        assert_eq!(scoped(&[window]).unwrap(), ["source"]);
-        assert_eq!(
-            placement.written_by("stranger", Vec::new(), &[]),
-            Written::Any
-        );
+        assert_eq!(reach(&[window]).unwrap(), (vec!["source".into()], vec![]));
+        let anyone = placement.written_by("stranger", Vec::new(), &[]);
+        assert_eq!(anyone, Written::Any);
     }
 
     #[test]

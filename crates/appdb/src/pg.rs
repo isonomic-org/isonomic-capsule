@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex as SyncMutex;
+use std::sync::{Arc, Mutex as SyncMutex};
 
 use isonomic_proto::sql::Statement;
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
@@ -337,7 +337,11 @@ impl PgDatabase {
         // Other apps' views and functions dropped along change what their
         // own live queries may see.
         let written = match removed.dropped.is_empty() {
-            true => Written::App { app, schemas },
+            true => Written::App {
+                app,
+                schemas,
+                readers: Arc::new([]),
+            },
             false => Written::Any,
         };
         let _ = self.written.send(written);

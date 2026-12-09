@@ -121,15 +121,21 @@ pub const SCOPED_RERUNS: bool = true;
 pub enum Written {
     /// One app's role wrote: in the schemas placed for it, and in any
     /// other schema it changed rows in through rights another app granted
-    /// it. The schemas of every placed app that lists one of those for
-    /// reading, or holds `USAGE` on through a right granted at run time,
-    /// are counted too, and so on: a view such an app made over them shows
-    /// the change. When it holds a right whose changes the database does
-    /// not count (a `TRUNCATE` or a schema's `CREATE` on what another owns,
-    /// or running another app's function with that app's rights), or when
-    /// everyone, or a role no placed app has, may read one of them, its
-    /// write is `Any` instead.
-    App { app: String, schemas: Arc<[String]> },
+    /// it. Every placed app that lists one of those for reading, or holds a
+    /// right granted at run time on one of them or on anything in it, is a
+    /// reader (`readers`, by id), and its schemas count too, and so on: a
+    /// view such an app made over them shows the change. When it holds a
+    /// right whose changes the database does not count (a `TRUNCATE` or a
+    /// schema's `CREATE` on what another owns, or running another app's
+    /// function with that app's rights), when it changed a large object or
+    /// the catalogue's schemas, tables, columns, functions or default
+    /// rights, or when everyone, or a role no placed app has, holds a right
+    /// on one of them, its write is `Any` instead.
+    App {
+        app: String,
+        schemas: Arc<[String]>,
+        readers: Arc<[String]>,
+    },
     /// Who wrote is not known: anything may have changed.
     Any,
 }
@@ -145,6 +151,7 @@ impl Written {
         Written::App {
             app: manifest.id.clone(),
             schemas: schemas.into(),
+            readers: Arc::new([]),
         }
     }
 
@@ -156,14 +163,23 @@ impl Written {
     }
 
     /// Whether a live query run for `reader` (`None` for the window) may
-    /// see what this write changed: a write by the reader's own app, or one
-    /// in a schema the reader lists for reading. The window's live queries
-    /// may read any app's schemas, so every write concerns them.
+    /// see what this write changed: a write by the reader's own app, one
+    /// that reached the reader's app as a reader, or one in a schema the
+    /// reader declares or lists for reading. The window's live queries may
+    /// read any app's schemas, so every write concerns them.
     pub fn concerns_scoped(&self, reader: Option<&Manifest>) -> bool {
-        let (Written::App { app, schemas }, Some(reader)) = (self, reader) else {
+        let (
+            Written::App {
+                app,
+                schemas,
+                readers,
+            },
+            Some(reader),
+        ) = (self, reader)
+        else {
             return true;
         };
-        if *app == reader.id {
+        if *app == reader.id || readers.contains(&reader.id) {
             return true;
         }
         let listed = reader.capabilities.sql.iter().flat_map(|sql| &sql.schemas);
@@ -222,5 +238,19 @@ mod tests {
         assert!(!write.concerns_scoped(Some(&app("b", &[]))));
         assert!(write.concerns_scoped(None), "the window's");
         assert!(Written::Any.concerns_scoped(Some(&app("b", &[]))));
+    }
+
+    #[test]
+    fn a_scoped_write_concerns_each_app_it_reached_as_a_reader() {
+        // A reader with no schema of its own that the write could name.
+        let mut reader = app("reader", &[]);
+        reader.schemas.clear();
+        let write = Written::App {
+            app: "com.isonomic.a".into(),
+            schemas: vec!["a".to_string()].into(),
+            readers: vec![reader.id.clone()].into(),
+        };
+        assert!(write.concerns_scoped(Some(&reader)));
+        assert!(!write.concerns_scoped(Some(&app("b", &[]))));
     }
 }

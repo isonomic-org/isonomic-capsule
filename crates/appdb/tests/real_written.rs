@@ -10,7 +10,8 @@
 #[allow(dead_code)]
 mod real_support;
 
-use appdb::{role_name, Database, Runner, Written};
+use appdb::{role_name, Database, PgDatabase, Runner, Written};
+use isonomic_proto::{Manifest, SqlValue};
 use real_support::{app, Real};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -32,6 +33,7 @@ async fn a_write_through_granted_rights_counts_the_schema_it_changed() {
             .map(|s| s.to_string())
             .collect::<Vec<_>>()
             .into(),
+        readers: Vec::new().into(),
     };
 
     // In its own schema: its own schemas only.
@@ -40,22 +42,28 @@ async fn a_write_through_granted_rights_counts_the_schema_it_changed() {
         .unwrap();
     assert_eq!(written.recv().await.unwrap(), by(&["b"]));
 
-    // The owner grants it inserts: its write into the owner's table counts
-    // the owner's schema too.
+    // The owner grants it inserts: the grant changes rights, so anything.
+    // Its write into the owner's table then counts the owner's schema too,
+    // and the owner's own writes count it as a reader.
     let grantee = format!("\"{}\"", role_name(&writer.id));
     let grant = format!("grant insert on items to {grantee}");
     db.execute(o, "a", &grant, &[]).await.unwrap();
-    assert_eq!(written.recv().await.unwrap().clone(), owner_wrote(&owner));
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
     db.execute(w, "b", "insert into a.items values (1)", &[])
         .await
         .unwrap();
     assert_eq!(written.recv().await.unwrap(), by(&["a", "b"]));
+    db.execute(o, "a", "insert into items values (2)", &[])
+        .await
+        .unwrap();
+    let wrote = written.recv().await.unwrap();
+    assert_eq!(wrote, owner_wrote(&owner, &writer));
 
     // A right whose changes the database does not count: anything.
     let grant = format!("grant truncate on items to {grantee}");
     db.execute(o, "a", &grant, &[]).await.unwrap();
     let _ = written.recv().await.unwrap();
-    db.execute(w, "b", "insert into items values (2)", &[])
+    db.execute(w, "b", "insert into items values (5)", &[])
         .await
         .unwrap();
     assert_eq!(written.recv().await.unwrap(), Written::Any);
@@ -84,85 +92,179 @@ async fn a_write_through_granted_rights_counts_the_schema_it_changed() {
 }
 
 /// What a write by the owner, in its own schema, says: the writer's
-/// schema too, as the writer lists the owner's for reading and a view of
-/// its own may show the change.
-fn owner_wrote(owner: &isonomic_proto::Manifest) -> Written {
+/// schema too, and the writer as a reader, as it lists the owner's schema
+/// for reading and holds a right there, so a view of its own may show the
+/// change.
+fn owner_wrote(owner: &Manifest, writer: &Manifest) -> Written {
     Written::App {
         app: owner.id.clone(),
         schemas: vec!["a".to_string(), "b".to_string()].into(),
+        readers: vec![writer.id.clone()].into(),
     }
+}
+
+/// The schemas and readers a write reached, or `None` for anything.
+fn reach(write: Written) -> Option<(Vec<String>, Vec<String>)> {
+    match write {
+        Written::App {
+            schemas, readers, ..
+        } => Some((schemas.to_vec(), readers.to_vec())),
+        Written::Any => None,
+    }
+}
+
+/// Three apps, each with a table: the owner's `a.items`, and `own` in the
+/// reader's schema `b` and the other app's `c`. Neither lists another's.
+async fn three(real: &Real) -> (PgDatabase, [Manifest; 3]) {
+    let apps = [
+        app("owner", &["a"], &[]),
+        app("reader", &["b"], &[]),
+        app("other", &["c"], &[]),
+    ];
+    let db = real.database();
+    let tables = [
+        ("a", "items (id int8 primary key)"),
+        ("b", "own (id int8)"),
+        ("c", "own (id int8)"),
+    ];
+    for (app, (schema, table)) in apps.iter().zip(tables) {
+        let create = format!("create table {table}");
+        db.execute(Runner::App(app), schema, &create, &[])
+            .await
+            .unwrap();
+    }
+    (db, apps)
 }
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
-async fn a_write_counts_the_schemas_of_an_app_granted_usage_at_run_time() {
+async fn a_write_counts_every_app_holding_a_right_on_what_it_wrote() {
     let real = Real::start().await;
-    let owner = app("owner", &["a"], &[]);
-    let reader = app("reader", &["b"], &[]);
-    let other = app("other", &["c"], &[]);
-    let db = real.database();
+    let (db, [owner, reader, other]) = three(&real).await;
     let (o, r) = (Runner::App(&owner), Runner::App(&reader));
-    db.execute(o, "a", "create table items (id int8 primary key)", &[])
-        .await
-        .unwrap();
-    db.execute(r, "b", "create table own (id int8)", &[])
-        .await
-        .unwrap();
-    db.execute(Runner::App(&other), "c", "create table own (id int8)", &[])
-        .await
-        .unwrap();
     let mut written = db.written();
-    let insert = |n: i64| format!("insert into items values ({n})");
-    let schemas = |write: Written| match write {
-        Written::App { schemas, .. } => Some(schemas.to_vec()),
-        Written::Any => None,
+    let mut n = 0;
+    let mut insert = || {
+        n += 1;
+        format!("insert into items values ({n})")
     };
+    // The owner changes rights: anything, so every live query runs again.
+    let rights = |text: String| {
+        let db = &db;
+        async move {
+            db.execute(o, "a", &text, &[]).await.unwrap();
+        }
+    };
+    let grantee = format!("\"{}\"", role_name(&reader.id));
 
     // Nothing granted yet: the owner's write is its own schema's alone.
-    db.execute(o, "a", &insert(1), &[]).await.unwrap();
+    db.execute(o, "a", &insert(), &[]).await.unwrap();
     let write = written.recv().await.unwrap();
     assert!(!write.concerns_scoped(Some(&reader)));
-    assert_eq!(schemas(write).unwrap(), ["a"]);
+    assert_eq!(reach(write).unwrap(), (vec!["a".into()], vec![]));
 
     // The owner lets the reader see its table; the reader makes a view.
-    let grantee = format!("\"{}\"", role_name(&reader.id));
-    let grant = format!("grant usage on schema a to {grantee}; grant select on items to {grantee}");
-    db.batch(o, "a", &statements(&grant)).await.unwrap();
-    let _ = written.recv().await.unwrap();
+    rights(format!("grant usage on schema a to {grantee}")).await;
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    rights(format!("grant select on items to {grantee}")).await;
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
     let view = "create view seen as select count(*) as n from a.items";
     db.execute(r, "b", view, &[]).await.unwrap();
     let _ = written.recv().await.unwrap();
-    db.execute(o, "a", &insert(2), &[]).await.unwrap();
+    db.execute(o, "a", &insert(), &[]).await.unwrap();
     let write = written.recv().await.unwrap();
     assert!(write.concerns_scoped(Some(&reader)));
     assert!(!write.concerns_scoped(Some(&other)));
-    assert_eq!(schemas(write).unwrap(), ["a", "b"]);
+    let reached = (vec!["a".into(), "b".into()], vec![reader.id.clone()]);
+    assert_eq!(reach(write).unwrap(), reached);
 
-    // Everyone may read it: anything.
-    db.execute(o, "a", "grant usage on schema a to public", &[])
-        .await
-        .unwrap();
+    // Without the schema's usage, the reader's view still reads the table,
+    // and the reader is still concerned through its right on the table.
+    rights(format!("revoke usage on schema a from {grantee}")).await;
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    db.execute(o, "a", &insert(), &[]).await.unwrap();
+    assert!(written.recv().await.unwrap().concerns_scoped(Some(&reader)));
+    let rows = db.query(r, "b", "select n from seen", &[]).await.unwrap();
+    assert_eq!(rows.rows, [[SqlValue::Int(3)]]);
+
+    // Through a right on one column alone, and then on a function alone.
+    rights(format!("revoke select on items from {grantee}")).await;
     let _ = written.recv().await.unwrap();
-    db.execute(o, "a", &insert(3), &[]).await.unwrap();
+    rights(format!("grant select (id) on items to {grantee}")).await;
+    let _ = written.recv().await.unwrap();
+    db.execute(o, "a", &insert(), &[]).await.unwrap();
+    assert!(written.recv().await.unwrap().concerns_scoped(Some(&reader)));
+    rights(format!("revoke select (id) on items from {grantee}")).await;
+    let _ = written.recv().await.unwrap();
+    let function = "create function counted() returns int8 language sql \
+                    begin atomic select count(*) from a.items; end";
+    rights(function.to_string()).await;
+    let _ = written.recv().await.unwrap();
+    rights(format!("grant execute on function counted() to {grantee}")).await;
+    let _ = written.recv().await.unwrap();
+    db.execute(o, "a", &insert(), &[]).await.unwrap();
+    assert!(written.recv().await.unwrap().concerns_scoped(Some(&reader)));
+
+    // A right anyone holds, on the schema or on anything in it: anything.
+    rights("grant execute on function counted() to public".into()).await;
+    let _ = written.recv().await.unwrap();
+    db.execute(o, "a", &insert(), &[]).await.unwrap();
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    rights("revoke execute on function counted() from public".into()).await;
+    let _ = written.recv().await.unwrap();
+    rights("grant usage on schema a to public".into()).await;
+    let _ = written.recv().await.unwrap();
+    db.execute(o, "a", &insert(), &[]).await.unwrap();
     assert_eq!(written.recv().await.unwrap(), Written::Any);
 
-    // Taken back from both: the reader is no longer concerned.
-    let revoke = format!("revoke usage on schema a from public, {grantee}");
-    db.execute(o, "a", &revoke, &[]).await.unwrap();
+    // Every right taken back: the reader is no longer concerned.
+    rights(format!("revoke usage on schema a from public, {grantee}")).await;
     let _ = written.recv().await.unwrap();
-    db.execute(o, "a", &insert(4), &[]).await.unwrap();
+    rights(format!(
+        "revoke execute on function counted() from {grantee}"
+    ))
+    .await;
+    let _ = written.recv().await.unwrap();
+    db.execute(o, "a", &insert(), &[]).await.unwrap();
     let write = written.recv().await.unwrap();
     assert!(!write.concerns_scoped(Some(&reader)));
-    assert_eq!(schemas(write).unwrap(), ["a"]);
+    assert_eq!(reach(write).unwrap(), (vec!["a".into()], vec![]));
 
     real.stack.shutdown().await;
 }
 
-fn statements(text: &str) -> Vec<isonomic_proto::sql::Statement> {
-    text.split("; ")
-        .map(|sql| isonomic_proto::sql::Statement {
-            sql: sql.to_string(),
-            params: vec![],
-        })
-        .collect()
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
+async fn a_large_object_or_a_change_of_rights_or_objects_may_change_anything() {
+    let real = Real::start().await;
+    let (db, [owner, reader, _]) = three(&real).await;
+    let o = Runner::App(&owner);
+    let mut written = db.written();
+    let wrote = |text: &str| {
+        let (db, text) = (&db, text.to_string());
+        async move {
+            db.execute(o, "a", &text, &[]).await.unwrap();
+        }
+    };
+
+    // A large object belongs to no schema: made, then written.
+    wrote("select pg_catalog.lo_from_bytea(0, 'x')").await;
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    let put = "select pg_catalog.lo_put((select max(oid) from pg_catalog.pg_largeobject_metadata), 0, 'y')";
+    wrote(put).await;
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
+
+    // Taking a right back, and dropping what another app's view reads, in
+    // the same transaction as nothing else: anything.
+    let grantee = format!("\"{}\"", role_name(&reader.id));
+    wrote(&format!("grant select on items to {grantee}")).await;
+    let _ = written.recv().await.unwrap();
+    wrote(&format!("revoke select on items from {grantee}")).await;
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    wrote("alter default privileges in schema a grant select on tables to public").await;
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    wrote("drop table items cascade").await;
+    assert_eq!(written.recv().await.unwrap(), Written::Any);
+
+    real.stack.shutdown().await;
 }
