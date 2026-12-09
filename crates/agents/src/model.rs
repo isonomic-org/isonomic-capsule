@@ -27,6 +27,8 @@ use isonomic_model_library::ModelEntry;
 use isonomic_proto::auth::Caller;
 use tokio::sync::mpsc;
 
+use crate::tool_calls::{too_large, ToolCalls};
+
 pub struct GatewayModel {
     gateway: Arc<Gateway>,
     /// How long a title waits after its turn before it is sent; `None`
@@ -259,7 +261,7 @@ impl ModelClient for GatewayModel {
             // Whether the server gave the reply a finish reason: without
             // one, the end of the stream is not the end of the reply.
             let mut finished = false;
-            let mut calls = crate::tool_calls::ToolCalls::default();
+            let mut calls = ToolCalls::default();
             // The server streams about one token per chunk and reports no
             // usage through the provider, so chunks stand in for tokens.
             let mut chunks: u64 = 0;
@@ -295,6 +297,10 @@ impl ModelClient for GatewayModel {
                 }
                 let chunk = match item {
                     Ok(chunk) => chunk,
+                    Err(e) if gateway::reply_bounds::is_over(&e) => {
+                        let _ = tx.send(Err(too_large(e.to_string()))).await;
+                        return;
+                    }
                     Err(e) => {
                         let _ = tx.send(Err(interrupted(e.to_string()))).await;
                         return;
@@ -320,7 +326,10 @@ impl ModelClient for GatewayModel {
                     }
                 }
                 for delta in chunk.tool_calls {
-                    calls.push(delta);
+                    if let Err(over) = calls.push(delta) {
+                        let _ = tx.send(Err(too_large(over.to_string()))).await;
+                        return;
+                    }
                 }
                 match chunk.finish_reason.as_deref() {
                     Some("length") => stop = ModelStop::MaxTokens,

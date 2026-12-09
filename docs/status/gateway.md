@@ -2,6 +2,13 @@
 
 Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`. Remote model providers have their own file: [Remote model providers](providers.md).
 
+## 2026-12-09 · Gateway: bounded model replies and download hops
+
+- **Model replies are bounded** (`gateway::reply_bounds`), for local models and remote providers alike, on every `Gateway::chat` stream: 8 MiB of text, reasoning, tool names and arguments together; 128 tool calls; 2 MiB of arguments per call; 256 bytes per tool name. A remote reply's event-stream line is read up to 1 MiB and an event up to 4 MiB. Past a bound the stream ends with "The model's reply was larger than this computer accepts: ...", the offending chunk is not handed on, and nothing more is read.
+  - The agents host joins tool-call fragments under the same bounds (`ToolCalls::push`) and fails the step with `model.too_large`. The error is **not transient**: the same step would most likely bring the same reply again, and on a provider each try is paid for.
+- **Download hops** (`gateway::redirects`): a model download follows at most 5 hops, only to `https` addresses, and never to an address with a user name or password (`FetchError::Redirect`, nothing written). A download that began on this computer's own plain address may stay on such addresses. The size and checksum rules hold after any hop: a file larger than the catalogue's is still refused or cut off.
+- **Tests:** `gateway/tests/reply_bounds.rs` (each bound against a scripted provider, and a local model's reply), `gateway/tests/fetch_redirects.rs` (hops followed, too many, in the clear, with credentials, an oversized file after a hop), `agents/tests/reply_bounds.rs` (the step fails for good, no tool runs), and unit tests.
+
 ## 2026-11-27 · Gateway: the model setup, and tools
 
 - **`models.catalogue`** (shell only): every chat and embedding model of the manifest, in its order, each with its `models.info` detail (state included). The manifest is the only source of local models, so an installed model is always one of its entries.

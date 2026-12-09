@@ -15,7 +15,9 @@
 //! A file larger than the catalogue says can never become the model: a
 //! server that announces one is refused before anything is written, one
 //! that sends more than it should is cut off as soon as it does, and its
-//! part is removed. Only a short part is kept for the next try.
+//! part is removed. Only a short part is kept for the next try. That holds
+//! wherever the catalogue's address sends the download on to, and which
+//! hops it follows is up to [`crate::redirects`].
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -46,6 +48,8 @@ pub fn stall_limit() -> Stall {
 pub enum FetchError {
     #[error("the download stopped: {0}")]
     Network(#[from] reqwest::Error),
+    #[error("{0}, so nothing was downloaded")]
+    Redirect(crate::redirects::Refused),
     #[error("the connection stopped sending")]
     Stalled,
     #[error("the downloaded file did not match its checksum, so it was discarded")]
@@ -101,7 +105,9 @@ pub async fn fetch(
     if offset > 0 {
         request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
     }
-    let response = request.send().await?;
+    let response = request.send().await.map_err(|e| {
+        crate::redirects::refusal(&e).map_or(FetchError::Network(e), FetchError::Redirect)
+    })?;
     let resumed = offset > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
     let response = response.error_for_status()?;
     if offset > 0 && !resumed {
