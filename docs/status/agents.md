@@ -2,6 +2,13 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host. Earlier entries of 9 Dec 2026 are in [agents-2026-12-09.md](agents-2026-12-09.md), of 7 Dec and 27 Nov 2026 in [agents-2026-12-07.md](agents-2026-12-07.md), of 16 Nov 2026 in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
 
+## 2026-12-09 · Agents: an app counts as connected by its own session streams; titles from a small model
+
+- **Client tools reach an app while it holds a live `sessions.subscribe`** (`presence.rs`), the stream it reads its calls on, counted per app across connections. Before, an app counted as connected while any connection it had called on was open, so an app run over a shared connection (`client.scoped(token)`) never went: a call open when it left waited until the turn was cancelled. Now its last stream ending (unsubscribed, its session purged, or its connection closed) leaves it gone: the session awaits it, and the call ends `client.gone` at its deadline unless a new stream brings it back. The broker no longer tells the agents host of connections (`broker::Agents::connected`/`disconnected` are gone); it still counts them for the per-app connection limit.
+- **Behaviour change:** an app with an open connection but no live session stream is not connected for client tool calls.
+- **Titles checked end to end** against a scripted model server answering the title step with what a small model was seen to send: a turn header and a closed thinking block are cleaned off and the title is the model's (`title_text::clean`); a reply cut off while still thinking, an empty reply, and one with only reasoning give the quick title from the first prompt (`source: heuristic`). The title step goes out with thinking off (`enable_thinking: false`) except on a model that always reasons (`tests/title_always_reasons.rs`). Each time, `sessions.list` read as soon as the `title` event arrives already shows the title: the host writes the session's row before it delivers the event.
+- **Tests:** `tests/shared_connection.rs` (an app on the shell's connection whose stream ends mid-call: awaited, then `client.gone` at the deadline on the host's manual clock; one that subscribes again is back and its result closes the call `ok`), `tests/title_replies.rs` (the four replies above).
+
 ## 2026-12-09 · Files: a change over the kept limit is made as one that cannot be undone; undo conflicts
 
 - **Built on harness `ffbc903`:** the files tools hand each change its call's own `reversible_at` answer (`write_with`, `rename_with`, `trash_with`), so no notes per place are kept. `EngineFiles` implements them.
