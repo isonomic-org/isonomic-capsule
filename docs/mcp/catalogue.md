@@ -56,6 +56,44 @@ So a filled part never holds `/`, `@`, `%`, `:` or `..`, and is never empty: an 
 
 Whatever the profile, the scopes a sign-in asks for are the entry's `scopes`, else its registered client's, else the ones the server lists.
 
+## The built-in entries
+
+Each file under `crates/connections/catalogue/` and what is in it.
+
+### Work and docs (`work-and-docs.json`)
+
+| Key | Name | Vendor | Address | Transport | Auth |
+| --- | --- | --- | --- | --- | --- |
+| `notion` | Notion | Notion | `https://mcp.notion.com/mcp` | `http` | `register` |
+| `linear` | Linear | Linear | `https://mcp.linear.app/mcp` | `http` | `register` |
+| `atlassian` | Jira and Confluence | Atlassian | `https://mcp.atlassian.com/v2/mcp` | `http` | `register` |
+| `canva` | Canva | Canva | `https://mcp.canva.com/mcp` | `http` | `register` |
+| `intercom` | Intercom | Intercom | `https://mcp.intercom.com/mcp` | `http` | `register` |
+| `airtable` | Airtable | Airtable | `https://mcp.airtable.com/mcp` | `http` | `register` |
+| `gitlab` | GitLab | GitLab | `https://gitlab.com/api/v4/mcp` | `http` | `register` |
+| `todoist` | Todoist | Doist | `https://ai.todoist.net/mcp` | `http` | `register` |
+| `miro` | Miro | Miro | `https://mcp.miro.com/` | `http` | `register` |
+| `attio` | Attio | Attio | `https://mcp.attio.com/mcp` | `http` | `register` |
+
+### Developer and data (`developer-and-data.json`)
+
+| Key | Name | Vendor | Address | Transport | Auth |
+| --- | --- | --- | --- | --- | --- |
+| `monday` | monday.com | monday.com | `https://mcp.monday.com/mcp` | `http` | `register` |
+| `sentry` | Sentry | Sentry | `https://mcp.sentry.dev/mcp` | `http` | `register` |
+| `stripe` | Stripe | Stripe | `https://mcp.stripe.com` | `http` | `register` |
+| `cloudflare` | Cloudflare | Cloudflare | `https://bindings.mcp.cloudflare.com/mcp` | `http` | `register` |
+| `netlify` | Netlify | Netlify | `https://netlify-mcp.netlify.app/mcp` | `http` | `register` |
+| `supabase` | Supabase | Supabase | `https://mcp.supabase.com/mcp` | `http` | `register` |
+| `neon` | Neon | Neon | `https://mcp.neon.tech/mcp` | `http` | `register` |
+| `prisma` | Prisma Postgres | Prisma | `https://mcp.prisma.io/mcp` | `http` | `register` |
+| `huggingface` | Hugging Face | Hugging Face | `https://huggingface.co/mcp` | `http` | `register` |
+| `context7` | Context7 | Upstash | `https://mcp.context7.com/mcp` | `http` | `register` |
+| `exa` | Exa | Exa | `https://mcp.exa.ai/mcp` | `http` | `register` |
+| `jam` | Jam | Jam | `https://mcp.jam.dev/mcp` | `http` | `register` |
+| `webflow` | Webflow | Webflow | `https://mcp.webflow.com/mcp` | `http` | `register` |
+| `wix` | Wix | Wix | `https://mcp.wix.com/mcp` | `http` | `register` |
+
 ## Registered clients
 
 `oauth-clients.json` at the root of the repository lists the apps registered ahead of time with a vendor's sign-in server. It is compiled in and checked like a catalogue file, and it may be empty. Client ids are public; no client secret is ever in it.
@@ -109,4 +147,4 @@ A tool is read-only only when its server says so. An entry can mark a tool as ac
 
 ## Tests
 
-Hermetic, with no network: every data file parses, keys are unique, and every address is `https://` without credentials; regional addresses are each the entry's (`catalogue::tests`); templates take good parts and refuse `/`, `@`, `..`, escapes, ports, empty parts and free hosts, and are checked whole (`template::tests`); the client file parses and its checks hold (`clients::tests`). `tests/sse.rs` runs the event-stream transport against a fake event-stream server: the endpoint event, answers and a ping on the stream, a dropped stream, an answer past the cap, an endpoint on another origin refused, a refused token, and plain HTTP for a connection that is not to an `sse` entry. Lookup runs against fake servers on loopback (`tests/catalogue.rs`): `Catalogue::rebased` moves the entries (each regional address too; a template stays, its hosts being the person's), and their registered clients' issuers, to `http://127.0.0.1:<port>`, and an entry is applied there and refused for any other host. `tests/registered.rs` signs in with a registered client at any port and at a fixed one, with a metadata document and without, uses a registered client only at its own host and sign-in server, refuses the clients that cannot be used, and finds no secret in any `Debug` print, error or event. `tests/refresh.rs` runs a sign-in on a manual clock: a refresh shortly before the end, a rotated refresh token kept before its access token is sent, a refreshed grant that cannot be kept left unused, a failing refresh ahead not tried before every request, and connection ids read on the clock. `tests/registered.rs` also signs in on a handed listener and refuses a sign-in server whose description names another issuer.
+Hermetic, with no network: every data file under `crates/connections/catalogue/` is compiled in and parses, keys are unique, and every address is `https://` without credentials; regional addresses are each the entry's (`catalogue::tests`); templates take good parts and refuse `/`, `@`, `..`, escapes, ports, empty parts and free hosts, and are checked whole (`template::tests`); the client file parses and its checks hold (`clients::tests`). `tests/sse.rs` runs the event-stream transport against a fake event-stream server: the endpoint event, answers and a ping on the stream, a dropped stream, an answer past the cap, an endpoint on another origin refused, a refused token, and plain HTTP for a connection that is not to an `sse` entry. Lookup runs against fake servers on loopback (`tests/catalogue.rs`): `Catalogue::rebased` moves the entries (each regional address too; a template stays, its hosts being the person's), and their registered clients' issuers, to `http://127.0.0.1:<port>`, and an entry is applied there and refused for any other host. `tests/registered.rs` signs in with a registered client at any port and at a fixed one, with a metadata document and without, uses a registered client only at its own host and sign-in server, refuses the clients that cannot be used, and finds no secret in any `Debug` print, error or event. `tests/refresh.rs` runs a sign-in on a manual clock: a refresh shortly before the end, a rotated refresh token kept before its access token is sent, a refreshed grant that cannot be kept left unused, a failing refresh ahead not tried before every request, and connection ids read on the clock. `tests/registered.rs` also signs in on a handed listener and refuses a sign-in server whose description names another issuer.

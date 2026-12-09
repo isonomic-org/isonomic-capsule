@@ -28,10 +28,16 @@ pub use crate::template::{Kind, Part, Template};
 use crate::{http, oauth, Server, ToolInfo};
 
 /// The built-in data files, one per group of connectors.
-const FILES: [(&str, &str); 1] = [(
-    "work-and-docs.json",
-    include_str!("../catalogue/work-and-docs.json"),
-)];
+const FILES: [(&str, &str); 2] = [
+    (
+        "work-and-docs.json",
+        include_str!("../catalogue/work-and-docs.json"),
+    ),
+    (
+        "developer-and-data.json",
+        include_str!("../catalogue/developer-and-data.json"),
+    ),
+];
 
 /// Where an entry's server is.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
