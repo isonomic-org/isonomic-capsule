@@ -396,8 +396,12 @@ where
 /// while the data folder is made) started nothing, and nothing would end
 /// the reservation but its time limit: the state never moved, so the
 /// probe goes on answering "still starting". Dropped then, this releases
-/// it. Once the launch has begun the state will move, and the probe ends
-/// the reservation as the start settles.
+/// it. Once a launch has begun, or while the service is Starting (a launch
+/// whose caller left earlier still running, or the monitor restarting it),
+/// the reservation counts memory a start is taking: it stays, and the
+/// probe ends it as that start settles. A launch is counted before its task
+/// is spawned and is Starting from then until it settles, so no point of a
+/// start falls between the two.
 struct Unlaunched<'a> {
     held: Option<(&'a RamLedger, String)>,
     supervisor: &'a ServiceSupervisor,
@@ -426,7 +430,8 @@ impl<'a> Unlaunched<'a> {
 impl Drop for Unlaunched<'_> {
     fn drop(&mut self) {
         if let Some((ledger, key)) = self.held.take() {
-            if self.supervisor.launches_begun() == self.launches {
+            let launched = self.supervisor.launches_begun() != self.launches;
+            if !launched && self.supervisor.state() != ServiceState::Starting {
                 ledger.release(&key);
             }
         }

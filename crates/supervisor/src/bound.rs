@@ -10,6 +10,7 @@ use std::future::Future;
 use std::time::Duration;
 
 /// Far past anything a passing test waits for, even on a loaded machine.
+/// A safety net on the wall clock only: no test reads it to decide.
 pub(crate) const BOUND: Duration = Duration::from_secs(60);
 
 /// `wait`, or a failure naming `what` once `BOUND` has passed.
