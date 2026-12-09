@@ -265,7 +265,7 @@ async fn a_session_approval_is_gone_after_a_purge_over_the_socket() {
     assert_eq!(listed.approvals.len(), 1);
     assert_eq!(listed.approvals[0].session.as_ref(), Some(&first));
 
-    let purged = chat_client.agents().purge(None).await.unwrap();
+    let purged = shell.agents().purge(Some(CHAT)).await.unwrap();
     assert_eq!(purged.sessions, 2);
     assert_eq!(
         grants.check(&app, &first, &write, &design),

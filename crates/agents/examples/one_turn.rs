@@ -139,6 +139,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     // Leave nothing behind in the Capsule.
-    app.agents().purge(None).await?;
+    shell
+        .agents()
+        .purge(Some("com.isonomic.turn-check"))
+        .await?;
     Ok(())
 }
