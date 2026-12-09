@@ -12,6 +12,7 @@ mod real_support;
 
 use appdb::{role_name, Database, Runner, Written};
 use real_support::{app, Real};
+use test_support::bound::within;
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs ISONOMIC_TEST_POSTGRES_BIN and a non-root user"]
@@ -38,47 +39,87 @@ async fn a_write_through_granted_rights_counts_the_schema_it_changed() {
     db.execute(w, "b", "insert into items values (1)", &[])
         .await
         .unwrap();
-    assert_eq!(written.recv().await.unwrap(), by(&["b"]));
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap(),
+        by(&["b"])
+    );
 
     // The owner grants it inserts: its write into the owner's table counts
     // the owner's schema too.
     let grantee = format!("\"{}\"", role_name(&writer.id));
     let grant = format!("grant insert on items to {grantee}");
     db.execute(o, "a", &grant, &[]).await.unwrap();
-    assert_eq!(written.recv().await.unwrap().clone(), owner_wrote(&owner));
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap()
+            .clone(),
+        owner_wrote(&owner)
+    );
     db.execute(w, "b", "insert into a.items values (1)", &[])
         .await
         .unwrap();
-    assert_eq!(written.recv().await.unwrap(), by(&["a", "b"]));
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap(),
+        by(&["a", "b"])
+    );
 
     // A right whose changes the database does not count: anything.
     let grant = format!("grant truncate on items to {grantee}");
     db.execute(o, "a", &grant, &[]).await.unwrap();
-    let _ = written.recv().await.unwrap();
+    let _ = within("the next write to be told", written.recv())
+        .await
+        .unwrap();
     db.execute(w, "b", "insert into items values (2)", &[])
         .await
         .unwrap();
-    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap(),
+        Written::Any
+    );
     let revoke = format!("revoke truncate on items from {grantee}");
     db.execute(o, "a", &revoke, &[]).await.unwrap();
-    let _ = written.recv().await.unwrap();
+    let _ = within("the next write to be told", written.recv())
+        .await
+        .unwrap();
 
     // Another app's function that runs with its owner's rights: anything.
     let function = "create function bump() returns void language sql security definer \
                     as 'insert into a.items values (99)'";
     db.execute(o, "a", function, &[]).await.unwrap();
-    let _ = written.recv().await.unwrap();
+    let _ = within("the next write to be told", written.recv())
+        .await
+        .unwrap();
     db.execute(w, "b", "insert into items values (3)", &[])
         .await
         .unwrap();
-    assert_eq!(written.recv().await.unwrap(), by(&["b"]), "not granted yet");
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap(),
+        by(&["b"]),
+        "not granted yet"
+    );
     let grant = format!("grant execute on function bump() to {grantee}");
     db.execute(o, "a", &grant, &[]).await.unwrap();
-    let _ = written.recv().await.unwrap();
+    let _ = within("the next write to be told", written.recv())
+        .await
+        .unwrap();
     db.execute(w, "b", "insert into items values (4)", &[])
         .await
         .unwrap();
-    assert_eq!(written.recv().await.unwrap(), Written::Any);
+    assert_eq!(
+        within("the next write to be told", written.recv())
+            .await
+            .unwrap(),
+        Written::Any
+    );
 
     real.stack.shutdown().await;
 }

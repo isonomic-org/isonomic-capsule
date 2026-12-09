@@ -168,7 +168,7 @@ fn many_starts_at_once_never_hold_more_than_is_free() {
         })
         .collect();
     for thread in threads {
-        thread.join().unwrap();
+        test_support::bound::join_within("a ledger thread to finish", thread);
     }
     assert_eq!(ledger.reserved_bytes(), 0, "every start is over");
     assert!(tally.admitted.load(Ordering::SeqCst) > 0);
@@ -230,7 +230,7 @@ fn loads_taking_their_memory_as_they_start_never_overcommit() {
         })
         .collect();
     for thread in threads {
-        thread.join().unwrap();
+        test_support::bound::join_within("a ledger thread to finish", thread);
     }
     assert_eq!(machine.free.load(Ordering::SeqCst), base);
     assert_eq!(ledger.reserved_bytes(), 0, "every start is over");
@@ -261,7 +261,7 @@ fn reservations_nobody_ends_lapse_at_their_limit() {
         })
         .collect();
     for thread in threads {
-        thread.join().unwrap();
+        test_support::bound::join_within("a ledger thread to finish", thread);
     }
     assert_eq!(ledger.reserved_bytes(), THREADS * GIB);
     let denial = ledger
@@ -371,7 +371,7 @@ fn two_reserving_starts_through_the_ledger_do_not_both_pass() {
         })
         .collect::<Vec<_>>()
         .into_iter()
-        .map(|t| t.join().unwrap())
+        .map(|t| test_support::bound::join_within("a ledger thread to finish", t))
         .collect();
     assert_eq!(
         both.iter().filter(|ok| **ok).count(),
