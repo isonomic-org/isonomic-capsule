@@ -20,7 +20,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 ## 2026-12-09 · Built on SDK 73d0aae and harness 2a3109c
 
 - **Pins:** `SDK_REF` `73d0aae`, the harness crates at `2a3109c` (the SDK's). No wire change. The agents crate's tests also use `harness-tools` at the same commit, to call the files tools directly.
-- **Files:** a change to a file over the 16 MiB kept for an undo is no longer refused: the files tools ask `FileSystem::reversible_at` for each place, the service answers no there, the approval says `reversible: false`, and the change is made with nothing kept; its undo answers that it cannot be undone ([Agents](status/agents.md), `docs/kits-deviations.md`).
+- **Files:** the files tools ask `FileSystem::reversible_at` for each place a change touches; the service answers no for a file over the 16 MiB kept for an undo, so the approval says `reversible: false`. Such a change is still refused with `files.too_large` ([Agents](status/agents.md), `docs/kits-deviations.md`).
 - **Saving skills:** the harness's in-memory scopes can now withhold `skill_save` per app (`MemoryScopes::allow_skill_save`). The engine's own resolver keeps the default for `may_save_skills` until skills are on the wire.
 
 ## 2026-12-09 · Built on SDK 44afb93 and harness 9de6d7e

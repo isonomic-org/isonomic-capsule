@@ -190,25 +190,17 @@ reference behaviour; its contract suite is the measure.
 
 Writes, moves, moves to the Trash, undo and forget (`agents::files`).
 
-1. **A file over the kept limit is changed with no undo.** A write keeps
-   what it replaces, up to 16 MiB. The service answers
-   `reversible_at(place)` no for a file larger than that as it is when
-   asked, so the person is asked once about a change that cannot be
-   undone (`reversible: false`); the write is then made with nothing
-   kept, still through a temporary file renamed over the name, and its
-   undo answers `files.too_large`, saying it cannot be undone. The
-   service notes each place it answered no for, by app, folder and path
-   (the ask carries no session; at most 1,024 notes, each taken by the
-   next change there and dropped by a later yes), and a write goes ahead
-   unkept only on such a note. A file that grew past the limit after a
-   yes, or whose size was not looked at because the app may not read the
-   folder now (the ask never tells it the size), is refused with
-   `files.too_large` and left as it is: the ask said the change could be
-   undone. The answer
-   is about the place, not the act: a move or a move to the Trash of
-   such a file also asks as one that cannot be undone, although moves
-   and the Trash keep no content, have no limit and are still undone by
-   the service.
+1. **A file over the kept limit is not changed.** A write keeps what it
+   replaces, up to 16 MiB; a larger file is refused with
+   `files.too_large` and left as it is. The service answers
+   `reversible_at(place)` no for such a file as it is when asked (no
+   size is looked at for an app that may not read the folder now), so
+   the approval already says the change cannot be undone. Making such a
+   change with nothing kept waits for the harness to say which call an
+   ask is for (isonomic-harness#156). The answer is about the place, not
+   the act: a move or a move to the Trash of such a file also asks as
+   one that cannot be undone, although moves and the Trash keep no
+   content, have no limit and are made and undone as before.
 2. **The undo record lives in memory.** After a restart an undo finds
    nothing and changes nothing; the kept content stays in the blob store
    until the session is purged. At most 4,096 changes are kept; past

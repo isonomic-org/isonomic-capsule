@@ -11,11 +11,9 @@
 //! meanwhile is refused, never followed.
 //!
 //! A write keeps what was there in the blob store first, tied to its
-//! call (a file over [`super::PRE_IMAGE_MAX`] is not kept, and its change
-//! cannot be undone, if it was asked about as such: `asked`), then writes
-//! the new content to a temporary file beside it and renames that over
-//! the old name in one step: whatever stops the engine, the name holds
-//! the old content or the new.
+//! call, then writes the new content to a temporary file beside it and
+//! renames that over the old name in one step: whatever stops the engine,
+//! the name holds the old content or the new.
 
 use std::io::Read as _;
 use std::os::unix::fs::MetadataExt as _;
@@ -267,7 +265,7 @@ impl EngineFiles {
         &self,
         at: &Place,
         text: &str,
-        (append, asked): (bool, bool),
+        append: bool,
         by: &ChangeId,
     ) -> FsResult<()> {
         let mut journal = self.journal();
@@ -275,16 +273,12 @@ impl EngineFiles {
         let (real, _) = self.target(&f, at)?;
         let mut made = Vec::new();
         let (dir, name) = self.parent(&f, at, &real, Some(&mut made))?;
-        match self.write_in(at, (&dir, &name), (text, append, asked), by) {
-            Ok(wrote) => {
-                let path = real.clone();
-                let did = match wrote {
-                    Some((before, after)) => Did::Wrote {
-                        path,
-                        before,
-                        after,
-                    },
-                    None => Did::Unkept { path },
+        match self.write_in(at, (&dir, &name), (text, append), by) {
+            Ok((before, after)) => {
+                let did = Did::Wrote {
+                    path: real.clone(),
+                    before,
+                    after,
                 };
                 let change = Change::new(at, by, vec![real], did, made);
                 self.record(&mut journal, change);
@@ -298,14 +292,7 @@ impl EngineFiles {
     }
 
     /// What is at `name` in `dir` before a write: its id, content and mode.
-    /// A file over what is kept is taken unkept only when the change was
-    /// `asked` about as one that cannot be undone.
-    fn before(
-        &self,
-        at: &Place,
-        (dir, name): (&Dir, &str),
-        asked: bool,
-    ) -> FsResult<Option<(Id, Old, u32)>> {
+    fn before(&self, at: &Place, dir: &Dir, name: &str) -> FsResult<Option<(Id, Vec<u8>, u32)>> {
         let Some(id) = id_at(dir, name).map_err(|e| failed(at, &e))? else {
             return Ok(None);
         };
@@ -340,25 +327,17 @@ impl EngineFiles {
             return Err(protected(at));
         }
         let max = self.pre_image_max;
-        // Over the limit, when the change was said to be one that can be
-        // undone: it grew since it was asked about, or was not looked at.
         let too_large = |len: u64| {
             FsError::new(
                 code::TOO_LARGE,
                 format!(
-                    "{} is {len} bytes, over the {max} bytes that are kept so a change can be undone, and this change was asked about as one that can be undone; nothing was changed.",
+                    "{} is {len} bytes, over the {max} bytes that are kept so a change can be undone.",
                     at.logical()
                 ),
             )
         };
-        // The permission bits only: a rewritten file never keeps a
-        // set-user-id or set-group-id bit.
-        let mode = meta.mode() & 0o777;
         if meta.len() > max {
-            if !asked {
-                return Err(too_large(meta.len()));
-            }
-            return Ok(Some((id, Old::Unkept(file), mode)));
+            return Err(too_large(meta.len()));
         }
         let mut bytes = Vec::new();
         let read = file.take(max.saturating_add(1)).read_to_end(&mut bytes);
@@ -366,35 +345,34 @@ impl EngineFiles {
         if bytes.len() as u64 > max {
             return Err(too_large(bytes.len() as u64));
         }
-        Ok(Some((id, Old::Kept(bytes), mode)))
+        // The permission bits only: a rewritten file never keeps a
+        // set-user-id or set-group-id bit.
+        Ok(Some((id, bytes, meta.mode() & 0o777)))
     }
 
-    /// Write in the held folder: keep, write beside, rename over. What
-    /// was there and the digest of what was written, for the undo; `None`
-    /// when what was there was too large to keep.
+    /// Write in the held folder: keep, write beside, rename over.
     fn write_in(
         &self,
         at: &Place,
         (dir, name): (&Dir, &str),
-        (text, append, asked): (&str, bool, bool),
+        (text, append): (&str, bool),
         by: &ChangeId,
-    ) -> FsResult<Option<(Option<Before>, [u8; 32])>> {
-        let mut old = self.before(at, (dir, name), asked)?;
+    ) -> FsResult<(Option<Before>, [u8; 32])> {
+        let old = self.before(at, dir, name)?;
         let mut new = match (&old, append) {
-            (Some((_, Old::Kept(bytes), _)), true) => bytes.clone(),
+            (Some((_, bytes, _)), true) => bytes.clone(),
             _ => Vec::new(),
         };
         new.extend_from_slice(text.as_bytes());
         // Persist, then change: what was there is kept before anything
         // in the folder changes.
         let before = match &old {
-            Some((_, Old::Kept(bytes), mode)) => Some(Before {
+            Some((_, bytes, mode)) => Some(Before {
                 blob: self.keep(at, by, bytes.clone())?,
                 mode: *mode,
             }),
-            _ => None,
+            None => None,
         };
-        let unkept = matches!(old, Some((_, Old::Unkept(_), _)));
         let let_go = |e: FsError| {
             if let Some(b) = &before {
                 self.let_go(vec![b.blob.clone()]);
@@ -405,13 +383,7 @@ impl EngineFiles {
         let temp = sys::temp_name(name);
         let mode = old.as_ref().map(|(_, _, mode)| *mode);
         let half = || self.step(Step::Half);
-        // A file too large to keep is copied, never held in memory.
-        let first: Option<&mut dyn std::io::Read> = match (&mut old, append) {
-            (Some((_, Old::Unkept(file), _)), true) => Some(file),
-            _ => None,
-        };
-        sys::write_new_after(dir, &temp, mode, first, &new, &half)
-            .map_err(|e| let_go(failed(at, &e)))?;
+        sys::write_new(dir, &temp, mode, &new, &half).map_err(|e| let_go(failed(at, &e)))?;
         self.step(Step::Written);
         let placed = match (id_at(dir, name), &old) {
             // Nothing was there: whatever is there now stays.
@@ -446,15 +418,8 @@ impl EngineFiles {
                 }
             }
         }
-        Ok((!unkept).then(|| (before, sha(&new))))
+        Ok((before, sha(&new)))
     }
-}
-
-/// What was at a name before a write: its content, or, over what is kept
-/// for an undo, the file held open to be copied from on an append.
-enum Old {
-    Kept(Vec<u8>),
-    Unkept(std::fs::File),
 }
 
 fn walk_missing(at: &Place) -> FsError {

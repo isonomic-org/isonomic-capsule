@@ -19,10 +19,10 @@
 //! on. A search checks the folder's link and grant again as it enters
 //! each folder and before it answers, so a revoke stops it.
 
-mod asked;
 mod change;
 pub mod guard;
 mod journal;
+mod limit;
 mod moves;
 mod put_back;
 mod search;
@@ -51,8 +51,8 @@ use walk::{walk, Spot, Walked};
 pub const MAX_LISTED: usize = 100_000;
 
 /// The largest file a change keeps for its undo. A change to a larger
-/// one is made as one that cannot be undone (`reversible_at` says so
-/// when it is asked for).
+/// one is refused (`reversible_at` answers no for it, so its approval
+/// already says it cannot be undone).
 pub const PRE_IMAGE_MAX: u64 = 16 * 1024 * 1024;
 
 /// What a change is answered when the service has nowhere to keep what it
@@ -101,8 +101,6 @@ pub struct EngineFiles {
     changes: Option<Arc<Changes>>,
     /// Every change, for its undo; held for the whole of each change.
     journal: Arc<Mutex<journal::Journal>>,
-    /// The places `reversible_at` last answered no for (`asked`).
-    asked: Arc<Mutex<asked::Asked>>,
     pre_image_max: u64,
     max_changes: usize,
 }
@@ -115,7 +113,6 @@ impl EngineFiles {
             step: None,
             changes: None,
             journal: Arc::default(),
-            asked: Arc::default(),
             pre_image_max: PRE_IMAGE_MAX,
             max_changes: MAX_CHANGES,
         }
@@ -487,9 +484,8 @@ impl FileSystem for EngineFiles {
         append: bool,
         by: &'a ChangeId,
     ) -> BoxFuture<'a, FsResult<()>> {
-        let asked = self.take_asked(at);
         let (me, at, text, by) = (self.clone(), at.clone(), text.to_owned(), by.clone());
-        blocking(move || me.write_now(&at, &text, (append, asked), &by))
+        blocking(move || me.write_now(&at, &text, append, &by))
     }
 
     fn rename<'a>(
@@ -498,14 +494,11 @@ impl FileSystem for EngineFiles {
         to: &'a Place,
         by: &'a ChangeId,
     ) -> BoxFuture<'a, FsResult<()>> {
-        self.take_asked(from);
-        self.take_asked(to);
         let (me, from, to, by) = (self.clone(), from.clone(), to.clone(), by.clone());
         blocking(move || me.rename_now(&from, &to, &by))
     }
 
     fn trash<'a>(&'a self, at: &'a Place, by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {
-        self.take_asked(at);
         let (me, at, by) = (self.clone(), at.clone(), by.clone());
         blocking(move || me.trash_now(&at, &by))
     }
@@ -515,18 +508,17 @@ impl FileSystem for EngineFiles {
         blocking(move || me.undo_now(&app, &by))
     }
 
-    /// Every change the service makes can be undone, except at a file
-    /// too large to keep (`reversible_at`).
+    /// Every change the service makes can be undone: one whose earlier
+    /// content is too large to keep is refused.
     fn reversible(&self, _folder: &str) -> bool {
         self.changes.is_some()
     }
 
-    /// Not at a file over [`PRE_IMAGE_MAX`] as it is now: what a write
-    /// there replaces is not kept. Asked per place, not per act, so a move
-    /// or a move to the Trash of such a file (which keep no content) is
-    /// answered the same way. Elsewhere, the folder's answer.
+    /// Not at a file over [`PRE_IMAGE_MAX`] as it is now; elsewhere, the
+    /// folder's answer. Asked per place, not per act: a move or a move to
+    /// the Trash of such a file is answered the same way.
     fn reversible_at(&self, at: &Place) -> bool {
-        self.reversible(&at.folder) && self.ask(at)
+        self.reversible(&at.folder) && !self.too_large_to_keep(at)
     }
 
     fn forget<'a>(&'a self, sessions: &'a [SessionId]) -> BoxFuture<'a, FsResult<()>> {
