@@ -7,7 +7,7 @@ Newest first. The engine's problem reports: the panic hook, the service and mode
 - **`logs/engine.log` is written by the engine now**, through `capsule_core::log`. It is rotated past 1 MiB, keeping one previous file (`engine.log.1`), like the services' logs. Lines also go to the terminal when the engine runs in one.
   - Lines from before the Capsule is accepted still go to standard error, so a refused Capsule gets no log written into it.
   - Until now the login agent sent standard error straight into `engine.log` and nothing rotated it.
-  - The window's plist should point `StandardErrorPath` at `logs/engine.stderr`, which then holds only what comes before the log opens and a panic's own output. I asked isonomic-desktop for this through the orchestrator.
+  - The window's plist should point `StandardErrorPath` at `logs/engine.stderr`, which then holds only what comes before the log opens and a panic's own output. This is a request to the window.
 - **A run of identical panics is one report.** A panic with the same message and component as a pending panic report from the last 10 minutes updates that report rather than writing another:
   - `repeats` counts the panics after the first;
   - `when.last_unix_secs` says when the latest was;
