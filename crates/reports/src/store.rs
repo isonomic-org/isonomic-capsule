@@ -9,6 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
 use serde_json::Value;
 
 /// At most this many reports are kept; the oldest go first. The window's
@@ -32,9 +33,13 @@ impl Store {
     }
 
     /// Write `document` as a new report.
-    pub fn save(&self, document: &Value, unix_millis: u128) -> std::io::Result<PathBuf> {
+    pub fn save(
+        &self,
+        kind: &str,
+        document: &impl Serialize,
+        unix_millis: u128,
+    ) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(&self.dir)?;
-        let kind = document["kind"].as_str().unwrap_or("report");
         let mut path = self.dir.join(format!("{unix_millis:016}-{kind}.json"));
         let mut n = 1;
         while path.exists() {
@@ -92,14 +97,14 @@ mod tests {
         let capsule = tempfile::tempdir().unwrap();
         let store = Store::in_capsule(capsule.path());
         let first = store
-            .save(&json!({"kind": "service_failed"}), 1_000)
+            .save("service_failed", &json!({"kind": "service_failed"}), 1_000)
             .unwrap();
         assert_eq!(
             first.file_name().unwrap(),
             "0000000000001000-service_failed.json"
         );
         let again = store
-            .save(&json!({"kind": "service_failed"}), 1_000)
+            .save("service_failed", &json!({"kind": "service_failed"}), 1_000)
             .unwrap();
         assert_eq!(
             again.file_name().unwrap(),
@@ -107,7 +112,7 @@ mod tests {
         );
         for i in 0..KEEP_MOST {
             store
-                .save(&json!({"kind": "panic"}), 2_000 + i as u128)
+                .save("panic", &json!({"kind": "panic"}), 2_000 + i as u128)
                 .unwrap();
         }
         let pending = store.pending();

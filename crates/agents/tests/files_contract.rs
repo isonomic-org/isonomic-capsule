@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The harness's whole files contract against the real service, over real
-//! linked folders: reads, writes, moves, the Trash, undo and forget.
+//! linked folders: reads, writes, moves, the Trash, undo and forget; and
+//! its reading rows against the service with nowhere to keep what a change
+//! replaces, which only reads.
 //! Hermetic: temporary folders, the identity library's in-memory key
 //! store, a fixed clock, the desktop trash in a temporary data folder.
 //!
@@ -15,6 +17,7 @@ mod files_bench;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use agents::EngineFiles;
 use files_bench::{Bench, CHAT, NOTES};
 use harness_core::future::BoxFuture;
 use harness_core::{AppId, SessionId};
@@ -24,6 +27,8 @@ use isonomic_proto::permissions::FolderAccess;
 
 struct Contract {
     b: Bench,
+    /// The service that only reads, when the rows run against it.
+    reads_only: Option<EngineFiles>,
     /// The contract's folder id: the engine's id and the folder's label.
     folders: Mutex<HashMap<String, (String, String)>>,
 }
@@ -39,8 +44,24 @@ impl Contract {
     fn new() -> Self {
         Self {
             b: Bench::new(),
+            reads_only: None,
             folders: Mutex::default(),
         }
+    }
+
+    fn reading() -> Self {
+        let b = Bench::new();
+        let reads_only = Some(EngineFiles::new(b.permissions.clone()));
+        Self {
+            b,
+            reads_only,
+            folders: Mutex::default(),
+        }
+    }
+
+    /// The service under the contract.
+    fn fs(&self) -> &EngineFiles {
+        self.reads_only.as_ref().unwrap_or(&self.b.files)
     }
 
     fn folder(&self, id: &str) -> Option<(String, String)> {
@@ -71,7 +92,7 @@ impl FileSystem for Contract {
                 .find(|(_, (r, _))| r == real)
                 .map(|(id, _)| id.clone())
         };
-        let linked = self.b.files.linked(&AppId::from(app(of.as_str())));
+        let linked = self.fs().linked(&AppId::from(app(of.as_str())));
         let linked = linked.into_iter().filter_map(|l| {
             Some(Linked {
                 id: back(&l.id)?,
@@ -83,17 +104,17 @@ impl FileSystem for Contract {
 
     fn stat<'a>(&'a self, at: &'a Place) -> BoxFuture<'a, FsResult<Option<Entry>>> {
         let at = self.real(at);
-        Box::pin(async move { self.b.files.stat(&at).await })
+        Box::pin(async move { self.fs().stat(&at).await })
     }
 
     fn list<'a>(&'a self, at: &'a Place) -> BoxFuture<'a, FsResult<Vec<Entry>>> {
         let at = self.real(at);
-        Box::pin(async move { self.b.files.list(&at).await })
+        Box::pin(async move { self.fs().list(&at).await })
     }
 
     fn read<'a>(&'a self, at: &'a Place, max: usize) -> BoxFuture<'a, FsResult<String>> {
         let at = self.real(at);
-        Box::pin(async move { self.b.files.read(&at, max).await })
+        Box::pin(async move { self.fs().read(&at, max).await })
     }
 
     fn search<'a>(
@@ -103,7 +124,7 @@ impl FileSystem for Contract {
         text: bool,
     ) -> BoxFuture<'a, FsResult<Vec<Hit>>> {
         let at = self.real(at);
-        Box::pin(async move { self.b.files.search(&at, query, text).await })
+        Box::pin(async move { self.fs().search(&at, query, text).await })
     }
 
     fn write<'a>(
@@ -114,7 +135,7 @@ impl FileSystem for Contract {
         by: &'a ChangeId,
     ) -> BoxFuture<'a, FsResult<()>> {
         let at = self.real(at);
-        Box::pin(async move { self.b.files.write(&at, text, append, by).await })
+        Box::pin(async move { self.fs().write(&at, text, append, by).await })
     }
 
     fn rename<'a>(
@@ -124,26 +145,26 @@ impl FileSystem for Contract {
         by: &'a ChangeId,
     ) -> BoxFuture<'a, FsResult<()>> {
         let (from, to) = (self.real(from), self.real(to));
-        Box::pin(async move { self.b.files.rename(&from, &to, by).await })
+        Box::pin(async move { self.fs().rename(&from, &to, by).await })
     }
 
     fn trash<'a>(&'a self, at: &'a Place, by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {
         let at = self.real(at);
-        Box::pin(async move { self.b.files.trash(&at, by).await })
+        Box::pin(async move { self.fs().trash(&at, by).await })
     }
 
     fn undo<'a>(&'a self, of: &'a AppId, by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {
         let of = AppId::from(app(of.as_str()));
-        Box::pin(async move { self.b.files.undo(&of, by).await })
+        Box::pin(async move { self.fs().undo(&of, by).await })
     }
 
     fn reversible(&self, folder: &str) -> bool {
         let real = self.folder(folder).map_or(folder.to_owned(), |f| f.0);
-        self.b.files.reversible(&real)
+        self.fs().reversible(&real)
     }
 
     fn forget<'a>(&'a self, sessions: &'a [SessionId]) -> BoxFuture<'a, FsResult<()>> {
-        self.b.files.forget(sessions)
+        self.fs().forget(sessions)
     }
 }
 
@@ -195,4 +216,10 @@ impl contract::Bench for Contract {
 #[test]
 fn the_real_service_passes_the_whole_files_contract() {
     contract::run(Contract::new);
+}
+
+/// The reading rows, against the service that cannot change files.
+#[test]
+fn the_service_that_only_reads_passes_the_reading_rows() {
+    contract::run_reads(Contract::reading);
 }

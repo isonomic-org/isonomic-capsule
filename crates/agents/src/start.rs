@@ -83,6 +83,15 @@ pub async fn start_with_files(
     blobs: Option<Arc<EngineBlobs>>,
     files: Option<Arc<dyn harness_toolkit::files::FileSystem>>,
 ) -> Result<EngineAgents, harness_host::HostError> {
+    if let Some(engine) = &blobs {
+        match engine.at_start().await {
+            Ok(0) => {}
+            Ok(n) => {
+                capsule_core::log::line(&format!("agents: deleted {n} blob file(s) with no row"))
+            }
+            Err(e) => capsule_core::log::line(&format!("agents: could not tidy the blobs: {e}")),
+        }
+    }
     let spawner: Arc<dyn Spawner> = Arc::new(TokioSpawner);
     let clients = Arc::new(ConnectedApps::default());
     let deps = Deps {

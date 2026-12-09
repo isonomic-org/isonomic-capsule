@@ -832,7 +832,7 @@ dependencies = [
 [[package]]
 name = "harness-compact"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=78b8f36380b004896a63cd30d518328af0ae3c0b#78b8f36380b004896a63cd30d518328af0ae3c0b"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=9de6d7e92c58520ed94df07144077e90c1eae098#9de6d7e92c58520ed94df07144077e90c1eae098"
 dependencies = [
  "harness-core",
  "harness-log",
@@ -841,7 +841,7 @@ dependencies = [
 [[package]]
 name = "harness-core"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=78b8f36380b004896a63cd30d518328af0ae3c0b#78b8f36380b004896a63cd30d518328af0ae3c0b"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=9de6d7e92c58520ed94df07144077e90c1eae098#9de6d7e92c58520ed94df07144077e90c1eae098"
 dependencies = [
  "serde",
 ]
@@ -849,7 +849,7 @@ dependencies = [
 [[package]]
 name = "harness-host"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=78b8f36380b004896a63cd30d518328af0ae3c0b#78b8f36380b004896a63cd30d518328af0ae3c0b"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=9de6d7e92c58520ed94df07144077e90c1eae098#9de6d7e92c58520ed94df07144077e90c1eae098"
 dependencies = [
  "harness-core",
  "harness-log",
@@ -864,7 +864,7 @@ dependencies = [
 [[package]]
 name = "harness-log"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=78b8f36380b004896a63cd30d518328af0ae3c0b#78b8f36380b004896a63cd30d518328af0ae3c0b"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=9de6d7e92c58520ed94df07144077e90c1eae098#9de6d7e92c58520ed94df07144077e90c1eae098"
 dependencies = [
  "harness-core",
  "serde",
@@ -874,7 +874,7 @@ dependencies = [
 [[package]]
 name = "harness-loop"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=78b8f36380b004896a63cd30d518328af0ae3c0b#78b8f36380b004896a63cd30d518328af0ae3c0b"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=9de6d7e92c58520ed94df07144077e90c1eae098#9de6d7e92c58520ed94df07144077e90c1eae098"
 dependencies = [
  "harness-compact",
  "harness-core",
@@ -888,7 +888,7 @@ dependencies = [
 [[package]]
 name = "harness-policy"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=78b8f36380b004896a63cd30d518328af0ae3c0b#78b8f36380b004896a63cd30d518328af0ae3c0b"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=9de6d7e92c58520ed94df07144077e90c1eae098#9de6d7e92c58520ed94df07144077e90c1eae098"
 dependencies = [
  "harness-core",
 ]
@@ -896,7 +896,7 @@ dependencies = [
 [[package]]
 name = "harness-preset"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=78b8f36380b004896a63cd30d518328af0ae3c0b#78b8f36380b004896a63cd30d518328af0ae3c0b"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=9de6d7e92c58520ed94df07144077e90c1eae098#9de6d7e92c58520ed94df07144077e90c1eae098"
 dependencies = [
  "harness-core",
  "harness-policy",
@@ -907,7 +907,7 @@ dependencies = [
 [[package]]
 name = "harness-skills"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=78b8f36380b004896a63cd30d518328af0ae3c0b#78b8f36380b004896a63cd30d518328af0ae3c0b"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=9de6d7e92c58520ed94df07144077e90c1eae098#9de6d7e92c58520ed94df07144077e90c1eae098"
 dependencies = [
  "harness-core",
  "harness-tools",
@@ -916,7 +916,7 @@ dependencies = [
 [[package]]
 name = "harness-toolkit"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=78b8f36380b004896a63cd30d518328af0ae3c0b#78b8f36380b004896a63cd30d518328af0ae3c0b"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=9de6d7e92c58520ed94df07144077e90c1eae098#9de6d7e92c58520ed94df07144077e90c1eae098"
 dependencies = [
  "harness-core",
  "harness-tools",
@@ -926,7 +926,7 @@ dependencies = [
 [[package]]
 name = "harness-tools"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=78b8f36380b004896a63cd30d518328af0ae3c0b#78b8f36380b004896a63cd30d518328af0ae3c0b"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=9de6d7e92c58520ed94df07144077e90c1eae098#9de6d7e92c58520ed94df07144077e90c1eae098"
 dependencies = [
  "harness-core",
 ]
@@ -1459,6 +1459,7 @@ dependencies = [
 name = "isonomic-reports"
 version = "0.0.1"
 dependencies = [
+ "serde",
  "serde_json",
 ]
 
@@ -2005,6 +2006,7 @@ dependencies = [
  "isonomic-inference-testkit",
  "isonomic-llama",
  "isonomic-reports",
+ "serde",
  "serde_json",
  "supervisor",
  "tempfile",

@@ -195,5 +195,73 @@ async fn a_purge_deletes_only_blobs_the_host_stored_that_no_other_session_links(
     }
 }
 
+#[tokio::test]
+async fn what_a_blob_is_comes_from_its_row_alone() {
+    let f = fixture(u64::MAX);
+    let whole = put(&f.blobs, Some(APP), b"hello");
+    f.engine.link("s1", vec![whole.clone()]).await.unwrap();
+    std::fs::remove_file(f._dir.path().join("blobs").join(&whole)).unwrap();
+    let id = BlobId::new(whole);
+    let meta = f.engine.meta(&id).await.unwrap();
+    assert_eq!(meta.owner.as_str(), APP);
+    assert_eq!(meta.session.as_str(), "s1");
+    assert_eq!((meta.media_type.as_str(), meta.size), ("text/plain", 5));
+    assert!(f.engine.get(&id).await.is_err(), "the bytes are gone");
+    let shell = put(&f.blobs, None, b"the shell's");
+    for handle in [shell, "blob-unknown".to_string()] {
+        let got = f.engine.meta(&BlobId::new(handle.clone())).await;
+        assert!(
+            matches!(got, Err(StoreError::NotFound)),
+            "{handle}: {got:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_is_given_even_when_letting_go_of_its_links_fails() {
+    let f = fixture(u64::MAX);
+    let new = put(&f.blobs, Some(APP), b"a");
+    let store = f.engine.store.clone();
+    let refused = linked(&f.engine, APP, "s1", vec![new], async move {
+        // The cleanup's first write fails.
+        let drop = |c: &mut rusqlite::Connection| c.execute("DROP TABLE session_blob_sends", []);
+        store.write(drop).await.unwrap();
+        Err::<(), _>(HostError::SessionFailed)
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(refused, convert::error(HostError::SessionFailed));
+}
+
+#[tokio::test]
+async fn at_start_unanswered_sends_are_forgotten_and_files_with_no_row_deleted() {
+    let f = fixture(u64::MAX);
+    let (kept, held) = (
+        put(&f.blobs, Some(APP), b"a"),
+        put(&f.blobs, Some(APP), b"b"),
+    );
+    f.engine.link("s1", vec![kept.clone()]).await.unwrap();
+    // A send a crash left unanswered: its record and its link.
+    f.engine.hold(APP, "s2", vec![held.clone()]).await.unwrap();
+    assert_eq!(sends(&f.engine), 1);
+    let dir = f._dir.path().join("blobs");
+    let orphan = format!("blob-{}", "c".repeat(32));
+    std::fs::write(dir.join(&orphan), b"left by a crash").unwrap();
+    std::fs::write(dir.join("other"), b"not a blob file").unwrap();
+
+    assert_eq!(f.engine.at_start().await.unwrap(), 1);
+    assert_eq!(sends(&f.engine), 0);
+    let mut kept_links = links(&f.engine);
+    kept_links.sort();
+    assert_eq!(
+        kept_links,
+        vec![("s1".into(), kept.clone()), ("s2".into(), held.clone())]
+    );
+    assert!(!dir.join(&orphan).exists());
+    for name in [&kept, &held, &"other".to_string()] {
+        assert!(dir.join(name).exists(), "{name} stays");
+    }
+}
+
 #[path = "blobs_race_tests.rs"]
 mod race;
