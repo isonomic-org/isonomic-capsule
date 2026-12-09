@@ -17,6 +17,12 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): entries of 8 Dec and before, moved out of this file.
 
+## 2026-12-09 · Built on SDK 73d0aae and harness 2a3109c
+
+- **Pins:** `SDK_REF` `73d0aae`, the harness crates at `2a3109c` (the SDK's). No wire change. The agents crate's tests also use `harness-tools` at the same commit, to call the files tools directly.
+- **Files:** the files tools ask `FileSystem::reversible_at` for each place a change touches; the service answers no for a file over the 16 MiB kept for an undo, so the approval says `reversible: false`. Such a change is still refused with `files.too_large` ([Agents](status/agents.md), `docs/kits-deviations.md`).
+- **Saving skills:** the harness's in-memory scopes can now withhold `skill_save` per app (`MemoryScopes::allow_skill_save`). The engine's own resolver keeps the default for `may_save_skills` until skills are on the wire.
+
 ## 2026-12-09 · Built on SDK 44afb93 and harness 9de6d7e
 
 - **Pins:** `SDK_REF` `44afb93`, the harness crates at `9de6d7e` (the SDK's). No wire change.

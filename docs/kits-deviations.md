@@ -195,13 +195,15 @@ Writes, moves, moves to the Trash, undo and forget (`agents::files`).
 
 1. **A file over the kept limit is not changed.** A write keeps what it
    replaces, up to 16 MiB; a larger file is refused with
-   `files.too_large` and left as it is. The design has such a change go
-   ahead with `reversible: false`, so the person is asked once. The
-   harness asks `reversible` of a folder, before the service sees the
-   path, so the approval would say the change can be undone; making the
-   ask say otherwise needs the harness to ask about the place
-   (`reversible(&Place)` or an answer from `access`). Moves and the
-   Trash keep no content and have no limit.
+   `files.too_large` and left as it is. The service answers
+   `reversible_at(place)` no for such a file as it is when asked (no
+   size is looked at for an app that may not read the folder now), so
+   the approval already says the change cannot be undone. Making such a
+   change with nothing kept waits for the harness to say which call an
+   ask is for (isonomic-harness#156). The answer is about the place, not
+   the act: a move or a move to the Trash of such a file also asks as
+   one that cannot be undone, although moves and the Trash keep no
+   content, have no limit and are made and undone as before.
 2. **The undo record lives in memory.** After a restart an undo finds
    nothing and changes nothing; the kept content stays in the blob store
    until the session is purged. At most 4,096 changes are kept; past

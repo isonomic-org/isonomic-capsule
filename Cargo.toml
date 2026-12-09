@@ -61,12 +61,13 @@ isonomic-conformance = { path = "../isonomic-sdk/crates/conformance" }
 isonomic-reports = { path = "../isonomic-sdk/crates/reports" }
 # The harness, at the URL and rev the SDK pins, so cargo builds one copy of
 # harness-core and the event types match the SDK's.
-harness-core = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "9de6d7e92c58520ed94df07144077e90c1eae098" }
-harness-host = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "9de6d7e92c58520ed94df07144077e90c1eae098" }
-harness-preset = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "9de6d7e92c58520ed94df07144077e90c1eae098" }
-harness-toolkit = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "9de6d7e92c58520ed94df07144077e90c1eae098" }
-harness-log = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "9de6d7e92c58520ed94df07144077e90c1eae098" }
-harness-policy = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "9de6d7e92c58520ed94df07144077e90c1eae098" }
+harness-core = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "2a3109c297c17a8db42a802e534f570627658751" }
+harness-host = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "2a3109c297c17a8db42a802e534f570627658751" }
+harness-preset = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "2a3109c297c17a8db42a802e534f570627658751" }
+harness-toolkit = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "2a3109c297c17a8db42a802e534f570627658751" }
+harness-tools = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "2a3109c297c17a8db42a802e534f570627658751" }
+harness-log = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "2a3109c297c17a8db42a802e534f570627658751" }
+harness-policy = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "2a3109c297c17a8db42a802e534f570627658751" }
 # Local models, from the isonomic-inference sibling checkout at INFERENCE_REF.
 isonomic-inference-core = { path = "../isonomic-inference/crates/inference-core" }
 isonomic-inference-testkit = { path = "../isonomic-inference/crates/testkit" }

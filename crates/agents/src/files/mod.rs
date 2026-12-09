@@ -22,6 +22,7 @@
 mod change;
 pub mod guard;
 mod journal;
+mod limit;
 mod moves;
 mod put_back;
 mod search;
@@ -50,7 +51,8 @@ use walk::{walk, Spot, Walked};
 pub const MAX_LISTED: usize = 100_000;
 
 /// The largest file a change keeps for its undo. A change to a larger
-/// one is refused.
+/// one is refused (`reversible_at` answers no for it, so its approval
+/// already says it cannot be undone).
 pub const PRE_IMAGE_MAX: u64 = 16 * 1024 * 1024;
 
 /// What a change is answered when the service has nowhere to keep what it
@@ -510,6 +512,13 @@ impl FileSystem for EngineFiles {
     /// content is too large to keep is refused.
     fn reversible(&self, _folder: &str) -> bool {
         self.changes.is_some()
+    }
+
+    /// Not at a file over [`PRE_IMAGE_MAX`] as it is now; elsewhere, the
+    /// folder's answer. Asked per place, not per act: a move or a move to
+    /// the Trash of such a file is answered the same way.
+    fn reversible_at(&self, at: &Place) -> bool {
+        self.reversible(&at.folder) && !self.too_large_to_keep(at)
     }
 
     fn forget<'a>(&'a self, sessions: &'a [SessionId]) -> BoxFuture<'a, FsResult<()>> {

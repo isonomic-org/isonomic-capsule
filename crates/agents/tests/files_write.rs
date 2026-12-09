@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Changing files in real linked folders: the path escape table for
-//! changes, the protected places in every spelling, the size limit on
-//! what is kept, the Trash, the grant asked at the moment of each change,
-//! and undo. Hermetic: temporary folders, the in-memory key store, a fixed
-//! clock, the desktop trash in a temporary data folder.
+//! changes, the protected places in every spelling, the Trash, the grant
+//! asked at the moment of each change, and undo. Hermetic: temporary
+//! folders, the in-memory key store, a fixed clock, the desktop trash in a
+//! temporary data folder.
 
 mod files_bench;
 
@@ -259,35 +259,6 @@ fn protected_places_are_refused_in_every_spelling() {
     );
     assert_eq!(err(wait(fs.trash(&sub, &call(91)))), code::PROTECTED);
     assert_eq!(b.snapshot("Design"), before);
-}
-
-/// A file larger than what a change keeps is not changed: the change
-/// could not be undone.
-#[test]
-fn a_file_over_the_kept_limit_is_not_changed() {
-    let (b, id) = design();
-    let fs = b.another().with_pre_image_max(8);
-    b.put("Design", "big.md", b"0123456789");
-    let big = at(CHAT, &id, "Design", "big.md");
-    let refused = wait(fs.write(&big, "x", false, &call(1)));
-    assert_eq!(err(refused), code::TOO_LARGE);
-    assert_eq!(
-        err(wait(fs.write(&big, "x", true, &call(2)))),
-        code::TOO_LARGE
-    );
-    assert_eq!(
-        std::fs::read(b.folder("Design").join("big.md")).unwrap(),
-        b"0123456789"
-    );
-    // At the limit it is kept, and the change undone.
-    let notes = at(CHAT, &id, "Design", "notes.md");
-    wait(fs.write(&notes, "x", false, &call(3))).unwrap();
-    wait(fs.undo(&AppId::from(CHAT), &call(3))).unwrap();
-    assert_eq!(wait(fs.read(&notes, 99)).unwrap(), "one\ntwo\n");
-    // Moves and the Trash keep no content, so size does not matter.
-    wait(fs.trash(&big, &call(4))).unwrap();
-    wait(fs.undo(&AppId::from(CHAT), &call(4))).unwrap();
-    assert_eq!(wait(fs.read(&big, 99)).unwrap(), "0123456789");
 }
 
 /// A trashed item goes to the desktop trash with its record, under a

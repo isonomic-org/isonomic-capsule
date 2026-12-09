@@ -31,6 +31,7 @@ sha2.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+harness-tools.workspace = true
 test-support.workspace = true
 connections.workspace = true
 libc.workspace = true
