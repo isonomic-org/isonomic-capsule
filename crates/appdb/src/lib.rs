@@ -31,7 +31,7 @@ use std::pin::Pin;
 use isonomic_proto::sql::Statement;
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 
-pub use pg::PgDatabase;
+pub use pg::{PgDatabase, IDLE_ENDED, STATEMENT_STOPPED};
 pub use pool::{MAX_OPEN, RESERVED};
 pub use roles::{role_name, SHELL_ROLE};
 pub use standin::StandIn;

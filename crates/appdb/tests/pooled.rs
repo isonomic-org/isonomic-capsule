@@ -408,3 +408,29 @@ async fn a_batch_that_would_end_its_transaction_is_refused_before_it_runs() {
     let alone = rig.db.execute(n, "main", "ROLLBACK", &[]).await;
     assert_eq!(alone.unwrap_err().code, ErrorCode::SqlError);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_stopped_by_a_time_limit_is_told_so_plainly() {
+    let rig = rig();
+    let notes = app("notes");
+    let n = Runner::App(&notes);
+    let stopped = rig.db.query(n, "main", "select overtime", &[]).await;
+    let stopped = stopped.unwrap_err();
+    assert_eq!(stopped.code, ErrorCode::SqlError);
+    assert_eq!(stopped.message, appdb::STATEMENT_STOPPED);
+
+    let ended = rig.db.query(n, "main", "select idle_ended", &[]).await;
+    let ended = ended.unwrap_err();
+    assert_eq!(ended.code, ErrorCode::SqlError);
+    assert_eq!(ended.message, appdb::IDLE_ENDED);
+
+    // A cancel from elsewhere keeps the database's own words.
+    let other = rig.db.query(n, "main", "select cancelled", &[]).await;
+    let other = other.unwrap_err();
+    assert_eq!(other.code, ErrorCode::SqlError);
+    assert!(other.message.contains("user request"), "{other:?}");
+
+    // The role's next call answers.
+    let rows = rig.db.query(n, "main", "select 1", &[]).await.unwrap();
+    assert_eq!(rows.rows, [[SqlValue::Text("ok".into())]]);
+}

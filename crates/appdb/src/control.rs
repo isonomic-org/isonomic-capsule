@@ -40,14 +40,14 @@ pub(crate) fn controls_transaction(sql: &str) -> bool {
     match first.as_str() {
         "prepare" => words.next().as_deref() == Some("transaction"),
         "set" => match words.next().as_deref() {
-            Some("session") => matches!(
-                words.next().as_deref(),
-                Some("characteristics" | "transaction")
-            ),
+            Some("session") => words
+                .next()
+                .is_some_and(|w| w == "characteristics" || is_transaction_setting(&w)),
             Some("local") => words.next().is_some_and(|w| is_transaction_setting(&w)),
             Some(word) => is_transaction_setting(word),
             None => false,
         },
+        "reset" => words.next().is_some_and(|w| is_transaction_setting(&w)),
         _ => false,
     }
 }
@@ -155,6 +155,11 @@ mod tests {
             "set session transaction read write",
             "set transaction_read_only = off",
             "SET LOCAL transaction_isolation TO 'serializable'",
+            "set session transaction_read_only = off",
+            "SET transaction_read_only TO DEFAULT",
+            "set local transaction_isolation = default",
+            "RESET transaction_read_only",
+            "reset /* x */ TRANSACTION_ISOLATION",
         ] {
             assert!(controls(sql), "{sql:?} was let through");
         }
@@ -192,6 +197,8 @@ mod tests {
             "set local statement_timeout = 0",
             "set transactional = 1",
             "set session authorization default",
+            "reset all",
+            "reset statement_timeout",
             "create table begin_end (id int8)",
             "/* commit */ select 1",
             "-- commit\nselect 1",

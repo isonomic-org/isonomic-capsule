@@ -15,6 +15,9 @@
 //! - `syntax`: never prepared, a syntax error;
 //! - `deallocate`: drops every statement prepared on the connection;
 //! - `denied`: always refused for want of a privilege;
+//! - `overtime`: stopped by the statement time limit;
+//! - `cancelled`: stopped by a cancel request from elsewhere;
+//! - `idle_ended`: the connection ended for a transaction left idle;
 //! - `die`: the server drops the connection;
 //! - `insert`, `update`, `delete`, `create`: a write, with no rows;
 //! - the question which app's role owns a schema (`rolsuper`): the role
@@ -166,7 +169,11 @@ fn text(bytes: &[u8]) -> (String, &[u8]) {
 }
 
 fn error(code: &str, says: &str) -> Vec<u8> {
-    let body = format!("SERROR\0VERROR\0C{code}\0M{says}\0\0");
+    severe("ERROR", code, says)
+}
+
+fn severe(severity: &str, code: &str, says: &str) -> Vec<u8> {
+    let body = format!("S{severity}\0V{severity}\0C{code}\0M{says}\0\0");
     message(b'E', body.as_bytes())
 }
 
@@ -416,8 +423,19 @@ impl Conn {
                 return Ok(true);
             }
         }
+        if sql.contains("idle_ended") {
+            let says = "terminating connection due to idle-in-transaction timeout";
+            self.send(severe("FATAL", "25P03", says)).await?;
+            return Ok(false);
+        }
         if sql.contains("denied") {
             self.fail("42501", "permission denied").await?;
+        } else if sql.contains("overtime") {
+            let says = "canceling statement due to statement timeout";
+            self.fail("57014", says).await?;
+        } else if sql.contains("cancelled") {
+            let says = "canceling statement due to user request";
+            self.fail("57014", says).await?;
         } else if sql.contains("gone") && self.seen.gone.load(Ordering::SeqCst) {
             self.fail("42P01", "relation does not exist").await?;
         } else if sql.contains("deallocate") {

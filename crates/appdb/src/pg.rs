@@ -22,6 +22,7 @@ use std::sync::Mutex as SyncMutex;
 use isonomic_proto::sql::{Column, Statement};
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 use tokio::sync::{broadcast, Mutex, OnceCell};
+use tokio_postgres::error::SqlState;
 use tokio_postgres::types::ToSql;
 use tokio_postgres::{Client, Config, SimpleQueryMessage, Transaction};
 
@@ -72,7 +73,24 @@ pub(crate) fn message(error: &tokio_postgres::Error) -> String {
     }
 }
 
+/// What an app is told when one of its limits (`APP_LIMITS`) stopped it.
+pub const STATEMENT_STOPPED: &str = "The statement ran longer than 60 s and was stopped.";
+pub const IDLE_ENDED: &str =
+    "The transaction was left idle for longer than 60 s and was ended; run the call again.";
+
 fn failure(error: tokio_postgres::Error) -> WireError {
+    // A limit that stopped the call says so plainly. A statement the
+    // engine cancels itself is one whose call was given up: nobody is
+    // there to be told, and its refusal ("user request") is not this one.
+    if let Some(db) = error.as_db_error() {
+        let code = db.code();
+        if *code == SqlState::QUERY_CANCELED && db.message().contains("statement timeout") {
+            return sql_error(STATEMENT_STOPPED);
+        }
+        if *code == SqlState::IDLE_IN_TRANSACTION_SESSION_TIMEOUT {
+            return sql_error(IDLE_ENDED);
+        }
+    }
     if error.as_db_error().is_none() && error.is_closed() {
         return WireError::new(ErrorCode::Internal, "the database is not available");
     }
