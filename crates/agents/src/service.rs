@@ -201,7 +201,7 @@ impl EngineAgents {
         let reply = match call {
             Call::SessionsCreate(c) => {
                 // The check and the creation see the same preset version.
-                let _turn = self.presets.hold(manifest.map(|m| m.id.as_str())).await;
+                let _turn = self.presets.hold(manifest).await;
                 let overridden = c.model.is_some();
                 self.check_preset_model(manifest, who, &c.preset, overridden)
                     .await?;
@@ -357,7 +357,7 @@ impl EngineAgents {
                 Reply::Preset(Box::new(convert::preset_detail(preset)))
             }
             Call::PresetsPut(p) => {
-                let _turn = self.presets.hold(manifest.map(|m| m.id.as_str())).await;
+                let _turn = self.presets.hold(manifest).await;
                 let reference = host.put_preset(who, p.text).await.map_err(err)?;
                 Reply::PresetSaved { reference }
             }

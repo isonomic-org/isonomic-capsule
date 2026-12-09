@@ -4,7 +4,7 @@ Newest first. The host for agent sessions (`crates/agents`), over the harness ho
 
 ## 2026-12-09 · A session's preset is the one its models were checked on
 
-- **An app's `presets.put` and `sessions.create` take turns** (`agents::preset_order`): `sessions.create` checks every model the preset names against the app's manifest and the host then creates the session from the preset's latest version, so a version stored in between could have run on models nobody checked. Now the check and the creation see the same version. Other apps and the shell are not held up.
+- **An app's `presets.put` and `sessions.create` take turns** (`agents::preset_order`): `sessions.create` checks every model the preset names against the app's manifest and the host then creates the session from the preset's latest version, so a version stored in between could have run on models nobody checked. Now the check and the creation see the same version. Other apps and the shell are not held up. Still open: the check at each turn (`agents::turn_model`) reads the preset's latest version, not the one the session runs on; that waits for a way to read a preset at a given version.
 
 ## 2026-12-09 · Agents: a cancel wakes the replies only for a turn that runs
 

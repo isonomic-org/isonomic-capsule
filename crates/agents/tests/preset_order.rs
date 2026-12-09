@@ -3,7 +3,9 @@
 
 //! An app storing a new version of its preset while it creates a session
 //! from it: the session runs on a version whose models were all checked
-//! against the app's manifest, never on one stored in between.
+//! against the app's manifest, never on one stored in between. A smoke
+//! test of that rule: the window it guards is too narrow to hit reliably,
+//! so the turns themselves are tested in `agents::preset_order`.
 
 use std::sync::Arc;
 
@@ -125,7 +127,7 @@ async fn a_session_never_runs_on_a_preset_version_stored_while_it_was_checked() 
     let (one, two) = app(&engine, "racing").await;
     let (agents, other) = (one.agents(), two.agents());
     let mut version = 1;
-    for _ in 0..200 {
+    for _ in 0..20 {
         // An odd version names only allowed models; the even one after it
         // names a title model the manifest does not allow.
         let stored = agents

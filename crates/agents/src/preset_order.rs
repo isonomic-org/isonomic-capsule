@@ -8,11 +8,13 @@
 //! version. Were the app to store a new version in between, the session
 //! would run on models nobody checked. So an app's `presets.put` and
 //! `sessions.create` take turns: the check and the creation see the same
-//! version. Other apps, and the shell, are not held up.
+//! version. Other apps, and the shell (whose presets are the engine's own
+//! and checked by nobody), are not held up.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use isonomic_proto::Manifest;
 use tokio::sync::OwnedMutexGuard;
 
 /// Each caller's turn, by app id (the shell is one caller too).
@@ -22,14 +24,15 @@ pub(crate) struct PresetOrder {
 }
 
 impl PresetOrder {
-    /// Wait for `app`'s turn (`None` is the shell); it lasts until the
-    /// guard is dropped.
-    pub(crate) async fn hold(&self, app: Option<&str>) -> OwnedMutexGuard<()> {
+    /// Wait for the app's turn; it lasts until the guard is dropped. The
+    /// shell (no manifest) takes none.
+    pub(crate) async fn hold(&self, manifest: Option<&Manifest>) -> Option<OwnedMutexGuard<()>> {
+        let app = manifest?.id.clone();
         let turn = {
             let mut turns = self.turns.lock().unwrap_or_else(|p| p.into_inner());
-            Arc::clone(turns.entry(app.unwrap_or("").to_string()).or_default())
+            Arc::clone(turns.entry(app).or_default())
         };
-        turn.lock_owned().await
+        Some(turn.lock_owned().await)
     }
 }
 
@@ -37,23 +40,35 @@ impl PresetOrder {
 mod tests {
     use super::*;
 
+    fn app(id: &str) -> Manifest {
+        Manifest {
+            id: id.into(),
+            name: id.into(),
+            version: "0.1.0".into(),
+            icon: "sparkle".into(),
+            capabilities: Default::default(),
+            schemas: vec![],
+        }
+    }
+
     #[tokio::test]
     async fn an_apps_turns_come_one_at_a_time_and_others_go_on() {
         let order = Arc::new(PresetOrder::default());
-        let first = order.hold(Some("com.isonomic.chat")).await;
+        let (chat, notes) = (app("com.isonomic.chat"), app("com.isonomic.notes"));
+        let first = order.hold(Some(&chat)).await;
         let waiting = {
-            let order = Arc::clone(&order);
+            let (order, chat) = (Arc::clone(&order), chat.clone());
             tokio::spawn(async move {
-                let _turn = order.hold(Some("com.isonomic.chat")).await;
+                let _turn = order.hold(Some(&chat)).await;
             })
         };
         for _ in 0..16 {
             tokio::task::yield_now().await;
         }
         assert!(!waiting.is_finished(), "a second turn ran during the first");
-        // Another app, and the shell, are not held up.
-        let _other = order.hold(Some("com.isonomic.notes")).await;
-        let _shell = order.hold(None).await;
+        // Another app is not held up, and the shell takes no turn.
+        let _other = order.hold(Some(&notes)).await;
+        assert!(order.hold(None).await.is_none());
         drop(first);
         waiting.await.unwrap();
     }
