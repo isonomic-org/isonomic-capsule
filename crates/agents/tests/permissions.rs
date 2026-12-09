@@ -19,6 +19,7 @@ use harness_host::ScriptedModel;
 use harness_toolkit::{grants::contract, Grants, Standing};
 use identity::permissions::Permissions;
 use isonomic_client::{unix_connector, Client, Options};
+use isonomic_proto::agents::ForkPoint;
 use isonomic_proto::manifest::AgentsAccess;
 use isonomic_proto::permissions::{
     FolderAccess, GrantPermission, Grantable, LinkFolder, Revocable,
@@ -126,6 +127,14 @@ fn chat() -> Manifest {
 /// The engine on the Capsule at `root`, as the binary assembles it: the
 /// host checks the grants the `permissions` calls issue and end.
 async fn engine(root: &Path) -> (Client, Permissions, tokio::task::JoinHandle<()>) {
+    engine_with(root, Arc::new(ScriptedModel::default())).await
+}
+
+/// [`engine`], answering turns with `model`.
+async fn engine_with(
+    root: &Path,
+    model: Arc<ScriptedModel>,
+) -> (Client, Permissions, tokio::task::JoinHandle<()>) {
     let paths = CapsulePaths::new(root);
     let apps = Arc::new(Apps::new(
         GrantStore::open(&paths.registry_db()).unwrap(),
@@ -137,7 +146,7 @@ async fn engine(root: &Path) -> (Client, Permissions, tokio::task::JoinHandle<()
     let parts = Parts {
         store: Arc::new(SqliteSessionStore::open(&paths.registry_db()).unwrap()),
         scopes: Arc::new(EngineScopes::new(Arc::clone(&apps), Arc::new(SystemClock))),
-        model: Arc::new(ScriptedModel::default()),
+        model,
         locale: EngineLocale {
             zone: "UTC".into(),
             offset_minutes: 0,
@@ -306,6 +315,77 @@ async fn a_session_approval_is_gone_after_a_purge_over_the_socket() {
     let read = Effect::ReadsPrivateData;
     assert_eq!(
         grants.check(&app, &first, &read, &design),
+        GrantAnswer::Allow
+    );
+}
+
+/// The turn of the first `turn.end` on `stream`.
+async fn turn_end(stream: &mut isonomic_client::SessionStream) -> harness_core::TurnId {
+    loop {
+        let next = tokio::time::timeout(std::time::Duration::from_secs(10), stream.next()).await;
+        let update = next.expect("no update within 10 s").expect("stream ended");
+        if let isonomic_client::SessionUpdate::Event(e) = update {
+            if let harness_core::Event::TurnEnd(_) = e.event {
+                return e.turn.expect("a turn.end names its turn");
+            }
+        }
+    }
+}
+
+/// "Allow for this chat" is not carried into a fork: a session forked over
+/// the socket after the approval asks again, and the approval still holds
+/// in the session it was given in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_approval_is_absent_in_a_fork_over_the_socket() {
+    let dir = tempfile::tempdir().unwrap();
+    let (capsule, home) = (dir.path().join("capsule"), dir.path().join("home"));
+    std::fs::create_dir_all(home.join("Design")).unwrap();
+    let model = Arc::new(ScriptedModel::default());
+    let (shell, permissions, _server) = engine_with(&capsule, Arc::clone(&model)).await;
+    let chat_client = shell.scoped(shell.grant(chat()).await.unwrap());
+    let held = shell
+        .permissions()
+        .grant(link(&home.join("Design")))
+        .await
+        .unwrap();
+    let design = folder(&held.folders[0].id);
+    let grants = EngineGrants(permissions);
+    let app = AppId::from(CHAT);
+    let write = Effect::ModifiesData;
+
+    // One finished turn, so there is a point to fork at.
+    let first = chat_client.agents().create("chat").await.unwrap();
+    let mut stream = chat_client.agents().subscribe(&first, 0).await.unwrap();
+    model.text("Done.");
+    chat_client
+        .agents()
+        .send_text(&first, "Tidy the folder")
+        .await
+        .unwrap();
+    let turn = turn_end(&mut stream).await;
+    grants.remember(&app, &first, &write, &design, &Remember::Session);
+    assert_eq!(
+        grants.check(&app, &first, &write, &design),
+        GrantAnswer::Allow
+    );
+
+    for at in [
+        ForkPoint::AfterTurn(turn.clone()),
+        ForkPoint::BeforeTurn(turn),
+    ] {
+        let fork = chat_client.agents().fork(&first, at, None).await.unwrap();
+        assert_ne!(fork, first);
+        assert_eq!(grants.check(&app, &fork, &write, &design), GrantAnswer::Ask);
+        assert!(grants
+            .held(&app, &fork)
+            .iter()
+            .all(|h| h.ask_first || h.effect != write));
+    }
+    let listed = chat_client.permissions().list(None).await.unwrap();
+    assert_eq!(listed.approvals.len(), 1);
+    assert_eq!(listed.approvals[0].session.as_ref(), Some(&first));
+    assert_eq!(
+        grants.check(&app, &first, &write, &design),
         GrantAnswer::Allow
     );
 }
