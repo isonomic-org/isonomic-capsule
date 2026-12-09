@@ -1,6 +1,6 @@
 # Broker: status, 16 November to 6 December
 
-Newest first. Later entries: [engine-broker.md](engine-broker.md). Earlier entries: [engine-broker-earlier.md](engine-broker-earlier.md).
+Newest first. Later entries: [engine-broker-2026-12-09.md](engine-broker-2026-12-09.md) and [engine-broker.md](engine-broker.md). Earlier entries: [engine-broker-earlier.md](engine-broker-earlier.md).
 
 ## 2026-12-06 · Engine: the way down
 
