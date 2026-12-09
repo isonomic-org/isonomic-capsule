@@ -68,7 +68,7 @@ Each file under `crates/connections/catalogue/` and what is in it.
 | `linear` | Linear | Linear | `https://mcp.linear.app/mcp` | `http` | `register` |
 | `atlassian` | Jira and Confluence | Atlassian | `https://mcp.atlassian.com/v2/mcp` | `http` | `register` |
 | `canva` | Canva | Canva | `https://mcp.canva.com/mcp` | `http` | `register` |
-| `intercom` | Intercom | Intercom | `https://mcp.intercom.com/mcp` | `http` | `register` |
+| `intercom` | Intercom | Intercom | US `https://mcp.intercom.com/mcp`, EU `https://mcp.eu.intercom.com/mcp` | `http` | `register` |
 | `airtable` | Airtable | Airtable | `https://mcp.airtable.com/mcp` | `http` | `register` |
 | `gitlab` | GitLab | GitLab | `https://gitlab.com/api/v4/mcp` | `http` | `register` |
 | `todoist` | Todoist | Doist | `https://ai.todoist.net/mcp` | `http` | `register` |
@@ -93,6 +93,29 @@ Each file under `crates/connections/catalogue/` and what is in it.
 | `jam` | Jam | Jam | `https://mcp.jam.dev/mcp` | `http` | `register` |
 | `webflow` | Webflow | Webflow | `https://mcp.webflow.com/mcp` | `http` | `register` |
 | `wix` | Wix | Wix | `https://mcp.wix.com/mcp` | `http` | `register` |
+
+### Analytics, meetings and money (`analytics-meetings-and-money.json`)
+
+Analytics, monitoring, meeting notes, scheduling, presentations, payments and spend, automation, media and files.
+
+| Key | Name | Vendor | Address | Transport | Auth |
+| --- | --- | --- | --- | --- | --- |
+| `amplitude` | Amplitude | Amplitude | US `https://mcp.amplitude.com/mcp`, EU `https://mcp.eu.amplitude.com/mcp` | `http` | `register` |
+| `posthog` | PostHog | PostHog | US `https://mcp.posthog.com/mcp`, EU `https://mcp-eu.posthog.com/mcp` | `http` | `register` |
+| `mixpanel` | Mixpanel | Mixpanel | US `https://mcp.mixpanel.com/mcp`, EU `https://mcp-eu.mixpanel.com/mcp`, India `https://mcp-in.mixpanel.com/mcp` | `http` | `register` |
+| `datadog` | Datadog | Datadog | US1 `https://mcp.datadoghq.com/api/unstable/mcp-server/mcp`, US3 `https://mcp.us3.datadoghq.com/api/unstable/mcp-server/mcp`, US5 `https://mcp.us5.datadoghq.com/api/unstable/mcp-server/mcp`, EU `https://mcp.datadoghq.eu/api/unstable/mcp-server/mcp`, AP1 `https://mcp.ap1.datadoghq.com/api/unstable/mcp-server/mcp`, AP2 `https://mcp.ap2.datadoghq.com/api/unstable/mcp-server/mcp` | `http` | `register` |
+| `granola` | Granola | Granola | `https://mcp.granola.ai/mcp` | `http` | `register` |
+| `fireflies` | Fireflies | Fireflies.ai | `https://api.fireflies.ai/mcp` | `http` | `register` |
+| `fathom` | Fathom | Fathom | `https://api.fathom.ai/mcp` | `http` | `register` |
+| `otter` | Otter | Otter.ai | `https://mcp.otter.ai/mcp` | `http` | `register` |
+| `calendly` | Calendly | Calendly | `https://mcp.calendly.com` | `http` | `register` |
+| `gamma` | Gamma | Gamma | `https://mcp.gamma.app/mcp` | `http` | `register` |
+| `paypal` | PayPal | PayPal | `https://mcp.paypal.com/mcp` | `http` | `register` |
+| `square` | Square | Block | `https://mcp.squareup.com/mcp` | `http` | `register` |
+| `ramp` | Ramp | Ramp | `https://ramp-mcp-remote.ramp.com/mcp` | `http` | `register` |
+| `zapier` | Zapier | Zapier | `https://mcp.zapier.com/api/mcp/mcp` | `http` | `register` |
+| `cloudinary` | Cloudinary | Cloudinary | `https://asset-management.mcp.cloudinary.com/mcp` | `http` | `register` |
+| `egnyte` | Egnyte | Egnyte | `https://mcp-server.egnyte.com/mcp` | `http` | `register` |
 
 ## Registered clients
 

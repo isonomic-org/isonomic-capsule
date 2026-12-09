@@ -1,0 +1,255 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "amplitude",
+      "name": "Amplitude",
+      "vendor": "Amplitude",
+      "server": {
+        "regions": [
+          {
+            "name": "US",
+            "url": "https://mcp.amplitude.com/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://mcp.eu.amplitude.com/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "posthog",
+      "name": "PostHog",
+      "vendor": "PostHog",
+      "server": {
+        "regions": [
+          {
+            "name": "US",
+            "url": "https://mcp.posthog.com/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://mcp-eu.posthog.com/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mixpanel",
+      "name": "Mixpanel",
+      "vendor": "Mixpanel",
+      "server": {
+        "regions": [
+          {
+            "name": "US",
+            "url": "https://mcp.mixpanel.com/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://mcp-eu.mixpanel.com/mcp"
+          },
+          {
+            "name": "India",
+            "url": "https://mcp-in.mixpanel.com/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "datadog",
+      "name": "Datadog",
+      "vendor": "Datadog",
+      "server": {
+        "regions": [
+          {
+            "name": "US1",
+            "url": "https://mcp.datadoghq.com/api/unstable/mcp-server/mcp"
+          },
+          {
+            "name": "US3",
+            "url": "https://mcp.us3.datadoghq.com/api/unstable/mcp-server/mcp"
+          },
+          {
+            "name": "US5",
+            "url": "https://mcp.us5.datadoghq.com/api/unstable/mcp-server/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://mcp.datadoghq.eu/api/unstable/mcp-server/mcp"
+          },
+          {
+            "name": "AP1",
+            "url": "https://mcp.ap1.datadoghq.com/api/unstable/mcp-server/mcp"
+          },
+          {
+            "name": "AP2",
+            "url": "https://mcp.ap2.datadoghq.com/api/unstable/mcp-server/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "granola",
+      "name": "Granola",
+      "vendor": "Granola",
+      "server": {
+        "url": "https://mcp.granola.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fireflies",
+      "name": "Fireflies",
+      "vendor": "Fireflies.ai",
+      "server": {
+        "url": "https://api.fireflies.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fathom",
+      "name": "Fathom",
+      "vendor": "Fathom",
+      "server": {
+        "url": "https://api.fathom.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "otter",
+      "name": "Otter",
+      "vendor": "Otter.ai",
+      "server": {
+        "url": "https://mcp.otter.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "calendly",
+      "name": "Calendly",
+      "vendor": "Calendly",
+      "server": {
+        "url": "https://mcp.calendly.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "gamma",
+      "name": "Gamma",
+      "vendor": "Gamma",
+      "server": {
+        "url": "https://mcp.gamma.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "paypal",
+      "name": "PayPal",
+      "vendor": "PayPal",
+      "server": {
+        "url": "https://mcp.paypal.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "square",
+      "name": "Square",
+      "vendor": "Block",
+      "server": {
+        "url": "https://mcp.squareup.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ramp",
+      "name": "Ramp",
+      "vendor": "Ramp",
+      "server": {
+        "url": "https://ramp-mcp-remote.ramp.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zapier",
+      "name": "Zapier",
+      "vendor": "Zapier",
+      "server": {
+        "url": "https://mcp.zapier.com/api/mcp/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "cloudinary",
+      "name": "Cloudinary",
+      "vendor": "Cloudinary",
+      "server": {
+        "url": "https://asset-management.mcp.cloudinary.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "egnyte",
+      "name": "Egnyte",
+      "vendor": "Egnyte",
+      "server": {
+        "url": "https://mcp-server.egnyte.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

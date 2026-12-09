@@ -2,6 +2,12 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-09 · Analytics, meetings and money servers
+
+- **Sixteen more servers** in the catalogue, in a new data file (`crates/connections/catalogue/analytics-meetings-and-money.json`, listed in [the catalogue](../mcp/catalogue.md)): analytics, monitoring, meeting notes, scheduling, presentations, payments and spend, automation, media and files. Each is over HTTP and signed in to by registration; four have one address per region (two, three or six). `cargo xtask connectors-check` confirmed each address, region by region, its transport and that its sign-in server takes registrations. Where a server offers both transports, the entry uses the HTTP one its resource metadata names.
+- **A region for an existing entry:** one work-and-docs server now lists its EU address beside its main one, both confirmed by the check.
+- **Tests:** `catalogue::tests` cover the new file (it is compiled in, parses and its keys are unique), and the check that every built-in address is `https://` without credentials and is found for its entry's key now runs on each regional address too.
+
 ## 2026-12-09 · Sign-in addresses and refreshes after a remove
 
 - **Addresses a server names** for a sign-in (the resource metadata named in a refusal, the sign-in server, its sign-in page, token and registration endpoints) are checked before anything is sent there or opened (`connections::discovered`): `https://` only, no name or password in the address, and no loopback, private, shared (100.64/10), link-local, unique-local, unspecified, broadcast or multicast IP literal (an IPv4 address inside an IPv6 one included) and no `localhost` name. A tool server on this computer may name this computer, over plain `http` too; a tool server on the local network may name its own host. Names other than `localhost` are not looked up, so the check is on the address as written. A kept sign-in whose token endpoint fails the check is not refreshed. Redirects were never followed, and still are not.

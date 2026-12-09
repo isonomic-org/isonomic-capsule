@@ -56,7 +56,16 @@
       "name": "Intercom",
       "vendor": "Intercom",
       "server": {
-        "url": "https://mcp.intercom.com/mcp"
+        "regions": [
+          {
+            "name": "US",
+            "url": "https://mcp.intercom.com/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://mcp.eu.intercom.com/mcp"
+          }
+        ]
       },
       "transport": "http",
       "auth": {
