@@ -148,9 +148,11 @@ async fn serve(mut socket: TcpStream, seen: Arc<Mutex<Seen>>, pong: Arc<Notify>)
         return status(&mut socket, "405 Method Not Allowed").await;
     }
     let message: Value = serde_json::from_slice(&body).unwrap();
+    // Recorded before it is accepted: the engine sends the next message
+    // only once this one is, so the record keeps the order it was sent in.
+    seen.lock().unwrap().posts.push(message.clone());
     status(&mut socket, "202 Accepted").await;
     let mut s = seen.lock().unwrap();
-    s.posts.push(message.clone());
     let id = message["id"].clone();
     let result = match message["method"].as_str() {
         None if id == "ping-1" => {
