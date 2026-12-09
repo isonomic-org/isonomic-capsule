@@ -9,15 +9,23 @@
 //! gets its own llama.cpp worker, started on first use and unloaded when
 //! idle by the inference supervisor. The engine's memory gate is the only
 //! real one: it is checked here before a worker is started, so a refusal
-//! carries the gate's own numbers, and handed to the supervisor as well.
-//! Remote models are not served: V1 is local only.
+//! carries the gate's own numbers, and asked again by the supervisor at
+//! each launch, where the load's memory is reserved until it is ready
+//! (`admission`).
+//!
+//! Remote models are served from the providers the person connected with
+//! their own key ([`providers`]); with none connected there is none.
 
+mod admission;
 mod catalogue;
 mod chat_worker;
 mod disk;
 mod downloads;
 pub mod fetch;
 mod fit;
+pub mod providers;
+mod remote;
+mod remote_models;
 mod service;
 mod setup;
 pub mod slots;
@@ -32,12 +40,13 @@ use isonomic_llama::{LlamaConfig, LlamaSupervisor, ServerMode};
 use isonomic_model_library::{Manifest, ModelEntry};
 use isonomic_proto::auth::{authorize_model, Caller};
 use isonomic_proto::models::{ModelState, Role, StreamRequest};
-use isonomic_proto::{ErrorCode, MemoryRefusal, WireError};
+use isonomic_proto::{ErrorCode, WireError};
 use isonomic_provider::{ChatStream, GatewayError, InferenceProvider, LocalLlama};
 
 pub use catalogue::{Catalogue, SLOW_CHAT_MODEL};
 pub use chat_worker::{CHAT_SAMPLING, CHAT_SLOTS, SLOT_CONTEXT};
 pub use disk::{DiskSpace, FixedDisk, SystemDisk, DISK_HEADROOM};
+pub use remote_models::REMOTE_CONTEXT;
 
 /// No local model runs on less memory than this: 16 GiB.
 pub const MEMORY_FLOOR: u64 = 16 << 30;
@@ -83,7 +92,9 @@ pub struct Gateway {
     last_stop: Mutex<Option<std::time::Instant>>,
     /// The llama.cpp server program; `None` when the bundle has none.
     server: Option<PathBuf>,
-    gate: Arc<dyn capsule_core::RamGate>,
+    /// The memory gate, and what it has promised to workers still
+    /// starting.
+    ledger: Arc<capsule_core::RamLedger>,
     configure: Configure,
     workers: Mutex<HashMap<String, Arc<LocalLlama>>>,
     downloads: downloads::Downloads,
@@ -94,21 +105,11 @@ pub struct Gateway {
     /// How long a worker may sit idle before it is unloaded; `None` in the
     /// outer option keeps the inference supervisor's own default.
     idle_unload: Option<Option<std::time::Duration>>,
-}
-
-/// The engine's memory gate, as the inference supervisor asks for it.
-struct Gate(Arc<dyn capsule_core::RamGate>);
-
-impl isonomic_inference_core::RamGate for Gate {
-    fn admit(&self, bytes: u64) -> Result<(), isonomic_inference_core::RamDenial> {
-        self.0
-            .admit(bytes)
-            .map_err(|d| isonomic_inference_core::RamDenial {
-                required_bytes: d.required_bytes,
-                available_bytes: d.available_bytes,
-                reason: d.reason,
-            })
-    }
+    /// The person's remote model providers; `None` serves none.
+    providers: Option<Arc<providers::Providers>>,
+    /// Set by `shutdown`, with `workers` locked: no worker is made or
+    /// left running after it.
+    stopping: std::sync::atomic::AtomicBool,
 }
 
 pub(crate) fn unavailable(message: impl Into<String>) -> WireError {
@@ -145,7 +146,7 @@ impl Gateway {
             stops: tokio::sync::watch::Sender::new(0),
             last_stop: Mutex::new(None),
             server,
-            gate,
+            ledger: Arc::new(capsule_core::RamLedger::new(gate)),
             configure: Box::new(|_| {}),
             workers: Mutex::new(HashMap::new()),
             downloads: downloads::Downloads::default(),
@@ -154,7 +155,21 @@ impl Gateway {
             disk: Arc::new(SystemDisk),
             stall: fetch::stall_limit(),
             idle_unload: None,
+            providers: None,
+            stopping: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// Share the engine's one reservation ledger, in place of a ledger of
+    /// this gateway's own over the gate it was made with.
+    pub fn with_ledger(mut self, ledger: Arc<capsule_core::RamLedger>) -> Self {
+        self.ledger = ledger;
+        self
+    }
+
+    /// The memory gate's reservations for workers still starting.
+    pub fn ledger(&self) -> &Arc<capsule_core::RamLedger> {
+        &self.ledger
     }
 
     pub fn with_source(mut self, source: Source) -> Self {
@@ -279,27 +294,32 @@ impl Gateway {
         if self.state(entry) == ModelState::Ready {
             return Ok(());
         }
-        self.gate.admit(entry.meta.size_bytes).map_err(|d| {
-            WireError::memory(MemoryRefusal {
-                required_bytes: d.required_bytes,
-                available_bytes: d.available_bytes,
-                reason: d.reason,
-            })
-        })
+        // The same question the worker's own gate asks at launch, where
+        // the memory is reserved; asked here first for the caller's sake.
+        let size = entry.meta.size_bytes;
+        self.ledger
+            .check(entry.meta.id.as_str(), size, fit::running_bytes(size))
+            .map_err(admission::refusal)
     }
 
     /// The worker for `entry`, made on first use; it starts on first call.
     fn worker(&self, entry: &ModelEntry, mode: ServerMode) -> Result<Arc<LocalLlama>, WireError> {
         let id = entry.meta.id.as_str().to_string();
         let mut workers = self.workers.lock().unwrap_or_else(|p| p.into_inner());
+        // Read with the lock held, as `shutdown` sets it: a worker is in
+        // the map before the drain, or is never made.
+        if self.is_stopping() {
+            return Err(setup::stopping());
+        }
         if let Some(worker) = workers.get(&id) {
             return Ok(Arc::clone(worker));
         }
         let Some(config) = self.launch_config(entry, mode) else {
             return Err(unavailable("the local model runtime is not installed"));
         };
-        let gate = Arc::new(Gate(Arc::clone(&self.gate)));
-        let supervisor = Arc::new(LlamaSupervisor::new(config, gate));
+        let gate = Arc::new(admission::WorkerGate::new(Arc::clone(&self.ledger), &id));
+        let supervisor = Arc::new(LlamaSupervisor::new(config, gate.clone()));
+        gate.watch(&supervisor);
         (self.on_worker)(&id, &supervisor);
         let worker = Arc::new(LocalLlama::for_model(supervisor, &entry.meta));
         workers.insert(id, Arc::clone(&worker));
@@ -350,24 +370,19 @@ impl Gateway {
         caller: Caller<'_>,
         request: StreamRequest,
     ) -> Result<(String, ChatStream), WireError> {
+        if let Some(model) = request.model.clone() {
+            if let Some(opened) = self.remote_chat(caller, &model, request.clone()).await {
+                return opened;
+            }
+        }
         let entry = self.choose(caller, request.model.as_deref(), Capability::Chat)?;
         self.admit(entry)?;
         let worker = self.worker(entry, ServerMode::Chat)?;
         let id = entry.meta.id.as_str().to_string();
-        let chat = ChatRequest {
-            model: Some(id.clone()),
-            messages: request.messages.into_iter().map(message).collect(),
-            temperature: request.temperature,
-            max_tokens: request.max_tokens,
-            reasoning: request.reasoning.map(|on| match on {
-                true => ReasoningChoice::On,
-                false => ReasoningChoice::Off,
-            }),
-            tools: tools::offered(request.tools)?,
-            ..ChatRequest::default()
-        };
-        let stream = worker.chat(chat).await.map_err(failure)?;
-        Ok((id, stream))
+        let chat = chat_request(id.clone(), request)?;
+        let stream = worker.chat(chat).await;
+        self.unless_stopping(&worker).await?;
+        Ok((id, stream.map_err(failure)?))
     }
 
     /// Embed every input, in order.
@@ -377,6 +392,9 @@ impl Gateway {
         named: Option<&str>,
         input: Vec<String>,
     ) -> Result<(String, Vec<Vec<f32>>), WireError> {
+        if let Some(model) = named {
+            self.local_only(caller, model, "it does not make embeddings")?;
+        }
         let entry = self.choose(caller, named, Capability::Embeddings)?;
         self.admit(entry)?;
         let worker = self.worker(entry, ServerMode::Embedding)?;
@@ -385,9 +403,26 @@ impl Gateway {
             model: Some(id.clone()),
             input,
         };
-        let embeddings = worker.embeddings(request).await.map_err(failure)?;
-        Ok((id, embeddings.vectors))
+        let embeddings = worker.embeddings(request).await;
+        self.unless_stopping(&worker).await?;
+        Ok((id, embeddings.map_err(failure)?.vectors))
     }
+}
+
+/// A stream request as the inference layer takes it, for the model `id`.
+pub(crate) fn chat_request(id: String, request: StreamRequest) -> Result<ChatRequest, WireError> {
+    Ok(ChatRequest {
+        model: Some(id),
+        messages: request.messages.into_iter().map(message).collect(),
+        temperature: request.temperature,
+        max_tokens: request.max_tokens,
+        reasoning: request.reasoning.map(|on| match on {
+            true => ReasoningChoice::On,
+            false => ReasoningChoice::Off,
+        }),
+        tools: tools::offered(request.tools)?,
+        ..ChatRequest::default()
+    })
 }
 
 fn message(m: isonomic_proto::models::Message) -> ChatMessage {

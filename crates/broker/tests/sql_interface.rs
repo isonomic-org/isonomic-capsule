@@ -149,7 +149,7 @@ async fn granting_chats_manifest_sets_its_schema_up_at_once() {
         version: "0.1.0".into(),
         icon: "message-circle".into(),
         capabilities: Capabilities {
-            agents: Some(isonomic_proto::manifest::AgentsAccess {}),
+            agents: Some(isonomic_proto::manifest::AgentsAccess::default()),
             sql: Some(SqlAccess::default()),
             ..Default::default()
         },

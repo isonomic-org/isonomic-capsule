@@ -9,14 +9,18 @@
 //! guard is the database's own: each app has a login role that owns its
 //! schemas and may only read the schemas its manifest lists, and its
 //! statements run on a connection logged in as that role, so no statement
-//! can step outside it. The shell runs as the engine's own role.
+//! can step outside it. The shell's statements run as the role of the app
+//! that owns the schema they name, else as a role that owns nothing and is
+//! granted nothing; never as the engine's own.
 //!
 //! [`PgDatabase`] is the real database over the Capsule's Unix socket;
 //! [`StandIn`] answers without one, for hermetic tests of the layers above.
 
 mod pg;
+mod pool;
 mod roles;
 mod standin;
+mod statements;
 mod values;
 
 use std::future::Future;
@@ -26,7 +30,8 @@ use isonomic_proto::sql::Statement;
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 
 pub use pg::PgDatabase;
-pub use roles::role_name;
+pub use pool::MAX_OPEN;
+pub use roles::{role_name, SHELL_ROLE};
 pub use standin::StandIn;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -34,7 +39,8 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// Who a statement runs as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Runner<'a> {
-    /// The window, as the engine's own role.
+    /// The window: as the role of the app that owns the schema, else as a
+    /// role with no rights of its own.
     Shell,
     /// An app, as its own role. Its manifest says what that role may do.
     App(&'a Manifest),

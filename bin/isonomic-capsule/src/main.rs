@@ -13,15 +13,16 @@ use std::sync::Arc;
 
 use broker::StackSystem;
 use capsule_core::config::ENV_PROFILE;
-use capsule_core::{EngineConfig, HardwareSource, Profile, ProfileRamGate, SystemHardware, Tier};
+use capsule_core::{EngineConfig, HardwareSource, Profile, SystemHardware, Tier};
 use packaging::Bundle;
 use registry::ServiceRegistry;
 use supervisor::cache::{self, CacheLayout};
 use supervisor::postgres::{self, PostgresLayout};
 use supervisor::vector::{self, VectorLayout};
-use supervisor::{ChildEnv, Stack};
-use tokio::signal::unix::{signal, SignalKind};
+use supervisor::ChildEnv;
 
+mod lifecycle;
+mod memory;
 mod problems;
 
 type AnyError = Box<dyn std::error::Error + Send + Sync>;
@@ -32,6 +33,9 @@ fn log(line: impl AsRef<str>) {
 }
 
 async fn run() -> Result<(), AnyError> {
+    // Before anything else: a stop signal during a slow start is a request
+    // for an orderly stop, not the end of the process.
+    let mut signals = lifecycle::StopSignals::install()?;
     let config = EngineConfig::from_environment()?;
     let paths = &config.paths;
     paths.create_dirs()?;
@@ -158,10 +162,12 @@ async fn run() -> Result<(), AnyError> {
     let mut cache_service = cache::service(&cache_layout, profile, ChildEnv::minimal());
     cache_service.logs_dir = Some(paths.logs_dir());
     cache_service.pid_file = Some(paths.run_dir().join("cache.pid"));
-    // The RAM gate sees the chosen profile, override included, and reads free
-    // memory at each gated start.
-    let gate = Arc::new(ProfileRamGate::new(profile, Arc::clone(&hardware)));
-    let mut stack = Stack::new(Some(Arc::clone(&registry))).with_gate(gate.clone());
+
+    // The memory gate and its one ledger for the process: memory promised
+    // to a model that is still starting counts against every other gated
+    // start, services included (`memory`).
+    let memory = memory::Memory::new(profile, Arc::clone(&hardware));
+    let mut stack = memory.stack(Some(Arc::clone(&registry)));
     stack.add(postgres::NAME, Tier::T1, service);
     stack.add(cache::NAME, Tier::T1, cache_service);
     // The vector database, on the lazy tier: `Stack::ensure_started` starts
@@ -201,23 +207,49 @@ async fn run() -> Result<(), AnyError> {
     let server = (llama_status == packaging::BinaryStatus::Executable).then_some(llama);
     // Intel Macs run models on the CPU: talk to the smallest by default.
     let slow = cfg!(all(target_os = "macos", target_arch = "x86_64")) || profile == Profile::Low;
-    let gateway = Arc::new(
-        gateway::Gateway::new(
-            isonomic_model_library::Manifest::builtin(),
-            paths.models_dir(),
-            server,
-            gate.clone(),
-            slow,
-        )
-        .with_machine(gateway::Machine {
-            profile: profile.to_string(),
-            total_memory_bytes,
-        })
-        // A reader who answers after ten minutes keeps the warm model and
-        // its cache on the standard profile.
-        .with_idle_unload(profile.model_idle_unload())
-        .with_on_worker(problems::on_worker(&reporter)),
+    // The person's remote model providers, their keys beside the
+    // connections' secrets. An unreadable list serves none and is left as
+    // it is.
+    let providers = gateway::providers::Providers::open(
+        paths.root(),
+        Arc::new(ProviderKeys(connections::wire::engine_vault(
+            marker.scratch,
+        ))),
     );
+    let gateway = Arc::new(
+        memory
+            .gateway(
+                isonomic_model_library::Manifest::builtin(),
+                paths.models_dir(),
+                server,
+                slow,
+            )
+            .with_machine(gateway::Machine {
+                profile: profile.to_string(),
+                total_memory_bytes,
+            })
+            // A reader who answers after ten minutes keeps the warm model and
+            // its cache on the standard profile.
+            .with_idle_unload(profile.model_idle_unload())
+            .with_on_worker(problems::on_worker(&reporter)),
+    );
+    let gateway = match providers {
+        Ok(providers) => {
+            let gateway = Arc::new(
+                Arc::try_unwrap(gateway)
+                    .unwrap_or_else(|_| unreachable!("the gateway is not shared yet"))
+                    .with_providers(Arc::new(providers)),
+            );
+            // List each provider's models again, off the start path.
+            let listing = Arc::clone(&gateway);
+            tokio::spawn(async move { listing.refresh_providers().await });
+            gateway
+        }
+        Err(e) => {
+            log(format!("providers unavailable: {e}"));
+            gateway
+        }
+    };
     // The agents host, on the gateway's models.
     let locale = agents::deps::EngineLocale::from_system();
     log(format!(
@@ -243,49 +275,29 @@ async fn run() -> Result<(), AnyError> {
                 None
             }
         };
-    let commands = agent_commands(config.agent_sandbox, paths);
-    let host = agents::start(agents::Parts {
-        store: Arc::new(agents::SqliteSessionStore::on(store.clone())),
-        scopes: Arc::new(agents::EngineScopes::new(
-            Arc::clone(&apps),
-            Arc::new(capsule_core::SystemClock),
-        )),
-        // A title waits for quiet after its turn and yields to the person's
-        // next prompt, so a quick follow-up never waits behind one.
-        model: Arc::new(
-            agents::GatewayModel::new(Arc::clone(&gateway)).with_title_quiet(agents::TITLE_QUIET),
-        ),
-        locale,
-        profile,
-        engine_tools: false,
-        gateway: Some(Arc::clone(&gateway)),
-        // The connected apps' tools, over the person's connections.
-        connections: connections
-            .as_ref()
-            .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
-        commands,
-    })
-    .await
-    .map_err(|e| format!("the agents host did not start: {e:?}"))?;
     // The person's Isonomic ID, made from the computer's key store the first
     // time the window asks for it, and the directory of accepted logs.
     // A scratch Capsule (the window's self-check) may keep its keys in
     // memory, so it writes nothing to the person's keychain.
     let asked = std::env::var(identity::store_choice::ENV_KEY_STORE).ok();
-    let (store, note) = identity::store_choice::choose(asked.as_deref(), marker.scratch);
+    let (key_store, note) = identity::store_choice::choose(asked.as_deref(), marker.scratch);
     if let Some(note) = note {
         log(note);
     }
     let person = identity::Person::new(
         paths.root(),
         &marker.capsule_id,
-        identity::store_choice::backend(store),
+        identity::store_choice::backend(key_store),
         Arc::new(capsule_core::SystemClock),
     );
     for note in person.logs().notes() {
         log(note);
     }
-    let identity = identity::IdentityService::new(person).with_apps(Arc::clone(&apps));
+    let mut identity = identity::IdentityService::new(person).with_apps(Arc::clone(&apps));
+    // The home folder and the private places in it can never be linked.
+    if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
+        identity = identity.with_home(&home);
+    }
     // Apps approved before they got grants (a Capsule from an earlier
     // build) get them now, in the background, once the person has an ID.
     {
@@ -298,6 +310,39 @@ async fn run() -> Result<(), AnyError> {
             Err(e) => log(format!("could not issue grants yet: {e}")),
         });
     }
+    // What the person lets each app's sessions reach: the host asks these.
+    let grants = Arc::new(agents::EngineGrants(identity.permissions()));
+    let host = agents::start_with_grants(
+        agents::Parts {
+            store: Arc::new(agents::SqliteSessionStore::on(store.clone())),
+            scopes: Arc::new(agents::EngineScopes::new(
+                Arc::clone(&apps),
+                Arc::new(capsule_core::SystemClock),
+            )),
+            // A title waits for quiet after its turn and yields to the person's
+            // next prompt, so a quick follow-up never waits behind one.
+            model: Arc::new(
+                agents::GatewayModel::new(Arc::clone(&gateway))
+                    .with_title_quiet(agents::TITLE_QUIET),
+            ),
+            locale,
+            profile,
+            // Ask the person, a to-do list, a plan, the time: offered to
+            // sessions whose preset allows them.
+            engine_tools: true,
+            gateway: Some(Arc::clone(&gateway)),
+            // The connected apps' tools, over the person's connections.
+            connections: connections
+                .as_ref()
+                .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
+            // Sandboxed commands, when the flag is on and the OS holds them.
+            commands: agent_commands(config.agent_sandbox, paths.agent_workspaces_dir()).await,
+        },
+        Some(grants),
+    )
+    .await
+    .map_err(|e| format!("the agents host did not start: {e:?}"))?;
+    let host = Arc::new(host);
     let services = broker::Services {
         apps,
         blobs: broker::Blobs::open(&paths.blobs_dir(), &paths.registry_db())
@@ -309,70 +354,122 @@ async fn run() -> Result<(), AnyError> {
             postgres::SUPERUSER,
             postgres::DATABASE,
         ))),
-        agents: Arc::new(host),
-        models: gateway,
+        agents: host.clone(),
+        models: gateway.clone(),
         identity: Arc::new(identity),
         connections: match &connections {
             Some(list) => Arc::new(connections::wire::Wire(Arc::clone(list))),
             None => Arc::new(broker::NoConnections),
         },
     };
-    let server = tokio::spawn(broker::serve(listener, system.clone(), Arc::new(services)));
+    let (closing, closed) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(broker::serve_until(
+        listener,
+        system.clone(),
+        Arc::new(services),
+        async {
+            let _ = closed.await;
+        },
+    ));
 
     // A failed start does not end the engine: it keeps serving status so the
-    // window can show what went wrong.
-    match stack.start_tier_0_1().await {
-        Ok(elapsed) => {
-            system.set_cold_start(elapsed);
-            log(format!("cold start: {} ms", elapsed.as_millis()));
-        }
-        Err(error) => log(format!("core services did not start: {error}")),
-    }
+    // window can show what went wrong. The start runs beside the wait for a
+    // stop, so a stop asked for meanwhile is heard at once.
+    let starting = {
+        let (stack, system) = (Arc::clone(&stack), system.clone());
+        tokio::spawn(async move {
+            match stack.start_tier_0_1().await {
+                Ok(elapsed) => {
+                    system.set_cold_start(elapsed);
+                    log(format!("cold start: {} ms", elapsed.as_millis()));
+                }
+                Err(error) => log(format!("core services did not start: {error}")),
+            }
+        })
+    };
 
-    let mut terminate = signal(SignalKind::terminate())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
     tokio::select! {
         _ = system.shutdown_requested() => log("shutdown requested over the socket"),
-        _ = terminate.recv() => log("received SIGTERM"),
-        _ = interrupt.recv() => log("received SIGINT"),
+        why = signals.received() => log(why),
     }
 
-    stack.shutdown().await;
-    server.abort();
-    let _ = std::fs::remove_file(paths.engine_socket());
+    let running = lifecycle::Running {
+        closing,
+        server,
+        agents: Box::pin(async move { host.shutdown().await }),
+        models: Box::pin(async move { gateway.shutdown().await }),
+        starting,
+        services: Box::pin(async move { stack.shutdown().await }),
+        socket: paths.engine_socket(),
+        limits: lifecycle::Limits::default(),
+    };
+    running.shut_down().await;
     log("stopped");
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    match run().await {
+fn main() -> ExitCode {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            log(format!("fatal: {error}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let code = match runtime.block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             log(format!("fatal: {error}"));
             ExitCode::FAILURE
         }
+    };
+    lifecycle::leave(runtime, lifecycle::LEFTOVER_WORK);
+    code
+}
+
+/// The gateway's provider keys, kept where the connections' secrets are.
+struct ProviderKeys(Arc<dyn connections::Vault>);
+
+impl gateway::providers::Keys for ProviderKeys {
+    fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        self.0.get(name)
+    }
+
+    fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
+        self.0.set(name, value)
+    }
+
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.0.delete(name)
     }
 }
 
 /// Sandboxed agent commands, when `ISONOMIC_AGENT_SANDBOX=on` and this OS
 /// has a sandbox that holds a command: one that lets it signal the engine,
 /// or leave the group its kill ends, is refused. Without one, sessions are
-/// offered no way to run anything.
-fn agent_commands(on: bool, paths: &capsule_core::CapsulePaths) -> Option<agents::AgentCommands> {
+/// offered no way to run anything. Finding the sandbox asks the kernel and
+/// may fork, so it runs on a blocking thread.
+async fn agent_commands(on: bool, workspaces: std::path::PathBuf) -> Option<agents::AgentCommands> {
     if !on {
         return None;
     }
-    let commands = sandbox::platform().and_then(|backend| {
-        let backend: Arc<dyn sandbox::Sandbox> = Arc::from(backend);
-        let name = backend.name();
-        agents::AgentCommands::contained(backend, paths.agent_workspaces_dir())
-            .map(|commands| (name, commands))
-    });
-    match commands {
-        Ok((name, commands)) => {
-            log(format!("agent commands run in the {name} sandbox"));
+    let found = tokio::task::spawn_blocking(move || {
+        let backend: Arc<dyn sandbox::Sandbox> = Arc::from(sandbox::platform()?);
+        let summary = format!("{}: {}", backend.name(), backend.summary());
+        agents::AgentCommands::contained(backend, workspaces).map(|commands| (summary, commands))
+    })
+    .await;
+    match found {
+        Ok(Ok((summary, commands))) => {
+            log(format!("agent commands run in the sandbox {summary}"));
             Some(commands)
+        }
+        Ok(Err(e)) => {
+            log(format!("agent commands are off: {e}"));
+            None
         }
         Err(e) => {
             log(format!("agent commands are off: {e}"));

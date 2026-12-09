@@ -78,7 +78,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         version: "0.1.0".into(),
         icon: "sparkle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             ..Default::default()
         },
         schemas: vec![],
@@ -139,6 +139,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     // Leave nothing behind in the Capsule.
-    app.agents().purge(None).await?;
+    shell
+        .agents()
+        .purge(Some("com.isonomic.turn-check"))
+        .await?;
     Ok(())
 }

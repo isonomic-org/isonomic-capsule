@@ -288,7 +288,7 @@ async fn rig(clock: Shared) -> (tempfile::TempDir, AppClient) {
         version: "0.1.0".into(),
         icon: "message-circle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             ..Default::default()
         },
         schemas: vec![],

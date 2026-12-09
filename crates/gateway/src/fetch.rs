@@ -11,6 +11,11 @@
 //! is renamed into place only once its SHA-256 matches the manifest, so a
 //! half file is never installed: a model counts as installed only under its
 //! final name (see `Catalogue::installed`).
+//!
+//! A file larger than the catalogue says can never become the model: a
+//! server that announces one is refused before anything is written, one
+//! that sends more than it should is cut off as soon as it does, and its
+//! part is removed. Only a short part is kept for the next try.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -47,6 +52,10 @@ pub enum FetchError {
     Checksum,
     #[error("the server sent {received} bytes where {expected} were expected")]
     Size { received: u64, expected: u64 },
+    #[error(
+        "the server offers a file of {offered} bytes where {expected} were expected, so nothing was downloaded"
+    )]
+    Offered { offered: u64, expected: u64 },
     #[error("could not write the model file: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -99,7 +108,13 @@ pub async fn fetch(
         // The server sent the whole file from the start.
         offset = restart(&part, &mut hasher).await?;
     }
-    let total = expected.or(response.content_length().map(|l| l + offset));
+    let offered = response.content_length().map(|l| l + offset);
+    if let (Some(offered), Some(expected)) = (offered, expected) {
+        if offered != expected {
+            return Err(FetchError::Offered { offered, expected });
+        }
+    }
+    let total = expected.or(offered);
     let mut file = tokio::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -117,6 +132,13 @@ pub async fn fetch(
             None => break Ok(()),
             Some(Err(e)) => break Err(e.into()),
             Some(Ok(chunk)) => {
+                let after = received + chunk.len() as u64;
+                if let Some(expected) = expected.filter(|e| after > *e) {
+                    break Err(FetchError::Size {
+                        received: after,
+                        expected,
+                    });
+                }
                 if let Err(e) = file.write_all(&chunk).await {
                     break Err(e.into());
                 }
@@ -130,7 +152,13 @@ pub async fn fetch(
     file.flush().await?;
     file.sync_data().await?;
     drop(file);
-    outcome?;
+    if let Err(error) = outcome {
+        if matches!(error, FetchError::Size { .. }) {
+            // More than the model: what arrived is not a prefix of it.
+            std::fs::remove_file(&part)?;
+        }
+        return Err(error);
+    }
     finish(&part, &dest, hasher, received, spec)
 }
 
@@ -144,7 +172,11 @@ fn finish(
 ) -> Result<PathBuf, FetchError> {
     let expected = Some(spec.size_bytes).filter(|s| *s > 0);
     // Short: the connection ended early; the part stays for the next try.
+    // Long: it can never become the model, so it goes.
     if let Some(expected) = expected.filter(|e| *e != received) {
+        if received > expected {
+            std::fs::remove_file(part)?;
+        }
         return Err(FetchError::Size { received, expected });
     }
     let actual: String = hasher

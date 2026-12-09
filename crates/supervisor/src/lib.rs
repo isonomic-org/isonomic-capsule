@@ -13,6 +13,7 @@ pub mod endpoint;
 pub mod env;
 mod guardian;
 pub mod health;
+mod launch;
 pub mod logsink;
 mod monitor;
 mod orphan;

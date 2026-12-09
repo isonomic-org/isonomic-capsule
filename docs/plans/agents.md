@@ -19,11 +19,11 @@ A crate that hosts harness sessions inside the engine and serves the SDK's `agen
 | `Locale` | Date, time zone and language from the engine's environment; location only on opt-in. | — |
 | `Executor` | The host's in-process default for now. | — |
 
-Engine lifecycle: `Host::new(Deps, HostConfig)` at start, `recover()` before the broker serves, `shutdown()` before the services stop. `HostConfig.profile` is the engine's chosen hardware profile.
+Engine lifecycle: `Host::new(Deps, HostConfig)` at start, `recover()` before the broker serves, `shutdown()` before the services stop (`EngineAgents::shutdown`, called from the engine's shutdown). `HostConfig.profile` is the engine's chosen hardware profile.
 
 ## Dependencies and CI
 
-- `harness-host` and `harness-core` come from isonomic-harness. The crate must declare them with the identical URL and rev the SDK uses (`ssh://git@github.com/isonomic-org/isonomic-harness.git`, rev as pinned in the SDK's workspace `Cargo.toml`), or cargo builds two copies of harness-core and the types do not match.
+- `harness-host` and `harness-core` come from isonomic-harness. The crate must declare them with the identical URL and rev the SDK uses (`https://github.com/isonomic-org/isonomic-harness.git`, rev as pinned in the SDK's workspace `Cargo.toml`), or cargo builds two copies of harness-core and the types do not match.
 - CI passes `harness: true` to the shared workflow; it needs the `HARNESS_DEPLOY_KEY` secret visible to this repo.
 
 ## Order of work

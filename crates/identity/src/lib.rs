@@ -15,6 +15,8 @@ pub mod directory;
 mod files;
 pub mod kit;
 mod kit_calls;
+mod misses;
+pub mod permissions;
 mod person;
 pub mod recovery;
 pub mod resources;
@@ -87,6 +89,10 @@ struct Inner {
     held: Mutex<HashMap<String, Arc<Held>>>,
     /// Every revoked grant, as last read; dropped on every change.
     revoked: Mutex<Option<Arc<BTreeSet<id_grants::GrantId>>>>,
+    /// Linked folders, kit switches and remembered approvals.
+    permissions: permissions::State,
+    /// What apps asked for and have no grant for (`misses`).
+    misses: misses::Misses,
 }
 
 struct Held {
@@ -106,12 +112,14 @@ impl IdentityService {
     pub fn new(person: Person) -> Self {
         Self(Arc::new(Inner {
             apps: apps::AppIds::new(person.root()),
+            permissions: permissions::State::new(person.root()),
             person,
             resources: Mutex::new(None),
             approved: None,
             chains: id_check::ChainCache::new(),
             held: Mutex::new(HashMap::new()),
             revoked: Mutex::new(None),
+            misses: misses::Misses::default(),
         }))
     }
 
@@ -123,6 +131,19 @@ impl IdentityService {
             approved: Some(approved),
             ..inner
         }))
+    }
+
+    /// The person's home folder: it and the private places in it can never
+    /// be linked, and a linked folder inside it is shown from there.
+    pub fn with_home(self, home: &std::path::Path) -> Self {
+        self.0.permissions.set_home(self.0.person.root(), home);
+        self
+    }
+
+    /// Linked folders, kit switches and remembered approvals: the grants
+    /// trait the agents host checks, and the `permissions` calls.
+    pub fn permissions(&self) -> permissions::Permissions {
+        permissions::Permissions(Arc::clone(&self.0))
     }
 
     /// Give every approved app without grants its ID and grants. Safe to
@@ -156,6 +177,8 @@ impl Inner {
         self.held.lock().unwrap_or_else(|p| p.into_inner()).clear();
         *self.revoked.lock().unwrap_or_else(|p| p.into_inner()) = None;
         *self.resources.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        self.permissions.forget();
+        self.misses.changed();
     }
 
     fn granted(&self, manifest: &isonomic_proto::Manifest) -> Result<(), IdentityError> {
@@ -173,6 +196,14 @@ impl Inner {
             .remove(&manifest.id);
         *self.revoked.lock().unwrap_or_else(|p| p.into_inner()) = None;
         done
+    }
+
+    /// How many resources have been recorded through the handle kept
+    /// now, or `None` with none kept. A different answer after issuing
+    /// grants means a resource was recorded that was not there before.
+    fn recorded(&self) -> Option<u64> {
+        let kept = self.resources.lock().unwrap_or_else(|p| p.into_inner());
+        kept.as_ref().map(|r| r.recorded())
     }
 
     fn held(&self, app: &str) -> Option<Arc<Held>> {
@@ -262,6 +293,7 @@ impl Inner {
         if self.person.peek()?.is_none() {
             return Ok(0);
         }
+        self.misses.changed();
         let mut given = 0;
         for manifest in approved.manifests() {
             if self.apps.grants(&manifest.id).is_empty() {
@@ -269,6 +301,7 @@ impl Inner {
                 given += 1;
             }
         }
+        self.misses.changed();
         Ok(given)
     }
 }
@@ -338,6 +371,20 @@ impl broker::Identity for IdentityService {
         call: &'a isonomic_proto::Call,
     ) -> BoxFuture<'a, Result<(), WireError>> {
         Box::pin(async move {
+            let no_grant = |app: &str| {
+                WireError::new(
+                    ErrorCode::CapabilityDenied,
+                    format!("{app} has no grant from the person for this."),
+                )
+            };
+            // Asked before, issued all its grants, and still without one for
+            // this: nothing has changed since, so the answer has not.
+            let target = check::target(manifest, call).map(|(_, target)| target);
+            if let Some(target) = &target {
+                if self.0.misses.known(&manifest.id, target) {
+                    return Err(no_grant(&manifest.id));
+                }
+            }
             match self.0.check(manifest, call) {
                 Checked::Allowed => Ok(()),
                 Checked::Refused(e) => Err(e),
@@ -349,26 +396,60 @@ impl broker::Identity for IdentityService {
                     let (manifest, call) = (manifest.clone(), call.clone());
                     let app = manifest.id.clone();
                     let done = tokio::task::spawn_blocking(move || {
-                        match inner.granted(&manifest) {
-                            Ok(()) | Err(IdentityError::Unavailable(_)) => {}
+                        let before = inner.recorded();
+                        let issued = match inner.granted(&manifest) {
+                            Ok(()) => true,
+                            // No key store now: it may be there next time.
+                            Err(IdentityError::Unavailable(_)) => false,
                             Err(e) => return Checked::Refused(unavailable(e)),
+                        };
+                        // Issuing recorded this app's resources. If any is
+                        // new, a name another app asked for and missed may
+                        // be there now: its miss is checked again.
+                        if inner.recorded() != before {
+                            inner.misses.changed();
                         }
-                        inner.check(&manifest, &call)
+                        let as_of = inner.misses.version();
+                        let checked = inner.check(&manifest, &call);
+                        // Everything the manifest gives was issued and this
+                        // is still not covered: remembered, so the next such
+                        // call neither issues nor writes anything.
+                        if let (true, Checked::NeedsGrants, Some(target)) =
+                            (issued, &checked, target)
+                        {
+                            inner.misses.remember(as_of, &manifest.id, target);
+                        }
+                        checked
                     })
                     .await;
                     match done {
                         Ok(Checked::Allowed) => Ok(()),
                         Ok(Checked::Refused(e)) => Err(e),
-                        Ok(Checked::NeedsGrants) => Err(WireError::new(
-                            ErrorCode::CapabilityDenied,
-                            format!("{app} has no grant from the person for this."),
-                        )),
+                        Ok(Checked::NeedsGrants) => Err(no_grant(&app)),
                         Err(e) => Err(unavailable(format!(
                             "Isonomic couldn't check the call ({e})."
                         ))),
                     }
                 }
             }
+        })
+    }
+
+    fn permissions<'a>(
+        &'a self,
+        manifest: Option<&'a isonomic_proto::Manifest>,
+        call: isonomic_proto::Call,
+    ) -> BoxFuture<'a, Result<isonomic_proto::Reply, WireError>> {
+        let (permissions, manifest) = (self.permissions(), manifest.cloned());
+        Box::pin(async move {
+            // The key store may block on the system; keep it off the runtime.
+            let answered =
+                tokio::task::spawn_blocking(move || permissions.answer(manifest.as_ref(), call));
+            answered.await.unwrap_or_else(|e| {
+                Err(unavailable(format!(
+                    "Isonomic couldn't answer the call ({e})."
+                )))
+            })
         })
     }
 
@@ -379,9 +460,18 @@ impl broker::Identity for IdentityService {
         let inner = Arc::clone(&self.0);
         let manifest = manifest.clone();
         Box::pin(async move {
-            let done = tokio::task::spawn_blocking(move || inner.granted(&manifest)).await;
+            let permissions = self.permissions();
+            // An approval: what any app was missing may be there now.
+            let done = tokio::task::spawn_blocking(move || {
+                // A manifest that names fewer kits ends what it dropped.
+                let narrowed = permissions.approved(&manifest);
+                let done = inner.granted(&manifest).map(|()| narrowed);
+                inner.misses.changed();
+                done
+            })
+            .await;
             match done {
-                Ok(Ok(())) => Ok(()),
+                Ok(Ok(narrowed)) => narrowed,
                 // No key store on this computer: no IDs, so no grants; the
                 // manifest's own checks still hold.
                 Ok(Err(IdentityError::Unavailable(_))) => Ok(()),

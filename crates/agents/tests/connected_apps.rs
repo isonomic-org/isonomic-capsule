@@ -147,7 +147,7 @@ async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
         version: "0.1.0".into(),
         icon: "sparkle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             ..Default::default()
         },
         schemas: vec![],

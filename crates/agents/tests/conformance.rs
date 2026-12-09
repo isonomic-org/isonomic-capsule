@@ -48,7 +48,21 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
         gateway: None,
         connections: None,
     };
-    let host = agents::start(parts).await.unwrap();
+    // The engine's own permissions, in this Capsule: the grants the host
+    // checks are the ones the `permissions` calls issue and end.
+    let identity = identity::IdentityService::new(identity::Person::new(
+        paths.root(),
+        "00000000000000000000000000000000",
+        identity::memory_backend(),
+        Arc::new(SystemClock),
+    ))
+    .with_apps(Arc::clone(&apps))
+    // A home folder of the test's own: without one nothing can be linked.
+    .with_home(&paths.root().join("home"));
+    let grants = Arc::new(agents::EngineGrants(identity.permissions()));
+    let host = agents::start_with_grants(parts, Some(grants))
+        .await
+        .unwrap();
     let services = Services {
         apps,
         blobs: Blobs::open(&paths.blobs_dir(), &paths.registry_db()).unwrap(),
@@ -56,12 +70,7 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
         sql: Sql::new(db),
         agents: Arc::new(host),
         models: Arc::new(broker::NoModels),
-        identity: Arc::new(identity::IdentityService::new(identity::Person::new(
-            paths.root(),
-            "00000000000000000000000000000000",
-            identity::memory_backend(),
-            Arc::new(SystemClock),
-        ))),
+        identity: Arc::new(identity),
         // The engine's own connections, in this Capsule's folder, with
         // secrets in memory. The checks add a server at a closed port only.
         connections: Arc::new(connections::wire::Wire(

@@ -5,6 +5,8 @@
 //! stream rule, then run on that model; a name that slips through fails
 //! its turn with a reason. The gateway runs against a fake model server.
 
+mod support;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,6 +21,7 @@ use isonomic_proto::agents::CreateSession;
 use isonomic_proto::manifest::{AgentsAccess, ModelAccess};
 use isonomic_proto::{Capabilities, ErrorCode};
 use registry::GrantStore;
+use support::PlainReplies;
 
 struct Open;
 impl RamGate for Open {
@@ -78,7 +81,7 @@ async fn rig(check: bool) -> Rig {
     let host = agents::start(Parts {
         store: Arc::new(SqliteSessionStore::open(&paths.registry_db()).unwrap()),
         scopes: Arc::new(EngineScopes::new(Arc::clone(&apps), Arc::new(SystemClock))),
-        model: Arc::new(GatewayModel::new(Arc::clone(&gateway))),
+        model: Arc::new(PlainReplies(GatewayModel::new(Arc::clone(&gateway)))),
         locale: EngineLocale {
             zone: "UTC".into(),
             offset_minutes: 0,
@@ -122,7 +125,7 @@ async fn rig(check: bool) -> Rig {
         version: "0.1.0".into(),
         icon: "message-circle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             models: Some(ModelAccess {
                 any: true,
                 ..Default::default()
@@ -268,7 +271,7 @@ async fn every_model_an_apps_own_preset_names_follows_its_manifest() {
         version: "0.1.0".into(),
         icon: "sparkle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             models: Some(ModelAccess {
                 ids: vec!["chat-default".into()],
                 ..Default::default()

@@ -3,17 +3,15 @@
 
 //! The engine's side of the harness host's remaining traits: time, the
 //! person's locale, background work, and the parts V1 Chat does not use yet
-//! (client tools, attachments), plus a model client for when no model is
+//! (attachments), plus a model client for when no model is
 //! available.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use harness_core::future::{iter, ready, BoxFuture, BoxStream};
-use harness_core::{AppId, Clock, ErrorInfo, Millis, RequestContext, SessionId, ToolCall};
-use harness_host::{
-    CancelToken, ChannelError, ClientToolChannel, Locale, ModelCaps, ModelClient, Spawner,
-};
+use harness_core::future::{iter, BoxFuture, BoxStream};
+use harness_core::{AppId, Clock, ErrorInfo, Millis, RequestContext, SessionId};
+use harness_host::{CancelToken, Locale, ModelCaps, ModelClient, Spawner};
 use harness_log::{ModelEvent, ModelRequest};
 use harness_toolkit::LocalZone;
 
@@ -123,6 +121,8 @@ impl Locale for EngineLocale {
             language: self.language.clone(),
             // The engine has no location source yet, opted in or not.
             location: None,
+            // No folder is linked: the engine serves no files kit yet.
+            folders: Vec::new(),
         }
     }
 }
@@ -130,26 +130,6 @@ impl Locale for EngineLocale {
 impl LocalZone for EngineLocale {
     fn zone(&self, _: &SessionId, _: Millis) -> (String, i32) {
         (self.zone.clone(), self.offset_minutes)
-    }
-}
-
-/// No client tools yet: V1 Chat registers none. A call is refused, and no
-/// app counts as connected for one.
-#[derive(Debug, Default)]
-pub struct NoClientTools;
-
-impl ClientToolChannel for NoClientTools {
-    fn invoke(
-        &self,
-        _: &AppId,
-        _: &SessionId,
-        _: &ToolCall,
-    ) -> BoxFuture<'static, Result<(), ChannelError>> {
-        ready(Err(ChannelError("client tools are not served yet".into())))
-    }
-
-    fn is_connected(&self, _: &AppId) -> bool {
-        false
     }
 }
 

@@ -30,6 +30,11 @@ pub const SUPERUSER: &str = "isonomic";
 pub const DATABASE: &str = "postgres";
 /// Names the socket file (`.s.PGSQL.<port>`). No TCP port is ever opened.
 pub const SOCKET_PORT: u16 = 5432;
+/// Connections the server accepts at once, set when it is started so the
+/// engine's own limit (`appdb::MAX_OPEN`) is held to a known figure, not
+/// to whatever the server's build defaults to. The apps' pools take under
+/// half; the rest is for the engine's probes and a person's own tools.
+pub const MAX_CONNECTIONS: u32 = 100;
 /// Start deadline after a clean shutdown.
 pub const START_TIMEOUT: Duration = Duration::from_secs(90);
 /// Start deadline when the last shutdown was unclean and recovery must run.
@@ -129,6 +134,7 @@ pub fn service(
     let mut config = ServiceConfig::new(NAME, layout.postgres.clone());
     let port = SOCKET_PORT.to_string();
     let buffers = format!("shared_buffers={}", profile.shared_buffers());
+    let connections = format!("max_connections={MAX_CONNECTIONS}");
     config.args = [
         "-D",
         "{data_dir}",
@@ -142,6 +148,8 @@ pub fn service(
         "unix_socket_permissions=0700",
         "-c",
         buffers.as_str(),
+        "-c",
+        connections.as_str(),
     ]
     .map(String::from)
     .to_vec();

@@ -5,6 +5,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Broker](status/engine-broker.md): the socket server and the wire interfaces (tokens, blobs, events, sql).
 - [Agents](status/agents.md): agent sessions over the harness host.
 - [Gateway](status/gateway.md): local models, the catalogue, downloads and the chat workers.
+- [Remote model providers](status/providers.md): providers connected with the person's own key.
 - [Registry](status/engine-registry.md): observed state, grants.
 - [Engine core and supervisor](status/engine-supervisor.md): profiles, the lazy tier, the RAM gate.
 - [Services](status/engine-services.md): the database, the cache, the vector database.
@@ -14,133 +15,74 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Sandbox](status/sandbox.md): local agent sandboxes and `run_command`.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Later modules](status/engine-later.md): reserved crates.
+- [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
 
-## 2026-12-06 · Local agent sandboxes (off by default)
+## 2026-12-09 · Local agent sandboxes (off by default)
 
 A new crate, `sandbox`, and an agent tool, `run_command`, behind `ISONOMIC_AGENT_SANDBOX=on`. Design: [sandbox.md](sandbox.md). Detail and history: [Sandbox](status/sandbox.md).
 
 - **One policy, a backend per OS.** A backend that cannot enforce the policy refuses to spawn.
 - **Linux:** Landlock, seccomp, and user, PID, network and IPC namespaces where the kernel allows them. Tested on the real kernel.
 - **Offered only where a command is held:** it cannot signal the engine or leave the group its kill ends. That is Linux with namespaces or Landlock ABI 6. The Mac backend is written but refused (never run on a Mac, and it cannot hold the group); Windows has none.
-- **The person approves every run.** Each session works in `<capsule>/agents/workspaces/<session>`, network off.
+- **The person approves every run.** Each session works in `<capsule>/agents/workspaces/<session>`, network off. A workspace is capped at 1 GiB or 100,000 entries (a command that grows it past that is stopped) and is removed when its session is purged.
+- **The kernel level is explicit:** below Landlock ABI 6 (kernels before 6.12) commands are offered only with namespaces, and the engine log says what holds a command on this machine.
 - **Not yet:** the built-in chat preset does not list `run_command`, so chat sessions are not offered it. That needs the tool in the harness's chat preset.
 
-## 2026-12-06 · The vector database ships
+## 2026-12-09 · A preset's models: the manifest's rule first, for all of them
 
-Omar's decision of 6 Dec. It replaces the deferral of 15 Nov, which held the vector database back until its first user in wave 3.
+- **An app's own preset is checked against the manifest for every model it names before the gateway is asked about any** (`agents::service::check_preset_model`). A reply model the manifest allows but the gateway does not know no longer hides a title model outside the manifest: the app gets `capability_denied`, not `unknown_model`, whatever else the preset names. Closes #114.
 
-- **Registered on the lazy tier.** The engine registers `vector` beside the database and the cache, as a tier-2 service (`supervisor::vector::register`): nothing runs until `Stack::ensure_started("vector")`, and until then it is left out of `system.status`. Its directory and key are made at engine start; its log is `logs/vector.log` and its pid file `vector.pid`. See [Services](status/engine-services.md).
-- **One left running is stopped at engine start,** not at its first use, which on this tier may never come. The engine does it once it holds its socket.
-- **A fault is not fatal.** If its directory or key cannot be made, the engine logs it and starts without the vector database; every use is refused until the next start.
-- **Bundled.** Its entry in `sidecars.json` (1.20.1, both Macs and Linux) is no longer deferred, so `fetch-sidecars` installs it and the app's bundle step ships it. Its release archive holds the program alone, so its licence text is a pinned download of its own (`licenseUrl`, `licenseSha256`); a changed licence pin installs it again. See [Packaging](status/packaging.md).
-- **Tested** hermetically. The service (`crates/supervisor/tests/vector_service.rs`, through the engine's own registration call): first use, readiness, a wrong key refused, back after a crash, started again after a stop and under the next engine, a clean stop. The engine binary (`bin/isonomic-capsule/tests/vector_engine.rs`): one left running is stopped at start, and a directory that cannot be made does not stop the engine.
-- **Not yet:** nothing in the engine calls it. No interface reaches it, and no part starts it, until its first user (Chat projects or the memory index) lands.
-- **For the orchestrator:**
-  - The spec and status in isonomic-desktop still say deferred, and the app grows by the program's size (75 MB arm64, 84 MB x86_64 unpacked).
-  - A run of the real program under the engine on the Intel Mac is still owed; see Services.
-  - **A ruling on rule 7 is needed.** The program's own name is in `sidecars.json` (the entry's name and its download addresses, now the licence's address too) and in two constants in `supervisor::vector` that locate it in the bundle. Both were on main before this work. The other bundled programs are named in the same places. This work names it nowhere else: tests and docs go through the constants. Either these places are allowed to name a bundled program, or the entry and its folder are renamed, which the window's bundle step must follow.
+## 2026-12-09 · Model downloads: the disk check on a new Capsule, files larger than the catalogue
 
-## 2026-12-06 · One storage layer for the registry; SQLite off the runtime
+- **The free-space check runs on a Capsule that has never held a model** (`gateway::disk::SystemDisk`). It read the `models` folder, which does not exist before the first download, and an unreadable volume was not refused; it now reads the nearest folder that exists. A first download that cannot fit is refused with `too_large` and how much to free, instead of filling the disk. Closes #113.
+- **A file larger than the catalogue says is never kept** (`gateway::fetch`). A server that announces a different size is refused before anything is written; one that sends more than the model's size is cut off as soon as it does, and its part file is removed, as one that fails its checksum is. Only a short part is kept for the next try. Closes #121.
 
-Ranks 1 and 2 of the architecture review. Detail in [Registry](status/engine-registry.md).
+## 2026-12-09 · Built on SDK 890dea8: one owner per schema, exact numbers
 
-- **`registry::Store` is the one way into `registry.db`.** It owns every table's definition, the schema version (`PRAGMA user_version`) and the settings: write-ahead logging, `synchronous=FULL`, foreign keys on, a five second busy timeout on every connection. The service table had no busy timeout before.
-- **SQLite runs on the store's own threads:** one writer, two readers. Sessions, approvals, service state, stored files' rows and the ID's resources all go through it. Session calls await the answer; calls that cannot await hand their worker's other tasks on before they wait.
-- **The start-up check finishes what a crash interrupted** before it judges the file: a commit cut short is rolled back, and commits in the write-ahead log are read. It used to read the main file alone, which could set a recoverable registry aside.
-- **`connections.json` survives a power cut:** part file, sync, rename, folder sync (`capsule_core::durable`). It was renamed without a sync and could come back empty.
-- **Not a format change.** A Capsule from 0.9.0 is adopted as it is, and still opens in 0.9.0 afterwards.
+- **`SDK_REF` moves to `890dea8`** and `UI_REF` to `07898bc`, the commit that SDK builds on.
+- **`apps.grant` refuses a manifest that declares a schema another app declared** (`Manifest::check_owners` against every app ever approved, revoked ones too, checked under the same lock as the write, so two approvals cannot both take one). Schema names are checked by the SDK's `validate`: lowercase, at most 63 bytes, none of the names the engine keeps for itself. The database's own roles still refuse a schema another app owns.
+- **A float the wire cannot carry arrives as text.** NaN and infinities read from the apps' database are answered as `"NaN"`, `"Infinity"` and `"-Infinity"` (the database's own spelling); the wire refuses them as numbers. Integers come only from integer columns of at most 64 bits; `numeric` still asks for a cast.
 
-## 2026-12-04 · Robustness pass
+## 2026-12-09 · An app's quick answer to a client tool call is kept
 
-- **The token key is linked into place whole.** It was written in place, so a crash mid-write left a short `secrets/token.key` that stopped every later start. Each create writes its own part file, so two at once agree on the one key on disk. The Capsule marker is now synced before its rename.
-- **A recovery restore can be retried** after one that failed having stored its seed: it takes the next key generation with no kept seed. A fork kept before a restart is no longer overwritten by the next one.
-- **Connections:** a tool server's or sign-in server's answer is refused as soon as it passes the cap, not after it is all read. Only the return carrying the sign-in's own `state` can end a sign-in, and a silent client no longer holds the page. A sign-in finishing after its connection was removed no longer keeps its credential. Tested.
-- **Flaky tests:** stand-in programs are written by a child process, so a fork elsewhere cannot make them "text file busy". The connected-apps test waits for the first turn's title before scripting the next turn.
-- **Review fixes:** the sign-in page reads each connection on its own, at most 16 at once, so silent clients hold neither the page nor the engine's descriptors; its tests run on the real clock with no wait to pass. A sign-in's credential is written on a blocking thread with no lock held, then deleted again if the connection was removed meanwhile. `Connections::sign_ins_done` waits for background sign-ins, and the connection tests wait on change events, not sleeps. `write_executable` lives in the new `test-support` crate.
-- **Open, ported supervisor (needs approval):** a failed spawn leaves a service at Starting; the log pump stops at the first line that is not UTF-8.
+- **A `tools.result` that arrives before the host starts waiting for it is held, not dropped** (`agents::ConnectedApps::handed`). The host writes a client tool call to the session's log a moment before it hands the call over; an app that read the call and answered at once could land in between, and the host dropped the answer as late, so the turn never ended. The answer now waits for the handover, at most 5 s. It goes straight on when the session's log shows the host holding the call for an app that was away (the host never hands those over), or the call closed already.
 
-## 2026-11-27 · Connected apps in chat sessions
+## 2026-12-09 · Events have a size limit
 
-- **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it. `UI_REF` stays 6e0c4a5.
-- **Chat sessions get the connected-app tools** (`connections`, `connection_read`, `connection_act`, from `harness_toolkit::connected`) over the engine's connections. `connection_act` waits for the person's approval. See [Connections](status/connections.md).
-- **`Connections::operations`** lists a connection's tools with their input schema and `reads_only` from the server's `readOnlyHint` (false when it says nothing).
+- **`events.publish` refuses an event over 64 KiB as JSON** (topic, data and sender) with `too_large`; larger content belongs in a blob or the app's database, with the event naming it. A scope keeps one shared copy of each event for all its subscribers, so what it holds for subscribers that fall behind is bounded (256 events × 64 KiB).
 
-## 2026-11-27 · Tool server connections
+## 2026-12-09 · The socket folder must be the user's own
 
-- **A new crate, `connections`,** keeps the person's tool servers and answers `connections.list`, `add`, `sign_in`, `remove` and `tools` for the shell (`connections::wire::Wire` behind `broker::Connections`). Each change of state is a `connection` event on the shell's status subscription. See [Connections](status/connections.md).
-- **The conformance run** now uses the real connections in place of the in-memory stand-in.
-- **Not yet:** the connected-app tools in chat sessions. They need the harness at ef14f17 (`harness_toolkit::connected`, `Connections::operations`), which comes with the SDK's repin. The code is ready for that change.
+- **The run directory is checked through a handle that does not follow symlinks** (`capsule_core::CapsulePaths::create_dirs`). A symlink or a file in its place, or a directory that belongs to another user, is refused; a directory of the user's own is set back to user-only. This matters most for the short form under the shared temporary folder, used when the Capsule's path is too deep for a socket path.
+- **The Capsule root, `logs` and `services` are created user-only** when the engine creates them; existing ones keep their permissions.
 
-## 2026-11-27 · The model setup, and tools on local models
+## 2026-12-09 · Built on SDK c40e613
 
-- **Pins:** `SDK_REF` 91c8d2a (connections, `models.catalogue`, `models.remove`), `UI_REF` 6e0c4a5, `INFERENCE_REF` 1e9c5c3 (tool calls on the local provider, and the 36-model catalogue with `publisher`, `about` and `min_ram_gb`), the harness at 077909e, as the SDK pins it.
-- **`models.catalogue`** lists every chat and embedding model of the manifest, installed or not, with its state, a publisher and a Recommended or Not recommended label for this machine (`fits`, `fit_reason`). See [Gateway](status/gateway.md).
-- **`models.remove`** deletes an installed model's file, unloading its worker first.
-- **Tools reach local models**, through `models.stream` and agent sessions alike. See [Agents](status/agents.md).
-- **The broker's connections seam:** `Services.connections` (`broker::Connections`) answers `connections.*`, and its changes go to the shell's status subscription as `connection` events, beside `service_status`. The engine passes `NoConnections` (every call `unsupported`) until the tool server connections land in the next pull request. The conformance run uses an in-memory stand-in (`agents/tests/conformance_support`), which reaches no server, for the SDK's connection checks.
-- **`NoModels`** answers `models.catalogue` with an empty list and `models.remove` with `unknown_model`.
+- **`SDK_REF` moves to `c40e613`**, and the harness crates come from its public HTTPS address at the same commit (`d9511fb`), as the SDK's do, so one harness is built, not two. Purging sessions is the shell's alone now: an app's `sessions.purge` answers `capability_denied` (checked by `proto::auth`); the tests and the one-turn example purge from the shell, naming the app.
 
-## 2026-11-25 · SDK_REF at the SDK's recovery kit merge
+## 2026-12-08 · The window's SQL runs with an app's rights at most
 
-- **`SDK_REF`** moves from the recovery kit pull request's head (`1b7f2a5`) to its merge commit on the SDK's main (`ca0e4d8`). The SDK code is the same; only its CI files changed.
+- **The window's statements no longer run as the database's superuser** (`appdb`). In a schema an app owns they run as that app's role, so a view, function or trigger the app left there runs with no more than the app's own rights; anywhere else they run as `shell`, a role that owns nothing and is granted nothing. The engine's own role only sets roles and schemas up, on connections that search `pg_catalog` alone.
 
-## 2026-11-25 · Identity: the recovery kit on the wire
+## 2026-12-08 · Only an app's schemas can be listed for reading
 
-- **The four calls** the SDK added (`identity.kit_export`, `kit_restore`, `kit_saved`, `kit_status`) are answered by the broker, for the shell only. `broker::Identity` has them, refused by default; `IdentityService` does the work off the runtime (`identity::kit_calls`).
-- **Errors:** every refusal is `recovery_refused`, with the identity crate's fixed sentences. A word is named by its position, never by what was typed, and the kit is never quoted. A key store or disk failure is `identity_unavailable`. Nothing in the broker logs a call or a reply.
-- **`kit_saved` before any export** is refused, as the interface says.
-- **Through the whole engine** (`agents/tests/recovery_kit.rs`): export on one Capsule, a fresh Capsule with its own key store, wrong words, a mistyped word and a planted file refused, restore to the same ID with a new kit, and a new app approval working with grants from the restored ID.
-- **A title no longer misses a prompt sent right after its reply** (`agents::model`). The title began listening for the person's next turn only once it started, so a prompt sent between the reply's end and the title's start went unseen, and the title held it for the whole quiet period. The title now also yields at once when a turn began after the reply it names. Found by `title_yields` failing on CI; a delayed title start reproduces it.
-- **`SDK_REF`** points at the head of the SDK's recovery kit pull request (`1b7f2a5`) until it merges; it moves to the merge commit then. `UI_REF` follows that SDK commit's.
+- **An app's manifest can list only another app's schema under `capabilities.sql.schemas`** (`appdb`). The database's own schemas (`pg_*`, `information_schema`, `public`) and any schema no app's role owns are refused, the app's statements answer `sql_error` saying so, and read access granted to them earlier is taken back. Declaring one of the database's own schemas as the app's own is refused too.
 
-## 2026-11-17 · Identity: the recovery kit, engine side (no wire calls yet)
+## 2026-12-08 · Client tools reach the app
 
-- **The kit document** (`identity::kit`, format `isonomic-recovery-kit`, version 1) is JSON holding:
-  - the ID and when the kit was made;
-  - `recovery`, a 16-character fingerprint of the recovery key;
-  - the person's key log, each signed entry in hex;
-  - `check`, the SHA-256 of the rest.
-  A document that is not a kit, is newer, fails its check, or whose log does not verify is refused, in plain words.
-- **The words are not in the file** (the orchestrator's decision). Export gives them beside the document, for the person to write down on paper; version 1 has no printing. Restore needs both, so a found file alone gives nobody the ID.
-- **The words never reach** the engine's log, a problem report or an error message:
-  - a refusal names a word by its position, never by what was typed;
-  - the export and restore results' debug print hides the words.
-- **The words** (`identity::words`) use the standard 24-word encoding of 32 bytes, with an 8-bit checksum. The standard 2048-word English list is bundled (`recovery_words.txt`) and pinned by its published SHA-256, and the standard's own vectors pass. A wrong count, an unknown word, or a mistyped or swapped word is refused before any key work; case and spaces are ignored.
-- **Export** (`IdentityService::kit_export`) needs `person_asked`. It reads the seed from the key store, records `exported_at` in `identity/kit`, and logs `identity: recovery kit exported`, never the seed.
-- **Restore** (`IdentityService::kit_restore`):
-  - **checks:** the document verifies, the words' checksum holds, and the words derive the recovery key that the log's last entry commits to;
-  - **new keys:** new device keys and a new recovery seed go in this Mac's key store, under the next generation (`identity/keys`);
-  - **the entry:** one entry signed by the kit's recovery key retires every old signing key and commits the new keys. The ID does not change.
-  - **the kit is spent:** a rotation key is used once, so the old kit cannot restore again from the new record. The restore returns a new kit, and `saved_at` is cleared until the person saves it.
-  - **what the person is told:** the restore's `note` says the ID is back, that the kit used (with its date) is spent, to save the new kit and then destroy the old one, and that changes the old Mac made after the kit's date are set aside. The engine logs the same, without the words.
-  - **one limit:** "spent" can be told only from the newer record. A spent kit used on yet another empty Mac still restores, making another fork, since that Mac knows nothing newer. That is why the person is told to destroy the old kit.
-- **Where a restore is allowed:**
-  - on a Capsule with no ID, always;
-  - on a Capsule with an unused ID (no approved app, session or stored file), only with `replace_unused`. The old ID is moved to `identity/replaced-<stamp>/`, never deleted;
-  - otherwise it is refused, and nothing changes.
-- **An older kit,** exported before a later device rotation, still restores: device rotations cannot change the recovery commitment. Its entry then parts ways with the lost Mac's longer log. The library never resolves a fork: on the new Mac the restored log stays in force, and the longer one, if it turns up, is kept in `identity/forks/` and never adopted.
-- **The resource records** are now cached by owner, so a new ID reopens them.
-- **Checked** (`crates/identity/tests/kit.rs`, in-memory key stores, one per Mac):
-  - export, then a fresh Mac, then restore: the same ID; the old signing keys are no longer current, and a new one is;
-  - a new app's approval passes the check, and the kit's saved flag works;
-  - the spent kit is refused;
-  - refused plainly: wrong or swapped words, another kit's words, a damaged document, not a kit, a Capsule with apps, an unused ID without `replace_unused`, and export with no ID;
-  - with `replace_unused`, an unused ID is set aside;
-  - an older kit restores after a device rotation, and the lost Mac's log becomes a fork at entry 1;
-  - **planted words:** after export, restore and refusals, no two words of either kit in a row appear in the document, the log ring, a refusal or a debug print, and a mistyped word is never echoed.
-- **Not yet:** the wire calls (`identity.kit_export`, `kit_restore`, `kit_saved`, `kit_status`) wait for the SDK request. The broker will map these refusals to the new `recovery_refused` code.
+- **An app's client tool calls are served** (`agents::ConnectedApps`). An app counts as connected while a broker connection it has called on is open; the broker tells the host as apps come and go. A call reaches the app as `tool.call` and its `tools.result` closes it. A call open when the app drops waits for it and closes once it answers again.
+## 2026-12-08 · The chat preset's engine tools are offered
 
-## 2026-11-16 · Identity: approving the same app again signs nothing
+- **The engine serves its own tools** (`ask_user`, `todo`, `plan`, `now`) to sessions whose preset allows them, so a chat can ask the person a question. Every model the gateway serves takes them, as it takes the connection tools.
 
-- **The fault the Mac found** (build 0.9.0-143, the self-check's link run). On a scratch Capsule's second start, the window approved Chat again, as every launch does, and the engine answered `identity_unavailable`: "Your computer's key store didn't let Isonomic make your ID (no such key)". So the window had no token for Chat, and Chat never mounted.
-- **Why:** the engine's grant step opened the person's signing key before it checked whether the app already held the same grants. A scratch Capsule's in-memory keys are gone after its first run, so that open failed although nothing needed signing.
-- **The fix:** the grant step reads the person's ID from the Capsule, and opens the signing key only when grants must be signed: a new app, or changed capabilities. Approving the same app again, on any Capsule, no longer touches the key store at all. On a real Mac with an unsigned build, this also spares a keychain access at every launch.
-- **When signing is needed and the key is not there,** the engine now says so plainly instead of the misleading "didn't let Isonomic make your ID": "Your computer's key store doesn't have the key that signs for your Isonomic ID (…), so Isonomic can't approve a new app with it. Nothing was changed." The wire code is unchanged.
-- **Checked** (the engine on an empty in-memory store, as a restart leaves it):
-  - the same ID is read from the Capsule;
-  - the same approval succeeds;
-  - Chat's data calls pass the check;
-  - a new app's approval is refused with the plain message.
+## 2026-12-07 · Remote model providers: the rule at every turn, and what the wire tests hold
+
+- **A session's remote model is checked at every turn** (`agents::turn_model`). `sessions.send` and `sessions.continue` look at the manifest of the app that owns the session as it stands then, so an app whose manifest loses `remote` gets no further turn on a remote model on the sessions it already has, from the app or from the window (`unknown_model`). Its sessions on local models go on, and so do the person's own.
+- **The turn check refuses when it cannot decide.** A session that cannot be opened, a preset that cannot be read, and an app's session reached from the window when the app's manifest cannot be looked up are all refused. A model name of a provider model's shape (`<provider>/<id>`) that no local model has counts as remote whether or not a provider lists it at that moment, so a provider that is disconnected and connected again, or lists its models again, opens no gap.
+- **A grant recorded as revoked allows nothing at once,** also when its row could not be removed from `registry.db`. It used to answer Allow until the next start. It stays listed, so revoking it again removes it.
+- **A key the provider quotes in its model list is never saved or shown:** a model whose id holds the key is left out, and the key is cut out of names.
+- **Tested against a scripted provider** (`test-support`): redirects are never followed, a reply cut before its finish reason is an error, a quiet provider ends the reply, an `http` provider is not called through a proxy; and sessions on a remote model at the agents level (limits, a whole turn, tool calls). See [Remote model providers](status/providers.md).
+- **Moved out of this file:** the provider entries of 6 Dec and 29 Nov to [Remote model providers](status/providers.md); linked folders (29 Nov) and the recovery kit on the wire (25 Nov) to [Identity](status/identity.md); connected apps and tool server connections (27 Nov) to [Connections](status/connections.md).
 
 ## Known limitations of version 1
 

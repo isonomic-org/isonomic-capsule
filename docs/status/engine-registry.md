@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 2026-12-06 · Schema step 2: linked folders, kit switches and their grants
+
+- **Three more tables are the store's:** `id_folders`, `id_kit_switches` and `id_kit_grants`, what the person lets each app's sessions reach. They are step 2 of the schema list, in Capsule format 1: the step only adds tables. A registry from a build that made them itself is adopted with its rows.
+- **The permissions service uses the store** (`identity::permissions::store`): one read when it opens, on a reader thread, and every write on the writer thread. It no longer holds a connection of its own, so no SQLite runs on the runtime's threads for it. Forgetting several grants is one transaction.
+- **Verified:** the store's tests expect the three tables on a new and on an adopted registry; the permissions tests (`identity/tests/permissions*.rs`, `agents/tests/permissions.rs`) pass unchanged.
+
 ## 2026-12-06 · One storage layer: `registry::Store`
 
 **Built**

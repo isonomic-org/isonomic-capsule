@@ -29,7 +29,7 @@ fn notes() -> Manifest {
         version: "0.1.0".into(),
         icon: "sparkle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             blobs: Some(BlobAccess::default()),
             ..Default::default()
         },
@@ -206,6 +206,108 @@ async fn the_same_approval_after_a_restart_needs_no_key() {
             .contains("doesn't have the key that signs for your Isonomic ID"),
         "{}",
         refused.message
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_no_grant_covers_is_refused_without_issuing_grants_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = notes();
+    let apps = approved(dir.path(), &[&notes]);
+    let svc = service(dir.path(), memory_backend(), &apps);
+    svc.get().await.unwrap();
+    let elsewhere = Call::SqlQuery {
+        sql: "select 1".into(),
+        params: vec![],
+        schema: Some("elsewhere".into()),
+    };
+    let refused = |e: isonomic_proto::WireError| {
+        assert_eq!(e.code, ErrorCode::CapabilityDenied);
+        assert!(e.message.contains("has no grant"), "{}", e.message);
+    };
+
+    // A schema nobody has recorded: the app's grants are issued again, to
+    // be sure, and the call is still not covered.
+    refused(svc.check(&notes, &elsewhere).await.unwrap_err());
+
+    // Asked again, it is refused from memory. Issuing again would write
+    // the app's grants back; they stay gone.
+    let grants = dir.path().join("identity/grants");
+    std::fs::remove_dir_all(&grants).unwrap();
+    for _ in 0..3 {
+        refused(svc.check(&notes, &elsewhere).await.unwrap_err());
+    }
+    assert_eq!(AppIds::new(dir.path()).grants(&notes.id).len(), 0);
+    // Only that call is remembered: another is looked at as ever.
+    svc.check(&notes, &blob_get()).await.unwrap();
+
+    // An approval changes what there is: the same call is checked afresh,
+    // and the app now owns the schema.
+    let mut wider = notes.clone();
+    wider.schemas.push(Schema {
+        name: "elsewhere".into(),
+    });
+    svc.granted(&wider).await.unwrap();
+    svc.check(&wider, &elsewhere).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_miss_is_checked_again_once_another_apps_catch_up_records_its_schema() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = notes();
+    let apps = approved(dir.path(), &[&notes]);
+    let svc = service(dir.path(), memory_backend(), &apps);
+    svc.get().await.unwrap();
+    let ledger = Call::SqlQuery {
+        sql: "select 1".into(),
+        params: vec![],
+        schema: Some("ledger".into()),
+    };
+
+    // Nobody has recorded `ledger`: Notes is refused, and remembered.
+    for _ in 0..2 {
+        let refused = svc.check(&notes, &ledger).await.unwrap_err();
+        assert!(refused.message.contains("has no grant"), "{refused:?}");
+    }
+
+    // The app that owns `ledger` was approved by an earlier build and has
+    // no grants yet. Its first call issues them, inside the check, and
+    // records its schema.
+    let mut books = notes.clone();
+    books.id = "com.isonomic.books".into();
+    books.schemas = vec![Schema {
+        name: "ledger".into(),
+    }];
+    svc.check(&books, &ledger).await.unwrap();
+
+    // Notes' call is looked at again: the schema is there now, and the
+    // answer is the grants' own, not the one remembered.
+    let refused = svc.check(&notes, &ledger).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::CapabilityDenied);
+    assert!(
+        refused
+            .message
+            .contains("grants don't let com.isonomic.notes"),
+        "{}",
+        refused.message
+    );
+
+    // A catch-up that records nothing new forgets nothing: Notes' other
+    // miss stays remembered while Books misses one of its own.
+    let nowhere = |name: &str| Call::SqlQuery {
+        sql: "select 1".into(),
+        params: vec![],
+        schema: Some(name.into()),
+    };
+    svc.check(&notes, &nowhere("attic")).await.unwrap_err();
+    svc.check(&books, &nowhere("cellar")).await.unwrap_err();
+    std::fs::remove_dir_all(dir.path().join("identity/grants")).unwrap();
+    let refused = svc.check(&notes, &nowhere("attic")).await.unwrap_err();
+    assert!(refused.message.contains("has no grant"), "{refused:?}");
+    assert_eq!(
+        AppIds::new(dir.path()).grants(&notes.id).len(),
+        0,
+        "answered from memory: nothing was issued again"
     );
 }
 

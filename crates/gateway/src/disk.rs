@@ -17,12 +17,15 @@ pub trait DiskSpace: Send + Sync {
     fn available(&self, dir: &Path) -> Option<u64>;
 }
 
-/// The volume's own figure (`statvfs`: blocks available to this user).
+/// The volume's own figure (`statvfs`: blocks available to this user),
+/// read at the directory or, while it does not exist yet (a first
+/// download), at its nearest parent that does.
 pub struct SystemDisk;
 
 impl DiskSpace for SystemDisk {
     fn available(&self, dir: &Path) -> Option<u64> {
         use std::os::unix::ffi::OsStrExt;
+        let dir = dir.ancestors().find(|p| p.exists())?;
         let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
         let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
         // SAFETY: `path` is a valid C string and `stat` a writable statvfs.
@@ -94,5 +97,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         // Only that it can be read: the amount is the machine's.
         assert!(SystemDisk.available(dir.path()).is_some());
+    }
+
+    #[test]
+    fn a_folder_not_made_yet_is_read_at_its_nearest_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let models = dir.path().join("capsule").join("models");
+        assert_eq!(
+            SystemDisk.available(&models).is_some(),
+            SystemDisk.available(dir.path()).is_some()
+        );
+        assert!(SystemDisk.available(&models).is_some());
+        assert!(!models.exists(), "reading made the folder");
     }
 }

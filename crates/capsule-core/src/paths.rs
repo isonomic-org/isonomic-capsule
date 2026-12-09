@@ -108,20 +108,38 @@ impl CapsulePaths {
         self.run.join(name)
     }
 
-    /// Create the layout. The run directory is made user-only, and one that
-    /// already exists but belongs to someone else is refused.
+    /// Create the layout, user-only where it is new. The run directory is
+    /// always made user-only. It must be a real directory of this user's:
+    /// a symlink in its place, or one that belongs to someone else, is
+    /// refused, since its short form sits in the shared temporary folder.
     pub fn create_dirs(&self) -> Result<(), CoreError> {
         for dir in [
             self.root.clone(),
             self.logs_dir(),
             self.root.join("services"),
         ] {
-            std::fs::create_dir_all(dir)?;
+            private_builder().recursive(true).create(dir)?;
         }
-        std::fs::create_dir_all(&self.run)?;
+        if let Some(parent) = self.run.parent() {
+            private_builder().recursive(true).create(parent)?;
+        }
+        match private_builder().create(&self.run) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
         secure_dir(&self.run)?;
         Ok(())
     }
+}
+
+/// A directory builder that makes what it creates user-only.
+fn private_builder() -> std::fs::DirBuilder {
+    #[allow(unused_mut)]
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder
 }
 
 #[cfg(unix)]
@@ -135,17 +153,30 @@ fn user_id() -> u32 {
     0
 }
 
+/// Make `dir` user-only, through a handle opened without following a
+/// symlink, so what is checked is what is changed.
 #[cfg(unix)]
 fn secure_dir(dir: &Path) -> Result<(), CoreError> {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let meta = std::fs::metadata(dir)?;
-    if meta.uid() != user_id() {
-        return Err(CoreError::Io(std::io::Error::new(
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+    let refused = |why: &str| {
+        CoreError::Io(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
-            format!("{} belongs to another user", dir.display()),
-        )));
+            format!("{} {why}", dir.display()),
+        ))
+    };
+    let handle = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+        .open(dir)
+        .map_err(|e| match e.raw_os_error() {
+            Some(libc::ELOOP) | Some(libc::ENOTDIR) => refused("is not a directory of its own"),
+            _ => CoreError::Io(e),
+        })?;
+    let meta = handle.metadata()?;
+    if meta.uid() != user_id() {
+        return Err(refused("belongs to another user"));
     }
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    handle.set_permissions(std::fs::Permissions::from_mode(0o700))?;
     Ok(())
 }
 
@@ -226,5 +257,57 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o700);
+        for dir in [paths.root().to_path_buf(), paths.logs_dir()] {
+            let mode = std::fs::metadata(dir).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_run_dir_left_open_is_closed_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = CapsulePaths::new(tmp.path().join("capsule"));
+        std::fs::create_dir_all(paths.run_dir()).unwrap();
+        let open = std::fs::Permissions::from_mode(0o777);
+        std::fs::set_permissions(paths.run_dir(), open).unwrap();
+        paths.create_dirs().unwrap();
+        let mode = std::fs::metadata(paths.run_dir()).unwrap();
+        assert_eq!(mode.permissions().mode() & 0o777, 0o700);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_or_a_file_in_place_of_the_run_dir_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = CapsulePaths::new(tmp.path().join("capsule"));
+        std::fs::create_dir_all(paths.root()).unwrap();
+
+        // A symlink to a directory of this user's: refused, and the
+        // directory it points at is left as it was.
+        let elsewhere = tmp.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, paths.run_dir()).unwrap();
+        let refused = paths.create_dirs().unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .contains("is not a directory of its own"),
+            "{refused}"
+        );
+        let mode = std::fs::metadata(&elsewhere).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o755);
+
+        // A dangling one and a plain file are refused too.
+        std::fs::remove_file(paths.run_dir()).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("nowhere"), paths.run_dir()).unwrap();
+        assert!(paths.create_dirs().is_err());
+        assert!(!tmp.path().join("nowhere").exists());
+        std::fs::remove_file(paths.run_dir()).unwrap();
+        std::fs::write(paths.run_dir(), b"").unwrap();
+        assert!(paths.create_dirs().is_err());
     }
 }

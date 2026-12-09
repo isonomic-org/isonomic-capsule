@@ -18,11 +18,15 @@ isonomic-llama.workspace = true
 isonomic-model-library.workspace = true
 isonomic-proto.workspace = true
 isonomic-provider.workspace = true
+isonomic-model-protocol.workspace = true
+bytes.workspace = true
+serde.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+test-support.workspace = true
 sha2.workspace = true
 isonomic-client.workspace = true
 isonomic-inference-testkit.workspace = true

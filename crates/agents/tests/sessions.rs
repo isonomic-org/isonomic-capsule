@@ -31,7 +31,7 @@ fn manifest(name: &str) -> Manifest {
         version: "0.1.0".into(),
         icon: "sparkle".into(),
         capabilities: Capabilities {
-            agents: Some(AgentsAccess {}),
+            agents: Some(AgentsAccess::default()),
             ..Default::default()
         },
         schemas: vec![],
@@ -194,8 +194,11 @@ async fn another_apps_session_does_not_exist_for_it_and_purge_is_per_app() {
         .0
         .is_empty());
 
-    let purged = notes.agents().purge(None).await.unwrap();
-    assert_eq!(purged.sessions, 0);
+    // Purge is the shell's alone: an app may not purge, not even its own.
+    match notes.agents().purge(None).await {
+        Err(ClientError::Engine(e)) => assert_eq!(e.code, ErrorCode::CapabilityDenied),
+        other => panic!("an app purged: {other:?}"),
+    }
     chat.agents().open(&session).await.unwrap();
     let purged = engine
         .shell

@@ -11,8 +11,8 @@ use harness_host::{
 };
 use harness_toolkit::toolkit;
 
-use crate::deps::{EngineLocale, NoClientTools, TokioSpawner, WallClock};
-use crate::{EngineAgents, EngineScopes, SqliteSessionStore};
+use crate::deps::{EngineLocale, TokioSpawner, WallClock};
+use crate::{ConnectedApps, EngineAgents, EngineScopes, SqliteSessionStore};
 
 /// What the engine supplies to the agents host.
 pub struct Parts {
@@ -22,9 +22,8 @@ pub struct Parts {
     pub locale: EngineLocale,
     pub profile: capsule_core::Profile,
     /// Offer the harness's engine tools (ask the person, a to-do list, a
-    /// plan, the time) to sessions whose preset allows them. Off for V1:
-    /// local models take no tools, and with none offered the chat preset
-    /// leaves its tools and approvals paragraph out of the prompt.
+    /// plan, the time) to sessions whose preset allows them, on every
+    /// model the gateway serves (each reports that it calls tools).
     pub engine_tools: bool,
     /// Checks the model a session is created with (the stream rule);
     /// `None` passes any name, for hosts on a scripted model.
@@ -53,17 +52,35 @@ fn profile(p: capsule_core::Profile) -> Profile {
 /// are kept in memory until the host's blob store is backed by the
 /// engine's (V1 Chat sends none).
 pub async fn start(parts: Parts) -> Result<EngineAgents, harness_host::HostError> {
+    start_with_grants(parts, None).await
+}
+
+/// The same, with the person's grants: what each session may reach
+/// (linked folders, kit switches, remembered approvals). The host asks
+/// them before it offers or judges a kit tool, passes on what a person
+/// chose to remember, and drops a purged session's approvals. `None`
+/// offers no kit at all.
+pub async fn start_with_grants(
+    parts: Parts,
+    grants: Option<Arc<dyn harness_toolkit::Grants>>,
+) -> Result<EngineAgents, harness_host::HostError> {
     let spawner: Arc<dyn Spawner> = Arc::new(TokioSpawner);
+    let clients = Arc::new(ConnectedApps::default());
     let deps = Deps {
         store: parts.store.clone(),
         model: parts.model,
-        clients: Arc::new(NoClientTools),
+        clients: clients.clone(),
         scopes: parts.scopes.clone(),
         blobs: Arc::new(MemoryBlobs::default()),
         spawner: Arc::clone(&spawner),
         clock: Arc::new(WallClock),
         executor: Arc::new(InProcessExecutor::new(spawner)),
         locale: Arc::new(parts.locale.clone()),
+        // The files kit and skills are not served yet, so no kit tool is
+        // offered whatever the grants say.
+        grants,
+        files: None,
+        skills: None,
     };
     let mut config = memory_config();
     config.tools = match parts.engine_tools {
@@ -81,5 +98,7 @@ pub async fn start(parts: Parts) -> Result<EngineAgents, harness_host::HostError
     config.profile = Some(profile(parts.profile));
     let host = Host::new(deps, config);
     host.recover().await?;
-    Ok(EngineAgents::new(host, parts.store, parts.gateway).with_scopes(parts.scopes))
+    Ok(EngineAgents::new(host, parts.store, parts.gateway)
+        .with_scopes(parts.scopes)
+        .with_clients(clients))
 }

@@ -2,6 +2,26 @@
 
 Newest first.
 
+## 2026-12-06 · Engine: the way down
+
+- **Signals.** SIGTERM and SIGINT are handled from the engine's first line, and the tier start runs beside the wait for a stop, so a stop during a slow start is heard at once.
+- **Order:** no new connections (the open ones are still served, so a client hears how its work ended), the agents host, the model workers, the services by tier, the socket file. The single-engine lock is held to the end.
+- **Nothing starts again on an open connection.**
+  - Every agents call passes a gate that the shutdown closes. Closing waits for the calls in flight; then the host cancels its turns and writes them down; every later call is refused (`internal`, "the engine is stopping").
+  - The gateway makes no worker once it is stopping. A call that already had its worker stops it again and is refused (`model_unavailable`).
+- **Every step has a limit:** the agents host 10 s, the model workers 30 s, a start that is still running 30 s, the services 60 s.
+  - A step still going at its limit is logged (`shutdown: … did not finish in N s; going on without it`) and the next one runs, so the socket file is always removed.
+  - A start that has not settled at its limit is given up, and what it started is stopped. The ported supervisor is unchanged.
+  - A child left behind by a step that ran out of time is ended by its guardian when the engine exits.
+  - The process then exits within 5 s even if a step left a blocking call behind, such as a registry write that never returns.
+- **Checked:**
+  - a worker running, or still starting, at the gateway's shutdown is stopped, and no later stream starts one;
+  - a stopped accept loop refuses new connections, keeps the lock and serves the open connections;
+  - a call in flight holds the agents gate open, and one that arrives during the close is refused; prompts sent around a shutdown are refused or their turns are ended and written;
+  - each stuck step, on a paused clock: the later steps run and the socket file goes;
+  - a blocking call that never returns does not keep the process;
+  - a stop signal during a slow start, on the real binary: the log's order, both services' processes gone, the socket file removed, the lock free.
+
 ## 2026-11-16 · Engine core and broker: a damaged registry is set aside; the socket under hostile input
 
 - **A damaged `registry.db` no longer stops the engine.** Before anything opens it, the engine runs SQLite's `quick_check` (`registry::check`). The check opens the file read-only and immutable, so it writes nothing and leaves `-wal` and `-shm` as they were.
@@ -31,7 +51,7 @@ Newest first.
 ## 2026-11-15 · Broker and `appdb`: app databases (SDK request R5)
 
 - The five `sql` methods. New crate `appdb`: the apps' database on the Capsule's own server, over its Unix socket, in one database (`apps`) created on first use.
-- **The roles are the guard.** Each app gets a login role (`app_` and a digest of its id; no superuser, no role or database creation) that owns the schemas its manifest declares and has usage and select on the schemas it lists (current tables, and those their owner creates later). Its statements run on a connection logged in as that role, so no statement can step outside it (`set role` is refused). Nobody but owners reaches `public`. The shell runs as the engine's role in the schema it names. `proto::auth::authorize_schema` picks the schema first.
+- **The roles are the guard.** Each app gets a login role (`app_` and a digest of its id; no superuser, no role or database creation) that owns the schemas its manifest declares and has usage and select on the schemas it lists (current tables, and those their owner creates later). Its statements run on a connection logged in as that role, so no statement can step outside it (`set role` is refused). Nobody but owners reaches `public`. Only an app's schema can be listed for reading or declared as an app's own: the database's own (`pg_*`, `information_schema`, `public`) and any schema no app's role owns are refused, and read access to them is taken back. The shell's statements run as the role of the app that owns the schema they name, else as `shell`, a login role that owns nothing and is granted nothing; never as the engine's own role, which only sets things up and searches `pg_catalog` alone. `proto::auth::authorize_schema` picks the schema first.
 - Setup is lazy: an app's role and schemas are made before its first statement, and again after each `apps.grant`. A listed schema that does not exist yet is granted once it does. A schema another app owns is refused.
 - Each call is one transaction with the search path set for it alone. Placeholders use the extended protocol, so one call is one statement. A batch is one transaction. Values: null, boolean, integers, floats, text, bytes; uuid, json, jsonb, date and timestamps arrive as text; other types (numeric, intervals, arrays) answer `sql_error` asking for a cast. Columns report the database's own type names (`int8`, `text`, `timestamptz`).
 - Live queries listen before their first run and run again after every committed write through the interface; the subscriber gets the whole new result only when it changed. A result larger than one frame answers `sql_error`.
@@ -41,7 +61,7 @@ Newest first.
 ## 2026-11-15 · Broker: app events (SDK request R4)
 
 - `events.publish`, `events.subscribe` and `events.unsubscribe`. One broadcast channel per scope (an app's id, or the shell's), shared by every connection, so an app's tabs and windows hear each other. The shell may name an app's scope; `proto::auth` keeps apps in their own.
-- Live, at most once: nothing is stored; a subscriber more than 256 events behind misses events instead of slowing the publisher. `data` is passed through untouched and never logged. Bad topics answer `bad_request`.
+- Live, at most once: nothing is stored; a subscriber more than 256 events behind misses events instead of slowing the publisher. `data` is passed through untouched and never logged. Bad topics answer `bad_request`. An event over 64 KiB as JSON (topic, data and sender) answers `too_large`; a scope keeps one copy of each event however many listen, so it holds at most 256 × 64 KiB for subscribers that fall behind.
 - The `listening` reply goes out before the first event: the subscriber listens before the reply and forwards only after it.
 - Every subscription (system ones too) remembers the token that opened it; only that caller may end it (`unknown_subscription` otherwise). A closed connection ends its subscriptions.
 - Conformance: 21 of 22. Only `sql.schemas` (R5) remains.

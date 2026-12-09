@@ -136,15 +136,10 @@ impl broker::Connections for Wire {
 pub const LOCAL_SERVER_PATH: &str =
     "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
-/// The engine's connections: the list in `root`, secrets in the login
-/// keychain on a Mac (in memory elsewhere, and for a scratch Capsule, so
-/// they last one run), and local servers started with `child_env` and
-/// nothing else.
-pub fn open_for_engine(
-    root: &std::path::Path,
-    child_env: Vec<(String, String)>,
-    scratch: bool,
-) -> Result<Arc<Connections>, String> {
+/// Where the engine keeps secrets: the login keychain on a Mac; in memory
+/// elsewhere and for a scratch Capsule, so they last one run. The model
+/// gateway keeps the person's provider keys in the same place.
+pub fn engine_vault(scratch: bool) -> Arc<dyn crate::Vault> {
     #[cfg(target_os = "macos")]
     let vault: Arc<dyn crate::Vault> = match scratch {
         true => Arc::new(crate::MemoryVault::default()),
@@ -155,6 +150,19 @@ pub fn open_for_engine(
         let _ = scratch;
         Arc::new(crate::MemoryVault::default())
     };
+    vault
+}
+
+/// The engine's connections: the list in `root`, secrets in the login
+/// keychain on a Mac (in memory elsewhere, and for a scratch Capsule, so
+/// they last one run), and local servers started with `child_env` and
+/// nothing else.
+pub fn open_for_engine(
+    root: &std::path::Path,
+    child_env: Vec<(String, String)>,
+    scratch: bool,
+) -> Result<Arc<Connections>, String> {
+    let vault = engine_vault(scratch);
     let options = crate::Options {
         child_env,
         ..crate::Options::default()

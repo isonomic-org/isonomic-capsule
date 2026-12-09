@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use broker::agents::{AgentsAnswer, BoxFuture, Starter};
-use harness_core::{CallId, Event as LogEvent, SessionId};
+use harness_core::{AppId, SessionId};
 use harness_host::{
     AnswerInput, AppKind, Caller, ClientOutcome, CreateOptions, Host, HostError, Input,
     Subscription, Update, UserActionToken,
@@ -27,7 +27,8 @@ use tokio::sync::mpsc;
 
 use gateway::Gateway;
 
-use crate::{convert, EngineScopes};
+use crate::stop_gate::StopGate;
+use crate::{convert, ConnectedApps, EngineScopes};
 
 pub struct EngineAgents {
     host: Host,
@@ -38,10 +39,21 @@ pub struct EngineAgents {
     /// Mints the tokens `approvals.user_action` hands the window; `None`
     /// answers that call `unsupported`.
     scopes: Option<Arc<EngineScopes>>,
+    /// The apps with a live connection: the host's client tool channel,
+    /// told of each connection the broker opens and closes.
+    clients: Arc<ConnectedApps>,
+    /// Closed when the engine stops. Every call passes it and holds it
+    /// open until the host has answered, so the host's shutdown starts
+    /// with no call in flight and none arrives after: nothing is accepted
+    /// that the shutdown would not write down.
+    gate: StopGate,
 }
 
 /// The longest model name `sessions.create` takes, as the SDK checks it.
 pub use isonomic_proto::agents::MAX_MODEL_NAME;
+
+/// What every agents call is answered once the engine is stopping.
+const STOPPING: &str = "the engine is stopping; send this again once it is back";
 
 fn caller(manifest: Option<&Manifest>) -> Caller {
     match manifest {
@@ -63,13 +75,31 @@ impl EngineAgents {
             store,
             gateway,
             scopes: None,
+            clients: Arc::default(),
+            gate: StopGate::default(),
         }
+    }
+
+    /// The engine is stopping: take no more calls, let the ones in flight
+    /// finish, then cancel the turns in flight and write every session's
+    /// queued events to the log, so the next start finds each turn ended
+    /// in order, not cut off. Call it before the services stop.
+    pub async fn shutdown(&self) {
+        self.gate.close().await;
+        self.host.shutdown().await;
     }
 
     /// Mint `approvals.user_action` tokens with `scopes`, the resolver the
     /// host verifies them with.
     pub fn with_scopes(mut self, scopes: Arc<EngineScopes>) -> Self {
         self.scopes = Some(scopes);
+        self
+    }
+
+    /// Count connections in `clients`, the channel the host was built
+    /// with, so its client tool calls reach apps that are connected.
+    pub fn with_clients(mut self, clients: Arc<ConnectedApps>) -> Self {
+        self.clients = clients;
         self
     }
 
@@ -91,13 +121,11 @@ impl EngineAgents {
     /// The manifest first, so an app learns nothing about models it may
     /// not use; then the gateway's rule, when there is a gateway.
     fn check_model(&self, manifest: Option<&Manifest>, id: &str) -> Result<String, WireError> {
-        if let Some(m) = manifest {
-            let app = isonomic_proto::auth::Caller::App {
-                id: &m.id,
-                capabilities: &m.capabilities,
-            };
-            isonomic_proto::auth::authorize_model(app, id, false)?;
-        }
+        crate::turn_model::manifest_rule(manifest, id)?;
+        self.gateway_rule(manifest, id)
+    }
+
+    fn gateway_rule(&self, manifest: Option<&Manifest>, id: &str) -> Result<String, WireError> {
         match &self.gateway {
             Some(gateway) => gateway.check_session_model(manifest, id),
             None => Ok(id.to_string()),
@@ -130,37 +158,34 @@ impl EngineAgents {
         };
         let reply = (!reply_overridden).then_some(parsed.model.id.as_str());
         let title = parsed.model.title_model.as_deref();
-        for named in reply.into_iter().chain(title) {
-            let id = named.strip_prefix("local:").unwrap_or(named);
-            if !matches!(id, "default" | "smallest") {
-                self.check_model(manifest, id)?;
-            }
+        let named: Vec<&str> = (reply.into_iter().chain(title))
+            .map(|n| n.strip_prefix("local:").unwrap_or(n))
+            .filter(|id| !matches!(*id, "default" | "smallest"))
+            .collect();
+        // The manifest's rule for every model first, as for one model.
+        for id in &named {
+            crate::turn_model::manifest_rule(manifest, id)?;
+        }
+        for id in &named {
+            self.gateway_rule(manifest, id)?;
         }
         Ok(())
     }
 
-    pub fn host(&self) -> &Host {
-        &self.host
+    /// A turn is about to begin: the remote-model rule, as the session's
+    /// app stands now ([`crate::turn_model`]).
+    async fn check_turn(
+        &self,
+        manifest: Option<&Manifest>,
+        who: &Caller,
+        session: &SessionId,
+    ) -> Result<(), WireError> {
+        let (gateway, scopes) = (self.gateway.as_deref(), self.scopes.as_deref());
+        crate::turn_model::check(&self.host, gateway, scopes, manifest, who, session).await
     }
 
-    /// Whether `call` is a tool call of `session`, per its log.
-    async fn has_call(&self, session: &SessionId, call: &CallId) -> bool {
-        let mut after = 0;
-        loop {
-            let Ok(page) = self.store.read(session, after, 512).await else {
-                return false;
-            };
-            let Some(last) = page.last() else {
-                return false;
-            };
-            after = last.seq;
-            let found = page
-                .iter()
-                .any(|e| matches!(&e.event, LogEvent::ToolCall(c) if &c.call == call));
-            if found {
-                return true;
-            }
-        }
+    pub fn host(&self) -> &Host {
+        &self.host
     }
 
     async fn reply(
@@ -219,6 +244,7 @@ impl EngineAgents {
                 if let Some(gateway) = &self.gateway {
                     gateway.foreground_began();
                 }
+                self.check_turn(manifest, who, &s.session).await?;
                 let input = Input {
                     content: s.content,
                     client_ref: s.client_ref,
@@ -232,6 +258,7 @@ impl EngineAgents {
                 if let Some(gateway) = &self.gateway {
                     gateway.foreground_began();
                 }
+                self.check_turn(manifest, who, &r.session).await?;
                 done(host.continue_reply(who, &r.session).await)?
             }
             Call::SessionsCancel(r) => {
@@ -244,8 +271,8 @@ impl EngineAgents {
                 done(stopped)?
             }
             Call::SessionsPurge(p) => {
-                // `proto::auth` lets only the shell name another app, and
-                // refuses the shell's unnamed purge.
+                // `proto::auth` refuses every app's purge; the shell must
+                // name the app.
                 let app = match (p.app, who.scope.app()) {
                     (Some(app), _) => app,
                     (None, Some(own)) => own.clone(),
@@ -254,7 +281,9 @@ impl EngineAgents {
                         return Err(WireError::new(ErrorCode::BadRequest, message));
                     }
                 };
-                Reply::Purged(convert::purge(host.purge(who, &app).await.map_err(err)?))
+                let purged = host.purge(who, &app).await.map_err(err)?;
+                self.clients.forget(&app);
+                Reply::Purged(convert::purge(purged))
             }
             Call::SessionsSubscribe(s) => {
                 let sub = host.subscribe(who, &s.session, s.from_seq).await;
@@ -270,7 +299,8 @@ impl EngineAgents {
             Call::ApprovalsDecide(d) => {
                 let token = d.user_action.map(UserActionToken);
                 let decision = convert::decision(d.decision);
-                let decided = host.decide_approval(who, &d.session, &d.approval, decision, token);
+                let decided =
+                    host.decide_approval(who, &d.session, &d.approval, decision, d.remember, token);
                 done(decided.await)?
             }
             // `proto::auth` lets only the shell mint one.
@@ -305,9 +335,11 @@ impl EngineAgents {
             Call::ToolsResult(r) => {
                 // The caller must reach the session, and the call must be its.
                 host.open_session(who, &r.session).await.map_err(err)?;
-                if !self.has_call(&r.session, &r.call).await {
+                let log = crate::clients::in_log(&*self.store, &r.session, &r.call).await;
+                if !log.made {
                     return Err(convert::error(HostError::NotFound));
                 }
+                self.clients.handed(&r.session, &r.call, &log).await;
                 let outcome = match r.error {
                     Some(error) => ClientOutcome::Error(error, r.content),
                     None => ClientOutcome::Ok(r.content),
@@ -356,11 +388,33 @@ impl broker::Agents for EngineAgents {
         Box::pin(async move {
             let method = call.method();
             let app = manifest.map_or("shell", |m| m.id.as_str());
-            let answer = self.reply(manifest, call).await;
+            let answer = match self.gate.enter().await {
+                None => Err(WireError::new(ErrorCode::Internal, STOPPING)),
+                // The passage is held until the host has answered.
+                Some(_passage) => self.reply(manifest, call).await,
+            };
             if let Err(e) = &answer {
                 refused(app, method, e);
             }
             answer
+        })
+    }
+
+    fn connected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
+        let app = AppId::from(app);
+        Box::pin(async move {
+            self.clients
+                .change(&app, true, &self.host, &self.gate)
+                .await
+        })
+    }
+
+    fn disconnected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
+        let app = AppId::from(app);
+        Box::pin(async move {
+            self.clients
+                .change(&app, false, &self.host, &self.gate)
+                .await
         })
     }
 }

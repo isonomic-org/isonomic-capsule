@@ -5,95 +5,40 @@
 //! and events out. A single writer task owns the socket's write half, so
 //! frames never interleave.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use isonomic_proto::auth::{authorize, Caller, Interface};
-use isonomic_proto::connections::Connection;
-use isonomic_proto::io::{read_frame, write_message};
+use isonomic_proto::io::read_frame;
 use isonomic_proto::lenient::{decode_client, FromClient};
 use isonomic_proto::{
-    negotiate, Call, ClientMessage, ErrorCode, Event, Outcome, Reply, ServerMessage, Token,
-    WireError,
+    negotiate, Call, ClientMessage, ErrorCode, Outcome, Reply, ServerMessage, Token, WireError,
 };
-use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::UnixStream;
-use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::agents::{AgentsAnswer, Starter};
 use crate::models::{ModelsAnswer, StreamStarter};
 use crate::sql::Answer;
+use crate::status_feed::StatusFeed;
+use crate::writer::{error, write_loop};
 use crate::{Services, System, ENGINE_VERSIONS};
 
 const DEFAULT_LOG_LINES: usize = 50;
 
-fn error(id: u64, code: ErrorCode, message: impl Into<String>) -> ServerMessage {
-    ServerMessage::Response {
-        id,
-        outcome: Outcome::Error(WireError::new(code, message)),
-    }
-}
+/// A connection's open subscriptions: each one's forwarding task and the
+/// token that opened it.
+type Subscriptions = HashMap<u64, (JoinHandle<()>, Option<Token>)>;
 
-async fn write_loop(mut writer: OwnedWriteHalf, mut outbox: mpsc::Receiver<ServerMessage>) {
-    while let Some(message) = outbox.recv().await {
-        if write_message(&mut writer, &message).await.is_err() {
-            return;
-        }
-    }
-}
-
-/// Forward status changes, and each connection's changes, to one
-/// subscriber until either side goes away.
-fn forward(
-    system: Arc<dyn System>,
-    connections: Option<broadcast::Receiver<Connection>>,
-    subscription: u64,
-    outbox: mpsc::Sender<ServerMessage>,
-) -> JoinHandle<()> {
-    let mut changes = system.changes();
-    let mut connections = connections;
-    tokio::spawn(async move {
-        loop {
-            let next = async {
-                match connections.as_mut() {
-                    Some(rx) => Some(rx.recv().await),
-                    None => std::future::pending().await,
-                }
-            };
-            let events = tokio::select! {
-                status = changes.recv() => match status {
-                    Ok(status) => vec![Event::ServiceStatus(status)],
-                    // The subscriber fell behind: resend everything so it converges.
-                    Err(RecvError::Lagged(_)) => system
-                        .status()
-                        .services
-                        .into_iter()
-                        .map(Event::ServiceStatus)
-                        .collect(),
-                    Err(RecvError::Closed) => return,
-                },
-                Some(change) = next => match change {
-                    Ok(connection) => vec![Event::Connection(connection)],
-                    Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => {
-                        connections = None;
-                        continue;
-                    }
-                },
-            };
-            for event in events {
-                let event = ServerMessage::Event {
-                    subscription,
-                    event,
-                };
-                if outbox.send(event).await.is_err() {
-                    return;
-                }
-            }
-        }
-    })
+/// Drop every subscription whose task has ended, and its cancel signal, so
+/// a long-lived connection does not keep one entry per stream it ever ran.
+fn forget_finished(
+    subscriptions: &mut Subscriptions,
+    cancels: &mut HashMap<u64, oneshot::Sender<()>>,
+) {
+    subscriptions.retain(|_, (task, _)| !task.is_finished());
+    cancels.retain(|subscription, _| subscriptions.contains_key(subscription));
 }
 
 pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services: Arc<Services>) {
@@ -102,17 +47,31 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
     let writer_task = tokio::spawn(write_loop(writer, inbox));
     // Each subscription remembers the token that opened it: only that
     // caller may end it, even on the same connection.
-    let mut subscriptions: HashMap<u64, (JoinHandle<()>, Option<Token>)> = HashMap::new();
+    let mut subscriptions = Subscriptions::new();
     // Model streams end themselves on cancel, with a `stop: cancelled` chunk.
     let mut cancels: HashMap<u64, oneshot::Sender<()>> = HashMap::new();
     let mut next_subscription: u64 = 1;
     let mut greeted = false;
+    // The apps that have called on this connection: each counts as
+    // connected for client tool calls until it closes, however it ends.
+    let mut apps = AppsHere {
+        apps: HashSet::new(),
+        services: Arc::clone(&services),
+    };
 
     loop {
-        let body = match read_frame(&mut reader).await {
-            Ok(Some(body)) => body,
-            Ok(None) | Err(_) => break,
+        let body = tokio::select! {
+            body = read_frame(&mut reader) => match body {
+                Ok(Some(body)) => body,
+                Ok(None) | Err(_) => break,
+            },
+            // The writer stopped (the peer went away, or a message could
+            // not be sent): nothing more can be answered, so stop reading.
+            _ = outbox.closed() => break,
         };
+        // Subscriptions that ended on their own are forgotten here; ending
+        // one again answers `unknown_subscription`.
+        forget_finished(&mut subscriptions, &mut cancels);
         // The frame boundary is intact, so an unreadable message is answered
         // and the connection goes on.
         let message = match decode_client(&body) {
@@ -172,6 +131,11 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 }
             },
         };
+        if let Some(manifest) = &manifest {
+            if apps.apps.insert(manifest.id.clone()) {
+                services.agents.connected(&manifest.id).await;
+            }
+        }
         let caller = match &manifest {
             None => Caller::Shell,
             Some(manifest) => Caller::App {
@@ -194,7 +158,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
         }
 
         let mut then_shut_down = false;
-        let mut then_forward = None;
+        let mut then_forward: Option<(u64, StatusFeed)> = None;
         // A subscription that starts forwarding once its reply is out.
         let mut then_listen: Option<(u64, Starter)> = None;
         let mut then_stream: Option<(u64, StreamStarter)> = None;
@@ -204,15 +168,8 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 // Listen first, snapshot second: no change can fall between.
                 let subscription = next_subscription;
                 next_subscription += 1;
-                then_forward = Some((
-                    subscription,
-                    forward(
-                        Arc::clone(&system),
-                        services.connections.changes(),
-                        subscription,
-                        outbox.clone(),
-                    ),
-                ));
+                let feed = StatusFeed::listen(Arc::clone(&system), services.connections.changes());
+                then_forward = Some((subscription, feed));
                 Outcome::Result(Reply::Subscribed {
                     subscription,
                     snapshot: system.status(),
@@ -284,7 +241,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 )),
             },
             call if call.interface() == Interface::Models => {
-                match services.models.answer(manifest.as_ref(), call).await {
+                match services.models.answer(manifest.as_deref(), call).await {
                     Ok(ModelsAnswer::Reply(reply)) => Outcome::Result(reply),
                     Ok(ModelsAnswer::Download {
                         model,
@@ -338,6 +295,10 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 Ok(status) => Outcome::Result(Reply::KitStatus(status)),
                 Err(error) => Outcome::Error(error),
             },
+            call if call.interface() == Interface::Permissions => {
+                let answered = services.identity.permissions(manifest.as_deref(), call);
+                answered.await.map_or_else(Outcome::Error, Outcome::Result)
+            }
             call if call.interface() == Interface::Connections => {
                 match services.connections.call(call).await {
                     Ok(reply) => Outcome::Result(reply),
@@ -345,7 +306,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 }
             }
             call if call.interface() == Interface::Agents => {
-                match services.agents.answer(manifest.as_ref(), call).await {
+                match services.agents.answer(manifest.as_deref(), call).await {
                     Ok(AgentsAnswer::Reply(reply)) => Outcome::Result(reply),
                     Ok(AgentsAnswer::Stream(start)) => {
                         let subscription = next_subscription;
@@ -357,7 +318,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 }
             }
             call if call.interface() == Interface::Sql => {
-                match services.sql.answer(manifest.as_ref(), call).await {
+                match services.sql.answer(manifest.as_deref(), call).await {
                     Ok(Answer::Reply(reply)) => Outcome::Result(reply),
                     Ok(Answer::Live(rows, live)) => {
                         let subscription = next_subscription;
@@ -375,14 +336,14 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 sender,
                 app,
             } => {
-                let caller = manifest.as_ref().map(|m| m.id.as_str());
+                let caller = manifest.as_deref().map(|m| m.id.as_str());
                 match services.events.publish(caller, app, topic, data, sender) {
                     Ok(()) => Outcome::Result(Reply::Published {}),
                     Err(error) => Outcome::Error(error),
                 }
             }
             Call::EventsSubscribe { topics, app } => {
-                let caller = manifest.as_ref().map(|m| m.id.as_str());
+                let caller = manifest.as_deref().map(|m| m.id.as_str());
                 match services.events.subscribe(caller, app, topics) {
                     Ok(listener) => {
                         let subscription = next_subscription;
@@ -395,7 +356,7 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
                 }
             }
             call if call.interface() == Interface::Blobs => {
-                let app = manifest.as_ref().map(|m| m.id.clone());
+                let app = manifest.as_deref().map(|m| m.id.clone());
                 let services = Arc::clone(&services);
                 let work = move || services.blobs.answer(app.as_deref(), call);
                 match tokio::task::spawn_blocking(work).await {
@@ -413,10 +374,11 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
             )),
         };
         let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
-        if let Some((subscription, task)) = then_forward {
+        // The reply is out, so no event can arrive before it.
+        if let Some((subscription, feed)) = then_forward {
+            let task = feed.start(subscription, outbox.clone());
             subscriptions.insert(subscription, (task, token.clone()));
         }
-        // The reply is out, so no event can arrive before it.
         if let Some((subscription, start)) = then_listen {
             let task = start(subscription, outbox.clone());
             subscriptions.insert(subscription, (task, token.clone()));
@@ -437,4 +399,63 @@ pub(crate) async fn handle(stream: UnixStream, system: Arc<dyn System>, services
     }
     drop(outbox);
     let _ = writer_task.await;
+    apps.release().await;
+}
+
+/// The apps seen on one connection. Released when the connection ends; if
+/// it ends by a panic, the release runs on its own task instead.
+struct AppsHere {
+    apps: HashSet<String>,
+    services: Arc<Services>,
+}
+
+impl AppsHere {
+    async fn release(mut self) {
+        for app in std::mem::take(&mut self.apps) {
+            self.services.agents.disconnected(&app).await;
+        }
+    }
+}
+
+impl Drop for AppsHere {
+    fn drop(&mut self) {
+        let apps = std::mem::take(&mut self.apps);
+        if apps.is_empty() {
+            return;
+        }
+        let services = Arc::clone(&self.services);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                for app in apps {
+                    services.agents.disconnected(&app).await;
+                }
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn finished_subscriptions_are_forgotten_and_open_ones_kept() {
+        let mut ended = tokio::spawn(async {});
+        (&mut ended).await.unwrap();
+        let open = tokio::spawn(std::future::pending::<()>());
+        let mut subscriptions = Subscriptions::new();
+        subscriptions.insert(1, (ended, None));
+        subscriptions.insert(2, (open, None));
+        let mut cancels = HashMap::new();
+        let (first, _first_rx) = oneshot::channel();
+        let (second, _second_rx) = oneshot::channel();
+        cancels.insert(1, first);
+        cancels.insert(2, second);
+
+        forget_finished(&mut subscriptions, &mut cancels);
+
+        assert_eq!(subscriptions.keys().collect::<Vec<_>>(), [&2]);
+        assert_eq!(cancels.keys().collect::<Vec<_>>(), [&2]);
+        subscriptions[&2].0.abort();
+    }
 }
