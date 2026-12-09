@@ -16,6 +16,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Later modules](status/engine-later.md): reserved crates.
 - [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
 
+## 2026-12-09 · A model's title is cleaned before it is used
+
+- **A title the model writes is made fit to show before the harness takes it** (`agents::title_text`). A small model asked for a title can answer with its chat template's turn header, a thinking block, quotes, markdown or several lines; the engine keeps one short line (at most 80 characters) and drops a thinking block, closed or not. A reply with nothing left, such as one still thinking when its 64 tokens ran out, sends no text, so the chat gets its quick title from the first prompt as before. The title step's reasoning is never shown. Part of #119; that the session's summary carries the title by the time its `title` event arrives belongs to the harness host.
+
 ## 2026-12-09 · A preset's models: the manifest's rule first, for all of them
 
 - **An app's own preset is checked against the manifest for every model it names before the gateway is asked about any** (`agents::service::check_preset_model`). A reply model the manifest allows but the gateway does not know no longer hides a title model outside the manifest: the app gets `capability_denied`, not `unknown_model`, whatever else the preset names. Closes #114.

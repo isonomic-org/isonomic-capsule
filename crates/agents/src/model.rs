@@ -248,6 +248,7 @@ impl ModelClient for GatewayModel {
                 }
             };
             let mut stop = ModelStop::End;
+            let mut title = String::new();
             // Whether the server gave the reply a finish reason: without
             // one, the end of the stream is not the end of the reply.
             let mut finished = false;
@@ -296,15 +297,20 @@ impl ModelClient for GatewayModel {
                 if !chunk.delta.is_empty() || reasoned {
                     chunks += 1;
                 }
-                if let Some(reasoning) = chunk.reasoning.filter(|r| !r.is_empty()) {
-                    if tx.send(Ok(ModelEvent::Reasoning(reasoning))).await.is_err() {
+                if titling {
+                    // A title is cleaned whole before it is sent.
+                    title.push_str(&chunk.delta);
+                } else {
+                    if let Some(reasoning) = chunk.reasoning.filter(|r| !r.is_empty()) {
+                        if tx.send(Ok(ModelEvent::Reasoning(reasoning))).await.is_err() {
+                            return;
+                        }
+                    }
+                    if !chunk.delta.is_empty()
+                        && tx.send(Ok(ModelEvent::Text(chunk.delta))).await.is_err()
+                    {
                         return;
                     }
-                }
-                if !chunk.delta.is_empty()
-                    && tx.send(Ok(ModelEvent::Text(chunk.delta))).await.is_err()
-                {
-                    return;
                 }
                 for delta in chunk.tool_calls {
                     calls.push(delta);
@@ -332,6 +338,10 @@ impl ModelClient for GatewayModel {
                 {
                     return;
                 }
+            }
+            let title = crate::title_text::clean(&title);
+            if !title.is_empty() && tx.send(Ok(ModelEvent::Text(title))).await.is_err() {
+                return;
             }
             let usage = Usage {
                 output_tokens: chunks,
