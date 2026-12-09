@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 2026-12-09 · App databases: batches stay all or nothing; calls given up free their connection
+
+- **Transaction control is refused** (`appdb::control`): a statement that would begin, end or change the call's transaction (`BEGIN`, `START TRANSACTION`, `COMMIT`, `END`, `ROLLBACK`, `ABORT`, `SAVEPOINT`, `RELEASE`, `PREPARE TRANSACTION`, `COMMIT`/`ROLLBACK PREPARED`, `SET [LOCAL|SESSION] TRANSACTION`, `SET SESSION CHARACTERISTICS`, the `transaction_*` settings) is refused with `sql_error` and the plain reason, in any case and after comments or empty commands, before anything of the call reaches the database. Every call is one transaction already, so a `sql.batch` stays all or nothing and every statement runs in the call's search path.
+- **Time limits on every connection but the engine's own** (`appdb::pg`): a statement is stopped after 60 s, and so is a transaction left open and idle for as long (`statement_timeout`, `idle_in_transaction_session_timeout`, set when the connection opens; `RESET ALL` at each call brings them back).
+- **A call given up part way** (its client gone, its task dropped) no longer hands its connection to the next call while the server still runs its statement: the connection is closed instead, and the server is asked to cancel the statement (`appdb::link`, `Conn::busy`). The role's next call opens a fresh connection and answers at once.
+- **The pool counts a connection until it has closed on the server** (`pool::Slot`): at the limit, a role that closes an idle connection to make room waits for that close before it opens its own, so the server never sees more than `MAX_OPEN` (40) from the pools. 4 of the 40 (`RESERVED`) are kept for the engine's own role and the window's: apps whose statements hold every connection they may have never keep app setup or the window out.
+- **Tests:** the refusal's every spelling (unit tests); a batch with a `COMMIT` refused before it runs (`tests/pooled.rs`) and on a real server with nothing kept (`tests/real_database.rs`); the pool waiting for a close and keeping the engine's places (unit tests); `tests/stress.rs`'s two tests that were ignored now run: sixty apps never past the limit, and a call abandoned mid-statement not holding up the next, with the fake server now taking cancel requests as the real one does. On a real server, an abandoned `pg_sleep` stops at once (`tests/real_read_only.rs`, ignored by default, run with `ISONOMIC_TEST_POSTGRES_BIN` set to the bundled PostgreSQL 18).
+
 ## 2026-12-09 · Broker: replies answered in place are logged, ended streams are forgotten
 
 - **A reply too large for a frame**, already answered `too_large` with its request's id, is now logged once too, with its kind, request id and size, never its content, like an event left out.
