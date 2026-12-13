@@ -61,25 +61,30 @@ async fn a_change_wakes_the_loop_at_once() {
     let h = harness_with(NINE - 100, only_on_change()).await;
     let a = h.create(daily_nine()).await;
     h.clock.set(NINE);
+    // The service opened again over the same registry: the create above
+    // left the first one a wake-up the loop would take for a change.
+    let svc = open(h.store.clone(), &h.clock, &h.fake, only_on_change()).await;
     let (stop, stopped) = oneshot::channel::<()>();
-    let svc = h.svc.clone();
-    let serving = tokio::spawn(async move {
-        svc.serve(async {
-            let _ = stopped.await;
-        })
-        .await
+    let serving = tokio::spawn({
+        let svc = svc.clone();
+        async move {
+            svc.serve(async {
+                let _ = stopped.await;
+            })
+            .await
+        }
     });
     // The first look runs today's fire; the loop then waits a day.
     rows(&h, &a.id, 1).await;
-    h.settle().await;
+    settle(&svc).await;
 
     // Tomorrow's fire is due, but only a change makes the loop look.
     h.clock.set(NINE + DAY);
-    h.svc.create(APP, spec(Trigger::Manual)).await.unwrap();
+    svc.create(APP, spec(Trigger::Manual)).await.unwrap();
     rows(&h, &a.id, 2).await;
-    let rows = h.ledger(&a.id).await;
-    assert_eq!(rows[1].scheduled_for, NINE + DAY);
-    h.settle().await;
+    let ledger = h.ledger(&a.id).await;
+    assert_eq!(ledger[1].scheduled_for, NINE + DAY);
+    settle(&svc).await;
 
     stop.send(()).unwrap();
     bound::within("the loop to stop", serving).await.unwrap();
@@ -168,6 +173,8 @@ async fn a_one_time_automation_older_than_a_look_reaches_back_is_missed_and_off(
 
 #[tokio::test]
 async fn one_automations_failed_write_does_not_keep_the_others_from_their_look() {
+    // A look takes automations oldest first, so the refused one comes
+    // before the other.
     let h = harness(T0).await;
     let first = h.create(daily_nine()).await;
     let second = h.create(daily_nine()).await;

@@ -374,16 +374,16 @@ impl Automations {
 
     pub(crate) fn start(&self, automation: Automation, n: i64, at: i64, cause: Cause) {
         let (stop, stopped) = watch::channel(false);
-        {
-            // Under the lock `shutdown` stops every run in hand under, and
-            // after it set `stopping`: a run either is stopped there or
-            // sees `stopping` here.
-            let mut running = lock(&self.inner.running);
-            if self.inner.stopping.load(Ordering::SeqCst) {
-                let _ = stop.send(true);
-            }
-            running.insert(n, stop);
+        // Under the lock `shutdown` stops every run in hand under, and
+        // after it set `stopping`: a run either is stopped there or sees
+        // `stopping` here, and its task is among those `settled` waits for
+        // once `shutdown` has the lock. Only here are both locks held, in
+        // this order.
+        let mut running = lock(&self.inner.running);
+        if self.inner.stopping.load(Ordering::SeqCst) {
+            let _ = stop.send(true);
         }
+        running.insert(n, stop);
         let inner = Arc::clone(&self.inner);
         let task = tokio::spawn(async move {
             crate::execute::carry_out(&inner, &automation, n, at, cause, stopped).await;
