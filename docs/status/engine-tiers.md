@@ -1,0 +1,13 @@
+# Service tiers: status
+
+Newest first. The tiers of the service stack (`crates/supervisor/src/stack.rs`): which services start when, and what they wait for. The lazy tier's earlier entries are in [Engine core and supervisor](engine-supervisor.md).
+
+## 2026-12-13 · Tier 3: a service that declares what it needs
+
+- **`Stack::add_dependent(name, config, needs)`** registers a tier-3 service with the services it needs (`crates/supervisor/src/dependents.rs`). Each must be registered already, so no service can come to need itself.
+- **Started on first use, after what it declares.** `Stack::ensure_started` now takes a tier-3 service as well as a lazy one. Each declared service is made healthy first, in the order declared: a lazy or tier-3 one is started through its own RAM gate and its own needs; a core one still starting is waited for. A core one that is stopped or degraded refuses the start (`LazyError::Needs`, naming the service and why), since only the engine's start and `system.retry` start a core service. A refused start launches nothing. Callers share one start, as for a lazy service.
+- **Paused when a service it needs degrades.** While it runs, a service it needs, directly or through another tier-3 service, whose breaker trips stops it, as a deliberate stop does, and the engine log says which. It is not started again unasked: its next caller starts it once what it declares is healthy again. A needed service that crashes and comes back within its breaker's window pauses nothing.
+- **Idle, not down.** A tier-3 service that is not running is left out of `system.status`, as an idle lazy one is (`stack::idle_lazy`). `system.retry` starts a tier-3 service after what it declares.
+- **Not yet:** nothing registers a tier-3 service; the first will be the cells supervisor (issue #131). The vector database is still the only lazy service, and no interface asks for it.
+- **Unchanged:** tiers 0, 1 and 2, the RAM ledger, shutdown order (tier 3 was already stopped first) and `Stack::aggregate_state`.
+- **Tested** (`crates/supervisor/src/dependents_tests.rs`, stand-in services behind a fake protocol server, no timer): a need named before it is registered is refused; nothing above the core tiers starts at boot; four callers share one start of the service and of each need; a lazy need that cannot start, and a core need that is not running, refuse the start and launch nothing; a need that degrades stops the service while one that restarts does not; a watcher ends with the start it belongs to; a service paused through two levels is refused while its need is degraded and started again by its next caller after `retry`.
