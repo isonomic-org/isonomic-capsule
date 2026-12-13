@@ -287,6 +287,38 @@ async fn a_whole_leftover_that_is_not_the_model_is_fetched_again_from_its_start(
 }
 
 #[tokio::test]
+async fn a_leftover_thrown_away_is_told_as_nothing_received_before_the_second_try() {
+    let server = server(Mode::NeverAnswers).await;
+    let dir = tempfile::tempdir().unwrap();
+    let port = server.port;
+    std::fs::write(part_path(dir.path(), &spec(port)), vec![9u8; LEN]).unwrap();
+    let notify = Arc::new(Notify::new());
+    let stall = stall_on(&notify);
+    let path = dir.path().to_path_buf();
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&told);
+    let waiting = tokio::spawn(async move {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let mut seen = |bytes: u64, of: Option<u64>| seen.lock().unwrap().push((bytes, of));
+        fetch(&client, &spec(port), &path, &stall, &mut seen).await
+    });
+    // The second try's request is with a server that sends nothing back:
+    // the download stands at nothing received by then.
+    test_support::bound::until("the server to have the request", || {
+        !server.ranges.lock().unwrap().is_empty()
+    })
+    .await;
+    assert_eq!(told.lock().unwrap().clone(), [(0, Some(LEN as u64))]);
+    assert_eq!(part(dir.path(), port), None);
+    notify.notify_one();
+    let outcome = test_support::bound::within("the fetch to stall", waiting)
+        .await
+        .unwrap();
+    assert!(matches!(outcome, Err(FetchError::Stalled)), "{outcome:?}");
+    assert_eq!(server.ranges.lock().unwrap().clone(), [None]);
+}
+
+#[tokio::test]
 async fn a_file_that_is_wrong_from_its_start_is_fetched_once_and_never_installed() {
     let server = server(Mode::Wrong).await;
     let dir = tempfile::tempdir().unwrap();

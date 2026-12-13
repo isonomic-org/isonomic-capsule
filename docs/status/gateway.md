@@ -4,8 +4,8 @@ Newest first. The model gateway: local models through isonomic-inference, the ca
 
 ## 2026-12-13 · Downloads: a continued part that fails its checksum starts over once
 
-- **A fetch that continued an earlier attempt's part and then fails its checksum fetches the file once more from its start, in the same call** (`gateway::fetch`). A part is synced only when its attempt ends, so after a power cut it may end in bytes that never reached the disk; the download used to fail and had to be asked for again. A file fetched whole that fails its checksum is not fetched again, and neither is one whose server did not continue the part: asking again would bring the same file. Closes QA-19 of the review of 8 Dec.
-- **Tests** (`tests/fetch.rs`, a loopback server in the test): a corrupt leftover, a whole leftover that is not the model, a file wrong from its start (one request), a leftover whose second fetch is wrong too (two requests, then the failure), and a leftover the server did not continue (one request).
+- **A fetch that continued an earlier attempt's part and then fails its checksum fetches the file once more from its start, in the same call** (`gateway::fetch`). A part is synced only when its attempt ends, so after a power cut it may end in bytes that never reached the disk; the download used to fail and had to be asked for again. A file fetched whole that fails its checksum is not fetched again, and neither is one whose server did not continue the part: asking again would bring the same file. Before the second fetch, followers are told the download stands at nothing received, so the room other downloads are counted to need is right while it is asked for. Closes QA-19 of the review of 8 Dec.
+- **Tests** (`tests/fetch.rs`, a loopback server in the test): a corrupt leftover, a whole leftover that is not the model, a file wrong from its start (one request), a leftover whose second fetch is wrong too (two requests, then the failure), a leftover the server did not continue (one request), and the progress told before the second fetch.
 
 ## 2026-12-09 · The time since a stop read from a clock
 

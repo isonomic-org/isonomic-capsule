@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Tests for `dependents.rs`: a tier-3 service starts on first use, after
-//! what it declares; a need that cannot be healthy refuses it and launches
-//! nothing; a need that degrades pauses it, and its next caller starts it
-//! again. Services are shell stand-ins behind a fake protocol server.
+//! what it declares; a core need that is not healthy refuses it before
+//! anything is launched; a need that degrades pauses it, whoever started
+//! it, and its next caller starts it again. Services are shell stand-ins
+//! behind a fake protocol server, as in the stack's other tests; every
+//! wait is for the thing itself, under one upper bound.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -15,7 +16,7 @@ use tokio::sync::watch;
 
 use super::*;
 use crate::bound::within;
-use crate::dependents::pause_when_degraded;
+use crate::dependents::{pause_while_degraded, pauses};
 use crate::probe::Readiness;
 
 /// Stand-in that stays up until stopped, or exits at once when `fail` is
@@ -70,6 +71,16 @@ async fn broken(dir: &Path, name: &str) -> (ServiceConfig, std::net::TcpListener
     (config, silent)
 }
 
+/// A program that runs until stopped the first time, noting it in `ran`,
+/// and exits at once every time after: once it is killed its restarts
+/// fail, and its breaker trips.
+fn once_then_fails(ran: &Path) -> String {
+    format!(
+        "#!/bin/sh\nif [ -e {0} ]; then exit 1; fi\n: > {0}\ntrap 'exit 0' TERM\nwhile :; do sleep 0.05; done\n",
+        ran.display()
+    )
+}
+
 /// How many times the supervisor launched a service, from its own log.
 fn launches(stack: &Stack, name: &str) -> usize {
     let logs = stack.get(name).unwrap().last_logs();
@@ -106,6 +117,18 @@ async fn a_dependent_names_only_services_registered_before_it() {
     // Itself is not registered yet either.
     let own = stack.add_dependent("cell", config(dir.path(), "cell", false).await, &["cell"]);
     assert_eq!(own.err(), Some(LazyError::Unknown("cell".into())));
+
+    // A name is taken once: a service registered again could come to need
+    // what needs it.
+    stack
+        .add_dependent("cell", config(dir.path(), "cell", false).await, &["core"])
+        .unwrap();
+    let again = stack.add_dependent("core", config(dir.path(), "core", false).await, &["cell"]);
+    assert_eq!(again.err(), Some(LazyError::Registered("core".into())));
+    let twice = stack.add_dependent("cell", config(dir.path(), "cell", false).await, &["cell"]);
+    assert_eq!(twice.err(), Some(LazyError::Registered("cell".into())));
+    assert!(stack.entry("core").unwrap().needs.is_empty());
+    assert_eq!(stack.entry("cell").unwrap().needs, ["core"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -154,7 +177,7 @@ async fn a_dependent_starts_on_first_use_after_what_it_declares() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_need_that_cannot_start_refuses_the_dependent_and_launches_nothing() {
+async fn a_need_that_cannot_start_refuses_the_dependent_which_is_not_launched() {
     let dir = tempfile::tempdir().unwrap();
     let mut stack = Stack::new(None);
     let (lazy, _silent) = broken(dir.path(), "lazy").await;
@@ -184,19 +207,35 @@ async fn a_core_need_that_is_not_running_refuses_the_dependent() {
     let dir = tempfile::tempdir().unwrap();
     let mut stack = Stack::new(None);
     stack.add("core", Tier::T1, config(dir.path(), "core", false).await);
+    stack.add("lazy", Tier::T2, config(dir.path(), "lazy", false).await);
     stack
-        .add_dependent("cell", config(dir.path(), "cell", false).await, &["core"])
+        .add_dependent("inner", config(dir.path(), "inner", false).await, &["core"])
+        .unwrap();
+    // The core service is needed only through `inner`, after the lazy one.
+    stack
+        .add_dependent(
+            "cell",
+            config(dir.path(), "cell", false).await,
+            &["lazy", "inner"],
+        )
         .unwrap();
 
-    // The core tiers were never started: a dependent starts no core service.
+    // The core tiers were never started: a dependent starts no core
+    // service, and is refused before the lazy one it declares first is
+    // launched.
     let refused = within("the start", stack.ensure_started("cell")).await;
-    let reason = match refused {
-        Err(LazyError::Needs { reason, .. }) => reason,
+    match refused {
+        Err(LazyError::Needs { needs, reason, .. }) => {
+            assert_eq!(
+                (needs.as_str(), reason.as_str()),
+                ("core", "core is stopped")
+            );
+        }
         other => panic!("{other:?}"),
-    };
-    assert_eq!(reason, "core is stopped");
-    assert_eq!(launches(&stack, "core"), 0);
-    assert_eq!(launches(&stack, "cell"), 0);
+    }
+    for name in ["core", "lazy", "inner", "cell"] {
+        assert_eq!(launches(&stack, name), 0, "{name}");
+    }
 
     // Once it is healthy, the same call starts the dependent.
     within("the core tiers", stack.start_tier_0_1())
@@ -209,83 +248,102 @@ async fn a_core_need_that_is_not_running_refuses_the_dependent() {
     within("shutdown", stack.shutdown()).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_need_that_degrades_pauses_the_dependent() {
-    let dir = tempfile::tempdir().unwrap();
-    let cell = Arc::new(ServiceSupervisor::new(
-        config(dir.path(), "cell", false).await,
-        None,
-    ));
-    cell.start().await.unwrap();
-    let (need, needed) = watch::channel(ServiceState::Healthy);
-    let watched = Arc::new(AtomicU64::new(1));
-    let watcher = tokio::spawn(pause_when_degraded(
-        Arc::clone(&cell),
-        "core".into(),
-        needed,
-        Arc::clone(&watched),
-        1,
-    ));
-
-    // A crash the need comes back from pauses nothing.
-    need.send(ServiceState::Starting).unwrap();
-    need.send(ServiceState::Healthy).unwrap();
-    tokio::task::yield_now().await;
-    assert_eq!(cell.state(), ServiceState::Healthy);
-    assert!(!watcher.is_finished());
-
-    need.send(ServiceState::Degraded).unwrap();
-    within("the watcher", watcher).await.unwrap();
-    assert_eq!(cell.state(), ServiceState::Stopped);
-    assert_eq!(cell.pid().await, None);
+#[test]
+fn only_a_degraded_need_pauses_and_only_a_service_that_is_up() {
+    use ServiceState::{Degraded, Healthy, Starting, Stopped};
+    // A need that crashes and is restarted goes Starting, then Healthy;
+    // one deliberately stopped goes Stopped. Neither pauses.
+    for need in [Healthy, Starting, Stopped] {
+        for own in [Stopped, Starting, Healthy, Degraded] {
+            assert!(!pauses(own, [Healthy, need]), "{own:?} {need:?}");
+        }
+    }
+    assert!(pauses(Healthy, [Healthy, Degraded]));
+    assert!(pauses(Starting, [Degraded]));
+    // Nothing to stop.
+    assert!(!pauses(Stopped, [Degraded]));
+    assert!(!pauses(Degraded, [Degraded]));
+    assert!(!pauses(Healthy, []));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_watcher_ends_with_its_start_and_stops_nothing_later() {
+async fn one_watcher_pauses_every_start_and_ends_with_its_service() {
     let dir = tempfile::tempdir().unwrap();
     let cell = Arc::new(ServiceSupervisor::new(
         config(dir.path(), "cell", false).await,
         None,
     ));
-    cell.start().await.unwrap();
     let (need, needed) = watch::channel(ServiceState::Healthy);
-    let watched = Arc::new(AtomicU64::new(1));
-    let first = tokio::spawn(pause_when_degraded(
-        Arc::clone(&cell),
-        "core".into(),
-        needed.clone(),
-        Arc::clone(&watched),
-        1,
+    // Watching from before the first start, as the stack does.
+    let watcher = tokio::spawn(pause_while_degraded(
+        Arc::downgrade(&cell),
+        cell.subscribe(),
+        vec![("core".to_string(), needed)],
     ));
 
-    // The service is stopped and started again: the first start's watcher
-    // ends, whether it saw the stop or only the later start.
-    cell.stop().await;
-    cell.start().await.unwrap();
-    watched.store(2, Ordering::SeqCst);
-    need.send(ServiceState::Starting).unwrap();
-    within("the first watcher", first).await.unwrap();
-    assert_eq!(cell.state(), ServiceState::Healthy);
-    cell.stop().await;
+    for round in 0..2 {
+        cell.start().await.unwrap();
+        assert_eq!(cell.state(), ServiceState::Healthy, "round {round}");
+        need.send(ServiceState::Degraded).unwrap();
+        reaches(&cell, ServiceState::Stopped).await;
+        assert_eq!(cell.pid().await, None);
+        // The need comes back; the service is not started again unasked.
+        need.send(ServiceState::Healthy).unwrap();
+        assert_eq!(cell.state(), ServiceState::Stopped);
+    }
+    assert!(!watcher.is_finished(), "the watcher outlives a pause");
 
-    // A watcher whose service has stopped ends without a change to wait for.
-    let late = pause_when_degraded(Arc::clone(&cell), "core".into(), needed, watched, 2);
-    within("a watcher of a stopped service", late).await;
+    // It holds the service by a weak handle: gone with it.
+    drop(cell);
+    within("the watcher", watcher).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_whose_caller_gave_up_is_watched_all_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut stack = Stack::new(None);
+    let ran = dir.path().join("ran");
+    let mut lazy = config(dir.path(), "lazy", false).await;
+    test_support::write_executable(&lazy.binary_path, once_then_fails(&ran).as_bytes());
+    lazy.backoff = |_| Duration::ZERO;
+    stack.add("lazy", Tier::T2, lazy);
+    stack
+        .add_dependent("cell", config(dir.path(), "cell", false).await, &["lazy"])
+        .unwrap();
+    let stack = Arc::new(stack);
+
+    // The caller is dropped as soon as the service's own start is under
+    // way; the start runs on without it.
+    let caller = tokio::spawn({
+        let stack = Arc::clone(&stack);
+        async move { stack.ensure_started("cell").await }
+    });
+    let cell = Arc::clone(stack.get("cell").unwrap());
+    let mut states = cell.subscribe();
+    within("the start to begin", async {
+        while *states.borrow_and_update() == ServiceState::Stopped {
+            states.changed().await.unwrap();
+        }
+    })
+    .await;
+    caller.abort();
+    let _ = caller.await;
+    reaches(&cell, ServiceState::Healthy).await;
+
+    let pid = stack.get("lazy").unwrap().pid().await.unwrap();
+    unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+    reaches(stack.get("lazy").unwrap(), ServiceState::Degraded).await;
+    reaches(&cell, ServiceState::Stopped).await;
+    within("shutdown", stack.shutdown()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_paused_dependent_is_started_again_by_its_next_caller() {
     let dir = tempfile::tempdir().unwrap();
     let mut stack = Stack::new(None);
-    // A lazy need whose restarts fail at once: once it is killed, its
-    // breaker trips.
     let ran = dir.path().join("ran");
-    let body = format!(
-        "#!/bin/sh\nif [ -e {0} ]; then exit 1; fi\n: > {0}\ntrap 'exit 0' TERM\nwhile :; do sleep 0.05; done\n",
-        ran.display()
-    );
     let mut lazy = config(dir.path(), "lazy", false).await;
-    test_support::write_executable(&lazy.binary_path, body.as_bytes());
+    test_support::write_executable(&lazy.binary_path, once_then_fails(&ran).as_bytes());
     lazy.backoff = |_| Duration::ZERO;
     stack.add("lazy", Tier::T2, lazy);
     stack

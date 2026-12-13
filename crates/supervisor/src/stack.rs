@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::task::Poll;
 use std::time::{Duration, Instant};
@@ -35,13 +35,16 @@ pub enum LazyError {
     /// The RAM ledger refused it; nothing was started.
     #[error("{name} was not started: {denial}")]
     Refused { name: String, denial: RamDenial },
-    /// A service it declares is not healthy; nothing was started.
+    /// A service it declares is not healthy; it was not started.
     #[error("{name} was not started, as it needs {needs}: {reason}")]
     Needs {
         name: String,
         needs: String,
         reason: String,
     },
+    /// A tier-3 service takes a name of its own.
+    #[error("a service named {0} is registered already")]
+    Registered(String),
 }
 
 /// One lazy service's start, shared: callers queue on the lock, and a caller
@@ -70,8 +73,8 @@ pub struct StackService {
     /// How long a start may take, from the service's configuration.
     start_timeout: Duration,
     lazy: Arc<LazyStart>,
-    /// Which start of a tier-3 service its watchers belong to.
-    pub(crate) watched: Arc<AtomicU64>,
+    /// Set once a tier-3 service has its watcher (`dependents.rs`).
+    pub(crate) watching: Arc<AtomicBool>,
 }
 
 /// The service stack.
@@ -160,7 +163,7 @@ impl Stack {
                 needs,
                 start_timeout,
                 lazy: Arc::default(),
-                watched: Arc::default(),
+                watching: Arc::default(),
             },
         );
         self.order.push(name);
@@ -229,7 +232,7 @@ impl Stack {
 
     /// Start a tier-2 or tier-3 service on first use and wait for it to be
     /// healthy. A tier-3 service starts only once every service it declares
-    /// is healthy (`dependents.rs`); one that is not refuses the start.
+    /// is healthy (`dependents.rs`); one that cannot be refuses the start.
     /// Concurrent callers share one start; a failure is reported to every
     /// caller that waited on it, and the next call tries again. A gated
     /// service is admitted by the RAM ledger before each start, which then
@@ -258,8 +261,9 @@ impl Stack {
                 return outcome;
             }
         }
-        // What it declares first: boxed, as one of those may be a tier-3
-        // service with needs of its own.
+        // What it declares first, watched from before its start: boxed, as
+        // one of those may be a tier-3 service with needs of its own.
+        self.watch_needs(entry);
         let needed = Box::pin(self.ensure_needs(name, entry)).await;
         let outcome = match needed.and_then(|()| self.reserve(name, entry)) {
             Err(refused) => Err(refused),
@@ -268,9 +272,6 @@ impl Stack {
                 let started = entry.supervisor.start().await;
                 unlaunched.disarm();
                 self.settle(name, entry);
-                if started.is_ok() {
-                    self.watch_needs(entry);
-                }
                 started.map(|_| ()).map_err(|error| LazyError::Failed {
                     name: name.to_string(),
                     reason: error.to_string(),

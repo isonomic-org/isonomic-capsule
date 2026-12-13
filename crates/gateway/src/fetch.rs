@@ -98,6 +98,9 @@ pub async fn fetch(
     let mut continued = false;
     match attempt(client, spec, dir, stall, &mut *progress, &mut continued).await {
         Err(FetchError::Checksum) if continued => {
+            // Nothing is on disk any more: say so before asking again, as
+            // the bytes still to come are counted from what was last told.
+            progress(0, Some(spec.size_bytes).filter(|s| *s > 0));
             attempt(client, spec, dir, stall, progress, &mut false).await
         }
         done => done,
