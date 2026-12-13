@@ -35,6 +35,11 @@ enum Mode {
     LongerUnannounced,
     /// Read the request and never answer it.
     NeverAnswers,
+    /// Honour ranges, and send a file of the model's size whose bytes are
+    /// not the model's.
+    Wrong,
+    /// As `Wrong`, answering every request with that whole file.
+    WrongIgnoreRange,
 }
 
 /// How much longer the `Longer` modes' file is.
@@ -92,10 +97,13 @@ async fn server(mode: Mode) -> Server {
                     std::future::pending::<()>().await;
                 }
                 let start = match (mode, &range) {
-                    (Mode::IgnoreRange, _) | (_, None) => 0,
+                    (Mode::IgnoreRange | Mode::WrongIgnoreRange, _) | (_, None) => 0,
                     (_, Some(r)) => r.parse::<usize>().unwrap(),
                 };
                 let mut body = body();
+                if matches!(mode, Mode::Wrong | Mode::WrongIgnoreRange) {
+                    body.fill(3);
+                }
                 if matches!(mode, Mode::Longer | Mode::LongerUnannounced) {
                     body.extend(std::iter::repeat_n(7u8, EXTRA));
                 }
@@ -253,16 +261,70 @@ async fn a_server_that_ignores_the_range_gets_a_clean_restart() {
 }
 
 #[tokio::test]
-async fn a_corrupt_leftover_is_thrown_away_and_never_installed() {
+async fn a_corrupt_leftover_is_thrown_away_and_the_file_fetched_again_from_its_start() {
     let server = server(Mode::Whole).await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(part_path(dir.path(), &spec(server.port)), vec![9u8; 1000]).unwrap();
+    get(&server, dir.path(), &never()).await.unwrap();
+    assert!(installed(dir.path()));
+    assert_eq!(part(dir.path(), server.port), None);
+    // The leftover was continued, failed its checksum, and went; the same
+    // call then asked for the whole file.
+    assert_eq!(
+        server.ranges.lock().unwrap().clone(),
+        [Some("1000".into()), None]
+    );
+}
+
+#[tokio::test]
+async fn a_whole_leftover_that_is_not_the_model_is_fetched_again_from_its_start() {
+    let server = server(Mode::Whole).await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(part_path(dir.path(), &spec(server.port)), vec![9u8; LEN]).unwrap();
+    get(&server, dir.path(), &never()).await.unwrap();
+    assert!(installed(dir.path()));
+    assert_eq!(server.ranges.lock().unwrap().clone(), [None]);
+}
+
+#[tokio::test]
+async fn a_file_that_is_wrong_from_its_start_is_fetched_once_and_never_installed() {
+    let server = server(Mode::Wrong).await;
+    let dir = tempfile::tempdir().unwrap();
+    let bad = get(&server, dir.path(), &never()).await;
+    assert!(matches!(bad, Err(FetchError::Checksum)), "{bad:?}");
+    assert!(!dir.path().join("model.gguf").exists());
+    assert_eq!(part(dir.path(), server.port), None);
+    assert_eq!(server.ranges.lock().unwrap().clone(), [None]);
+}
+
+#[tokio::test]
+async fn a_leftover_whose_second_fetch_is_wrong_too_fails_after_that_one_more_try() {
+    let server = server(Mode::Wrong).await;
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(part_path(dir.path(), &spec(server.port)), vec![9u8; 1000]).unwrap();
     let bad = get(&server, dir.path(), &never()).await;
     assert!(matches!(bad, Err(FetchError::Checksum)), "{bad:?}");
     assert!(!dir.path().join("model.gguf").exists());
     assert_eq!(part(dir.path(), server.port), None);
-    get(&server, dir.path(), &never()).await.unwrap();
-    assert!(installed(dir.path()));
+    assert_eq!(
+        server.ranges.lock().unwrap().clone(),
+        [Some("1000".into()), None]
+    );
+}
+
+#[tokio::test]
+async fn a_leftover_the_server_did_not_continue_brings_no_second_try() {
+    // The server sends its whole file whatever is asked, so the leftover
+    // is no part of what fails the checksum: asking again would only
+    // fetch the same wrong file.
+    let server = server(Mode::WrongIgnoreRange).await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(part_path(dir.path(), &spec(server.port)), vec![9u8; 1000]).unwrap();
+    let bad = get(&server, dir.path(), &never()).await;
+    assert!(matches!(bad, Err(FetchError::Checksum)), "{bad:?}");
+    assert!(!dir.path().join("model.gguf").exists());
+    assert_eq!(part(dir.path(), server.port), None);
+    assert_eq!(server.ranges.lock().unwrap().clone(), [Some("1000".into())]);
 }
 
 #[tokio::test]
