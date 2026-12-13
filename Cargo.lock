@@ -496,6 +496,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "devices"
+version = "0.9.0"
+dependencies = [
+ "capsule-core",
+ "registry",
+ "rusqlite",
+ "tempfile",
+ "test-support",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
