@@ -54,6 +54,8 @@ pub struct State {
     pub oversize: bool,
     /// Answer `ReadAlias` with `/`: no default collection is named.
     pub no_alias: bool,
+    /// Never answer this method: the service hangs on it.
+    pub hang: Option<&'static str>,
     /// Connections accepted and sessions opened so far.
     pub connections: usize,
     pub sessions: usize,
@@ -187,6 +189,9 @@ fn serve(mut stream: UnixStream, state: Arc<Mutex<State>>) {
         if state.drops > 0 {
             state.drops -= 1;
             return;
+        }
+        if state.hang == Some(member.as_str()) {
+            continue;
         }
         if state.oversize {
             state.oversize = false;

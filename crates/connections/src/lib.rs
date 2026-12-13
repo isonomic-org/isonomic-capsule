@@ -39,6 +39,7 @@ pub mod sandbox;
 #[cfg(target_os = "linux")]
 mod sandbox_linux;
 pub mod sandbox_macos;
+mod sandbox_reads;
 pub mod service;
 mod sign_in;
 pub mod sse;

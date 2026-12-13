@@ -7,15 +7,19 @@
 //! lasts across restarts.
 //!
 //! One connection, one call at a time. A lost connection is opened again
-//! once. A locked key store is refused in plain words: unlocking it is
+//! once. Every read and write waits a bounded time ([`Waits`]); a service
+//! that stops answering is left alone for a while, and calls meanwhile
+//! fail at once instead of each waiting in turn. A locked key store is refused in plain words: unlocking it is
 //! the person's to do, in the desktop, and no prompt is run from here.
 //! A secret's value is never part of an error.
 
 use std::fmt;
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use zeroize::Zeroizing;
 
+use crate::dbus::message::NO_ANSWER;
 use crate::dbus::{Connection, Error, Value};
 use crate::{names, Keychain, Vault};
 
@@ -36,10 +40,40 @@ const CONTENT_TYPE: &str = "application/octet-stream";
 /// What a locked key store is refused with.
 pub const LOCKED: &str = "the key store is locked: unlock it, then try again";
 
+/// What a call is refused with while the service is left alone.
+pub const NOT_ANSWERING: &str =
+    "the desktop's secret service is not answering: try again in a minute";
+
+/// How long the secret service is waited for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Waits {
+    /// Each read and write while it is first opened.
+    pub open: Duration,
+    /// Each read and write of a call, and of opening it again.
+    pub call: Duration,
+    /// How long it is left alone once it did not answer in time.
+    pub quiet: Duration,
+}
+
+impl Default for Waits {
+    /// A short wait at the engine's start, so a hung service cannot hold
+    /// it up; a few seconds a call; a minute's quiet.
+    fn default() -> Self {
+        Waits {
+            open: Duration::from_secs(2),
+            call: Duration::from_secs(5),
+            quiet: Duration::from_secs(60),
+        }
+    }
+}
+
 /// The desktop's secret service at one bus address.
 pub struct SecretService {
     address: String,
+    waits: Waits,
     session: Mutex<Option<Session>>,
+    /// Until when calls fail at once: the service did not answer in time.
+    quiet_until: Mutex<Option<Instant>>,
 }
 
 impl fmt::Debug for SecretService {
@@ -54,24 +88,58 @@ impl SecretService {
     /// The secret service on the bus at `address`, once it has answered
     /// `OpenSession`.
     pub fn open(address: &str) -> Result<SecretService, String> {
-        let session = Session::open(address).map_err(words)?;
+        Self::open_with(address, Waits::default())
+    }
+
+    /// [`SecretService::open`], waiting as long as `waits` says.
+    pub fn open_with(address: &str, waits: Waits) -> Result<SecretService, String> {
+        let mut session = Session::open(address, waits.open).map_err(words)?;
+        session.bus.set_wait(waits.call).map_err(words)?;
         Ok(SecretService {
             address: address.to_owned(),
+            waits,
             session: Mutex::new(Some(session)),
+            quiet_until: Mutex::new(None),
         })
+    }
+
+    /// Whether the service is being left alone: it did not answer in time
+    /// a short while ago.
+    fn quiet(&self) -> bool {
+        let mut until = self.quiet_until.lock().unwrap_or_else(|p| p.into_inner());
+        match *until {
+            Some(when) if Instant::now() < when => true,
+            Some(_) => {
+                *until = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    fn leave_alone(&self) {
+        let mut until = self.quiet_until.lock().unwrap_or_else(|p| p.into_inner());
+        *until = Instant::now().checked_add(self.waits.quiet);
     }
 
     /// Run `op` on the session, opening one when there is none. When the
     /// connection turns out to be lost, open another and run `op` once
     /// more.
     fn with<T>(&self, op: impl Fn(&mut Session) -> Result<T, Error>) -> Result<T, String> {
+        if self.quiet() {
+            return Err(NOT_ANSWERING.into());
+        }
         let mut session: MutexGuard<'_, Option<Session>> =
             self.session.lock().unwrap_or_else(|p| p.into_inner());
+        // A call that waited behind one that gave up fails at once too.
+        if self.quiet() {
+            return Err(NOT_ANSWERING.into());
+        }
         let mut again = true;
         loop {
             let result = match session.take() {
                 Some(open) => Ok(open),
-                None => Session::open(&self.address),
+                None => Session::open(&self.address, self.waits.call),
             }
             .and_then(|mut open| {
                 let result = op(&mut open);
@@ -83,6 +151,10 @@ impl SecretService {
             });
             match result {
                 Err(Error::Lost(_)) if again => again = false,
+                Err(Error::Failed(e)) if e == NO_ANSWER => {
+                    self.leave_alone();
+                    return Err(words(Error::Failed(e)));
+                }
                 other => return other.map_err(words),
             }
         }
@@ -119,6 +191,9 @@ fn words(error: Error) -> String {
         Error::Reply { name, .. } if name == IS_LOCKED => LOCKED.into(),
         Error::Reply { .. } => format!("the desktop's secret service answered {error}"),
         Error::Lost(_) => format!("the desktop's secret service went away: {error}"),
+        Error::Failed(e) if e == NO_ANSWER => {
+            format!("the desktop's secret service did not answer in time ({e})")
+        }
         Error::Failed(e) => e,
     }
 }
@@ -153,8 +228,8 @@ struct Session {
 }
 
 impl Session {
-    fn open(address: &str) -> Result<Session, Error> {
-        let mut bus = Connection::open(address)?;
+    fn open(address: &str, wait: Duration) -> Result<Session, Error> {
+        let mut bus = Connection::open_within(address, wait)?;
         let input = vec![Value::str("plain"), Value::variant(Value::str(""))];
         let opened = bus.call(DESTINATION, SERVICE_PATH, SERVICE, "OpenSession", input)?;
         match opened.get(1) {

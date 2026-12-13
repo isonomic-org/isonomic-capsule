@@ -34,7 +34,7 @@ pub use host::{HostKeyError, HostKeys};
 pub use keychain::Keychain;
 pub use memory::MemoryVault;
 #[cfg(unix)]
-pub use secret_service::{SecretService, LOCKED};
+pub use secret_service::{SecretService, Waits, LOCKED, NOT_ANSWERING};
 
 /// A small secret store, by name. Values are bytes.
 pub trait Vault: Send + Sync {
@@ -70,8 +70,9 @@ pub fn engine(scratch: bool) -> (Arc<dyn Vault>, Option<String>) {
 /// otherwise the login keychain on a Mac (under the connections' service,
 /// beside the provider keys) and, on Linux, the desktop's secret service
 /// on the session bus at `bus_address`. When there is no address, or no
-/// secret service answers there, the secrets are in memory for this run
-/// and the note says why.
+/// secret service answers there (within [`Waits::open`], so a hung one
+/// holds the start up for seconds at most), the secrets are in memory for
+/// this run and the note says why.
 pub fn choose(scratch: bool, bus_address: Option<&str>) -> (Arc<dyn Vault>, Option<String>) {
     if scratch {
         return (Arc::new(MemoryVault::default()), None);

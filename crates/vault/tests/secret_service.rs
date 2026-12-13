@@ -9,7 +9,7 @@
 mod fake;
 
 use fake::{Fake, Lock};
-use vault::{SecretService, Vault, LOCKED};
+use vault::{SecretService, Vault, Waits, LOCKED, NOT_ANSWERING};
 
 fn open(fake: &Fake) -> SecretService {
     SecretService::open(&fake.address()).unwrap()
@@ -365,4 +365,67 @@ mod engine {
         vault.set("a", b"one").unwrap();
         assert!(fake.state().items.is_empty());
     }
+}
+
+/// Short waits, so a test of a service that hangs ends quickly; a quiet
+/// long enough that it never runs out during the test.
+fn short() -> Waits {
+    Waits {
+        open: std::time::Duration::from_millis(200),
+        call: std::time::Duration::from_millis(200),
+        quiet: std::time::Duration::from_secs(3600),
+    }
+}
+
+#[test]
+fn a_service_that_hangs_at_the_start_is_given_up_on() {
+    let fake = Fake::start();
+    fake.state().hang = Some("OpenSession");
+    let refused = SecretService::open_with(&fake.address(), short()).unwrap_err();
+    assert!(refused.contains("did not answer in time"), "{refused}");
+}
+
+#[test]
+fn once_a_call_gets_no_answer_the_next_ones_fail_at_once() {
+    let fake = Fake::start();
+    let service = SecretService::open_with(&fake.address(), short()).unwrap();
+    service.set("connection-token/a", b"one").unwrap();
+    fake.state().hang = Some("SearchItems");
+
+    let first = service.get("connection-token/a").unwrap_err();
+    assert!(first.contains("did not answer in time"), "{first}");
+    let connections = fake.state().connections;
+    let searches = fake.called("SearchItems");
+    // Left alone: no new connection, nothing sent.
+    for _ in 0..3 {
+        assert_eq!(
+            service.get("connection-token/a").unwrap_err(),
+            NOT_ANSWERING
+        );
+    }
+    assert_eq!(
+        service.delete("connection-token/a").unwrap_err(),
+        NOT_ANSWERING
+    );
+    let after = fake.state().connections;
+    assert_eq!(after, connections);
+    assert_eq!(fake.called("SearchItems"), searches);
+}
+
+#[test]
+fn after_the_quiet_the_service_is_tried_again() {
+    let fake = Fake::start();
+    let waits = Waits {
+        quiet: std::time::Duration::ZERO,
+        ..short()
+    };
+    let service = SecretService::open_with(&fake.address(), waits).unwrap();
+    service.set("connection-token/a", b"one").unwrap();
+    fake.state().hang = Some("SearchItems");
+    assert!(service.get("connection-token/a").is_err());
+    fake.state().hang = None;
+    assert_eq!(
+        service.get("connection-token/a").unwrap(),
+        Some(b"one".to_vec())
+    );
 }

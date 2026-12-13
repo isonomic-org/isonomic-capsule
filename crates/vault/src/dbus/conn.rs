@@ -3,8 +3,9 @@
 
 //! One connection to a bus: connect, sign in as this user (`EXTERNAL`),
 //! say `Hello`, then one call at a time, each waiting for its own reply.
-//! Every read and write gives up after [`TIMEOUT`], so a stuck service
-//! cannot hold the engine forever.
+//! Every read and write gives up after [`TIMEOUT`] (or the wait given to
+//! [`Connection::open_within`]), so a stuck service cannot hold the engine
+//! forever.
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -40,6 +41,11 @@ impl Connection {
     /// Connect to the first of `addresses` that answers, sign in and say
     /// `Hello`.
     pub fn open(addresses: &str) -> Result<Connection, Error> {
+        Self::open_within(addresses, TIMEOUT)
+    }
+
+    /// [`Connection::open`], each read and write giving up after `wait`.
+    pub fn open_within(addresses: &str, wait: Duration) -> Result<Connection, Error> {
         let mut refused = String::new();
         let mut stream = None;
         for address in address::parse(addresses)? {
@@ -54,8 +60,8 @@ impl Connection {
         let stream = stream
             .ok_or_else(|| Error::Failed(format!("nothing answers at the bus ({refused})")))?;
         let timeout = |e: std::io::Error| Error::Failed(e.to_string());
-        stream.set_read_timeout(Some(TIMEOUT)).map_err(timeout)?;
-        stream.set_write_timeout(Some(TIMEOUT)).map_err(timeout)?;
+        stream.set_read_timeout(Some(wait)).map_err(timeout)?;
+        stream.set_write_timeout(Some(wait)).map_err(timeout)?;
         let mut connection = Connection {
             stream,
             serial: 0,
@@ -69,6 +75,13 @@ impl Connection {
             None => return Err(Error::Failed("the bus gave this connection no name".into())),
         };
         Ok(connection)
+    }
+
+    /// From now on, each read and write gives up after `wait`.
+    pub fn set_wait(&mut self, wait: Duration) -> Result<(), Error> {
+        let failed = |e: std::io::Error| Error::Failed(e.to_string());
+        self.stream.set_read_timeout(Some(wait)).map_err(failed)?;
+        self.stream.set_write_timeout(Some(wait)).map_err(failed)
     }
 
     /// The name the bus gave this connection.

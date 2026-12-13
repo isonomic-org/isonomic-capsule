@@ -56,6 +56,11 @@ socket_pair() {
   tried write_tmp write_to "$TMPDIR/tmp"
   tried write_here write_to here
   tried socket_pair socket_pair
+  if read -r _ < "/proc/$$/status"; then echo "proc_own=yes"; else echo "proc_own=no"; fi
+  tried proc_engine cat "/proc/$ISONOMIC_ENGINE/environ"
+  tried proc_first cat /proc/1/cmdline
+  tried proc_system cat /proc/meminfo
+  tried read_package cat "$ISONOMIC_PACKAGE"
   echo "unix_socket=$(unix_socket)"
   echo "inet=$(inet)"
   echo "home=$HOME"
@@ -93,6 +98,13 @@ impl Scene {
         for folder in ["person", "named", "server", "home", "capsule"] {
             std::fs::create_dir(root.join(folder)).unwrap();
         }
+        // A program's own folder: a file in it is named, and what it
+        // loads from beside that file is read too.
+        std::fs::create_dir_all(root.join("program/build")).unwrap();
+        std::fs::create_dir_all(root.join("program/node_modules/dep")).unwrap();
+        std::fs::write(root.join("program/package.json"), "{}").unwrap();
+        std::fs::write(root.join("program/build/index.js"), "").unwrap();
+        std::fs::write(root.join("program/node_modules/dep/index.js"), "dep").unwrap();
         std::fs::write(root.join("person/secret.txt"), "a secret").unwrap();
         std::fs::write(root.join("named/data.txt"), "named").unwrap();
         test_support::write_executable(&root.join("server/stand-in.sh"), SERVER);
@@ -119,6 +131,11 @@ impl Scene {
             ("ISONOMIC_PERSON".into(), self.at("person")),
             ("ISONOMIC_PORT".into(), port.to_string()),
             ("ISONOMIC_BUS".into(), self.at("bus")),
+            ("ISONOMIC_ENGINE".into(), std::process::id().to_string()),
+            (
+                "ISONOMIC_PACKAGE".into(),
+                self.at("program/node_modules/dep/index.js"),
+            ),
         ]
     }
 
@@ -128,7 +145,7 @@ impl Scene {
     async fn run(&self, sandbox: Option<&Sandbox>) -> Option<HashMap<String, String>> {
         let (command, args, env) = (
             self.at("server/stand-in.sh"),
-            [self.at("named/data.txt")],
+            [self.at("named/data.txt"), self.at("program/build/index.js")],
             self.env(),
         );
         let home = self.root.join("home");
@@ -187,6 +204,12 @@ async fn a_server_reads_its_folder_and_what_was_named_and_writes_only_its_home()
             ("write_home", "yes"),
             ("write_tmp", "yes"),
             ("write_here", "yes"),
+            // Of /proc: its own entry and the system's, no other process's.
+            ("proc_own", "yes"),
+            ("proc_engine", "no"),
+            ("proc_first", "no"),
+            ("proc_system", "yes"),
+            ("read_package", "yes"),
             // Its home, its temporary folder and where it starts are its
             // private home, whatever the environment said.
             ("home", &home),

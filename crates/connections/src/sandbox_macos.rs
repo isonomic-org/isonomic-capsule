@@ -2,14 +2,39 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! A profile as the text the Mac's sandbox launcher takes. Everything is
-//! allowed first, then the person's folders and other volumes are closed
-//! to reading and every file to writing, then what the profile names is
-//! opened again: a later rule wins over an earlier one.
+//! allowed first; then closed: the person's folders, other volumes and
+//! the shared temporary folders to reading, every file to writing, the
+//! Unix sockets in those folders (the engine's own socket and the
+//! person's agents among them) to connecting, and the key store's
+//! services to looking up; then what the profile names is opened again:
+//! a later rule wins over an earlier one.
+//!
+//! It is not the Linux profile. Linux opens only what it names; here the
+//! rest of the system stays readable, and only the folders above are
+//! closed.
 
 use std::fmt::Write;
 use std::path::Path;
 
 use crate::sandbox::{Profile, DEVICES};
+
+/// The folders closed to reading and writing, and to connecting to a
+/// socket in them: the person's, other volumes', the shared temporary
+/// folders (each user's own among them).
+const CLOSED: [&str; 5] = [
+    "/Users",
+    "/Volumes",
+    "/private/var/folders",
+    "/private/tmp",
+    "/private/var/tmp",
+];
+
+/// The services that reach the person's keychain.
+const KEY_STORE: [&str; 3] = [
+    "com.apple.SecurityServer",
+    "com.apple.securityd",
+    "com.apple.secd",
+];
 
 /// The system's sandbox launcher.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -30,11 +55,21 @@ fn quoted(path: &Path) -> String {
 
 /// The profile text for `profile`.
 pub fn text(profile: &Profile) -> String {
-    let mut out = String::from(
+    let closed: String = CLOSED
+        .iter()
+        .map(|c| format!(" (subpath {})", quoted(Path::new(c))))
+        .collect();
+    let services: String = KEY_STORE
+        .iter()
+        .map(|s| format!(" (global-name {})", quoted(Path::new(s))))
+        .collect();
+    let mut out = format!(
         "(version 1)\n\
          (allow default)\n\
-         (deny file-read* file-write* (subpath \"/Users\") (subpath \"/Volumes\"))\n\
-         (deny file-write*)\n",
+         (deny file-read* file-write*{closed})\n\
+         (deny file-write*)\n\
+         (deny network-outbound{closed})\n\
+         (deny mach-lookup{services})\n"
     );
     for path in &profile.read {
         let _ = writeln!(out, "(allow file-read* (subpath {}))", quoted(path));
@@ -42,7 +77,7 @@ pub fn text(profile: &Profile) -> String {
     for path in std::iter::once(&profile.home).chain(&profile.write) {
         let _ = writeln!(
             out,
-            "(allow file-read* file-write* (subpath {}))",
+            "(allow file-read* file-write* network-outbound (subpath {}))",
             quoted(path)
         );
     }
@@ -80,12 +115,14 @@ mod tests {
             text(&profile(true)),
             r#"(version 1)
 (allow default)
-(deny file-read* file-write* (subpath "/Users") (subpath "/Volumes"))
+(deny file-read* file-write* (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/folders") (subpath "/private/tmp") (subpath "/private/var/tmp"))
 (deny file-write*)
+(deny network-outbound (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/folders") (subpath "/private/tmp") (subpath "/private/var/tmp"))
+(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") (global-name "com.apple.secd"))
 (allow file-read* (subpath "/usr"))
 (allow file-read* (subpath "/Users/ana/to\"ol\\s"))
-(allow file-read* file-write* (subpath "/private/capsule/local-servers/conn-1"))
-(allow file-read* file-write* (subpath "/Users/ana/notes"))
+(allow file-read* file-write* network-outbound (subpath "/private/capsule/local-servers/conn-1"))
+(allow file-read* file-write* network-outbound (subpath "/Users/ana/notes"))
 (allow file-read* file-write* (literal "/dev/null"))
 (allow file-read* file-write* (literal "/dev/zero"))
 (allow file-read* file-write* (literal "/dev/full"))
@@ -106,6 +143,10 @@ mod tests {
             ),
             "{off}"
         );
-        assert!(!text(&profile(true)).contains("network"));
+        let on = text(&profile(true));
+        assert!(
+            !on.contains("(remote ip)") && !on.contains("(local ip)"),
+            "{on}"
+        );
     }
 }

@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What a local tool server may touch: the system's own folders to read,
-//! the folder of its command and of the files named on its command line
-//! to read, a private home folder to write, and the network unless the
-//! connection says otherwise. The kernel enforces it: file-access rules
+//! the folders its program belongs to (see [`crate::sandbox_reads`]) and
+//! those of the files named on its command line to read, a private home
+//! folder to write, and the network unless the connection says otherwise.
+//! Of `/proc` it reads only the system-wide entries and its own. The kernel enforces it: file-access rules
 //! and a system-call filter on Linux, the system's sandbox launcher on a
 //! Mac. Where neither can be applied the server is not started; nothing
 //! in the engine turns this off.
@@ -15,6 +16,7 @@ use tokio::process::Command;
 
 use crate::record::Sandbox;
 use crate::rpc::Failure;
+use crate::sandbox_reads;
 
 /// Said when this computer cannot confine a local tool server.
 pub const REFUSAL: &str =
@@ -31,9 +33,7 @@ pub const DEVICES: [&str; 5] = [
 
 /// The system's own folders, read by every server.
 #[cfg(not(target_os = "macos"))]
-pub const SYSTEM: &[&str] = &[
-    "/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc", "/opt", "/proc",
-];
+pub const SYSTEM: &[&str] = &["/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc", "/opt"];
 /// The system's own folders, read by every server.
 #[cfg(target_os = "macos")]
 pub const SYSTEM: &[&str] = &[
@@ -66,24 +66,14 @@ impl Profile {
     /// with `home` (which exists) as its private home folder.
     pub fn new(home: &Path, command: &str, args: &[String], env: &[(String, String)]) -> Self {
         let mut read: Vec<PathBuf> = SYSTEM.iter().map(PathBuf::from).collect();
-        let mut add = |path: PathBuf| {
+        let linked = sandbox_reads::linked_out(sandbox_reads::LOOKUP, &read);
+        let proc = sandbox_reads::PROC.iter().map(PathBuf::from);
+        // Its program's folders, and what the person named on the command
+        // line: a file's folder, or the folder itself.
+        let programs = sandbox_reads::programs(command, args, env);
+        for path in linked.into_iter().chain(proc).chain(programs) {
             if !read.contains(&path) {
                 read.push(path);
-            }
-        };
-        if let Some(folder) = resolve(command, env).as_deref().and_then(Path::parent) {
-            add(folder.to_path_buf());
-        }
-        // What the person named on the command line: a file's folder, or
-        // the folder itself.
-        for arg in args.iter().map(Path::new).filter(|a| a.is_absolute()) {
-            let Ok(named) = std::fs::canonicalize(arg) else {
-                continue;
-            };
-            if named.is_dir() {
-                add(named);
-            } else if let Some(folder) = named.parent() {
-                add(folder.to_path_buf());
             }
         }
         Self {
@@ -111,16 +101,9 @@ impl Profile {
 
 /// The file `command` names, symlinks followed: itself when it is a path,
 /// else the first match on the `PATH` of `env`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn resolve(command: &str, env: &[(String, String)]) -> Option<PathBuf> {
-    if command.contains('/') {
-        return std::fs::canonicalize(command).ok();
-    }
-    let path = &env.iter().find(|(name, _)| name == "PATH")?.1;
-    std::env::split_paths(path)
-        .filter(|folder| folder.is_absolute())
-        .map(|folder| folder.join(command))
-        .find(|candidate| candidate.is_file())
-        .and_then(|found| std::fs::canonicalize(found).ok())
+    sandbox_reads::found(command, env).map(|(_, resolved)| resolved)
 }
 
 fn refusal() -> Failure {

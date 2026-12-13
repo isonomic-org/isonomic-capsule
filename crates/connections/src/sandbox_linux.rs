@@ -10,7 +10,9 @@
 //! processes still works), and with the network off it refuses an
 //! internet or packet socket too. The ruleset and the filter are built
 //! before the start; the child enters them between its fork and its exec
-//! with plain system calls.
+//! with plain system calls, adding first the one rule only it can make:
+//! reading its own entry in `/proc` (`/proc/self`, which names the
+//! process that opens it), so no other process's entry is readable.
 
 use std::fs::File;
 use std::io;
@@ -216,6 +218,8 @@ fn filter(arch: u32, network: bool) -> Vec<libc::sock_filter> {
 pub(crate) struct Confined {
     ruleset: OwnedFd,
     filter: Vec<libc::sock_filter>,
+    /// The rights the ruleset handles.
+    handled: u64,
 }
 
 impl Confined {
@@ -255,6 +259,7 @@ impl Confined {
         Some(Self {
             ruleset,
             filter: filter(arch, profile.network),
+            handled,
         })
     }
 
@@ -268,6 +273,30 @@ impl Confined {
                 return Err(io::Error::last_os_error());
             }
             let fd = self.ruleset.as_raw_fd() as libc::c_long;
+            // This process's own entry: opened here, in the child, so it
+            // names the server and not the engine. Without `/proc` it
+            // allows nothing.
+            let own = libc::open(
+                c"/proc/self".as_ptr(),
+                libc::O_PATH | libc::O_CLOEXEC | libc::O_DIRECTORY,
+            );
+            if own >= 0 {
+                let rule = PathBeneathAttr {
+                    allowed_access: READ & self.handled,
+                    parent_fd: own,
+                };
+                let added = libc::syscall(
+                    ADD_RULE,
+                    fd,
+                    RULE_PATH_BENEATH,
+                    &rule as *const PathBeneathAttr,
+                    0 as libc::c_long,
+                );
+                libc::close(own);
+                if added != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
             if libc::syscall(RESTRICT_SELF, fd, 0 as libc::c_long) != 0 {
                 return Err(io::Error::last_os_error());
             }

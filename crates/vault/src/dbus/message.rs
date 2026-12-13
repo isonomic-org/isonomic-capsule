@@ -245,6 +245,9 @@ fn short() -> Error {
     Error::Failed("a message is not as long as it says".into())
 }
 
+/// What a read or write that gave up waiting is refused with.
+pub const NO_ANSWER: &str = "no answer in time";
+
 /// A read or write that failed: the other end gone, or no answer in time.
 pub(super) fn io_error(e: io::Error) -> Error {
     use io::ErrorKind::*;
@@ -252,7 +255,7 @@ pub(super) fn io_error(e: io::Error) -> Error {
         UnexpectedEof | BrokenPipe | ConnectionReset | ConnectionAborted | NotConnected => {
             Error::Lost(e.to_string())
         }
-        WouldBlock | TimedOut => Error::Failed("no answer in time".into()),
+        WouldBlock | TimedOut => Error::Failed(NO_ANSWER.into()),
         _ => Error::Failed(e.to_string()),
     }
 }
