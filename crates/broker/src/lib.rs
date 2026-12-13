@@ -7,12 +7,17 @@
 //! subscription to status changes, recent logs, the hardware profile and an
 //! ordered shutdown), the `apps` interface, which grants capability
 //! tokens, and the app interfaces: `blobs`, `events` and `sql`. Every request is checked against its caller's token first.
+//!
+//! It serves the engine socket, and through [`DeviceDoor`] any byte stream
+//! the device network hands it from another of the person's devices; such
+//! a stream is never the shell (see [`Origin`]).
 
 pub mod agents;
 pub mod apps;
 pub mod blobs;
 mod conn;
 pub mod connections;
+mod door;
 pub mod events;
 pub mod host;
 pub mod identity;
@@ -37,6 +42,7 @@ pub use agents::{Agents, AgentsAnswer, NoAgents};
 pub use apps::{Apps, TokenKey};
 pub use blobs::Blobs;
 pub use connections::{Connections, NoConnections};
+pub use door::{DeviceDoor, Origin};
 pub use events::Events;
 pub use host::StackSystem;
 pub use identity::{Identity, NoIdentity};
@@ -196,6 +202,7 @@ pub async fn serve_limited(
                 };
                 tokio::spawn(conn::handle(
                     stream,
+                    Origin::EngineSocket,
                     Arc::clone(&system),
                     Arc::clone(&services),
                     Arc::clone(&shared),

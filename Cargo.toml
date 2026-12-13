@@ -13,6 +13,9 @@ members = [
     "crates/reports",
     "crates/connections",
     "crates/vault",
+    "crates/mesh-plan",
+    "crates/devices",
+    "crates/memory",
     "crates/automations",
     "crates/test-support",
     "xtask",
@@ -40,6 +43,7 @@ identity = { path = "crates/identity" }
 reports = { path = "crates/reports" }
 connections = { path = "crates/connections" }
 vault = { path = "crates/vault" }
+devices = { path = "crates/devices" }
 automations = { path = "crates/automations" }
 test-support = { path = "crates/test-support" }
 bytes = "1"

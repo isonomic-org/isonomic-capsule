@@ -4,7 +4,7 @@ Newest first.
 
 ## 2026-12-13 · Local automations v0: schedules on the registry, one step type
 
-A new crate, `crates/automations`, and two tables in `registry.db` (schema step 6). No engine or service is imported: the scheduler is one task in the engine, and its store is the registry.
+A new crate, `crates/automations`, and two tables in `registry.db` (schema step 8). No engine or service is imported: the scheduler is one task in the engine, and its store is the registry.
 
 **What an automation is** (`automations::Spec`, kept as JSON):
 
