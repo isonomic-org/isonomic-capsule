@@ -134,7 +134,7 @@ No PRAGMA is set (only `quick_check` at start-up). So the journal is the default
 - Open by design:
   - R7 steps 5 and 6 (grant budgets; "ask first" is refused);
   - `identity.forks` on the wire;
-  - tier 2 and 3 services (nothing calls `ensure_started`);
+  - tier 2 and 3 services: the stack starts both on first use (`Stack::ensure_started`), a tier-3 one after the services it declares, but nothing in the engine asks for one yet;
   - `max_concurrent_apps` has no consumer;
   - remote model providers;
   - the reserved later crates.

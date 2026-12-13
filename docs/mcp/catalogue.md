@@ -74,6 +74,7 @@ Each file under `crates/connections/catalogue/` and what is in it.
 | `todoist` | Todoist | Doist | `https://ai.todoist.net/mcp` | `http` | `register` |
 | `miro` | Miro | Miro | `https://mcp.miro.com/` | `http` | `register` |
 | `attio` | Attio | Attio | `https://mcp.attio.com/mcp` | `http` | `register` |
+| `dropbox` | Dropbox | Dropbox | `https://mcp.dropbox.com/mcp` | `http` | `register` |
 
 ### Developer and data (`developer-and-data.json`)
 
@@ -93,6 +94,8 @@ Each file under `crates/connections/catalogue/` and what is in it.
 | `jam` | Jam | Jam | `https://mcp.jam.dev/mcp` | `http` | `register` |
 | `webflow` | Webflow | Webflow | `https://mcp.webflow.com/mcp` | `http` | `register` |
 | `wix` | Wix | Wix | `https://mcp.wix.com/mcp` | `http` | `register` |
+| `github` | GitHub | GitHub | `https://api.githubcopilot.com/mcp/` | `http` | `token` in `authorization` |
+| `vercel` | Vercel | Vercel | `https://mcp.vercel.com` | `http` | `register` |
 
 ### Analytics, meetings and money (`analytics-meetings-and-money.json`)
 

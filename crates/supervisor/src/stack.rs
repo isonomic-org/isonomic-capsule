@@ -4,13 +4,15 @@
 //! Startup stack (architecture spec, section 4.2): tier 0 first, tier 1 in
 //! parallel once tier 0 is healthy. Records cold-start time, aggregates state
 //! for the status light, and stops everything in reverse dependency order.
+//! Tier 2 starts on first use; tier 3 does too, once the services it
+//! declares are healthy (`dependents.rs`).
 //!
 //! Service definitions live next to the service (`postgres.rs`); binaries and
 //! data directories are plain inputs from the engine.
 
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::task::Poll;
 use std::time::{Duration, Instant};
@@ -33,6 +35,16 @@ pub enum LazyError {
     /// The RAM ledger refused it; nothing was started.
     #[error("{name} was not started: {denial}")]
     Refused { name: String, denial: RamDenial },
+    /// A service it declares is not healthy; it was not started.
+    #[error("{name} was not started, as it needs {needs}: {reason}")]
+    Needs {
+        name: String,
+        needs: String,
+        reason: String,
+    },
+    /// A tier-3 service takes a name of its own.
+    #[error("a service named {0} is registered already")]
+    Registered(String),
 }
 
 /// One lazy service's start, shared: callers queue on the lock, and a caller
@@ -55,9 +67,14 @@ pub struct StackService {
     /// Bytes the RAM ledger must admit, and holds for it while it starts,
     /// before each start. Only tier-2 services carry one.
     pub memory_bytes: Option<u64>,
+    /// The services a tier-3 service declares, each healthy before it
+    /// starts. Empty on every other tier.
+    pub needs: Vec<String>,
     /// How long a start may take, from the service's configuration.
     start_timeout: Duration,
     lazy: Arc<LazyStart>,
+    /// Set once a tier-3 service has its watcher (`dependents.rs`).
+    pub(crate) watching: Arc<AtomicBool>,
 }
 
 /// The service stack.
@@ -101,7 +118,7 @@ impl Stack {
         tier: Tier,
         config: ServiceConfig,
     ) -> Arc<ServiceSupervisor> {
-        self.insert(name.into(), tier, config, None)
+        self.insert(name.into(), tier, config, None, Vec::new())
     }
 
     /// Register a lazy service that the RAM ledger must admit, at
@@ -113,15 +130,22 @@ impl Stack {
         config: ServiceConfig,
         memory_bytes: u64,
     ) -> Arc<ServiceSupervisor> {
-        self.insert(name.into(), Tier::T2, config, Some(memory_bytes))
+        self.insert(
+            name.into(),
+            Tier::T2,
+            config,
+            Some(memory_bytes),
+            Vec::new(),
+        )
     }
 
-    fn insert(
+    pub(crate) fn insert(
         &mut self,
         name: String,
         tier: Tier,
         config: ServiceConfig,
         memory_bytes: Option<u64>,
+        needs: Vec<String>,
     ) -> Arc<ServiceSupervisor> {
         // A core service that fails its first start is retried on the
         // backoff schedule, under the breaker. A lazy service is not: its
@@ -136,8 +160,10 @@ impl Stack {
                 tier,
                 supervisor: Arc::clone(&supervisor),
                 memory_bytes,
+                needs,
                 start_timeout,
                 lazy: Arc::default(),
+                watching: Arc::default(),
             },
         );
         self.order.push(name);
@@ -146,6 +172,10 @@ impl Stack {
 
     pub fn get(&self, name: &str) -> Option<&Arc<ServiceSupervisor>> {
         self.services.get(name).map(|s| &s.supervisor)
+    }
+
+    pub(crate) fn entry(&self, name: &str) -> Option<&StackService> {
+        self.services.get(name)
     }
 
     /// Every service with its tier, in registration order.
@@ -200,7 +230,9 @@ impl Stack {
         Ok(started.elapsed())
     }
 
-    /// Start a tier-2 service on first use and wait for it to be healthy.
+    /// Start a tier-2 or tier-3 service on first use and wait for it to be
+    /// healthy. A tier-3 service starts only once every service it declares
+    /// is healthy (`dependents.rs`); one that cannot be refuses the start.
     /// Concurrent callers share one start; a failure is reported to every
     /// caller that waited on it, and the next call tries again. A gated
     /// service is admitted by the RAM ledger before each start, which then
@@ -214,7 +246,7 @@ impl Stack {
             .services
             .get(name)
             .ok_or_else(|| LazyError::Unknown(name.to_string()))?;
-        if entry.tier != Tier::T2 {
+        if !matches!(entry.tier, Tier::T2 | Tier::T3) {
             return Err(LazyError::NotLazy(name.to_string()));
         }
         let lazy = &entry.lazy;
@@ -224,12 +256,18 @@ impl Stack {
             return Ok(());
         }
         if lazy.attempts.load(Ordering::SeqCst) != seen {
-            // An attempt finished while this caller waited: share its outcome.
-            if let Some(outcome) = lazy.last.lock().expect("lazy outcome").clone() {
+            // An attempt finished while this caller waited: share its
+            // outcome, but not a tier-3 start a pause has undone since.
+            let last = lazy.last.lock().expect("lazy outcome").clone();
+            if let Some(outcome) = last.filter(|o| o.is_err() || entry.needs.is_empty()) {
                 return outcome;
             }
         }
-        let outcome = match self.reserve(name, entry) {
+        // What it declares first, watched from before its start: boxed, as
+        // one of those may be a tier-3 service with needs of its own.
+        self.watch_needs(entry);
+        let needed = Box::pin(self.ensure_needs(name, entry)).await;
+        let outcome = match needed.and_then(|()| self.reserve(name, entry)) {
             Err(refused) => Err(refused),
             Ok(()) => {
                 let unlaunched = Unlaunched::new(self.ledger.as_deref(), name, entry);
@@ -249,14 +287,15 @@ impl Stack {
 
     /// Start a service again after its breaker tripped (`system.retry`):
     /// clear its restart window, then start it as its tier does, a lazy
-    /// one through the RAM ledger. The outcome shows in its state.
+    /// one through the RAM ledger and a tier-3 one after what it declares.
+    /// The outcome shows in its state.
     pub async fn retry(&self, name: &str) -> Result<(), LazyError> {
         let entry = self
             .services
             .get(name)
             .ok_or_else(|| LazyError::Unknown(name.to_string()))?;
         entry.supervisor.reset().await;
-        if entry.tier == Tier::T2 {
+        if matches!(entry.tier, Tier::T2 | Tier::T3) {
             return self.ensure_started(name).await;
         }
         let started = entry.supervisor.start().await;
@@ -439,11 +478,12 @@ impl Drop for Unlaunched<'_> {
     }
 }
 
-/// A tier-2 service that is not running is idle, not down. The broker leaves
-/// it out of `system.status` (and so out of the window's light) until it is
-/// first started. `Stack::aggregate_state` keeps its ported behaviour.
+/// A tier-2 or tier-3 service that is not running is idle, not down. The
+/// broker leaves it out of `system.status` (and so out of the window's
+/// light) until it is first started, and again while it is paused.
+/// `Stack::aggregate_state` keeps its ported behaviour.
 pub fn idle_lazy(tier: Tier, state: ServiceState) -> bool {
-    tier == Tier::T2 && state == ServiceState::Stopped
+    matches!(tier, Tier::T2 | Tier::T3) && state == ServiceState::Stopped
 }
 
 #[cfg(all(test, unix))]
@@ -457,3 +497,7 @@ mod reserve_tests;
 #[cfg(all(test, unix))]
 #[path = "unlaunched_tests.rs"]
 mod unlaunched_tests;
+
+#[cfg(all(test, unix))]
+#[path = "dependents_tests.rs"]
+mod dependents_tests;

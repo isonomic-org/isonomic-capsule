@@ -9,6 +9,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Registry](status/engine-registry.md): observed state, grants.
 - [Engine core and supervisor](status/engine-supervisor.md): profiles, the lazy tier, the RAM gate.
 - [Services](status/engine-services.md): the database, the cache, the vector database.
+- [Service tiers](status/engine-tiers.md): lazy services, and services that declare what they need.
 - [Packaging](status/packaging.md): bundled services, the app bundle and its notice; older entries in [its earlier file](status/packaging-earlier.md).
 - [Connections](status/connections.md): the person's tool servers, their sign-ins and tools; older entries in [its earlier file](status/connections-earlier.md).
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
@@ -16,75 +17,82 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
-- [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
+- [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
 ## 2026-12-13 · Device network and compute mesh: the access list, the device door, the planner
 
 - **Devices (new crate `devices`):** which of the person's other devices may do what at this engine (roles `control`, `approve`, `models`; `approve` not given yet), for which apps' sessions; empty by default, one way, suspended after 30 days unseen, written to `registry.db` before it is published; and the device network settings (connections off by default, up to four rendezvous servers, stay awake), with when the network socket may be open. **Broker:** serves any byte stream; `DeviceDoor` serves streams from another device under a limit of its own, never as the shell, refusing app tokens and, for now, every call. **Planner (new crate `mesh-plan`):** pure placement of a whole model on one of the person's devices: filter, fit, score, pins, the session's host; property tests. Nothing calls them yet: the wire, transport, device record and remote caller they need are listed in [Device network and compute mesh](status/devices.md). No wire change.
 
-## 2026-12-09 · Remote models: the usage book at shutdown, and set-aside books kept apart
+## 2026-12-13 · Where the engine stands: features and review findings
 
-- **Gateway:** the engine's shutdown writes the remote usage book last, so a count whose write was still queued is not lost; a second unparsable book moved aside in the same second gets a name of its own (`-2`, `-3`, ...) instead of replacing the first. No wire change. See [Remote model providers](status/providers.md).
+One table of the engine's remaining features and of the 40 findings of the review of 8 Dec ([its list](qa/2026-12-08-review.md), QA-15 to QA-26 in [its second file](qa/2026-12-08-gateway-identity.md)), each with its state and the change that closed it. "This change" is the one that added this entry.
 
-## 2026-12-09 · Remote models: what they used, per app and project
+| Item | State | Change |
+|---|---|---|
+| `system.retry` for a degraded service | done | [#144] |
+| Connector catalogue: lookup by key, auth profiles | done | [#148], [#155] |
+| Catalogue: event-stream transport, regional and account addresses | done | [#158] |
+| Catalogue: work and docs, developer and data, analytics, meetings and money, finance and science | done | [#148], [#159], [#173], [#177], [#178] |
+| Catalogue: a token entry and two more servers the window offers | done | this change |
+| Catalogue: servers that need an app registered with their vendor | open: no registered client ids yet (`oauth-clients.json` is empty) | profile in [#155] |
+| Tier 2: lazy services start on first use and hold their memory while starting | done | [#181], [#214], [#219] |
+| Tier 2: a first caller for the vector database | open: no interface asks for it yet |  |
+| Tier 3: services that declare what they need | done; no service registered yet | this change |
+| Grants: "ask first" for the tool kits, signed one-use approvals | done | [#186], [#189], [#190] |
+| Grants: "ask first" on a plain app data call | open: needs the SDK (an answer meaning "ask the person", and a way to send the call again with the approval) | `docs/requests.md` R7.6 |
+| Grants: budgets | open: needs the SDK (nothing in a manifest or on the wire states a budget, and no call carries a cost) | `docs/requests.md` R7.5 |
+| Local agent sandboxes and `run_command` | in review: built on the current engine, checks pass | [#103] |
+| Hardened app database privileges | done | [#127], [#168], [#171] |
+| Hardened which schemas an app may list for reading | done | [#128], [#140] |
+| Bounded events, connections, subscriptions and blob work | done | [#129], [#167], [#176], [#179] |
+| Hardened sign-ins, downloads, service folders, files and approvals | done | [#136], [#161], [#162], [#163], [#164], [#165], [#166], [#170], [#204] |
+| QA-01 · A second engine start and the running engine's registry | fixed | [#194] |
+| QA-02 · Setting a damaged registry aside: crash safe, resumed | fixed | [#194] |
+| QA-03 · Salvage past a long gap of deleted rows | fixed | [#194] |
+| QA-04 · A slow grant write no longer holds up every connection | fixed | [#203] |
+| QA-05 · Each unsubscribe ends only its own kind of subscription | fixed | [#203] |
+| QA-06 · The token key's folder is synced | fixed | [#194] |
+| QA-07 · A grant read error is reported, not taken as no apps | fixed | [#203] |
+| QA-08 · A batch with transaction control is refused | fixed | [#195] |
+| QA-09 · Statement limits; an abandoned call frees its connection | fixed | [#195] |
+| QA-10 · A stale pid file never stops another program | fixed | [#202], [#208] |
+| QA-11 · A deliberate stop ends a service's helpers | fixed | [#202] |
+| QA-12 · A service's log lines are capped | fixed | [#202] |
+| QA-13 · State changes write the registry off the runtime | fixed | [#202], [#208] |
+| QA-14 · A poisoned restart lock is recovered | fixed | [#202] |
+| QA-15 · A download cannot hang before its first byte | fixed | [#195] |
+| QA-16 · Removing a model no longer races a chat on it | fixed | [#195] |
+| QA-17 · A dropped model stream frees its slot | fixed | [#203], [#205] |
+| QA-18 · Cancelling and restarting a download | fixed | [#195] |
+| QA-19 · A continued download that fails its checksum starts over once | fixed | this change |
+| QA-20 · A cancelled download's part file; space other downloads need | fixed | [#195] |
+| QA-21 · One HTTP client per remote provider | fixed | [#203] |
+| QA-22 · A local tool server's helpers end with it | fixed | [#203], [#205] |
+| QA-23 · Recovery kit restores take turns and treat errors as in use | fixed | [#201], [#208] |
+| QA-24 · Lines from a local tool server are capped | fixed | [#203] |
+| QA-25 · The resources cache and writes in flight | fixed | [#201] |
+| QA-26 · Unique part names, a locked kit status, no token left behind | fixed | [#201] |
+| QA-27 · A lazy start reserves its memory | fixed | [#181], [#214], [#219] |
+| QA-28 · A failed model start gives its reservation back | fixed | [#195] |
+| QA-29 · `capsule.json` is written durably | fixed | [#194] |
+| QA-30 · Reports saved at the same moment; part files swept | fixed | [#202] |
+| QA-31 · Only real binaries are read as binaries | fixed | [#202] |
+| QA-32 · A program for another system fails the architecture check | fixed | [#202] |
+| QA-33 · The engine log reopens after a failed rotation | fixed | [#202] |
+| QA-34 · Reservation limits under a second; a monotonic clock | fixed | [#202] |
+| QA-35 · Ledger probes run outside its lock | fixed | [#202] |
+| QA-36 · Killed writes leave no part files | fixed | [#194] |
+| QA-37 · Linux builds of every bundled service, ARM and x86-64 | fixed | [#180] |
+| QA-38 · Conformance checks the suite lacked | partly: most were added in the SDK and run here; the order of `system.subscribe` events, a fork that succeeds and `system.retry` still need a request to the SDK | [#207], [#211] |
+| QA-39 · A service starts in its own data folder | fixed | [#202] |
+| QA-40 · The connection pool stays within its limit | fixed | [#195] |
 
-- **Gateway:** a remote reply's token usage, as its provider reports it, is kept in a usage book per app, project and model (`remote-usage.json`), reaches the last chunk of `models.stream`, and a session step's own usage. A reply the remote switch ends counts what was reported up to then. The per-app and per-session meters now count a remote model's real input and output tokens, not chunks. Nothing on the wire names a project yet. See [Remote model providers](status/providers.md).
+In this change:
 
-## 2026-12-09 · Remote model providers: keys by handle, a provider test, orphaned keys deleted again
-
-- **Gateway:** the providers file keeps each provider's key handle (`provider:<id>`, the name the key was always kept under) and the key is read by it for every request; a key the vault will not delete is kept as an orphaned handle and deleted again later; `Providers::test` lists a provider's models with its handle's key; a refused change names the field and the rule only. No wire change. See [Remote model providers](status/providers.md).
-
-## 2026-12-09 · Identity: finishing a stopped restore handles more of what it finds
-
-- A restored log that is not text or not a plain file now puts this Mac's ID back instead of refusing at every start; a stop just after the restored ID is written still leaves its log in the directory; two set-asides in the same second each get a folder of their own. Details in [Identity](status/identity.md).
-
-## 2026-12-09 · Tests: the time since a stop read from a clock the test moves
-
-- **Gateway:** whether a reply follows a recent stop (the 3 s window before it asks for the stopped reply's slot) is read from an injectable clock, the system's monotonic clock by default, so the engine behaves as before; the stop test moves a manual clock and also shows a reply past the window does not wait ([Gateway](status/gateway.md)). **Supervisor:** the stand-in in the test of a stop that overlaps a newer start notes when it ignores the stop signal, and the test stops it only after that. No wire change.
-
-## 2026-12-09 · Identity: a recovery kit restore stopped part-way is finished at the next start
-
-- A restore marks its set-aside of this Mac's unused ID, and the next start finishes a stopped one: the restored ID stays if it was written whole, otherwise this Mac's own ID comes back. A read of the ID waits for a restore in progress instead of making one in its gap. A restore whose kit status cannot be written still gives the new kit and says so. Details in [Identity](status/identity.md) (#210).
-
-## 2026-12-09 · App databases: what a write reaches follows readers granted access at run time
-
-- **App databases:** each write now works out which apps it reaches through any right granted at run time on a schema or on anything in it, as well as through manifest read lists, transitively, asked in the write's own transaction; a right everyone holds or a role no placed app has, a large object written, or a change to the catalogue's schemas, tables, columns, functions or default rights (a revoke, a drop) makes it reach everything, and so does removing an app's data. Scoped live-query reruns stay off: every write still runs every live query again, as before. A measurement of what reruns cost, run by hand on a real server, is added (part of #215; [Broker](status/engine-broker.md)). **Supervisor:** two doc comments fixed. No wire change.
-
-## 2026-12-09 · Tests across the engine: every open-ended wait has an upper limit
-
-- **Tests:** outside the supervisor too, the tests' waits for a channel, a notify, a joined task or thread, a stand-in's connection or a child's file are bounded by one shared limit in `test-support` (`bound::within` and its siblings for polls, threads and blocking work), so a hang fails its test instead of holding the run. The limit is a safety net only: no outcome depends on it. Polls that slept between looks now yield instead, or wait on the change itself. No engine code changed.
-
-## 2026-12-09 · Supervisor: a lazy start given up before it launches frees its memory at once
-
-- **Supervisor:** a gated lazy start whose caller stops waiting while nothing is starting the service (it waited its turn, the control lock, or its data folder) started nothing; its RAM reservation now ends at once. Before, the service's state never moved, so the reservation stood until its time limit and could refuse other starts. A caller that leaves while a launch is in flight (counted from before its task is spawned until the task ends) or while the service is Starting keeps the reservation, which ends as that start settles. The launch task moves to `launch.rs`.
-
-## 2026-12-09 · Supervisor tests: every wait has an upper limit
-
-- **Tests:** every wait in the supervisor's tests for a start, a shutdown, a caller or a held protocol answer is bounded by one shared limit, so a hang fails its test instead of holding the run. The limit is a safety net only: no outcome depends on it. The poll for a stand-in's signal handler no longer sleeps.
-
-## 2026-12-09 · Vault v0: one store for the engine's secrets
-
-- **Vault:** a new `vault` crate holds the engine's small secrets by name: connections' tokens and sign-ins, remote model providers' keys and the ID's recovery seed, through one trait (`get`, `set`, `delete`, `put_once`). The Mac keychain back end moved over unchanged, with the same service and account names, so an existing install reads what it kept; a test pins them. Elsewhere secrets stay in memory and do not survive a restart, as before. A typed helper keeps remote host keys under the Capsule's id and refuses a missing one in plain words; nothing calls it yet. No change for apps or the window. See [Vault and later modules](status/engine-later.md), which now also lists which reserved crates exist.
-
-## 2026-12-09 · App databases: where each schema lives, scoped reruns built (off), removing an app's data
-
-- **App databases:** each schema is placed in the database it lives in with the role that owns it, the window's statements find their owner without a lookup once it is set up, running an app's live queries again only for writes they may see is built but off (every write still runs every live query), and an engine-internal function removes an app's data, refusing while other apps' objects depend on it (nothing calls it yet) ([Broker](status/engine-broker.md)). No wire change.
-
-## 2026-12-09 · Recovery kit: words compared in constant time and cleared after use; a failed restore puts the ID back
-
-- **Identity:** what the recovery words derive is compared in constant time, and the seed, the words and their working buffers are cleared from memory after use; the words on the wire wait for the SDK (`docs/requests.md`, S1). A restore that fails after setting this Mac's unused ID aside puts it back and says so (closes #81, #147; [Identity](status/identity.md)).
-
-## 2026-12-09 · Supervisor: a start whose caller stops waiting always launches
-
-- **Supervisor:** a start's move to Starting now happens in the start's own task, with the launch. Before, a caller that stopped waiting just after Starting was told, and before the launch began, left the service Starting with nothing running: a gated service's RAM reservation then stood until its time limit, and the lazy start never settled. Now the launch always follows, settles, and ends the reservation.
-- **Tests:** the RAM reservation tests bound their waits, so a start that never settles fails the test instead of holding the run.
-
-## 2026-12-09 · Built on SDK adfdc03 and harness 25a19d8: an undo the person confirmed may overwrite
-
-- **Pins:** `SDK_REF` `adfdc03`, the harness crates at `25a19d8` (the SDK's). No wire change.
-- **Files, an undo told to overwrite** (harness #160, `undo_with`): once the person confirms after `files.undo_conflict`, what is in the way goes to the Trash, never away, a removed folder above is made again, and the change is put back; the undo is noted with what it moved (`EngineFiles::overwritten`). A folder above that is now a file, a protected place, a later change and the permission checks still refuse it, changing nothing ([Agents](status/agents.md), `docs/kits-deviations-files.md`).
-- **Files, moved folders:** an undo no longer wrongly answers `files.undo_conflict` after the engine's own changes when a folder an undo made was removed after the moved folder was noted, or when the engine moved the folder, or one above it, again.
-- **Docs:** the file service's changing deviations moved to `docs/kits-deviations-files.md`.
+- **Gateway:** a download that continued an earlier part and then fails its checksum starts over once, from nothing, in the same call (QA-19; [Gateway](status/gateway.md)).
+- **Connections:** three more servers in the catalogue, one of them signed in to with a pasted token ([Connections](status/connections.md)).
+- **Supervisor:** tier 3, a service that starts after the services it declares and is paused when one degrades ([Service tiers](status/engine-tiers.md)).
+- **Docs:** the entries of 9 Dec that were here moved to [their own file](status/later-2026-12-09.md).
 
 ## Known limitations of version 1
 
@@ -94,3 +102,47 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **The Isonomic ID's recovery key is on the same Mac** until the recovery kit exists (isonomic-id issue 14). Its seed waits in the login keychain for the kit to show it to the person, so for now it does not help if the Mac is lost. The ID never has to be made again for it.
 
 New entries go at the top of this file, naming the area; older ones move to their area's file when this one nears 20 KB. The spec stays in `isonomic-desktop/docs/architecture/`.
+
+[#103]: https://github.com/isonomic-org/isonomic-capsule/pull/103
+[#127]: https://github.com/isonomic-org/isonomic-capsule/pull/127
+[#128]: https://github.com/isonomic-org/isonomic-capsule/pull/128
+[#129]: https://github.com/isonomic-org/isonomic-capsule/pull/129
+[#136]: https://github.com/isonomic-org/isonomic-capsule/pull/136
+[#140]: https://github.com/isonomic-org/isonomic-capsule/pull/140
+[#144]: https://github.com/isonomic-org/isonomic-capsule/pull/144
+[#148]: https://github.com/isonomic-org/isonomic-capsule/pull/148
+[#155]: https://github.com/isonomic-org/isonomic-capsule/pull/155
+[#158]: https://github.com/isonomic-org/isonomic-capsule/pull/158
+[#159]: https://github.com/isonomic-org/isonomic-capsule/pull/159
+[#161]: https://github.com/isonomic-org/isonomic-capsule/pull/161
+[#162]: https://github.com/isonomic-org/isonomic-capsule/pull/162
+[#163]: https://github.com/isonomic-org/isonomic-capsule/pull/163
+[#164]: https://github.com/isonomic-org/isonomic-capsule/pull/164
+[#165]: https://github.com/isonomic-org/isonomic-capsule/pull/165
+[#166]: https://github.com/isonomic-org/isonomic-capsule/pull/166
+[#167]: https://github.com/isonomic-org/isonomic-capsule/pull/167
+[#168]: https://github.com/isonomic-org/isonomic-capsule/pull/168
+[#170]: https://github.com/isonomic-org/isonomic-capsule/pull/170
+[#171]: https://github.com/isonomic-org/isonomic-capsule/pull/171
+[#173]: https://github.com/isonomic-org/isonomic-capsule/pull/173
+[#176]: https://github.com/isonomic-org/isonomic-capsule/pull/176
+[#177]: https://github.com/isonomic-org/isonomic-capsule/pull/177
+[#178]: https://github.com/isonomic-org/isonomic-capsule/pull/178
+[#179]: https://github.com/isonomic-org/isonomic-capsule/pull/179
+[#180]: https://github.com/isonomic-org/isonomic-capsule/pull/180
+[#181]: https://github.com/isonomic-org/isonomic-capsule/pull/181
+[#186]: https://github.com/isonomic-org/isonomic-capsule/pull/186
+[#189]: https://github.com/isonomic-org/isonomic-capsule/pull/189
+[#190]: https://github.com/isonomic-org/isonomic-capsule/pull/190
+[#194]: https://github.com/isonomic-org/isonomic-capsule/pull/194
+[#195]: https://github.com/isonomic-org/isonomic-capsule/pull/195
+[#201]: https://github.com/isonomic-org/isonomic-capsule/pull/201
+[#202]: https://github.com/isonomic-org/isonomic-capsule/pull/202
+[#203]: https://github.com/isonomic-org/isonomic-capsule/pull/203
+[#204]: https://github.com/isonomic-org/isonomic-capsule/pull/204
+[#205]: https://github.com/isonomic-org/isonomic-capsule/pull/205
+[#207]: https://github.com/isonomic-org/isonomic-capsule/pull/207
+[#208]: https://github.com/isonomic-org/isonomic-capsule/pull/208
+[#211]: https://github.com/isonomic-org/isonomic-capsule/pull/211
+[#214]: https://github.com/isonomic-org/isonomic-capsule/pull/214
+[#219]: https://github.com/isonomic-org/isonomic-capsule/pull/219

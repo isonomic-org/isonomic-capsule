@@ -2,6 +2,12 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-13 · Catalogue: three more servers the window offers
+
+- **Three more servers** in the catalogue (listed in [the catalogue](../mcp/catalogue.md)), in the developer and the work files: the ones the window offers that the engine did not know and that can be signed in to today. Two are signed in to in the browser, by registration. The third takes neither a registration nor a client id metadata document, so it is a `token` entry, the first of that kind: the person pastes a token, sent in `authorization`. `cargo xtask connectors-check` passes for each.
+- **Not added, and why:** the window also lists servers whose sign-in servers take no registration and no client id metadata document (mail, calendar, documents and file storage, team chat, a task manager and a customer database). Each needs an app registered with its vendor ahead of time (`oauth-clients.json`, still empty), so there is no working profile to give them yet; until then they connect as custom servers do.
+- **Tests:** the catalogue's own (`catalogue::tests`) cover the new entries: parsed, unique keys, `https://` addresses, lookup by key and address.
+
 ## 2026-12-09 · Local tool servers: closing tells writes to give up first
 
 - **Closing a local tool server** now tells every write to give up before it stops reading the server's output (`stdio::StdioServer::close`), so the reader's own answer to the server gives up at once too.
