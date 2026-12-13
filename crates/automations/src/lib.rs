@@ -31,7 +31,7 @@ pub mod zoned;
 pub use agent_step::{AgentStep, Owners};
 pub use plan::Cause;
 pub use runner::{fill, AgentOrder, AgentRunner, BoxFuture};
-pub use service::{Automations, Change, Error, Limits, MAX_PAGE, MAX_WAIT};
+pub use service::{wait_for, Automations, Change, Error, Limits, MAX_PAGE, MAX_WAIT};
 pub use spec::{AgentRun, MissedRuns, Spec, DEFAULT_WALL_SECS};
 pub use store::{Automation, Ended, Run, Status};
 pub use trigger::{presets, Schedule, Trigger};

@@ -48,7 +48,14 @@ async fn a_fire_while_the_last_run_is_going_is_skipped_as_overlap() {
 
 #[tokio::test]
 async fn the_global_limit_keeps_a_second_run_queued_until_the_first_ends() {
-    let h = harness_with(T0, Limits { concurrent_runs: 1 }).await;
+    let h = harness_with(
+        T0,
+        Limits {
+            concurrent_runs: 1,
+            ..Limits::default()
+        },
+    )
+    .await;
     let a = h.create(daily_nine()).await;
     let b = h.create(daily_nine()).await;
     h.fake.hold(true);
@@ -85,7 +92,10 @@ async fn runs_cut_off_by_a_stop_are_interrupted_and_never_started_again() {
     let path = dir.path().join("registry.db");
     let clock = Arc::new(ManualClock::at(T0));
     let fake = Fake::new();
-    let limits = Limits { concurrent_runs: 1 };
+    let limits = Limits {
+        concurrent_runs: 1,
+        ..Limits::default()
+    };
     let first = open(registry::Store::open(&path).unwrap(), &clock, &fake, limits).await;
     let a = first.create(APP, spec(daily_nine())).await.unwrap();
     let b = first.create(APP, spec(daily_nine())).await.unwrap();
@@ -143,7 +153,14 @@ async fn next_change(changes: &mut broadcast::Receiver<Change>) -> Change {
 
 #[tokio::test]
 async fn every_change_is_written_before_it_is_told() {
-    let h = harness_with(T0, Limits { concurrent_runs: 1 }).await;
+    let h = harness_with(
+        T0,
+        Limits {
+            concurrent_runs: 1,
+            ..Limits::default()
+        },
+    )
+    .await;
     let mut changes = h.svc.subscribe();
     let a = h.create(daily_nine()).await;
     let b = h.create(daily_nine()).await;
@@ -322,7 +339,14 @@ async fn an_interval_run_now_says_its_times_in_utc() {
 
 #[tokio::test]
 async fn shutdown_stops_every_run_in_hand() {
-    let h = harness_with(T0, Limits { concurrent_runs: 1 }).await;
+    let h = harness_with(
+        T0,
+        Limits {
+            concurrent_runs: 1,
+            ..Limits::default()
+        },
+    )
+    .await;
     let a = h.create(Trigger::Manual).await;
     let b = h.create(Trigger::Manual).await;
     let c = h.create(hourly()).await;

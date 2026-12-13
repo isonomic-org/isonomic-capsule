@@ -353,7 +353,9 @@ async fn run() -> Result<(), AnyError> {
     let host = Arc::new(host);
     // Local automations: their runs are the apps' agent sessions.
     let agents: Arc<dyn broker::Agents> = host.clone();
-    let scheduled = scheduled::start(store.clone(), agents, Arc::clone(&apps)).await;
+    // Their first look waits until the core services' start has settled.
+    let (start_settled, settled) = tokio::sync::oneshot::channel();
+    let scheduled = scheduled::start(store.clone(), agents, Arc::clone(&apps), settled).await;
     // Each approved app's schemas are placed from the grants before any
     // app runs; a store that cannot be read places nothing yet, and each
     // app is placed as it is set up.
@@ -402,6 +404,7 @@ async fn run() -> Result<(), AnyError> {
                 }
                 Err(error) => log(format!("core services did not start: {error}")),
             }
+            let _ = start_settled.send(());
         })
     };
 

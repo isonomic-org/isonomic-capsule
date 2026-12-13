@@ -268,7 +268,14 @@ async fn a_cancelled_run_ends_cancelled() {
 
 #[tokio::test]
 async fn a_cancelled_run_still_waiting_for_a_slot_never_starts() {
-    let h = harness_with(T0, Limits { concurrent_runs: 1 }).await;
+    let h = harness_with(
+        T0,
+        Limits {
+            concurrent_runs: 1,
+            ..Limits::default()
+        },
+    )
+    .await;
     let a = h.create(Trigger::Manual).await;
     let b = h.create(Trigger::Manual).await;
     h.fake.hold(true);

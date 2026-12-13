@@ -24,7 +24,7 @@ use crate::plan::{plan, Cause};
 use crate::runner::AgentRunner;
 use crate::spec::Spec;
 use crate::store::{self, Automation, Run, Status};
-use crate::trigger::Trigger;
+use crate::trigger::{Schedule, Trigger};
 
 /// The longest the loop waits between two looks at the schedules, so a
 /// wake from sleep, or a clock that was set, is noticed soon after.
@@ -41,11 +41,26 @@ pub const MAX_PREVIEW: usize = 20;
 pub struct Limits {
     /// Agent runs at once, across every app; others wait their turn.
     pub concurrent_runs: usize,
+    /// The longest [`Automations::serve`] goes without a look.
+    pub most_between_looks: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { concurrent_runs: 2 }
+        Self {
+            concurrent_runs: 2,
+            most_between_looks: MAX_WAIT,
+        }
+    }
+}
+
+/// How long to wait before the next look, at `now`, when the next fire
+/// of any automation is at `next`: until that fire (a second at least),
+/// and never longer than `most`.
+pub fn wait_for(next: Option<i64>, now: i64, most: Duration) -> Duration {
+    match next {
+        Some(at) => Duration::from_secs(at.saturating_sub(now).max(1) as u64).min(most),
+        None => most,
     }
 }
 
@@ -111,6 +126,7 @@ pub(crate) struct Inner {
     /// Told when a schedule may now fire sooner.
     wake: Notify,
     stopping: AtomicBool,
+    most_between_looks: Duration,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -159,6 +175,7 @@ impl Automations {
             tasks: Mutex::default(),
             wake: Notify::new(),
             stopping: AtomicBool::new(false),
+            most_between_looks: limits.most_between_looks,
         };
         Ok(Self {
             inner: Arc::new(inner),
@@ -357,10 +374,16 @@ impl Automations {
 
     pub(crate) fn start(&self, automation: Automation, n: i64, at: i64, cause: Cause) {
         let (stop, stopped) = watch::channel(false);
-        if self.inner.stopping.load(Ordering::SeqCst) {
-            let _ = stop.send(true);
+        {
+            // Under the lock `shutdown` stops every run in hand under, and
+            // after it set `stopping`: a run either is stopped there or
+            // sees `stopping` here.
+            let mut running = lock(&self.inner.running);
+            if self.inner.stopping.load(Ordering::SeqCst) {
+                let _ = stop.send(true);
+            }
+            running.insert(n, stop);
         }
-        lock(&self.inner.running).insert(n, stop);
         let inner = Arc::clone(&self.inner);
         let task = tokio::spawn(async move {
             crate::execute::carry_out(&inner, &automation, n, at, cause, stopped).await;
@@ -395,9 +418,28 @@ impl Automations {
                 Some(until) => from = from.max(until - 1),
                 None => {}
             }
-            let decided = plan(&schedule, automation.spec.missed, from, now);
+            let mut decided = plan(&schedule, automation.spec.missed, from, now);
+            // A one-time automation whose time went by unlooked at (in a
+            // pause, or longer ago than a look reaches back) never fires:
+            // it is recorded as missed, and so turned off.
+            if let Schedule::Once(at) = &schedule {
+                let at = *at;
+                if at <= now && decided.run.is_none() && decided.missed.is_none() {
+                    decided.missed = Some(crate::plan::Missed {
+                        newest: at,
+                        count: 1,
+                    });
+                }
+            }
             if decided.run.is_some() || decided.missed.is_some() {
-                self.record(&automation, decided).await?;
+                // One automation's failed write does not keep the rest
+                // from being looked at.
+                if let Err(e) = self.record(&automation, decided).await {
+                    capsule_core::log::line(&format!(
+                        "automations: could not record a look at {}: {e}",
+                        automation.id
+                    ));
+                }
             }
             if let Some(at) = schedule.next_after(now) {
                 soonest(at);
@@ -431,10 +473,26 @@ impl Automations {
         Ok(())
     }
 
-    /// Look at the schedules until `stop` resolves: at each fire, and at
-    /// least every [`MAX_WAIT`].
+    /// Look at the schedules until `stop` resolves: at each fire, at
+    /// once after a change, and at least every [`MAX_WAIT`]
+    /// ([`Limits::most_between_looks`]).
     pub async fn serve(&self, stop: impl Future<Output = ()>) {
+        self.serve_after(std::future::ready(()), stop).await
+    }
+
+    /// [`Automations::serve`], with the first look once `ready` resolves:
+    /// for the engine, once its services' start has settled, so a run
+    /// caught up at the start finds them up.
+    pub async fn serve_after(
+        &self,
+        ready: impl Future<Output = ()>,
+        stop: impl Future<Output = ()>,
+    ) {
         tokio::pin!(stop);
+        tokio::select! {
+            _ = &mut stop => return,
+            _ = ready => {}
+        }
         loop {
             let next = match self.tick().await {
                 Ok(next) => next,
@@ -443,13 +501,10 @@ impl Automations {
                     None
                 }
             };
-            let wait = match next {
-                Some(at) => Duration::from_secs((at - self.now()).clamp(1, 30) as u64),
-                None => MAX_WAIT,
-            };
+            let wait = wait_for(next, self.now(), self.inner.most_between_looks);
             tokio::select! {
                 _ = &mut stop => return,
-                _ = tokio::time::sleep(wait.min(MAX_WAIT)) => {}
+                _ = tokio::time::sleep(wait) => {}
                 _ = self.inner.wake.notified() => {}
             }
         }
