@@ -12,6 +12,7 @@ mod blob_links;
 mod blobs;
 mod cancel;
 mod clients;
+mod command;
 mod convert;
 pub mod deps;
 pub mod files;
@@ -25,6 +26,7 @@ mod preset_order;
 mod privacy;
 mod scopes;
 mod service;
+mod session_stream;
 pub mod settle;
 mod start;
 mod stop_gate;
@@ -32,9 +34,14 @@ mod store;
 mod title_text;
 mod tool_calls;
 mod turn_model;
+mod workspace;
 
 pub use blobs::EngineBlobs;
 pub use clients::ConnectedApps;
+pub use command::{
+    AgentCommands, RunCommand, Usage, COMMAND_DEADLINE, OUTPUT_CAP, RUN_COMMAND, WORKSPACE_CAP,
+    WORKSPACE_CHECK,
+};
 pub use files::EngineFiles;
 pub use grants::EngineGrants;
 pub use model::{is_title, GatewayModel, TITLE_QUIET, YIELDED};

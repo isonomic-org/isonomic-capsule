@@ -14,15 +14,13 @@
 
 use std::sync::Arc;
 
-use broker::agents::{AgentsAnswer, BoxFuture, Starter};
+use broker::agents::{AgentsAnswer, BoxFuture};
 use harness_core::SessionId;
 use harness_host::{
     AnswerInput, AppKind, Caller, ClientOutcome, CreateOptions, Host, HostError, Input,
-    Subscription, Update,
 };
 use harness_log::SessionStore;
-use isonomic_proto::agents::{EndReason, SessionEnded};
-use isonomic_proto::{Call, ErrorCode, Event, Manifest, Reply, ServerMessage, WireError};
+use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 
 use gateway::Gateway;
 use identity::permissions::Permissions;
@@ -54,6 +52,8 @@ pub struct EngineAgents {
     blobs: Option<Arc<crate::EngineBlobs>>,
     /// Signs an "allow once" answer (`once`); `None` signs none.
     approvals: Option<Permissions>,
+    /// Sandboxed commands, whose workspaces go with their sessions.
+    commands: Option<crate::AgentCommands>,
 }
 
 /// The longest model name `sessions.create` takes, as the SDK checks it.
@@ -87,6 +87,7 @@ impl EngineAgents {
             presets: Default::default(),
             blobs: None,
             approvals: None,
+            commands: None,
         }
     }
 
@@ -103,6 +104,12 @@ impl EngineAgents {
     /// host verifies them with.
     pub fn with_scopes(mut self, scopes: Arc<EngineScopes>) -> Self {
         self.scopes = Some(scopes);
+        self
+    }
+
+    /// Remove a purged session's command workspace with it.
+    pub fn with_commands(mut self, commands: Option<crate::AgentCommands>) -> Self {
+        self.commands = commands;
         self
     }
 
@@ -301,13 +308,26 @@ impl EngineAgents {
                         return Err(WireError::new(ErrorCode::BadRequest, message));
                     }
                 };
+                // The sessions whose workspaces go with them, read first.
+                let doomed = match &self.commands {
+                    Some(_) => self.store.list_meta(Some(&app)).await.unwrap_or_default(),
+                    None => Vec::new(),
+                };
                 let purged = host.purge(who, &app).await.map_err(err)?;
                 self.clients.forget(&app);
+                if let Some(commands) = &self.commands {
+                    commands
+                        .remove_workspaces(doomed.into_iter().map(|m| m.id).collect())
+                        .await;
+                }
                 Reply::Purged(convert::purge(purged))
             }
             Call::SessionsSubscribe(s) => {
                 let sub = host.subscribe(who, &s.session, s.from_seq).await;
-                return Ok(AgentsAnswer::Stream(stream(sub.map_err(err)?, s.session)));
+                return Ok(AgentsAnswer::Stream(crate::session_stream::stream(
+                    sub.map_err(err)?,
+                    s.session,
+                )));
             }
             Call::ApprovalsList(a) => {
                 let all = host.list_approvals(who).await.map_err(err)?;
@@ -433,41 +453,6 @@ fn refused(app: &str, method: &str, e: &WireError) {
         "info: {method} from {app} refused: {code}: {}",
         e.message
     ));
-}
-
-/// Forward a session's events, and its live deltas between them, as
-/// `session_event` and `live_delta` events on one subscription, then
-/// `session_ended` when the host ends it.
-fn stream(mut sub: Subscription, session: SessionId) -> Starter {
-    Box::new(move |subscription: u64, outbox: broker::Outbox| {
-        tokio::spawn(async move {
-            // `None` once the session is purged and every event is out.
-            while let Some(update) = sub.next_update().await {
-                let event = match update {
-                    Update::Event(event) => Event::SessionEvent(Box::new(event)),
-                    Update::Delta(delta) => Event::LiveDelta(delta),
-                };
-                let message = ServerMessage::Event {
-                    subscription,
-                    event,
-                };
-                if outbox.send(message).await.is_err() {
-                    return;
-                }
-            }
-            // The host ends a subscription only when its session is
-            // purged, so the app can tell it from a dropped connection.
-            let event = Event::SessionEnded(SessionEnded {
-                session,
-                reason: EndReason::Purged,
-            });
-            let message = ServerMessage::Event {
-                subscription,
-                event,
-            };
-            let _ = outbox.send(message).await;
-        })
-    })
 }
 
 #[cfg(test)]
