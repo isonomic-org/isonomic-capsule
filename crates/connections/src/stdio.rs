@@ -279,13 +279,19 @@ impl Transport for StdioServer {
                 lock(&self.pending).as_mut().map(|p| p.remove(&id));
                 return Err(e);
             }
-            match tokio::time::timeout(ANSWER_TIMEOUT, rx).await {
-                Ok(Ok(response)) => Ok(response),
-                Ok(Err(_)) => Err(Failure::failed("The tool server stopped.")),
-                Err(_) => {
-                    lock(&self.pending).as_mut().map(|p| p.remove(&id));
-                    Err(Failure::failed("The tool server did not answer in time."))
-                }
+            let mut rx = rx;
+            loop {
+                return match tokio::time::timeout(ANSWER_TIMEOUT, &mut rx).await {
+                    Ok(Ok(response)) => Ok(response),
+                    Ok(Err(_)) => Err(Failure::failed("The tool server stopped.")),
+                    // The server asked the person something, and the
+                    // answer it waits on is not given yet: wait on.
+                    Err(_) if lock(&self.inbox).as_ref().is_some_and(Inbox::asking) => continue,
+                    Err(_) => {
+                        lock(&self.pending).as_mut().map(|p| p.remove(&id));
+                        Err(Failure::failed("The tool server did not answer in time."))
+                    }
+                };
             }
         })
     }

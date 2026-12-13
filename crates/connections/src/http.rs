@@ -374,11 +374,11 @@ impl Transport for Http {
             let Some(session) = lock(&inner.session).take() else {
                 return;
             };
-            let mut request = inner.client.delete(&inner.url).header(SESSION, session);
-            if let Some(token) = inner.bearer.as_ref().and_then(|b| b.token()) {
-                request = request.bearer_auth(token);
+            let request = inner.client.delete(&inner.url).header(SESSION, session);
+            // The token in its own header, as on every other request.
+            if let Ok(request) = with_token(request, inner.bearer.as_ref()) {
+                let _ = request.send().await;
             }
-            let _ = request.send().await;
         })
     }
 }

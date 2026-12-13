@@ -155,6 +155,14 @@ impl services::Connections for Service {
                 Ok(v) => v,
                 Err(_) => return Err(error("connection.bad_input", "The input is not valid.")),
             };
+            let unnamed = arguments
+                .get("uri")
+                .and_then(serde_json::Value::as_str)
+                .is_none();
+            if operation == resources::OPERATIONS[1] && unnamed {
+                let message = "Name the resource to read by its uri.";
+                return Err(error("connection.bad_input", message));
+            }
             if let Some(answer) = resources::call(&self.list, &handle, &operation, &arguments) {
                 return match answer.await {
                     Ok(text) => Ok(Value::from(capped(text))),

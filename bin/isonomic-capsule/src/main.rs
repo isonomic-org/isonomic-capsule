@@ -182,11 +182,16 @@ async fn run() -> Result<(), AnyError> {
     let server = (llama_status == packaging::BinaryStatus::Executable).then_some(llama);
     // Intel Macs run models on the CPU: talk to the smallest by default.
     let slow = cfg!(all(target_os = "macos", target_arch = "x86_64")) || profile == Profile::Low;
+    // The engine's one secret store: the computer's key store, or memory
+    // for a scratch Capsule and where no key store answers (said once).
+    let (secrets, note) = vault::engine(marker.scratch);
+    if let Some(note) = note {
+        log(note);
+    }
     // The person's remote model providers, their keys beside the
     // connections' secrets. An unreadable list serves none and is left as
     // it is.
-    let providers =
-        gateway::providers::Providers::open(paths.root(), vault::engine(marker.scratch));
+    let providers = gateway::providers::Providers::open(paths.root(), Arc::clone(&secrets));
     // The built-in model catalogue, or a test's (`catalogue`).
     let chosen = catalogue::choose(|name| std::env::var(name).ok())?;
     for note in &chosen.notes {
@@ -258,7 +263,7 @@ async fn run() -> Result<(), AnyError> {
         .collect();
     let port = config.sign_in_port;
     let connections =
-        match connections::wire::open_for_engine(paths.root(), server_env, marker.scratch, port) {
+        match connections::wire::open_for_engine(paths.root(), server_env, secrets, port) {
             Ok(list) => Some(list),
             Err(e) => {
                 log(format!("connections unavailable: {e}"));

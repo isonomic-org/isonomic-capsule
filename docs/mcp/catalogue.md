@@ -155,6 +155,10 @@ Secrets:
 
 A client secret never reaches a log, an error, an event or a `Debug` print.
 
+## Available or coming soon
+
+`Catalogue::listing()` (and `Connections::catalogue()`) lists every entry in order, each `Available` or `ComingSoon { reason }`. An entry is coming soon when its sign-in cannot be done by this copy of the engine: its registered client takes a `confidential` secret, an `installed-app` secret the build was made without, or the `https-relay` redirect. The reason is in the words the sign-in is refused with. The window is meant to render its list from this, keeping only the logos; the wire call that carries it is not in the SDK yet.
+
 ## Tokens
 
 A sign-in's tokens are kept in the vault. The time a token ends is read on the engine's clock (`connections::Options::clock`, a manual one in tests). An access token is refreshed a minute before it ends, before the request that would send it, and again if the server refuses it. A refresh ahead that fails is tried again only after 15 seconds on the clock; until then, requests go with the current token and the server decides. A refreshed grant, a refresh token the server rotated included, is written to the vault before the new access token is sent; if it cannot be written, the new token is not used.

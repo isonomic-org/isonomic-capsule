@@ -9,8 +9,10 @@
 //! denied: an app whose manifest names none reaches none, and a
 //! connection without a key (a custom server) is reached by the shell's
 //! own sessions only. The shell's sessions (owner `shell`) reach every
-//! connection. The list is read each time it is asked, so a new approval
-//! counts from the next call on.
+//! connection. The key is the one the shell added the connection with
+//! (only the shell adds connections), so the person decides which
+//! connection stands for a provider. The list is read each time it is
+//! asked, so a new approval counts from the next call on.
 
 use std::sync::Arc;
 

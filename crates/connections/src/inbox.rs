@@ -13,6 +13,7 @@
 //! The answer is a future, so a transport never stops reading while the
 //! person decides.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
@@ -84,13 +85,46 @@ impl Peer {
 pub struct Inbox {
     peer: Peer,
     events: mpsc::UnboundedSender<ServerEvent>,
+    /// How many of the server's questions wait on the person now.
+    asking: Arc<AtomicUsize>,
+}
+
+/// Counts one question while it waits on the person.
+struct Asking(Arc<AtomicUsize>);
+
+impl Asking {
+    fn start(count: &Arc<AtomicUsize>) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(count))
+    }
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Inbox {
     /// An inbox for `peer`, and where its events arrive.
     pub fn new(peer: Peer) -> (Self, mpsc::UnboundedReceiver<ServerEvent>) {
         let (events, received) = mpsc::unbounded_channel();
-        (Self { peer, events }, received)
+        let asking = Arc::default();
+        (
+            Self {
+                peer,
+                events,
+                asking,
+            },
+            received,
+        )
+    }
+
+    /// Whether a question of the server's waits on the person: a request
+    /// the server has not answered yet may be waiting on that answer, so
+    /// its own wait is not counted against it meanwhile.
+    pub fn asking(&self) -> bool {
+        self.asking.load(Ordering::SeqCst) > 0
     }
 
     /// Take `message`, a notification or a request from the server. For
@@ -133,7 +167,9 @@ impl Inbox {
                         .unwrap_or_else(|| json!({"type": "object"})),
                 };
                 let elicitation = Arc::clone(elicitation);
+                let asking = Asking::start(&self.asking);
                 Some(Box::pin(async move {
+                    let _asking = asking;
                     // Only forms were declared: any other kind is declined
                     // without asking.
                     let answer = match form {

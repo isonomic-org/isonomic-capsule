@@ -17,6 +17,11 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-13 · Local connectors: sandboxed local servers, connections per app, secrets kept on Linux, servers' own notices and resources
+
+- **Connections:** a local tool server runs sandboxed. It reads the system's folders and what its command line names, writes only a private home in the Capsule, and opens no Unix socket. It can be kept off the network. Where the sandbox cannot be applied, it is not started. Each app's sessions reach only the connections its approved manifest names by catalogue key; the shell's reach all. A server's tool-list changes, resource updates and questions to the person (when the engine is given someone to ask) are acted on, resources can be listed, read and subscribed to, and the catalogue can be listed with each entry available or coming soon. No wire change: the catalogue call, sandbox settings and questions to the person need SDK interface changes. See [Connections](status/connections.md).
+- **Vault:** on Linux, secrets are kept in the desktop's secret service over the session bus, so sign-ins and keys last across restarts; where none answers they are in memory for the run, said once in the log. See [Vault and later modules](status/engine-later.md).
+
 ## 2026-12-09 · Remote models: the usage book at shutdown, and set-aside books kept apart
 
 - **Gateway:** the engine's shutdown writes the remote usage book last, so a count whose write was still queued is not lost; a second unparsable book moved aside in the same second gets a name of its own (`-2`, `-3`, ...) instead of replacing the first. No wire change. See [Remote model providers](status/providers.md).
