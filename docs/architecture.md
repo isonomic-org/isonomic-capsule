@@ -8,6 +8,7 @@ Section 1 describes the engine at commit `2b992bc`, with `SDK_REF` acacbbb, `INF
 - **Storage (#107).** `registry::Store` is the one way into `registry.db`: write-ahead logging, `synchronous=FULL`, foreign keys on, a 5 s busy timeout on every connection, a schema version, and SQLite on the store's own threads (one writer, two readers). What section 1 says about the five connections, the missing PRAGMAs and SQLite on runtime threads no longer holds. The start-up check finishes what a crash interrupted (F5), a poisoned lock no longer spreads (F8), and `connections.json` is synced (part of F9).
 - **Broker, model streams, lifecycle (#106).** F1 to F4 and F6 are fixed.
 - **The vector database** is registered on tier 2; nothing starts it yet.
+- **Device network and compute mesh (first pieces).** New crates `devices` (the access list and settings for the person's other devices, in `registry.db`) and `mesh-plan` (pure whole-model placement); the broker also serves any byte stream through `DeviceDoor`, never as the shell. See [status/devices.md](status/devices.md).
 
 ## 1. Current state
 
@@ -24,6 +25,8 @@ Section 1 describes the engine at commit `2b992bc`, with `SDK_REF` acacbbb, `INF
 | `identity` | The person's ID, apps' IDs and grants, the check on every call, the recovery kit. |
 | `connections` | Tool-server connections, sign-ins, their secrets, `connections.json`. |
 | `vault` | Small secrets by name (connections' secrets, provider keys, the recovery seed, remote host keys): the login keychain on a Mac, memory elsewhere. |
+| `devices` | The person's other devices at this engine: the access list (roles, app scope, suspension) and the device network settings. |
+| `mesh-plan` | Pure placement of a whole model on one of the person's devices: filter, fit, score, pins. |
 | `appdb` | App databases over the bundled database's socket (`sql` interface). |
 | `reports`, `packaging` | Problem reports and the log ring; bundled services and the app bundle. |
 

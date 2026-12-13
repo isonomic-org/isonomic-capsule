@@ -15,7 +15,12 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Identity, earlier 9 Dec](status/identity-2026-12-09.md), [17 to 29 Nov](status/identity-2026-11.md) and [16 Nov and earlier](status/identity-earlier.md): its older entries.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
+- [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
 - [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
+
+## 2026-12-13 · Device network and compute mesh: the access list, the device door, the planner
+
+- **Devices (new crate `devices`):** which of the person's other devices may do what at this engine (roles `control`, `approve`, `models`; `approve` not given yet), for which apps' sessions; empty by default, one way, suspended after 30 days unseen, written to `registry.db` before it is published; and the device network settings (connections off by default, up to four rendezvous servers, stay awake), with when the network socket may be open. **Broker:** serves any byte stream; `DeviceDoor` serves streams from another device under a limit of its own, never as the shell, refusing app tokens and, for now, every call. **Planner (new crate `mesh-plan`):** pure placement of a whole model on one of the person's devices: filter, fit, score, pins, the session's host; property tests. Nothing calls them yet: the wire, transport, device record and remote caller they need are listed in [Device network and compute mesh](status/devices.md). No wire change.
 
 ## 2026-12-09 · Remote models: the usage book at shutdown, and set-aside books kept apart
 
