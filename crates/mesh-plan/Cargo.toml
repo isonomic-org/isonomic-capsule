@@ -1,0 +1,12 @@
+[package]
+name = "mesh-plan"
+description = "The Isonomic Capsule's placement planner: which of the person's devices should run a whole model"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+proptest.workspace = true
