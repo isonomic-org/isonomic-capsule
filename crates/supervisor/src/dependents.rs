@@ -11,10 +11,11 @@
 //! since only the engine's own start and `system.retry` start a core
 //! service. A service that is itself degraded refuses as early. Then each
 //! lazy or tier-3 service it declares is started, in the order declared,
-//! through its own RAM gate and its own needs. When one of those cannot
-//! start, the start is refused and the service itself is not launched; a
-//! lazy service started for it before that one stays up, as it would
-//! after any other use.
+//! through its own RAM gate and its own needs, and the core services are
+//! looked at once more, as those starts take time. When one of the lazy
+//! ones cannot start, or a core one is no longer healthy, the start is
+//! refused and the service itself is not launched; a lazy service started
+//! for it before that stays up, as it would after any other use.
 //!
 //! From its first use on, one watcher per tier-3 service follows what it
 //! needs, directly or through another tier-3 service. A needed service
@@ -39,7 +40,9 @@ use crate::stack::{LazyError, Stack, StackService};
 impl Stack {
     /// Register a tier-3 service under a name of its own that needs the
     /// services named, each registered already: so no service can come to
-    /// need itself. It is started by `ensure_started`, never at boot.
+    /// need itself. It is started by `ensure_started`, never at boot. A
+    /// service something needs is not to be registered again with `add`:
+    /// the watcher follows the one registered first.
     pub fn add_dependent(
         &mut self,
         name: impl Into<String>,
@@ -67,11 +70,6 @@ impl Stack {
         if entry.needs.is_empty() {
             return Ok(());
         }
-        let refused = |need: &str, reason: String| LazyError::Needs {
-            name: name.to_string(),
-            needs: need.to_string(),
-            reason,
-        };
         // Before anything is launched: the service's own breaker, and every
         // core service its start depends on.
         if entry.supervisor.state() == ServiceState::Degraded {
@@ -80,17 +78,7 @@ impl Stack {
                 reason: format!("{name} is degraded; retry it first"),
             });
         }
-        for need in self.all_needs(entry) {
-            let Some(needed) = self.entry(&need) else {
-                return Err(refused(&need, format!("no service named {need}")));
-            };
-            if matches!(needed.tier, Tier::T0 | Tier::T1) {
-                let state = settled(&needed.supervisor).await;
-                if state != ServiceState::Healthy {
-                    return Err(refused(&need, format!("{need} is {}", state.as_str())));
-                }
-            }
-        }
+        self.core_needs(name, entry).await?;
         for need in &entry.needs {
             let lazy = self
                 .entry(need)
@@ -98,7 +86,27 @@ impl Stack {
             if lazy {
                 self.ensure_started(need)
                     .await
-                    .map_err(|error| refused(need, error.to_string()))?;
+                    .map_err(|error| refused(name, need, error.to_string()))?;
+            }
+        }
+        // Those starts took time: the core services once more.
+        self.core_needs(name, entry).await
+    }
+
+    /// Every core service `entry` needs, directly or through another
+    /// tier-3 service, is healthy, one still starting waited for; else
+    /// which is not.
+    async fn core_needs(&self, name: &str, entry: &StackService) -> Result<(), LazyError> {
+        for need in self.all_needs(entry) {
+            let Some(needed) = self.entry(&need) else {
+                return Err(refused(name, &need, format!("no service named {need}")));
+            };
+            if matches!(needed.tier, Tier::T0 | Tier::T1) {
+                let state = settled(&needed.supervisor).await;
+                if state != ServiceState::Healthy {
+                    let reason = format!("{need} is {}", state.as_str());
+                    return Err(refused(name, &need, reason));
+                }
             }
         }
         Ok(())
@@ -142,6 +150,14 @@ impl Stack {
             }
         }
         found
+    }
+}
+
+fn refused(name: &str, need: &str, reason: String) -> LazyError {
+    LazyError::Needs {
+        name: name.to_string(),
+        needs: need.to_string(),
+        reason,
     }
 }
 

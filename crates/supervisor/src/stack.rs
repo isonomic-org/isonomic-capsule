@@ -256,8 +256,10 @@ impl Stack {
             return Ok(());
         }
         if lazy.attempts.load(Ordering::SeqCst) != seen {
-            // An attempt finished while this caller waited: share its outcome.
-            if let Some(outcome) = lazy.last.lock().expect("lazy outcome").clone() {
+            // An attempt finished while this caller waited: share its
+            // outcome, but not a tier-3 start a pause has undone since.
+            let last = lazy.last.lock().expect("lazy outcome").clone();
+            if let Some(outcome) = last.filter(|o| o.is_err() || entry.needs.is_empty()) {
                 return outcome;
             }
         }

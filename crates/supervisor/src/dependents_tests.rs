@@ -287,9 +287,8 @@ async fn one_watcher_pauses_every_start_and_ends_with_its_service() {
         need.send(ServiceState::Degraded).unwrap();
         reaches(&cell, ServiceState::Stopped).await;
         assert_eq!(cell.pid().await, None);
-        // The need comes back; the service is not started again unasked.
+        // The need comes back, for the next round's start.
         need.send(ServiceState::Healthy).unwrap();
-        assert_eq!(cell.state(), ServiceState::Stopped);
     }
     assert!(!watcher.is_finished(), "the watcher outlives a pause");
 
@@ -334,6 +333,75 @@ async fn a_start_whose_caller_gave_up_is_watched_all_the_same() {
     unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
     reaches(stack.get("lazy").unwrap(), ServiceState::Degraded).await;
     reaches(&cell, ServiceState::Stopped).await;
+    within("shutdown", stack.shutdown()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_degraded_dependent_is_refused_before_its_needs_are_started() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut stack = Stack::new(None);
+    stack.add("lazy", Tier::T2, config(dir.path(), "lazy", false).await);
+    let ran = dir.path().join("ran");
+    let mut cell = config(dir.path(), "cell", false).await;
+    test_support::write_executable(&cell.binary_path, once_then_fails(&ran).as_bytes());
+    cell.backoff = |_| Duration::ZERO;
+    stack.add_dependent("cell", cell, &["lazy"]).unwrap();
+
+    within("the start", stack.ensure_started("cell"))
+        .await
+        .unwrap();
+    // Its own breaker trips, and what it needs is idle again.
+    let pid = stack.get("cell").unwrap().pid().await.unwrap();
+    unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+    reaches(stack.get("cell").unwrap(), ServiceState::Degraded).await;
+    within("the stop", stack.get("lazy").unwrap().stop()).await;
+
+    let refused = within("the start", stack.ensure_started("cell")).await;
+    match refused {
+        Err(LazyError::Failed { reason, .. }) => {
+            assert_eq!(reason, "cell is degraded; retry it first");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(launches(&stack, "lazy"), 1);
+    assert_eq!(state(&stack, "lazy"), ServiceState::Stopped);
+
+    // Retried, it starts after what it declares.
+    std::fs::remove_file(&ran).unwrap();
+    within("the retry", stack.retry("cell")).await.unwrap();
+    assert_eq!(launches(&stack, "lazy"), 2);
+    assert_eq!(state(&stack, "cell"), ServiceState::Healthy);
+    within("shutdown", stack.shutdown()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_caller_that_waited_is_not_told_of_a_start_paused_since() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut stack = Stack::new(None);
+    stack.add("lazy", Tier::T2, config(dir.path(), "lazy", false).await);
+    stack
+        .add_dependent("cell", config(dir.path(), "cell", false).await, &["lazy"])
+        .unwrap();
+    let entry = stack.entry("cell").unwrap();
+
+    // A caller queues behind a start in flight...
+    let turn = entry.lazy.lock.lock().await;
+    let mut waiting = Box::pin(stack.ensure_started("cell"));
+    tokio::select! {
+        biased;
+        early = &mut waiting => panic!("{early:?}"),
+        () = std::future::ready(()) => {}
+    }
+    // ...which succeeds and is paused before that caller's turn comes:
+    // the attempt's outcome stands, and the service is stopped.
+    *entry.lazy.last.lock().unwrap() = Some(Ok(()));
+    entry.lazy.attempts.fetch_add(1, Ordering::SeqCst);
+    drop(turn);
+
+    // It is not told "started" of a stopped service: it starts it.
+    within("the start", waiting).await.unwrap();
+    assert_eq!(state(&stack, "cell"), ServiceState::Healthy);
+    assert_eq!(launches(&stack, "cell"), 1);
     within("shutdown", stack.shutdown()).await;
 }
 
