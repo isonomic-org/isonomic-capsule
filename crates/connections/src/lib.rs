@@ -15,29 +15,43 @@
 //! signed in to as its entry says, with an app registered ahead of time
 //! ([`clients`]) when the entry names one.
 
+pub mod access;
 mod address;
+mod calls;
 pub mod catalogue;
 pub mod clients;
 mod discovered;
 mod granted;
 pub mod http;
+mod http_body;
+mod http_listen;
+pub mod inbox;
 mod kept;
+pub mod listing;
+mod local;
 mod loopback;
 pub mod oauth;
 mod options;
 mod record;
+pub mod resources;
 pub mod rpc;
+pub mod sandbox;
+#[cfg(target_os = "linux")]
+mod sandbox_linux;
+pub mod sandbox_macos;
 pub mod service;
 mod sign_in;
 pub mod sse;
 pub mod stdio;
 mod store;
 mod template;
+mod watch;
 pub mod wire;
 
 pub use loopback::SignInListener;
 pub use options::Options;
-pub use record::{Connection, NewConnection, Server, State, ToolInfo};
+pub use record::{Connection, NewConnection, Sandbox, Server, State, ToolInfo};
+pub use resources::{ResourceInfo, ResourceUpdate};
 pub use rpc::CallOutcome;
 use vault::Vault;
 
@@ -84,6 +98,8 @@ pub struct Connections {
     options: Options,
     live: Mutex<Vec<Live>>,
     events: broadcast::Sender<Connection>,
+    /// Subscribed resources that changed ([`resources`]).
+    updates: broadcast::Sender<ResourceUpdate>,
     next: AtomicU64,
     /// How many sign-ins are still finishing in the background.
     sign_ins: tokio::sync::watch::Sender<usize>,
@@ -139,6 +155,7 @@ impl Connections {
             options,
             live: Mutex::new(live),
             events,
+            updates: broadcast::channel(64).0,
             next: AtomicU64::new(1),
             sign_ins: tokio::sync::watch::channel(0).0,
             kept,
@@ -202,6 +219,7 @@ impl Connections {
             name: new.name,
             key: new.key,
             server: new.server,
+            sandbox: None,
         };
         let view = {
             let mut live = lock(&self.live);
@@ -255,66 +273,8 @@ impl Connections {
         if let Some(session) = session {
             session.close().await;
         }
+        local::forget(self.store.dir(), id);
         Ok(())
-    }
-
-    /// The tools a connection offers (none until it is ready).
-    pub fn tools(&self, id: &str) -> Result<Vec<ToolInfo>, String> {
-        lock(&self.live)
-            .iter()
-            .find(|l| l.record.id == id)
-            .map(|l| l.tools.clone())
-            .ok_or_else(|| format!("There is no connection {id}."))
-    }
-
-    /// Every ready connection with its tools.
-    pub fn ready(&self) -> Vec<(Connection, Vec<ToolInfo>)> {
-        lock(&self.live)
-            .iter()
-            .filter(|l| l.state == State::Ready)
-            .map(|l| (l.view(), l.tools.clone()))
-            .collect()
-    }
-
-    /// Call `tool` on a ready connection with `arguments`, a JSON object.
-    pub async fn call(
-        &self,
-        id: &str,
-        tool: &str,
-        arguments: serde_json::Value,
-    ) -> Result<CallOutcome, String> {
-        let session = {
-            let live = lock(&self.live);
-            let l = live
-                .iter()
-                .find(|l| l.record.id == id)
-                .ok_or_else(|| format!("There is no connection {id}."))?;
-            if !l.tools.iter().any(|t| t.name == tool) {
-                return Err(format!("{} has no tool {tool}.", l.record.name));
-            }
-            l.session
-                .clone()
-                .ok_or_else(|| format!("{} is not connected.", l.record.name))?
-        };
-        match session.call(tool, arguments).await {
-            Ok(out) => Ok(out),
-            Err(Failure::SignIn(hint)) => {
-                self.set_state(id, State::NeedsSignIn, None, hint);
-                Err("The connection needs a sign-in again.".into())
-            }
-            Err(Failure::TokenRefused) => {
-                self.token_refused(id);
-                Err(rpc::TOKEN_REFUSED.into())
-            }
-            Err(Failure::Failed(message)) => Err(message),
-        }
-    }
-
-    /// The server refused the pasted token: it is not kept, and the
-    /// connection fails saying so, until the person pastes a new one.
-    fn token_refused(&self, id: &str) {
-        let _ = self.vault.delete(&vault::names::connection_token(id));
-        self.set_state(id, State::Failed, Some(rpc::TOKEN_REFUSED.into()), None);
     }
 
     /// Start a remote server's sign-in: the page to open in the person's
@@ -457,11 +417,10 @@ impl Connections {
     async fn open_session(&self, record: &Record) -> Result<Session, Failure> {
         let id = &record.id;
         let transport: Box<dyn rpc::Transport> = match &record.server {
-            Server::Local { command, args } => Box::new(stdio::StdioServer::start(
-                command,
-                args,
-                &self.options.child_env,
-            )?),
+            Server::Local { command, args } => {
+                let env = &self.options.child_env;
+                Box::new(local::start(self.store.dir(), record, command, args, env)?)
+            }
             Server::Remote { url } => {
                 let entry = self.entry(record);
                 let bearer = self.bearer(id, entry.as_ref()).map_err(Failure::Failed)?;
@@ -474,7 +433,12 @@ impl Connections {
                 }
             }
         };
-        Session::open(transport).await
+        let peer = inbox::Peer {
+            connection: id.clone(),
+            name: record.name.clone(),
+            elicitation: self.options.elicitation.clone(),
+        };
+        Session::open_with(transport, peer).await
     }
 
     /// (Re)connect in the background.
@@ -491,9 +455,11 @@ impl Connections {
         };
         let _ = self.events.send(view);
         tokio::spawn(async move {
+            let mut notices = None;
             let result = match self.open_session(&record).await {
                 Ok(session) => match session.tools().await {
                     Ok(mut tools) => {
+                        notices = session.take_events();
                         if let Some(entry) = self.entry(&record) {
                             entry.mark(&mut tools);
                         }
@@ -506,19 +472,31 @@ impl Connections {
                 },
                 Err(e) => Err(e),
             };
-            self.settle(&id, attempt, result);
+            if self.settle(&id, attempt, result) {
+                if let Some(notices) = notices {
+                    tokio::spawn(watch::notices(self, id, attempt, notices));
+                }
+            }
         });
     }
 
-    fn settle(&self, id: &str, attempt: u64, result: Result<(Session, Vec<ToolInfo>), Failure>) {
+    /// Keep what an attempt to connect found; true if it made the
+    /// connection ready.
+    fn settle(
+        &self,
+        id: &str,
+        attempt: u64,
+        result: Result<(Session, Vec<ToolInfo>), Failure>,
+    ) -> bool {
+        let ready = result.is_ok();
         let refused = matches!(result, Err(Failure::TokenRefused));
         let view = {
             let mut live = lock(&self.live);
             let Some(l) = live.iter_mut().find(|l| l.record.id == id) else {
-                return;
+                return false;
             };
             if l.attempt != attempt {
-                return;
+                return false;
             }
             match result {
                 Ok((session, tools)) => {
@@ -548,5 +526,6 @@ impl Connections {
             let _ = self.vault.delete(&vault::names::connection_token(id));
         }
         let _ = self.events.send(view);
+        ready
     }
 }

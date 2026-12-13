@@ -6,21 +6,30 @@
 //! the server gives on `initialize` (its session header) goes on every later
 //! request, and so does a bearer token when the connection has one. A
 //! refused token is refreshed once; a refusal without one asks for a
-//! sign-in, carrying the metadata address the server named.
+//! sign-in, carrying the metadata address the server named. A server that
+//! says it may send notices of its own sends them on a listening stream
+//! the engine opens once the session is (see [`crate::http_listen`]).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use futures_util::StreamExt;
 use reqwest::header::{
     HeaderMap, HeaderName, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE,
 };
 use reqwest::StatusCode;
 use serde_json::Value;
 
-use crate::rpc::{id_of, is_response, BoxFuture, Failure, Transport};
+use tokio::task::JoinHandle;
+
+use crate::http_body::from_json;
+pub(crate) use crate::http_body::{read_capped, Capped};
+use crate::http_listen;
+use crate::inbox::Inbox;
+use crate::rpc::{id_of, BoxFuture, Failure, Transport};
 
 const SESSION: &str = "mcp-session-id";
+/// How long the listening stream may stay open.
+const LISTEN_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 const VERSION: &str = "mcp-protocol-version";
 /// The largest answer the engine reads from a server.
 pub(crate) const MAX_BODY: usize = 8 << 20;
@@ -89,12 +98,21 @@ impl Bearer for InHeader {
     }
 }
 
-pub struct Http {
+/// What the requests and the listening stream share.
+pub(crate) struct Inner {
     client: reqwest::Client,
     url: String,
     bearer: Option<Arc<dyn Bearer>>,
     session: Mutex<Option<String>>,
     version: Mutex<Option<String>>,
+    /// Where the server's own messages go ([`Transport::attach`]).
+    pub(crate) inbox: Mutex<Option<Inbox>>,
+}
+
+pub struct Http {
+    inner: Arc<Inner>,
+    /// The stream the server sends its own messages on, once opened.
+    listening: Mutex<Option<JoinHandle<()>>>,
 }
 
 /// The HTTP client every remote connection uses: no redirects followed
@@ -191,16 +209,52 @@ pub(crate) fn unreachable(url: &str, e: reqwest::Error) -> Failure {
 
 impl Http {
     pub fn new(client: reqwest::Client, url: String, bearer: Option<Arc<dyn Bearer>>) -> Self {
-        Self {
+        let inner = Inner {
             client,
             url,
             bearer,
             session: Mutex::new(None),
             version: Mutex::new(None),
+            inbox: Mutex::new(None),
+        };
+        Self {
+            inner: Arc::new(inner),
+            listening: Mutex::new(None),
         }
     }
 
-    async fn post(&self, message: &Value) -> Result<reqwest::Response, Failure> {
+    fn stop_listening(&self) {
+        if let Some(stream) = lock(&self.listening).take() {
+            stream.abort();
+        }
+    }
+}
+
+impl Drop for Http {
+    fn drop(&mut self) {
+        self.stop_listening();
+    }
+}
+
+impl Inner {
+    /// A GET for the listening stream, with the session's headers and
+    /// token.
+    pub(crate) fn listen_request(&self) -> Result<reqwest::RequestBuilder, Failure> {
+        let mut request = self
+            .client
+            .get(&self.url)
+            .header(ACCEPT, "text/event-stream")
+            .timeout(LISTEN_LIFETIME);
+        if let Some(session) = lock(&self.session).clone() {
+            request = request.header(SESSION, session);
+        }
+        if let Some(version) = lock(&self.version).clone() {
+            request = request.header(VERSION, version);
+        }
+        with_token(request, self.bearer.as_ref())
+    }
+
+    pub(crate) async fn post(&self, message: &Value) -> Result<reqwest::Response, Failure> {
         if let Some(bearer) = &self.bearer {
             bearer.ahead().await;
         }
@@ -264,90 +318,18 @@ impl Http {
     }
 }
 
-/// Why a body was not read.
-pub(crate) enum Capped {
-    TooLarge,
-    Broken,
-}
-
-/// A response's whole body, refused as soon as it passes `max` bytes: a
-/// server's answer is never buffered past the cap.
-pub(crate) async fn read_capped(
-    response: reqwest::Response,
-    max: usize,
-) -> Result<Vec<u8>, Capped> {
-    if response.content_length().is_some_and(|n| n > max as u64) {
-        return Err(Capped::TooLarge);
-    }
-    let mut body = Vec::new();
-    let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|_| Capped::Broken)?;
-        if body.len() + chunk.len() > max {
-            return Err(Capped::TooLarge);
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
-}
-
-/// Find the response to `id` in an event stream's `data` lines.
-async fn from_events(response: reqwest::Response, id: &str) -> Result<Value, Failure> {
-    let mut body = response.bytes_stream();
-    let (mut buffer, mut data, mut read) = (Vec::<u8>::new(), String::new(), 0usize);
-    while let Some(chunk) = body.next().await {
-        let chunk = chunk.map_err(|_| Failure::failed("The tool server's answer broke off."))?;
-        read += chunk.len();
-        if read > MAX_BODY {
-            return Err(Failure::failed("The tool server's answer is too large."));
-        }
-        buffer.extend_from_slice(&chunk);
-        while let Some(end) = buffer.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = buffer.drain(..=end).collect();
-            let line = String::from_utf8_lossy(&line);
-            let line = line.trim_end_matches(['\r', '\n']);
-            if let Some(rest) = line.strip_prefix("data:") {
-                data.push_str(rest.strip_prefix(' ').unwrap_or(rest));
-                data.push('\n');
-            } else if line.is_empty() && !data.is_empty() {
-                let event = std::mem::take(&mut data);
-                if let Ok(message) = serde_json::from_str::<Value>(&event) {
-                    if is_response(&message) && id_of(&message).as_deref() == Some(id) {
-                        return Ok(message);
-                    }
-                }
-            }
-        }
-    }
-    Err(Failure::failed("The tool server ended without answering."))
-}
-
-/// Find the response to `id` in a JSON body: one message, or a batch.
-fn from_json(body: &[u8], id: &str) -> Result<Value, Failure> {
-    let value: Value = serde_json::from_slice(body)
-        .map_err(|_| Failure::failed("The tool server's answer is not JSON."))?;
-    let messages = match value {
-        Value::Array(items) => items,
-        one => vec![one],
-    };
-    messages
-        .into_iter()
-        .find(|m| is_response(m) && id_of(m).as_deref() == Some(id))
-        .ok_or_else(|| Failure::failed("The tool server answered something else."))
-}
-
 impl Transport for Http {
     fn request(&self, message: Value) -> BoxFuture<'_, Result<Value, Failure>> {
         Box::pin(async move {
             let id = id_of(&message).ok_or_else(|| Failure::failed("a request without an id"))?;
-            let response = self.post(&message).await?;
+            let response = self.inner.post(&message).await?;
             let events = response
                 .headers()
                 .get(CONTENT_TYPE)
                 .and_then(|v| v.to_str().ok())
                 .is_some_and(|t| t.starts_with("text/event-stream"));
             if events {
-                return from_events(response, &id).await;
+                return http_listen::from_events(&self.inner, response, &id).await;
             }
             let body = match read_capped(response, MAX_BODY).await {
                 Ok(body) => body,
@@ -363,20 +345,37 @@ impl Transport for Http {
     }
 
     fn notify(&self, message: Value) -> BoxFuture<'_, Result<(), Failure>> {
-        Box::pin(async move { self.post(&message).await.map(|_| ()) })
+        Box::pin(async move { self.inner.post(&message).await.map(|_| ()) })
     }
 
     fn agreed(&self, version: &str) {
-        *lock(&self.version) = Some(version.to_string());
+        *lock(&self.inner.version) = Some(version.to_string());
+    }
+
+    fn attach(&self, inbox: Inbox) {
+        *lock(&self.inner.inbox) = Some(inbox);
+    }
+
+    /// A server that may send notices of its own sends them on a stream
+    /// the engine opens with a GET; one that offers none is not asked.
+    fn opened(&self, listen: bool) {
+        if listen {
+            let stream = tokio::spawn(http_listen::listen(Arc::clone(&self.inner)));
+            if let Some(before) = lock(&self.listening).replace(stream) {
+                before.abort();
+            }
+        }
     }
 
     fn close(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            let Some(session) = lock(&self.session).take() else {
+            self.stop_listening();
+            let inner = &self.inner;
+            let Some(session) = lock(&inner.session).take() else {
                 return;
             };
-            let mut request = self.client.delete(&self.url).header(SESSION, session);
-            if let Some(token) = self.bearer.as_ref().and_then(|b| b.token()) {
+            let mut request = inner.client.delete(&inner.url).header(SESSION, session);
+            if let Some(token) = inner.bearer.as_ref().and_then(|b| b.token()) {
                 request = request.bearer_auth(token);
             }
             let _ = request.send().await;
@@ -407,64 +406,5 @@ mod tests {
         );
         headers.insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
         assert_eq!(resource_metadata(&headers), None);
-    }
-
-    /// A loopback server that answers once with `head`, then streams
-    /// `body_bytes` of filler, and how much of it was sent.
-    async fn serve_once(head: String, body_bytes: usize) -> String {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/", listener.local_addr().unwrap());
-        tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut request = [0u8; 4096];
-            let _ = stream.read(&mut request).await;
-            if stream.write_all(head.as_bytes()).await.is_err() {
-                return;
-            }
-            let chunk = vec![b' '; 64 << 10];
-            let mut sent = 0;
-            while sent < body_bytes {
-                if stream.write_all(&chunk).await.is_err() {
-                    return; // the reader gave up: what the test wants
-                }
-                sent += chunk.len();
-            }
-        });
-        url
-    }
-
-    #[tokio::test]
-    async fn an_answer_past_the_cap_is_refused_before_it_is_buffered() {
-        // Said up front.
-        let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", 64 << 20);
-        let url = serve_once(head, 0).await;
-        let response = reqwest::get(&url).await.unwrap();
-        assert!(matches!(
-            read_capped(response, 1 << 20).await,
-            Err(Capped::TooLarge)
-        ));
-
-        // Not said: chunked, and far past the cap.
-        let head = "HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n".to_string();
-        let url = serve_once(head, 4 << 20).await;
-        let response = reqwest::get(&url).await.unwrap();
-        assert!(matches!(
-            read_capped(response, 1 << 20).await,
-            Err(Capped::TooLarge)
-        ));
-
-        // Under the cap, read whole.
-        let head = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}".to_string();
-        let url = serve_once(head, 0).await;
-        let response = reqwest::get(&url).await.unwrap();
-        assert_eq!(read_capped(response, 1 << 20).await.ok().unwrap(), b"{}");
-    }
-
-    #[test]
-    fn a_batch_answers_by_id() {
-        let body = br#"[{"jsonrpc":"2.0","method":"notifications/x"},{"jsonrpc":"2.0","id":3,"result":{"ok":true}}]"#;
-        assert_eq!(from_json(body, "3").unwrap()["result"]["ok"], true);
-        assert!(from_json(body, "4").is_err());
     }
 }

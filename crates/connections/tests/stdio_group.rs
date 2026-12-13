@@ -7,7 +7,8 @@
 //! does, and the helper holds the only writer of a named pipe the test
 //! reads, so the pipe ends exactly when the helper does. Another never
 //! reads its input, which a helper in a process group of its own also
-//! holds, with a write to it stuck on the full pipe.
+//! holds, with a write to it stuck on the full pipe. A server may write
+//! in its private home folder only, so the pipe is there.
 
 use std::ffi::CString;
 use std::io::Read;
@@ -16,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use connections::rpc::{Failure, Transport};
+use connections::sandbox::Profile;
 use connections::stdio::{StdioServer, MAX_LINE};
 use serde_json::json;
 
@@ -37,8 +39,15 @@ fn too_long() -> String {
     )
 }
 
+/// The server's private home folder, beside its script.
+fn home(dir: &Path) -> PathBuf {
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    home
+}
+
 fn pipe(dir: &Path) -> PathBuf {
-    let path = dir.join("helper.pipe");
+    let path = home(dir).join("helper.pipe");
     let name = CString::new(path.as_os_str().as_bytes()).unwrap();
     // SAFETY: a plain system call on a path the test owns.
     assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
@@ -52,7 +61,9 @@ fn start(dir: &Path, script: &str, pipe: &Path) -> StdioServer {
         ("PATH".to_string(), "/usr/bin:/bin".to_string()),
         ("ISONOMIC_PIPE".to_string(), pipe.display().to_string()),
     ];
-    StdioServer::start(&path.display().to_string(), &[], &env).unwrap()
+    let command = path.display().to_string();
+    let profile = Profile::new(&home(dir), &command, &[], &env);
+    StdioServer::start(&command, &[], &env, &profile).unwrap()
 }
 
 /// Read the pipe to its end: once every writer, the helper, is gone. A

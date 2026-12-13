@@ -247,12 +247,11 @@ async fn run() -> Result<(), AnyError> {
         locale.zone, locale.offset_minutes, locale.language
     ));
     // The person's tool server connections, reconnected now. A local
-    // server gets the minimal environment, a search path that finds the
-    // usual command-line tools, and the home folder; nothing else.
-    let mut server_env = ChildEnv::minimal().with("PATH", connections::wire::LOCAL_SERVER_PATH);
-    if let Some(home) = std::env::var_os("HOME").and_then(|h| h.into_string().ok()) {
-        server_env = server_env.with("HOME", home);
-    }
+    // server gets the minimal environment and a search path that finds
+    // the usual command-line tools; nothing else. Its home is a private
+    // folder of its own in the Capsule, never the person's: it runs
+    // sandboxed, away from the person's files.
+    let server_env = ChildEnv::minimal().with("PATH", connections::wire::LOCAL_SERVER_PATH);
     let server_env = server_env
         .vars()
         .map(|(k, v)| (k.clone(), v.clone()))
@@ -338,10 +337,15 @@ async fn run() -> Result<(), AnyError> {
             // sessions whose preset allows them.
             engine_tools: true,
             gateway: Some(Arc::clone(&gateway)),
-            // The connected apps' tools, over the person's connections.
-            connections: connections
-                .as_ref()
-                .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
+            // The connected apps' tools, over the person's connections:
+            // each app reaches only those its approved manifest names.
+            connections: connections.as_ref().map(|list| {
+                let access = connections::access::Approved(Arc::clone(&apps));
+                Arc::new(connections::service::Service::new(
+                    Arc::clone(list),
+                    Arc::new(access),
+                )) as _
+            }),
         },
         Some(grants),
         Some(attachments),

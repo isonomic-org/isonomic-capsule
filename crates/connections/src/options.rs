@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use capsule_core::clock::{Clock, SystemClock};
 
+use crate::inbox::Elicitation;
 use crate::{catalogue, http, SignInListener};
 
 /// How the engine starts and reaches servers.
@@ -27,6 +28,10 @@ pub struct Options {
     /// A listener already bound for that page, used in place of binding
     /// `sign_in_port`: for an engine handed its port bound, and for tests.
     pub sign_in_listener: Option<SignInListener>,
+    /// Who puts a server's questions to the person (`elicitation/create`).
+    /// `None`: the engine does not say it can, and a server that asks
+    /// anyway is told the method is not there.
+    pub elicitation: Option<Arc<dyn Elicitation>>,
 }
 
 impl Default for Options {
@@ -38,6 +43,7 @@ impl Default for Options {
             clock: Arc::new(SystemClock),
             sign_in_port: None,
             sign_in_listener: None,
+            elicitation: None,
         }
     }
 }
@@ -49,6 +55,7 @@ impl std::fmt::Debug for Options {
             .field("catalogue", &self.catalogue)
             .field("sign_in_port", &self.sign_in_port)
             .field("sign_in_listener", &self.sign_in_listener)
+            .field("elicitation", &self.elicitation.is_some())
             .finish_non_exhaustive()
     }
 }

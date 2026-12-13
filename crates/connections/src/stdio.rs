@@ -4,7 +4,9 @@
 //! A local tool server: a command the engine starts, spoken to with one
 //! JSON-RPC message a line on its standard input and output. The child gets
 //! the allow-listed environment it is given and nothing of the engine's
-//! own. Its standard error is dropped: a server may print secrets there.
+//! own, and runs confined to its [`Profile`]: a private home folder to
+//! write, little else to read. Its standard error is dropped: a server
+//! may print secrets there.
 
 use std::collections::HashMap;
 use std::process::Stdio;
@@ -13,11 +15,13 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, Command};
+use tokio::process::{Child, ChildStdin};
 use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 
-use crate::rpc::{answer_server, id_of, is_response, BoxFuture, Failure, Transport};
+use crate::inbox::{route, Inbox};
+use crate::rpc::{id_of, is_response, BoxFuture, Failure, Transport};
+use crate::sandbox::{self, Profile};
 
 /// How long a request waits for its answer.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
@@ -68,6 +72,8 @@ pub struct StdioServer {
     group: Group,
     stdin: Stdin,
     pending: Pending,
+    /// Where the server's own messages go ([`Transport::attach`]).
+    inbox: Arc<Mutex<Option<Inbox>>>,
     reader: JoinHandle<()>,
 }
 
@@ -117,17 +123,23 @@ async fn read_line(
 
 impl StdioServer {
     /// Start `command` with `args`, in an environment of `env` only, as
-    /// the leader of a process group of its own.
+    /// the leader of a process group of its own, confined to `profile`:
+    /// its home, its folder for temporary files and where it starts are
+    /// the profile's private home, whatever `env` says. Not started where
+    /// this computer cannot confine it.
     pub fn start(
         command: &str,
         args: &[String],
         env: &[(String, String)],
+        profile: &Profile,
     ) -> Result<Self, Failure> {
-        let mut command_line = Command::new(command);
+        let mut command_line = sandbox::command(profile, command, args, env)?;
         command_line
-            .args(args)
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k, v)))
+            .env("HOME", &profile.home)
+            .env("TMPDIR", &profile.home)
+            .current_dir(&profile.home)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -146,6 +158,8 @@ impl StdioServer {
         });
         let pending: Pending = Arc::new(Mutex::new(Some(HashMap::new())));
         let (reader_pending, reader_stdin) = (Arc::clone(&pending), Arc::clone(&stdin));
+        let inbox: Arc<Mutex<Option<Inbox>>> = Arc::default();
+        let reader_inbox = Arc::clone(&inbox);
         let reader = tokio::spawn(async move {
             let mut stdout = BufReader::new(stdout);
             let mut line = Vec::new();
@@ -170,8 +184,14 @@ impl StdioServer {
                     if let Some(waiter) = waiter {
                         let _ = waiter.send(message);
                     }
-                } else if let Some(answer) = answer_server(&message) {
-                    let _ = write_line(&reader_stdin, &answer).await;
+                } else if let Some(answer) = route(lock(&reader_inbox).as_ref(), &message) {
+                    // Answered when ready, so the reader goes on while a
+                    // question waits on the person.
+                    let stdin = Arc::clone(&reader_stdin);
+                    tokio::spawn(async move {
+                        let answer = answer.await;
+                        let _ = write_line(&stdin, &answer).await;
+                    });
                 }
             }
             // The server is gone: every waiter learns so.
@@ -182,6 +202,7 @@ impl StdioServer {
             group,
             stdin,
             pending,
+            inbox,
             reader,
         })
     }
@@ -242,6 +263,10 @@ async fn write_line(input: &Input, message: &Value) -> Result<(), Failure> {
 }
 
 impl Transport for StdioServer {
+    fn attach(&self, inbox: Inbox) {
+        *lock(&self.inbox) = Some(inbox);
+    }
+
     fn request(&self, message: Value) -> BoxFuture<'_, Result<Value, Failure>> {
         Box::pin(async move {
             let id = id_of(&message).ok_or_else(|| Failure::failed("a request without an id"))?;
