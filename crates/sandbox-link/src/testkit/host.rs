@@ -24,6 +24,8 @@ struct State {
     started: Vec<SandboxSpec>,
     /// Starts still to refuse.
     refuse: u32,
+    /// Starts wait while this holds.
+    held: bool,
     /// Every sandbox started, and how it ended once it has.
     ended: HashMap<SandboxId, Option<Ended>>,
     stopped: Vec<SandboxId>,
@@ -37,6 +39,17 @@ impl ScriptedHost {
     /// Refuse the next `n` starts.
     pub fn refuse_next(&self, n: u32) {
         self.state().refuse = n;
+    }
+
+    /// Make starts wait until [`ScriptedHost::release_starts`].
+    pub fn hold_starts(&self) {
+        self.state().held = true;
+    }
+
+    /// Let held starts go on.
+    pub fn release_starts(&self) {
+        self.state().held = false;
+        self.changed.notify_waiters();
     }
 
     /// End `id` on its own, for `reason`.
@@ -82,6 +95,15 @@ impl SandboxHost for ScriptedHost {
         spec: &'a SandboxSpec,
     ) -> BoxFuture<'a, Result<SandboxId, SandboxError>> {
         Box::pin(async move {
+            loop {
+                let changed = self.changed.notified();
+                tokio::pin!(changed);
+                changed.as_mut().enable();
+                if !self.state().held {
+                    break;
+                }
+                changed.await;
+            }
             let mut state = self.state();
             state.started.push(spec.clone());
             if state.refuse > 0 {

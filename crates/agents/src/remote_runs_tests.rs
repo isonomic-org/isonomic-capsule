@@ -158,7 +158,7 @@ async fn a_run_placed_on_another_device_is_run_by_its_engine() {
     // for this device's session.
     assert!(two.here.cwds.lock().unwrap().is_empty());
     let cwd = two.dir.path().join("far/remote/laptop/ses_1");
-    assert_eq!(*two.far.cwds.lock().unwrap(), [cwd.clone()]);
+    assert_eq!(*two.far.cwds.lock().unwrap(), std::slice::from_ref(&cwd));
     assert!(cwd.join("tmp").is_dir());
     assert_eq!(*two.link.asked.lock().unwrap(), [device("far")]);
     // Each engine logs its side, without the output.

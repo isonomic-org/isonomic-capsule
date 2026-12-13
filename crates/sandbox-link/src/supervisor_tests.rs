@@ -184,6 +184,29 @@ async fn stop_stops_the_sandbox_through_the_host() {
     assert!(!rig.supervisor.stop("nobody").await);
 }
 
+/// A start is seen through: the sandbox it made while the engine asked to
+/// stop is stopped, never left running unwatched.
+#[tokio::test]
+async fn a_stop_during_a_start_stops_what_the_start_made() {
+    let rig = rig();
+    rig.host.hold_starts();
+    let mut rx = rig.supervisor.subscribe();
+    rig.supervisor.start(spec("task_1")).unwrap();
+    assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
+    let supervisor = rig.supervisor.clone();
+    let stopping = tokio::spawn(async move { supervisor.stop("task_1").await });
+    // The stop is asked for (its owner taken off the list) before the
+    // start goes on.
+    while !rig.supervisor.inner.owners.lock().unwrap().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    rig.host.release_starts();
+    assert!(stopping.await.unwrap());
+    assert_eq!(next(&mut rx).await, SandboxState::Stopped);
+    assert_eq!(rig.host.stopped(), [SandboxId("sbx-1".into())]);
+    assert!(rig.host.live().is_empty());
+}
+
 #[tokio::test]
 async fn stop_all_stops_every_owner() {
     let rig = rig();
@@ -210,8 +233,12 @@ async fn every_change_is_in_the_run_log_before_it_is_told() {
     rig.supervisor.start(spec("task_1")).unwrap();
     for _ in 0..2 {
         let change = rx.recv().await.unwrap();
+        // The supervisor may have gone on and logged the next change too.
         let logged = rig.log.entries().unwrap();
-        assert_eq!(logged.last(), Some(&RunEntry::Sandbox(change.clone())));
+        assert!(
+            logged.contains(&RunEntry::Sandbox(change.clone())),
+            "{logged:?}"
+        );
         assert_eq!(change.at, 1_000);
         assert_eq!(change.owner, "task_1");
     }

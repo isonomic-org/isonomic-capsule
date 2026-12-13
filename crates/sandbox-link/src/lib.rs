@@ -42,7 +42,7 @@ pub mod testkit;
 pub use capsule_core::ChildEnv;
 pub use contract::{BoxFuture, Exit, Output, Running, Sandbox, SandboxError};
 pub use host::{Ended, SandboxHost, SandboxId, SandboxSpec};
-pub use link::{platform, LINKED};
+pub use link::{platform, Linked, LINKED};
 pub use mesh::{DeviceId, Placement};
 pub use policy::{system_reads, system_writes, Command, Limits, Network, Policy, Resolved};
 pub use run_log::{CommandRun, Outcome, RunEntry, RunLog, SandboxChange, RUN_LOG_ROTATE_AT};

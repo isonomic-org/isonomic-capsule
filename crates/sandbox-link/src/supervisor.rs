@@ -170,6 +170,11 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether the engine asked to stop.
+fn stop_asked(rx: &watch::Receiver<bool>) -> bool {
+    *rx.borrow()
+}
+
 /// Completes once the engine asks to stop, or the supervisor is gone.
 async fn stopped(rx: &mut watch::Receiver<bool>) {
     let _ = rx.wait_for(|stop| *stop).await;
@@ -185,30 +190,33 @@ async fn keep(inner: Arc<Inner>, spec: SandboxSpec, mut stop: watch::Receiver<bo
         inner
             .record(owner, SandboxState::Starting { attempt })
             .await;
-        let started = tokio::select! {
-            biased;
-            () = stopped(&mut stop) => None,
-            started = inner.host.start(&spec) => Some(started),
-        };
+        if stop_asked(&stop) {
+            return inner.record(owner, SandboxState::Stopped).await;
+        }
+        // A start is seen through, never dropped half-way, so a sandbox it
+        // made is never left running unwatched: one the engine stopped
+        // meanwhile is stopped at once.
+        let started = inner.host.start(&spec).await;
+        if let (true, Ok(id)) = (stop_asked(&stop), &started) {
+            inner.stop_quietly(owner, id).await;
+            return inner.record(owner, SandboxState::Stopped).await;
+        }
         let reason = match started {
-            None => return inner.record(owner, SandboxState::Stopped).await,
-            Some(Err(e)) => e.to_string(),
-            Some(Ok(id)) => {
+            Err(e) => e.to_string(),
+            Ok(id) => {
+                // Read before it is told to be running, so a run is never
+                // timed from later than it was seen to start.
+                let since = inner.clock.monotonic();
                 inner
                     .record(owner, SandboxState::Running { id: id.clone() })
                     .await;
-                let since = inner.clock.monotonic();
                 let ended = tokio::select! {
                     biased;
                     () = stopped(&mut stop) => None,
                     ended = inner.host.wait(&id) => Some(ended),
                 };
                 let Some(ended) = ended else {
-                    if let Err(e) = inner.host.stop(&id).await {
-                        capsule_core::log::line(&format!(
-                            "warn: the sandbox {id} of {owner} did not stop: {e}"
-                        ));
-                    }
+                    inner.stop_quietly(owner, &id).await;
                     return inner.record(owner, SandboxState::Stopped).await;
                 };
                 if inner.clock.monotonic().saturating_sub(since) >= HEALTHY_RUN {
@@ -241,6 +249,15 @@ async fn keep(inner: Arc<Inner>, spec: SandboxSpec, mut stop: watch::Receiver<bo
 }
 
 impl Inner {
+    /// Stop `id` through the host; a failure is logged as a warning.
+    async fn stop_quietly(&self, owner: &str, id: &SandboxId) {
+        if let Err(e) = self.host.stop(id).await {
+            capsule_core::log::line(&format!(
+                "warn: the sandbox {id} of {owner} did not stop: {e}"
+            ));
+        }
+    }
+
     /// Note `owner`'s new state, write it to the run log, then tell the
     /// subscribers. A change the log could not keep is noted and logged as
     /// a warning, and told to no one.

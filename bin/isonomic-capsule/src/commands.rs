@@ -24,7 +24,10 @@ pub async fn agent_commands(on: bool, paths: &CapsulePaths) -> Option<agents::Ag
     }
     let (workspaces, run_log) = (paths.agent_workspaces_dir(), paths.agent_run_log());
     let found = tokio::task::spawn_blocking(move || {
-        let (backend, host) = sandbox_link::platform()?;
+        let sandbox_link::Linked {
+            sandbox: backend,
+            host,
+        } = sandbox_link::platform()?;
         let summary = format!("{}: {}", backend.name(), backend.summary());
         let commands = agents::AgentCommands::contained(backend, workspaces)?;
         let clock = Arc::new(SystemClock);

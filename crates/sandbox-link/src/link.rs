@@ -16,9 +16,17 @@ use crate::host::SandboxHost;
 /// published and pinned.
 pub const LINKED: bool = false;
 
+/// What the linked library offers on this OS.
+pub struct Linked {
+    /// The backend for one-off commands.
+    pub sandbox: Arc<dyn Sandbox>,
+    /// The host for long-lived sandboxes, when the library has one here.
+    pub host: Option<Arc<dyn SandboxHost>>,
+}
+
 /// This OS's backend for one-off commands and its host for long-lived
 /// sandboxes, from the linked library, or why there are none.
-pub fn platform() -> Result<(Arc<dyn Sandbox>, Option<Arc<dyn SandboxHost>>), SandboxError> {
+pub fn platform() -> Result<Linked, SandboxError> {
     let why = if cfg!(feature = "sandbox-host") {
         "this build asks for the sandbox library, but it is not published yet, so none is linked"
     } else {
@@ -31,7 +39,7 @@ pub fn platform() -> Result<(Arc<dyn Sandbox>, Option<Arc<dyn SandboxHost>>), Sa
 mod tests {
     #[test]
     fn without_the_library_there_is_no_backend() {
-        assert!(!super::LINKED);
+        const { assert!(!super::LINKED) };
         let Err(e) = super::platform() else {
             panic!("a backend without the library");
         };

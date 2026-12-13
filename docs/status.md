@@ -19,6 +19,15 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-13 · Agent sandboxes: the engine's side, apart from the sandbox library
+
+`run_command` and the per-session workspaces, behind `ISONOMIC_AGENT_SANDBOX=on`, now run through one contract, `crates/sandbox-link`; the OS backends live in the sandbox library, which the engine links as a pinned crate once it is published. Design: [sandbox.md](sandbox.md). Detail: [Sandbox](status/sandbox.md).
+
+- **The engine owns** sessions, approvals, grants, each session's workspace and its cap (1 GiB or 100,000 entries), where commands run, and the run log (`<capsule>/agents/runs.jsonl`, written before anyone is told, no output kept).
+- **A supervisor** starts and restarts long-lived sandboxes, one per owner, on the services' backoff and breaker, and stops a session's with it (issue #131, the engine's part).
+- **Commands on another device** go to that device's engine, which checks the asking device and runs them in its own sandbox and workspace; the person approves here.
+- **Not yet:** the sandbox library is not published, so no build links it and no command runs (`sandbox_link::platform()` says why); no device network carries a run to another device; the built-in chat preset does not list `run_command`.
+
 ## 2026-12-13 · Where the engine stands: features and review findings
 
 One table of the engine's remaining features and of the 40 findings of the review of 8 Dec ([its list](qa/2026-12-08-review.md), QA-15 to QA-26 in [its second file](qa/2026-12-08-gateway-identity.md)), each with its state and the change that closed it. "This change" is the one that added this entry.

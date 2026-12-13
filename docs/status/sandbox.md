@@ -1,6 +1,16 @@
 # Sandbox status
 
-Local agent sandboxes (`crates/sandbox`) and the `run_command` tool (`agents::RunCommand`). Newest first. Design: [sandbox.md](../sandbox.md).
+The engine's side of agent sandboxes (`crates/sandbox-link`) and the `run_command` tool (`agents::RunCommand`). Newest first. Design: [sandbox.md](../sandbox.md). The entries before 13 Dec describe the backends as they were built in this repository, before they moved to the sandbox library.
+
+## 2026-12-13 · The engine decides when and why; the sandbox library decides how
+
+- **The backends left this repository.** The Linux, Mac and Windows backends move to the sandbox library (`isonomic-sandbox`), which the engine is to link as a crate pinned to a commit, not as a service. What stays here is the engine's side: sessions, approvals, grants, each session's workspace and its cap, where commands run, the supervisor and the run log.
+- **One contract, `crates/sandbox-link`:** `Sandbox` (spawn one command under a `Policy`, and say what it holds), `Running` (its bounded output and its end), `SandboxHost` (start, watch and stop long-lived sandboxes), and `platform()`, which gives the linked library's backend and host or why there are none. The policy and its resolution moved over unchanged, with their tests. A command's end is now `Exit` (a code or a signal) instead of the OS's status, so a result can come from another device; the tool's JSON is the same.
+- **Not linked yet.** `sandbox-host` is not published, so the feature `sandbox-host` adds no dependency, and `platform()` says why. With `ISONOMIC_AGENT_SANDBOX=on` the engine logs that commands are off and offers none. Until the library is linked no build can run a command; before, Linux builds could.
+- **A supervisor for long-lived sandboxes** (issue #131, the engine's part): one sandbox per owner, restarted on the engine's service backoff, `degraded` after more than five failures in ten minutes, stopped with its session. Every change is in the run log before it is told. Tested against a scripted host with a clock the test moves.
+- **A run log**, `<capsule>/agents/runs.jsonl`: each command's session, call, program, argument count, where it ran and how it ended, and each supervised sandbox's changes. No output. Each line is on disk before anyone hears of it.
+- **Commands on another device.** A session's commands may be placed on another of the person's devices: this engine asks that device's engine (`agents::PeerCapsule`), which admits the asking device or refuses it, gives its sessions workspaces of their own and runs the command in its own sandbox (`agents::RemoteRuns`), never sending it on. The person approves here, once. No device network carries it yet, so nothing is placed elsewhere.
+- **Tests:** the `run_command` tests that ran the real Linux backend run the same command through a plain-process stand-in (`sandbox_link::testkit::PlainProcess`), so they test the engine's side (workspace, cap, measure, deadline). The tests of the kernel levels went with the backends.
 
 ## 2026-12-13 · Built on the current engine
 
