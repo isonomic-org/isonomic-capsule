@@ -11,6 +11,7 @@
 #[cfg(test)]
 mod bound;
 pub mod cache;
+mod dependents;
 pub mod endpoint;
 pub mod env;
 mod guardian;

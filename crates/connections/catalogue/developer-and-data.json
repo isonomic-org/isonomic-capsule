@@ -170,6 +170,32 @@
       "auth": {
         "kind": "register"
       }
+    },
+    {
+      "key": "github",
+      "name": "GitHub",
+      "vendor": "GitHub",
+      "server": {
+        "url": "https://api.githubcopilot.com/mcp/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "token",
+        "header": "authorization",
+        "how_to_get": "Make a personal access token under Settings, Developer settings, for the repositories it may reach."
+      }
+    },
+    {
+      "key": "vercel",
+      "name": "Vercel",
+      "vendor": "Vercel",
+      "server": {
+        "url": "https://mcp.vercel.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
     }
   ]
 }
