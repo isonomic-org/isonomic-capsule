@@ -60,20 +60,54 @@ pub(crate) const PROC: &[&str] = &[
 #[cfg(not(target_os = "linux"))]
 pub(crate) const PROC: &[&str] = &[];
 
-/// Whether `folder` is deep enough to be given whole: never the root, a
-/// top folder such as `/home`, or a person's home folder itself.
-fn deep_enough(folder: &Path) -> bool {
-    folder.components().count() > 3
+/// What is never given whole: the root, a top folder such as `/home` or
+/// `/run`, and the person's home folder or a folder above it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Bounds {
+    home: Option<PathBuf>,
+}
+
+impl Bounds {
+    /// The engine's: the home folder it was started with, read here only
+    /// to keep it out of what a server is given (never passed on).
+    pub(crate) fn engine() -> Self {
+        Self::with_home(std::env::var_os("HOME").map(PathBuf::from))
+    }
+
+    /// With `home` as the person's home folder; with none known, a
+    /// folder two levels down (`/home/<name>`) is not given either.
+    pub(crate) fn with_home(home: Option<PathBuf>) -> Self {
+        let home = home
+            .filter(|h| h.is_absolute())
+            .map(|h| std::fs::canonicalize(&h).unwrap_or(h));
+        Self { home }
+    }
+
+    /// Whether `folder` may be given whole.
+    pub(crate) fn grantable(&self, folder: &Path) -> bool {
+        let depth = folder.components().count();
+        match &self.home {
+            Some(home) => depth > 2 && !home.starts_with(folder),
+            None => depth > 3,
+        }
+    }
+
+    /// Whether `folder` is directly in the person's home (`~/.local`).
+    fn top_of_home(&self, folder: &Path) -> bool {
+        self.home
+            .as_deref()
+            .is_some_and(|h| folder.parent() == Some(h))
+    }
 }
 
 /// The folder `start` (a folder) belongs to: the nearest one at most
-/// [`UP`] folders up that holds one of [`MARKERS`], when that one is deep
-/// enough; `start` itself otherwise.
-pub(crate) fn program_folder(start: &Path) -> PathBuf {
+/// [`UP`] folders up that holds one of [`MARKERS`] and may be given
+/// whole; `start` itself otherwise.
+pub(crate) fn program_folder(start: &Path, bounds: &Bounds) -> PathBuf {
     let mut at = Some(start);
     for _ in 0..=UP {
         let Some(folder) = at else { break };
-        if !deep_enough(folder) {
+        if !bounds.grantable(folder) {
             break;
         }
         if MARKERS.iter().any(|m| folder.join(m).is_file()) {
@@ -85,10 +119,12 @@ pub(crate) fn program_folder(start: &Path) -> PathBuf {
 }
 
 /// The file `command` names, as found (on the `PATH` of `env` when it has
-/// no `/`) and with its links followed; `None` when there is none.
+/// no `/`) and with its links followed; `None` when there is none, or the
+/// command is a relative path (the server starts in its own home, where
+/// it is not).
 pub(crate) fn found(command: &str, env: &[(String, String)]) -> Option<(PathBuf, PathBuf)> {
     let named = if command.contains('/') {
-        Some(PathBuf::from(command))
+        Some(PathBuf::from(command)).filter(|c| c.is_absolute())
     } else {
         let path = &env.iter().find(|(name, _)| name == "PATH")?.1;
         std::env::split_paths(path)
@@ -110,20 +146,35 @@ pub(crate) fn found(command: &str, env: &[(String, String)]) -> Option<(PathBuf,
 
 /// The folders a server running `command` with `args` reads: the program
 /// folder of its command, as found and as linked to, and of every file
-/// or folder named by an absolute argument.
-pub(crate) fn programs(command: &str, args: &[String], env: &[(String, String)]) -> Vec<PathBuf> {
+/// or folder named by an absolute argument; and, when the command links
+/// into a `bin` folder, the installation that folder is in (a managed
+/// interpreter's own library beside it). Only folders `bounds` allows.
+pub(crate) fn programs(
+    command: &str,
+    args: &[String],
+    env: &[(String, String)],
+    bounds: &Bounds,
+) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
-    let mut add = |folder: &Path| {
-        for f in [folder.to_path_buf(), program_folder(folder)] {
-            if !out.contains(&f) {
-                out.push(f);
-            }
+    let mut push = |folder: PathBuf| {
+        if bounds.grantable(&folder) && !out.contains(&folder) {
+            out.push(folder);
         }
     };
+    let add = |folder: &Path, push: &mut dyn FnMut(PathBuf)| {
+        push(folder.to_path_buf());
+        push(program_folder(folder, bounds));
+    };
     if let Some((named, resolved)) = found(command, env) {
-        for file in [named, resolved] {
+        for file in [&named, &resolved] {
             if let Some(folder) = file.parent() {
-                add(folder);
+                add(folder, &mut push);
+            }
+        }
+        let installed = resolved.parent().filter(|f| f.ends_with("bin"));
+        if let Some(prefix) = installed.and_then(Path::parent) {
+            if !bounds.top_of_home(prefix) {
+                push(prefix.to_path_buf());
             }
         }
     }
@@ -132,10 +183,10 @@ pub(crate) fn programs(command: &str, args: &[String], env: &[(String, String)])
             continue;
         };
         match named.is_dir() {
-            true => add(&named),
+            true => add(&named, &mut push),
             false => {
                 if let Some(folder) = named.parent() {
-                    add(folder);
+                    add(folder, &mut push);
                 }
             }
         }
@@ -143,91 +194,30 @@ pub(crate) fn programs(command: &str, args: &[String], env: &[(String, String)])
     out
 }
 
-/// The files `files` link to that are not beneath one of `read`.
-pub(crate) fn linked_out(files: &[&str], read: &[PathBuf]) -> Vec<PathBuf> {
-    files
+/// Where the files `files` link to, when that is not beneath one of
+/// `read`: the folder of each (a resolver writes its file anew, by
+/// rename, when the network changes), or the file alone where its folder
+/// may not be given whole.
+pub(crate) fn linked_out(files: &[&str], read: &[PathBuf], bounds: &Bounds) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let targets = files
         .iter()
         .map(Path::new)
         .filter(|file| file.is_symlink())
         .filter_map(|file| std::fs::canonicalize(file).ok())
-        .filter(|target| target.is_file() && !read.iter().any(|r| target.starts_with(r)))
-        .collect()
+        .filter(|target| target.is_file() && !read.iter().any(|r| target.starts_with(r)));
+    for target in targets {
+        let grant = match target.parent() {
+            Some(folder) if bounds.grantable(folder) => folder.to_path_buf(),
+            _ => target,
+        };
+        if !out.contains(&grant) {
+            out.push(grant);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn tree() -> (tempfile::TempDir, PathBuf) {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap().join("work");
-        std::fs::create_dir_all(root.join("server/build")).unwrap();
-        std::fs::create_dir_all(root.join("server/node_modules/dep")).unwrap();
-        std::fs::write(root.join("server/package.json"), "{}").unwrap();
-        std::fs::write(root.join("server/build/index.js"), "").unwrap();
-        std::fs::create_dir_all(root.join("env/bin")).unwrap();
-        std::fs::write(root.join("env/pyvenv.cfg"), "home = /usr/bin").unwrap();
-        std::fs::create_dir_all(root.join("loose/a")).unwrap();
-        (dir, root)
-    }
-
-    #[test]
-    fn a_programs_folder_is_the_nearest_one_with_a_marker() {
-        let (_dir, root) = tree();
-        assert_eq!(
-            program_folder(&root.join("server/build")),
-            root.join("server")
-        );
-        assert_eq!(program_folder(&root.join("env/bin")), root.join("env"));
-        // No marker near: the folder itself.
-        assert_eq!(program_folder(&root.join("loose/a")), root.join("loose/a"));
-    }
-
-    #[test]
-    fn a_marker_too_high_up_gives_nothing_more() {
-        assert_eq!(program_folder(Path::new("/")), PathBuf::from("/"));
-        assert!(!deep_enough(Path::new("/home/ana")));
-        assert!(!deep_enough(Path::new("/Users/ana")));
-        assert!(deep_enough(Path::new("/home/ana/server")));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_environments_program_belongs_to_the_environment_not_to_its_link() {
-        let (_dir, root) = tree();
-        let python = root.join("loose/python3");
-        std::fs::write(&python, "").unwrap();
-        std::os::unix::fs::symlink(&python, root.join("env/bin/python")).unwrap();
-        let command = root.join("env/bin/python").display().to_string();
-        let script = root.join("server/build/index.js").display().to_string();
-        let read = programs(&command, &[script], &[]);
-        for wanted in ["env/bin", "env", "loose", "server/build", "server"] {
-            assert!(read.contains(&root.join(wanted)), "{wanted} in {read:?}");
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_lookup_file_linked_out_of_the_system_folders_is_read_where_it_leads() {
-        let (_dir, root) = tree();
-        let etc = root.join("etc");
-        let run = root.join("run");
-        std::fs::create_dir_all(&etc).unwrap();
-        std::fs::create_dir_all(&run).unwrap();
-        std::fs::write(run.join("stub-resolv.conf"), "nameserver 127.0.0.53").unwrap();
-        std::fs::write(etc.join("hosts"), "").unwrap();
-        std::os::unix::fs::symlink(run.join("stub-resolv.conf"), etc.join("resolv.conf")).unwrap();
-        std::os::unix::fs::symlink(etc.join("hosts"), etc.join("hosts.link")).unwrap();
-        let files = [
-            etc.join("resolv.conf").display().to_string(),
-            etc.join("hosts.link").display().to_string(),
-            etc.join("missing").display().to_string(),
-        ];
-        let files: Vec<&str> = files.iter().map(String::as_str).collect();
-        // A link that stays inside what is read adds nothing.
-        assert_eq!(
-            linked_out(&files, std::slice::from_ref(&etc)),
-            vec![run.join("stub-resolv.conf")]
-        );
-    }
-}
+#[path = "sandbox_reads_tests.rs"]
+mod tests;

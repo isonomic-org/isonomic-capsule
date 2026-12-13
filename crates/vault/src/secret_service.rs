@@ -6,15 +6,16 @@
 //! service and account names the Mac keychain uses, so a secret kept
 //! lasts across restarts.
 //!
-//! One connection, one call at a time. A lost connection is opened again
-//! once. Every read and write waits a bounded time ([`Waits`]); a service
-//! that stops answering is left alone for a while, and calls meanwhile
-//! fail at once instead of each waiting in turn. A locked key store is refused in plain words: unlocking it is
+//! One connection, on a thread of its own, one call at a time. A lost
+//! connection is opened again once. A caller waits a bounded time in all
+//! ([`Waits`]), whatever the service does; a service that stops answering
+//! is left alone for a while, and calls meanwhile fail at once. A locked key store is refused in plain words: unlocking it is
 //! the person's to do, in the desktop, and no prompt is run from here.
 //! A secret's value is never part of an error.
 
 use std::fmt;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use zeroize::Zeroizing;
@@ -44,12 +45,16 @@ pub const LOCKED: &str = "the key store is locked: unlock it, then try again";
 pub const NOT_ANSWERING: &str =
     "the desktop's secret service is not answering: try again in a minute";
 
-/// How long the secret service is waited for.
+/// How long the secret service is waited for, in all: the time a call
+/// takes however many reads and writes it makes, and also each one's own
+/// limit. Calls are made on a thread of the service's own, so a service
+/// that hangs (even one that never takes the connection) costs a caller
+/// this long at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Waits {
-    /// Each read and write while it is first opened.
+    /// Opening it at the engine's start.
     pub open: Duration,
-    /// Each read and write of a call, and of opening it again.
+    /// One call, with opening it again when that is needed.
     pub call: Duration,
     /// How long it is left alone once it did not answer in time.
     pub quiet: Duration,
@@ -67,11 +72,48 @@ impl Default for Waits {
     }
 }
 
+/// What the service's thread is given to do.
+type Job = Box<dyn FnOnce(&mut Worker) + Send>;
+
+/// The service's thread: the one connection, one call at a time.
+struct Worker {
+    address: String,
+    wait: Duration,
+    session: Option<Session>,
+}
+
+impl Worker {
+    /// Run `op` on the session, opening one when there is none. When the
+    /// connection turns out to be lost, open another and run `op` once
+    /// more.
+    fn with<T>(&mut self, op: &dyn Fn(&mut Session) -> Result<T, Error>) -> Result<T, Error> {
+        let mut again = true;
+        loop {
+            let result = match self.session.take() {
+                Some(open) => Ok(open),
+                None => Session::open(&self.address, self.wait),
+            }
+            .and_then(|mut open| {
+                let result = op(&mut open);
+                // A connection that failed mid-call is not used again.
+                if !open.bus.is_broken() {
+                    self.session = Some(open);
+                }
+                result
+            });
+            match result {
+                Err(Error::Lost(_)) if again => again = false,
+                other => return other,
+            }
+        }
+    }
+}
+
 /// The desktop's secret service at one bus address.
 pub struct SecretService {
     address: String,
     waits: Waits,
-    session: Mutex<Option<Session>>,
+    jobs: Mutex<mpsc::Sender<Job>>,
     /// Until when calls fail at once: the service did not answer in time.
     quiet_until: Mutex<Option<Instant>>,
 }
@@ -84,6 +126,14 @@ impl fmt::Debug for SecretService {
     }
 }
 
+fn no_answer() -> Error {
+    Error::Failed(NO_ANSWER.into())
+}
+
+fn gone() -> String {
+    "the desktop's secret service's connection has stopped".into()
+}
+
 impl SecretService {
     /// The secret service on the bus at `address`, once it has answered
     /// `OpenSession`.
@@ -93,12 +143,42 @@ impl SecretService {
 
     /// [`SecretService::open`], waiting as long as `waits` says.
     pub fn open_with(address: &str, waits: Waits) -> Result<SecretService, String> {
-        let mut session = Session::open(address, waits.open).map_err(words)?;
-        session.bus.set_wait(waits.call).map_err(words)?;
+        let (jobs, queue) = mpsc::channel::<Job>();
+        let (opened, open) = mpsc::sync_channel::<Result<(), Error>>(1);
+        let mut worker = Worker {
+            address: address.to_owned(),
+            wait: waits.call,
+            session: None,
+        };
+        std::thread::Builder::new()
+            .name("secret-service".into())
+            .spawn(move || {
+                let first = Session::open(&worker.address, waits.open).and_then(|mut s| {
+                    s.bus.set_wait(worker.wait)?;
+                    Ok(s)
+                });
+                let first = first.map(|session| worker.session = Some(session));
+                let ok = first.is_ok();
+                let _ = opened.send(first);
+                if !ok {
+                    return;
+                }
+                // The thread ends once the service is dropped.
+                while let Ok(job) = queue.recv() {
+                    job(&mut worker);
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        match open.recv_timeout(waits.open) {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return Err(words(e)),
+            Err(mpsc::RecvTimeoutError::Timeout) => return Err(words(no_answer())),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(gone()),
+        }
         Ok(SecretService {
             address: address.to_owned(),
             waits,
-            session: Mutex::new(Some(session)),
+            jobs: Mutex::new(jobs),
             quiet_until: Mutex::new(None),
         })
     }
@@ -122,65 +202,73 @@ impl SecretService {
         *until = Instant::now().checked_add(self.waits.quiet);
     }
 
-    /// Run `op` on the session, opening one when there is none. When the
-    /// connection turns out to be lost, open another and run `op` once
-    /// more.
-    fn with<T>(&self, op: impl Fn(&mut Session) -> Result<T, Error>) -> Result<T, String> {
+    /// Run `op` on the service's thread and wait for it at most
+    /// [`Waits::call`]. A call given up on is not made later: its thread
+    /// passes it over when it gets to it.
+    fn with<T: Send + 'static>(
+        &self,
+        op: impl Fn(&mut Session) -> Result<T, Error> + Send + 'static,
+    ) -> Result<T, String> {
         if self.quiet() {
             return Err(NOT_ANSWERING.into());
         }
-        let mut session: MutexGuard<'_, Option<Session>> =
-            self.session.lock().unwrap_or_else(|p| p.into_inner());
-        // A call that waited behind one that gave up fails at once too.
-        if self.quiet() {
-            return Err(NOT_ANSWERING.into());
-        }
-        let mut again = true;
-        loop {
-            let result = match session.take() {
-                Some(open) => Ok(open),
-                None => Session::open(&self.address, self.waits.call),
+        let given_up = Arc::new(AtomicBool::new(false));
+        let (answer, answered) = mpsc::sync_channel(1);
+        let skip = Arc::clone(&given_up);
+        let job: Job = Box::new(move |worker: &mut Worker| {
+            if skip.load(Ordering::SeqCst) {
+                return;
             }
-            .and_then(|mut open| {
-                let result = op(&mut open);
-                // A connection that failed mid-call is not used again.
-                if !open.bus.is_broken() {
-                    *session = Some(open);
-                }
-                result
-            });
-            match result {
-                Err(Error::Lost(_)) if again => again = false,
-                Err(Error::Failed(e)) if e == NO_ANSWER => {
-                    self.leave_alone();
-                    return Err(words(Error::Failed(e)));
-                }
-                other => return other.map_err(words),
+            let _ = answer.send(worker.with(&op));
+        });
+        let sent = self
+            .jobs
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .send(job);
+        sent.map_err(|_| gone())?;
+        let result = match answered.recv_timeout(self.waits.call) {
+            Ok(result) => result,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                given_up.store(true, Ordering::SeqCst);
+                Err(no_answer())
             }
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(gone()),
+        };
+        match result {
+            Err(Error::Failed(e)) if e == NO_ANSWER => {
+                self.leave_alone();
+                Err(words(Error::Failed(e)))
+            }
+            other => other.map_err(words),
         }
     }
 }
 
 impl Vault for SecretService {
     fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
-        self.with(|session| session.get(name))
+        let name = name.to_owned();
+        self.with(move |session| session.get(&name))
     }
 
     fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
-        self.with(|session| session.set(name, value))
+        let (name, value) = (name.to_owned(), Zeroizing::new(value.to_vec()));
+        self.with(move |session| session.set(&name, &value))
     }
 
     fn delete(&self, name: &str) -> Result<(), String> {
-        self.with(|session| session.delete(name))
+        let name = name.to_owned();
+        self.with(move |session| session.delete(&name))
     }
 
     fn put_once(&self, name: &str, value: &[u8]) -> Result<(), String> {
-        // One hold of the connection for the look and the put.
-        self.with(|session| {
-            if !session.items(name)?.is_empty() {
-                return Err(Error::Failed(names::already_kept(name)));
+        let (name, value) = (name.to_owned(), Zeroizing::new(value.to_vec()));
+        // One call for the look and the put.
+        self.with(move |session| {
+            if !session.items(&name)?.is_empty() {
+                return Err(Error::Failed(names::already_kept(&name)));
             }
-            session.set(name, value)
+            session.set(&name, &value)
         })
     }
 }

@@ -5,9 +5,11 @@
 //! allowed first; then closed: the person's folders, other volumes and
 //! the shared temporary folders to reading, every file to writing, the
 //! Unix sockets in those folders (the engine's own socket and the
-//! person's agents among them) to connecting, and the key store's
-//! services to looking up; then what the profile names is opened again:
-//! a later rule wins over an earlier one.
+//! person's agents among them) to connecting, the key store's, the
+//! pasteboard's and the services that open applications or send them
+//! events to looking up, and opening applications or sending them events;
+//! then what the profile names is opened again: a later rule wins over an
+//! earlier one.
 //!
 //! It is not the Linux profile. Linux opens only what it names; here the
 //! rest of the system stays readable, and only the folders above are
@@ -29,11 +31,17 @@ const CLOSED: [&str; 5] = [
     "/private/var/tmp",
 ];
 
-/// The services that reach the person's keychain.
-const KEY_STORE: [&str; 3] = [
+/// The services that reach the person's keychain, the pasteboard, or
+/// other applications (opening them, or sending them events).
+const SERVICES: [&str; 8] = [
     "com.apple.SecurityServer",
     "com.apple.securityd",
     "com.apple.secd",
+    "com.apple.pasteboard.1",
+    "com.apple.coreservices.launchservicesd",
+    "com.apple.lsd.mapdb",
+    "com.apple.lsd.modifydb",
+    "com.apple.coreservices.appleevents",
 ];
 
 /// The system's sandbox launcher.
@@ -59,7 +67,7 @@ pub fn text(profile: &Profile) -> String {
         .iter()
         .map(|c| format!(" (subpath {})", quoted(Path::new(c))))
         .collect();
-    let services: String = KEY_STORE
+    let services: String = SERVICES
         .iter()
         .map(|s| format!(" (global-name {})", quoted(Path::new(s))))
         .collect();
@@ -69,7 +77,9 @@ pub fn text(profile: &Profile) -> String {
          (deny file-read* file-write*{closed})\n\
          (deny file-write*)\n\
          (deny network-outbound{closed})\n\
-         (deny mach-lookup{services})\n"
+         (deny mach-lookup{services})\n\
+         (deny lsopen)\n\
+         (deny appleevent-send)\n"
     );
     for path in &profile.read {
         let _ = writeln!(out, "(allow file-read* (subpath {}))", quoted(path));
@@ -118,7 +128,9 @@ mod tests {
 (deny file-read* file-write* (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/folders") (subpath "/private/tmp") (subpath "/private/var/tmp"))
 (deny file-write*)
 (deny network-outbound (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/folders") (subpath "/private/tmp") (subpath "/private/var/tmp"))
-(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") (global-name "com.apple.secd"))
+(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") (global-name "com.apple.secd") (global-name "com.apple.pasteboard.1") (global-name "com.apple.coreservices.launchservicesd") (global-name "com.apple.lsd.mapdb") (global-name "com.apple.lsd.modifydb") (global-name "com.apple.coreservices.appleevents"))
+(deny lsopen)
+(deny appleevent-send)
 (allow file-read* (subpath "/usr"))
 (allow file-read* (subpath "/Users/ana/to\"ol\\s"))
 (allow file-read* file-write* network-outbound (subpath "/private/capsule/local-servers/conn-1"))

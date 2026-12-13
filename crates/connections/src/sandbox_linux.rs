@@ -275,11 +275,12 @@ impl Confined {
             let fd = self.ruleset.as_raw_fd() as libc::c_long;
             // This process's own entry: opened here, in the child, so it
             // names the server and not the engine. Without `/proc` it
-            // allows nothing.
-            let own = libc::open(
-                c"/proc/self".as_ptr(),
-                libc::O_PATH | libc::O_CLOEXEC | libc::O_DIRECTORY,
-            );
+            // allows nothing. The descriptor is kept open across the exec
+            // (a path-only one, of the server's own entry) so the entry
+            // the rule names stays the one the kernel looks up. Programs
+            // the server starts have entries of their own, which this
+            // rule does not give them.
+            let own = libc::open(c"/proc/self".as_ptr(), libc::O_PATH | libc::O_DIRECTORY);
             if own >= 0 {
                 let rule = PathBeneathAttr {
                     allowed_access: READ & self.handled,
@@ -292,7 +293,6 @@ impl Confined {
                     &rule as *const PathBeneathAttr,
                     0 as libc::c_long,
                 );
-                libc::close(own);
                 if added != 0 {
                     return Err(io::Error::last_os_error());
                 }

@@ -66,11 +66,12 @@ impl Profile {
     /// with `home` (which exists) as its private home folder.
     pub fn new(home: &Path, command: &str, args: &[String], env: &[(String, String)]) -> Self {
         let mut read: Vec<PathBuf> = SYSTEM.iter().map(PathBuf::from).collect();
-        let linked = sandbox_reads::linked_out(sandbox_reads::LOOKUP, &read);
+        let bounds = sandbox_reads::Bounds::engine();
+        let linked = sandbox_reads::linked_out(sandbox_reads::LOOKUP, &read, &bounds);
         let proc = sandbox_reads::PROC.iter().map(PathBuf::from);
         // Its program's folders, and what the person named on the command
         // line: a file's folder, or the folder itself.
-        let programs = sandbox_reads::programs(command, args, env);
+        let programs = sandbox_reads::programs(command, args, env, &bounds);
         for path in linked.into_iter().chain(proc).chain(programs) {
             if !read.contains(&path) {
                 read.push(path);

@@ -367,12 +367,13 @@ mod engine {
     }
 }
 
-/// Short waits, so a test of a service that hangs ends quickly; a quiet
-/// long enough that it never runs out during the test.
+/// Waits short enough that a test of a service that hangs ends soon, and
+/// long enough that a stand-in that answers is never taken for one that
+/// hangs; a quiet that never runs out during the test.
 fn short() -> Waits {
     Waits {
-        open: std::time::Duration::from_millis(200),
-        call: std::time::Duration::from_millis(200),
+        open: std::time::Duration::from_secs(1),
+        call: std::time::Duration::from_secs(1),
         quiet: std::time::Duration::from_secs(3600),
     }
 }
