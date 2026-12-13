@@ -308,9 +308,13 @@ impl EngineAgents {
                         return Err(WireError::new(ErrorCode::BadRequest, message));
                     }
                 };
-                // The sessions whose workspaces go with them, read first.
+                // The sessions whose workspaces go with them, read first:
+                // unread, nothing is purged, so nothing is left behind.
                 let doomed = match &self.commands {
-                    Some(_) => self.store.list_meta(Some(&app)).await.unwrap_or_default(),
+                    Some(_) => self.store.list_meta(Some(&app)).await.map_err(|e| {
+                        let message = format!("the sessions could not be read: {e}");
+                        WireError::new(ErrorCode::Internal, message)
+                    })?,
                     None => Vec::new(),
                 };
                 let purged = host.purge(who, &app).await.map_err(err)?;

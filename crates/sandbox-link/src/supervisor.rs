@@ -10,18 +10,22 @@
 //! (`supervisor::should_trip_breaker`): the owner's sandbox is left
 //! `degraded` and not started again until the engine asks.
 //!
-//! Every change of state is written to the run log first, then told to
-//! subscribers. Time comes from the injected clock and every wait from the
-//! injected [`Sleep`], so no test waits for real time.
+//! A start that takes longer than [`START_LIMIT`] counts as a failed one,
+//! and a stop asked for during a start does not wait for it: the start is
+//! still seen through, on its own, and what it made is stopped at once.
+//!
+//! Every change of state is written to the run log first, then noted and
+//! told to subscribers. Time comes from the injected clock and every wait
+//! from the injected [`Sleep`]s, so no test waits for real time.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use capsule_core::Clock;
 use serde::{Deserialize, Serialize};
-use tokio::sync::{broadcast, watch};
-use tokio::task::JoinHandle;
+use tokio::sync::{broadcast, oneshot, watch};
 
 use crate::contract::BoxFuture;
 use crate::host::{SandboxHost, SandboxId, SandboxSpec};
@@ -31,6 +35,8 @@ use crate::run_log::{RunEntry, RunLog, SandboxChange};
 pub const RESTART_WINDOW: Duration = Duration::from_secs(600);
 /// How long a sandbox must run for its end to start the backoff over.
 pub const HEALTHY_RUN: Duration = Duration::from_secs(60);
+/// The longest a start may take before it counts as failed.
+pub const START_LIMIT: Duration = Duration::from_secs(120);
 
 /// Makes the future that waits out a restart's backoff.
 pub type Sleep = Arc<dyn Fn(Duration) -> BoxFuture<'static, ()> + Send + Sync>;
@@ -77,15 +83,26 @@ struct Inner {
     log: Arc<RunLog>,
     clock: Arc<dyn Clock>,
     sleep: Sleep,
+    /// Waits out [`START_LIMIT`].
+    deadline: Mutex<Sleep>,
     owners: Mutex<HashMap<String, Kept>>,
+    next: AtomicU64,
     states: Mutex<HashMap<String, SandboxState>>,
     events: broadcast::Sender<SandboxChange>,
 }
 
-/// An owner's supervision: how to stop it, and the task that keeps it.
+/// An owner's supervision: how to stop it, and whether the task that
+/// keeps it has ended. It stays listed until a stop has seen it end, so a
+/// start meanwhile is refused.
 struct Kept {
+    generation: u64,
     stop: watch::Sender<bool>,
-    task: JoinHandle<()>,
+    ended: watch::Receiver<bool>,
+}
+
+/// Whether the task behind `ended` is over (it said so, or is gone).
+fn over(ended: &watch::Receiver<bool>) -> bool {
+    *ended.borrow() || ended.has_changed().is_err()
 }
 
 impl std::fmt::Debug for SandboxSupervisor {
@@ -112,11 +129,19 @@ impl SandboxSupervisor {
                 log,
                 clock,
                 sleep,
+                deadline: Mutex::new(Arc::new(|wait| Box::pin(tokio::time::sleep(wait)))),
                 owners: Mutex::new(HashMap::new()),
+                next: AtomicU64::new(0),
                 states: Mutex::new(HashMap::new()),
                 events,
             }),
         }
+    }
+
+    /// Wait out [`START_LIMIT`] with `deadline` instead of the runtime's
+    /// timer, from the next start on.
+    pub fn set_start_deadline(&self, deadline: Sleep) {
+        *lock(&self.inner.deadline) = deadline;
     }
 
     /// Changes from now on, each once it is in the run log.
@@ -135,25 +160,47 @@ impl SandboxSupervisor {
     pub fn start(&self, spec: SandboxSpec) -> Result<(), SupervisorError> {
         let mut owners = lock(&self.inner.owners);
         if let Some(kept) = owners.get(&spec.owner) {
-            if !kept.task.is_finished() {
+            if !over(&kept.ended) {
                 return Err(SupervisorError::Already(spec.owner));
             }
         }
         let (stop, stopped) = watch::channel(false);
+        let (end, ended) = watch::channel(false);
         let owner = spec.owner.clone();
-        let task = tokio::spawn(keep(Arc::clone(&self.inner), spec, stopped));
-        owners.insert(owner, Kept { stop, task });
+        let inner = Arc::clone(&self.inner);
+        tokio::spawn(async move {
+            keep(inner, spec, stopped).await;
+            let _ = end.send(true);
+        });
+        let generation = self.inner.next.fetch_add(1, Ordering::SeqCst);
+        let kept = Kept {
+            generation,
+            stop,
+            ended,
+        };
+        owners.insert(owner, kept);
         Ok(())
     }
 
     /// Stop `owner`'s sandbox and wait until it is stopped. False when
     /// nothing was kept for it.
     pub async fn stop(&self, owner: &str) -> bool {
-        let Some(kept) = lock(&self.inner.owners).remove(owner) else {
-            return false;
+        let (generation, mut ended) = {
+            let owners = lock(&self.inner.owners);
+            let Some(kept) = owners.get(owner) else {
+                return false;
+            };
+            let _ = kept.stop.send(true);
+            (kept.generation, kept.ended.clone())
         };
-        let _ = kept.stop.send(true);
-        let _ = kept.task.await;
+        let _ = ended.wait_for(|over| *over).await;
+        let mut owners = lock(&self.inner.owners);
+        if owners
+            .get(owner)
+            .is_some_and(|k| k.generation == generation)
+        {
+            owners.remove(owner);
+        }
         true
     }
 
@@ -193,16 +240,16 @@ async fn keep(inner: Arc<Inner>, spec: SandboxSpec, mut stop: watch::Receiver<bo
         if stop_asked(&stop) {
             return inner.record(owner, SandboxState::Stopped).await;
         }
-        // A start is seen through, never dropped half-way, so a sandbox it
-        // made is never left running unwatched: one the engine stopped
-        // meanwhile is stopped at once.
-        let started = inner.host.start(&spec).await;
+        let started = inner.start(&spec, &mut stop).await;
+        let Some(started) = started else {
+            return inner.record(owner, SandboxState::Stopped).await;
+        };
         if let (true, Ok(id)) = (stop_asked(&stop), &started) {
             inner.stop_quietly(owner, id).await;
             return inner.record(owner, SandboxState::Stopped).await;
         }
         let reason = match started {
-            Err(e) => e.to_string(),
+            Err(e) => e,
             Ok(id) => {
                 // Read before it is told to be running, so a run is never
                 // timed from later than it was seen to start.
@@ -249,6 +296,48 @@ async fn keep(inner: Arc<Inner>, spec: SandboxSpec, mut stop: watch::Receiver<bo
 }
 
 impl Inner {
+    /// Start a sandbox from `spec`: what the start gave, a failure once it
+    /// took [`START_LIMIT`], or `None` when the engine asked to stop
+    /// meanwhile. A start is seen through, never dropped half-way, so a
+    /// sandbox it made is never left running unwatched: one nobody waits
+    /// for any more is stopped at once.
+    async fn start(
+        &self,
+        spec: &SandboxSpec,
+        stop: &mut watch::Receiver<bool>,
+    ) -> Option<Result<SandboxId, String>> {
+        let owner = spec.owner.clone();
+        let (host, spec) = (Arc::clone(&self.host), spec.clone());
+        let (answer, mut answered) = oneshot::channel::<Result<SandboxId, String>>();
+        tokio::spawn(async move {
+            let started = host.start(&spec).await.map_err(|e| e.to_string());
+            if let Err(Ok(id)) = answer.send(started) {
+                if let Err(e) = host.stop(&id).await {
+                    capsule_core::log::line(&format!(
+                        "warn: the sandbox {id} of {} did not stop: {e}",
+                        spec.owner
+                    ));
+                }
+            }
+        });
+        let deadline = (lock(&self.deadline).clone())(START_LIMIT);
+        let waited = tokio::select! {
+            biased;
+            () = stopped(stop) => None,
+            started = &mut answered => Some(started.unwrap_or_else(|_| Err("the start ended".into()))),
+            () = deadline => Some(Err(format!("it did not start within {} s", START_LIMIT.as_secs()))),
+        };
+        if !matches!(waited, Some(Ok(_))) {
+            // Nobody takes what the start gives from here on; given
+            // already, it is stopped here.
+            answered.close();
+            if let Ok(Ok(id)) = answered.try_recv() {
+                self.stop_quietly(&owner, &id).await;
+            }
+        }
+        waited
+    }
+
     /// Stop `id` through the host; a failure is logged as a warning.
     async fn stop_quietly(&self, owner: &str, id: &SandboxId) {
         if let Err(e) = self.host.stop(id).await {
@@ -258,11 +347,11 @@ impl Inner {
         }
     }
 
-    /// Note `owner`'s new state, write it to the run log, then tell the
-    /// subscribers. A change the log could not keep is noted and logged as
-    /// a warning, and told to no one.
+    /// Write `owner`'s new state to the run log, then note it for
+    /// [`SandboxSupervisor::state`] and tell the subscribers. A change the
+    /// log could not keep is logged as a warning, and neither noted nor
+    /// told.
     async fn record(&self, owner: &str, state: SandboxState) {
-        lock(&self.states).insert(owner.to_string(), state.clone());
         let change = SandboxChange {
             at: self.log.now(),
             owner: owner.to_string(),
@@ -272,6 +361,7 @@ impl Inner {
         let written = tokio::task::spawn_blocking(move || log.append(entry)).await;
         match written {
             Ok(Ok(())) => {
+                lock(&self.states).insert(owner.to_string(), change.state.clone());
                 let _ = self.events.send(change);
             }
             Ok(Err(e)) => warn_unlogged(owner, &e.to_string()),

@@ -7,7 +7,7 @@
 //! Nothing is spawned until they allow it; once they do, the sandbox is
 //! asked exactly once. The built-in chat preset does not list the tool, so
 //! a chat session is not offered it. Purging the app's sessions removes
-//! their workspaces.
+//! their workspaces; sessions that cannot be read are not purged.
 //! Hermetic: the sandbox is a stand-in that counts spawns and runs nothing,
 //! and every wait is for the next event, with no timer.
 
@@ -241,4 +241,13 @@ async fn a_command_waits_for_the_person_and_spawns_only_once_allowed() {
         .await
         .unwrap();
     assert!(!workspace.exists());
+
+    // Sessions that cannot be read are not purged: nothing would say which
+    // workspaces go with them.
+    let conn = rusqlite::Connection::open(paths.registry_db()).unwrap();
+    conn.execute_batch("ALTER TABLE sessions RENAME TO sessions_away")
+        .unwrap();
+    let refused = shell.agents().purge(Some("com.isonomic.chat")).await;
+    let refused = refused.unwrap_err().to_string();
+    assert!(refused.contains("could not be read"), "{refused}");
 }

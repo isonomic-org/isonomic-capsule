@@ -184,8 +184,20 @@ async fn stop_stops_the_sandbox_through_the_host() {
     assert!(!rig.supervisor.stop("nobody").await);
 }
 
-/// A start is seen through: the sandbox it made while the engine asked to
-/// stop is stopped, never left running unwatched.
+/// Yield until `cond` holds; fail after many turns.
+async fn until(what: &str, cond: impl Fn() -> bool) {
+    for _ in 0..100_000 {
+        if cond() {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!("{what} did not happen");
+}
+
+/// A stop during a start does not wait for it. The start is seen through
+/// on its own, and the sandbox it made is stopped, never left running
+/// unwatched.
 #[tokio::test]
 async fn a_stop_during_a_start_stops_what_the_start_made() {
     let rig = rig();
@@ -193,18 +205,90 @@ async fn a_stop_during_a_start_stops_what_the_start_made() {
     let mut rx = rig.supervisor.subscribe();
     rig.supervisor.start(spec("task_1")).unwrap();
     assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
-    let supervisor = rig.supervisor.clone();
-    let stopping = tokio::spawn(async move { supervisor.stop("task_1").await });
-    // The stop is asked for (its owner taken off the list) before the
-    // start goes on.
-    while !rig.supervisor.inner.owners.lock().unwrap().is_empty() {
+    // The start hangs: the stop returns all the same.
+    assert!(rig.supervisor.stop("task_1").await);
+    assert_eq!(next(&mut rx).await, SandboxState::Stopped);
+    assert!(rig.host.stopped().is_empty());
+    rig.host.release_starts();
+    let made = [SandboxId("sbx-1".into())];
+    until("what the start made to be stopped", || {
+        rig.host.stopped() == made
+    })
+    .await;
+    assert!(rig.host.live().is_empty());
+}
+
+#[tokio::test]
+async fn a_stop_during_a_start_that_fails_leaves_nothing_and_it_can_start_again() {
+    let rig = rig();
+    rig.host.hold_starts();
+    rig.host.refuse_next(1);
+    let mut rx = rig.supervisor.subscribe();
+    rig.supervisor.start(spec("task_1")).unwrap();
+    assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
+    assert!(rig.supervisor.stop("task_1").await);
+    assert_eq!(next(&mut rx).await, SandboxState::Stopped);
+    rig.host.release_starts();
+    until("the start to be refused", || rig.host.started().len() == 1).await;
+    for _ in 0..100 {
         tokio::task::yield_now().await;
     }
-    rig.host.release_starts();
-    assert!(stopping.await.unwrap());
-    assert_eq!(next(&mut rx).await, SandboxState::Stopped);
-    assert_eq!(rig.host.stopped(), [SandboxId("sbx-1".into())]);
+    assert!(rig.host.stopped().is_empty());
     assert!(rig.host.live().is_empty());
+    assert_eq!(rig.supervisor.state("task_1"), Some(SandboxState::Stopped));
+    rig.supervisor.start(spec("task_1")).unwrap();
+    assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
+    assert_eq!(next(&mut rx).await, running("sbx-2"));
+}
+
+#[tokio::test]
+async fn a_start_that_takes_too_long_counts_as_failed() {
+    let rig = rig();
+    let (fire, fired) = tokio::sync::watch::channel(false);
+    rig.supervisor.set_start_deadline(Arc::new(move |_| {
+        let mut fired = fired.clone();
+        Box::pin(async move {
+            let _ = fired.wait_for(|f| *f).await;
+        })
+    }));
+    rig.host.hold_starts();
+    let mut rx = rig.supervisor.subscribe();
+    rig.supervisor.start(spec("task_1")).unwrap();
+    assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
+    fire.send(true).unwrap();
+    let late = format!("it did not start within {} s", START_LIMIT.as_secs());
+    assert_eq!(next(&mut rx).await, restarting(1, &late));
+    // Every start hangs past its limit, so the breaker trips.
+    let reason = loop {
+        match next(&mut rx).await {
+            SandboxState::Degraded { reason } => break reason,
+            SandboxState::Starting { .. } | SandboxState::Restarting { .. } => {}
+            other => panic!("unexpected {other:?}"),
+        }
+    };
+    assert_eq!(reason, late);
+    // Each start is still seen through, and what it made is stopped.
+    rig.host.release_starts();
+    until("every start's sandbox to be stopped", || {
+        rig.host.stopped().len() == 6
+    })
+    .await;
+    assert!(rig.host.live().is_empty());
+}
+
+#[tokio::test]
+async fn a_change_the_run_log_cannot_keep_is_not_noted() {
+    let rig = rig();
+    let mut rx = rig.supervisor.subscribe();
+    rig.supervisor.start(spec("task_1")).unwrap();
+    assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
+    assert_eq!(next(&mut rx).await, running("sbx-1"));
+    // The run log's folder is gone: nothing more can be written.
+    std::fs::remove_dir_all(rig._dir.path()).unwrap();
+    rig.host.end(&SandboxId("sbx-1".into()), "it crashed");
+    until("the restart", || rig.host.started().len() == 2).await;
+    assert_eq!(rig.supervisor.state("task_1"), Some(running("sbx-1")));
+    assert!(rx.try_recv().is_err(), "an unkept change was told");
 }
 
 #[tokio::test]
