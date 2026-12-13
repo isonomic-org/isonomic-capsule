@@ -133,7 +133,7 @@ fn not_yours() -> MemoryError {
 
 impl Memories {
     /// The interface over `records`, stamping the person's writes with
-    /// `clock`.
+    /// `clock`, to the millisecond like the store's own writes.
     pub fn new(records: Arc<MemoryRecords>, clock: Arc<dyn Clock>) -> Self {
         Self { records, clock }
     }
@@ -144,7 +144,7 @@ impl Memories {
     }
 
     fn now(&self) -> Millis {
-        u64::try_from(self.clock.now_unix()).unwrap_or(0) * 1000
+        u64::try_from(self.clock.now_unix_millis()).unwrap_or(0)
     }
 
     /// A page of memories, oldest first: within `place` (a scope, or one
@@ -195,9 +195,10 @@ impl Memories {
         self.records.find(query, caller.places(), limit).await
     }
 
-    /// The kept revisions of a memory, oldest first.
+    /// The kept revisions of a memory, oldest first. A store failure is
+    /// [`errors::BACKEND`], not [`errors::NOT_FOUND`].
     pub async fn get(&self, caller: &Caller, id: &MemoryId) -> Result<Vec<Memory>, MemoryError> {
-        let kept = self.records.revisions(id).await;
+        let kept = self.records.kept_revisions(id).await?;
         match kept.first() {
             Some(m) if caller.may(&m.place) => Ok(kept),
             _ => Err(not_found(id)),

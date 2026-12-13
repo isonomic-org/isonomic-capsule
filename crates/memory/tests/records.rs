@@ -3,8 +3,9 @@
 
 //! What the engine's store does beyond the harness's contract: it lasts
 //! across a restart, a delete leaves nothing of the text in the files,
-//! old revisions go with their salts, and a change is published only once
-//! it is committed.
+//! old revisions go with their salts, a change is published only once it
+//! is committed and in the order of the commits, and purging sessions
+//! leaves memory.
 
 use memory::{MemoryOp, MemoryRecords, Place, Resolved, Write, REVISIONS_KEPT};
 use test_support::bound;
@@ -31,11 +32,15 @@ fn write(place: Place, text: &str, at: u64) -> Write {
     }
 }
 
-/// Whether any of the registry's files holds `needle`.
+/// Whether any of the registry's files holds `needle`, in any case: the
+/// store keeps a lowercase copy of each text to compare texts by.
 fn on_disk(dir: &std::path::Path, needle: &str) -> bool {
+    let needle = needle.to_ascii_lowercase();
     std::fs::read_dir(dir).unwrap().any(|entry| {
         let bytes = std::fs::read(entry.unwrap().path()).unwrap_or_default();
-        bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
+        bytes
+            .windows(needle.len())
+            .any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
     })
 }
 
@@ -71,6 +76,11 @@ fn a_delete_leaves_no_text_and_no_salt_in_the_files() {
     wait(store.save(again)).unwrap();
     wait(store.save(write(Place::user(), "Lives by the sea.", 3))).unwrap();
     assert!(on_disk(dir.path(), "Quillfeather"), "the text was written");
+    let normalized = rows(
+        &db,
+        "SELECT count(*) FROM memories WHERE normalized LIKE '%quillfeather%'",
+    );
+    assert_eq!(normalized, 1, "the lowercase copy is kept too");
 
     wait(store.delete(&id)).unwrap();
     assert!(
@@ -167,5 +177,84 @@ fn ids_are_random_and_not_counted() {
         let hex = id.as_str().strip_prefix("mem_").expect("a memory id");
         assert_eq!(hex.len(), 32);
         assert!(hex.bytes().all(|c| c.is_ascii_hexdigit()));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn changes_are_published_in_the_order_they_were_committed() {
+    let store = std::sync::Arc::new(MemoryRecords::new(registry::Store::in_memory().unwrap()));
+    let first = store.save(write(Place::user(), "Note 0.", 0)).await;
+    let id = first.unwrap().memory.reference.id;
+    let mut changes = store.subscribe();
+    let saves: Vec<_> = (1..=40u64)
+        .map(|n| {
+            let (store, id) = (store.clone(), id.clone());
+            tokio::spawn(async move {
+                let mut w = write(Place::user(), &format!("Note {n}."), n);
+                w.replaces = Some(id);
+                store.save(w).await.unwrap()
+            })
+        })
+        .collect();
+    for save in saves {
+        bound::within("a save", save).await.unwrap();
+    }
+    // Each save of the one memory takes the next revision as it commits,
+    // so the feed must give the revisions in order.
+    let mut heard = Vec::new();
+    while let Ok(change) = changes.try_recv() {
+        heard.push(change.reference.revision);
+    }
+    assert_eq!(heard, (2..=41).collect::<Vec<u32>>());
+}
+
+#[tokio::test]
+async fn purging_an_apps_sessions_leaves_its_memory() {
+    use harness_log::{SessionMeta, SessionStore};
+
+    let db = registry::Store::in_memory().unwrap();
+    let store = MemoryRecords::new(db.clone());
+    let app = Place::app("com.isonomic.chat", None);
+    let saved = store
+        .save(write(app.clone(), "Likes jazz.", 1))
+        .await
+        .unwrap();
+    let mut again = write(app.clone(), "Likes jazz and blues.", 2);
+    again.replaces = Some(saved.memory.reference.id.clone());
+    store.save(again).await.unwrap();
+
+    let sessions = agents::SqliteSessionStore::on(db.clone());
+    let meta: SessionMeta = serde_json::from_value(serde_json::json!({
+        "id": "ses_chat", "app": "com.isonomic.chat", "class": "interactive",
+        "preset": {"id": "chat", "version": 1}, "title": null,
+        "status": "active", "archived": false, "forked_from": null,
+        "created_at": 1, "updated_at": 2
+    }))
+    .unwrap();
+    sessions.put_meta(&meta).await.unwrap();
+    let before = (
+        rows(&db, "SELECT count(*) FROM memories"),
+        rows(&db, "SELECT count(*) FROM memory_revisions"),
+    );
+    sessions
+        .purge(std::slice::from_ref(&meta.id))
+        .await
+        .unwrap();
+    assert_eq!(rows(&db, "SELECT count(*) FROM sessions"), 0);
+
+    let after = (
+        rows(&db, "SELECT count(*) FROM memories"),
+        rows(&db, "SELECT count(*) FROM memory_revisions"),
+    );
+    assert_eq!(after, before);
+    assert_eq!(before, (1, 2));
+    // Each revision still resolves, so its salt is there too.
+    let kept = store.revisions(&saved.memory.reference.id).await;
+    assert_eq!(kept.len(), 2);
+    for m in kept {
+        assert!(matches!(
+            store.resolve(&m.reference).await,
+            Ok(Resolved::Text(_))
+        ));
     }
 }

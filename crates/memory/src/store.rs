@@ -6,14 +6,15 @@
 //! `revisions`, `search`, `list`, `delete` and `resolve`.
 //!
 //! Every change is written, and committed, before it is published on
-//! [`MemoryRecords::subscribe`]; a change names the revision and its place,
-//! never the text.
+//! [`MemoryRecords::subscribe`], and changes are published in the order
+//! they were committed; a change names the revision and its place, never
+//! the text.
 
 use std::sync::Arc;
 
 use harness_core::{MemoryId, MemoryOp, MemoryRef};
 use ring::rand::{SecureRandom, SystemRandom};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, Mutex};
 
 use crate::model::{checked, errors, MemoryError, Place, Resolved, Saved, Write};
 use crate::rows::{self, backend, Fresh, SALT_BYTES};
@@ -52,6 +53,9 @@ pub struct MemoryRecords {
     db: registry::Store,
     fresh: Arc<dyn Fresh>,
     changes: broadcast::Sender<Change>,
+    /// Held from a change's write until it is published, so subscribers
+    /// hear of changes in the order they were committed.
+    turn: Mutex<()>,
 }
 
 impl MemoryRecords {
@@ -62,6 +66,7 @@ impl MemoryRecords {
             db,
             fresh: Arc::new(SystemFresh(SystemRandom::new())),
             changes: broadcast::channel(FEED).0,
+            turn: Mutex::new(()),
         }
     }
 
@@ -140,6 +145,7 @@ impl MemoryRecords {
     /// container) with its revisions and salts, in one transaction.
     /// Returns the revision that was current for each.
     pub(crate) async fn delete_within(&self, place: Place) -> Result<Vec<MemoryRef>, MemoryError> {
+        let _turn = self.turn.lock().await;
         let gone = self
             .db
             .write(move |conn| {
@@ -152,6 +158,13 @@ impl MemoryRecords {
             .await
             .map_err(backend)??;
         Ok(self.published(gone))
+    }
+
+    /// The kept revisions of a memory, oldest first; empty once deleted.
+    /// A store failure is an error, not an empty list.
+    pub(crate) async fn kept_revisions(&self, id: &MemoryId) -> Result<Vec<Memory>, MemoryError> {
+        let id = id.clone();
+        self.read(move |conn| rows::revisions(conn, &id)).await
     }
 
     fn published(&self, gone: Vec<(MemoryRef, Place)>) -> Vec<MemoryRef> {
@@ -174,6 +187,7 @@ impl MemoryRecords {
     /// the limits.
     pub async fn save(&self, write: Write) -> Result<Saved, MemoryError> {
         let fresh = Arc::clone(&self.fresh);
+        let _turn = self.turn.lock().await;
         let saved = self
             .db
             .write(move |conn| Ok(rows::save(conn, &*fresh, write)))
@@ -195,10 +209,7 @@ impl MemoryRecords {
 
     /// The kept revisions of a memory, oldest first; empty once deleted.
     pub async fn revisions(&self, id: &MemoryId) -> Vec<Memory> {
-        let id = id.clone();
-        self.read(move |conn| rows::revisions(conn, &id))
-            .await
-            .unwrap_or_default()
+        self.kept_revisions(id).await.unwrap_or_default()
     }
 
     /// The latest revision of every memory within `places` whose text
@@ -224,6 +235,7 @@ impl MemoryRecords {
     /// that was current.
     pub async fn delete(&self, id: &MemoryId) -> Result<MemoryRef, MemoryError> {
         let ids = vec![id.clone()];
+        let _turn = self.turn.lock().await;
         let gone = self
             .db
             .write(move |conn| Ok(rows::delete(conn, &ids)))

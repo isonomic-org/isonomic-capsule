@@ -261,3 +261,46 @@ async fn a_model_write_through_the_store_reaches_the_persons_page() {
     let page = m.list(&Caller::Shell, None, None, 10).await.unwrap();
     assert_eq!(page.memories, vec![saved.memory]);
 }
+
+#[tokio::test]
+async fn the_persons_edits_are_stamped_to_the_millisecond() {
+    // A model write and the person's edit in the same second: the newer
+    // one comes first in a search, whichever row was made first.
+    let (m, clock) = setup();
+    let second = 1_700_000_000_000u64;
+    m.records()
+        .save(Write {
+            place: Place::user(),
+            text: "Likes green tea.".into(),
+            replaces: None,
+            at: second + 500,
+        })
+        .await
+        .unwrap();
+    clock.advance_millis(800);
+    let edit = put(&m, &Caller::Shell, Place::user(), "Likes black tea.").await;
+    assert_eq!(edit.at, second + 800);
+    let found = m.search(&Caller::Shell, "tea", 10).await.unwrap();
+    assert_eq!(texts(&found), ["Likes black tea.", "Likes green tea."]);
+}
+
+#[tokio::test]
+async fn a_store_failure_is_not_taken_for_a_missing_memory() {
+    let db = registry::Store::in_memory().unwrap();
+    let records = Arc::new(MemoryRecords::new(db.clone()));
+    let m = Memories::new(records, Arc::new(ManualClock::at(1_700_000_000)));
+    let saved = put(&m, &Caller::Shell, Place::user(), "Is vegetarian.").await;
+    let id = saved.reference.id;
+    db.write_blocking(|c| c.execute_batch("DROP TABLE memory_revisions"))
+        .unwrap();
+
+    let got = m.get(&Caller::Shell, &id).await.unwrap_err();
+    assert_eq!(got.code, errors::BACKEND, "{got:?}");
+    let forgot = m.forget(&Caller::Shell, &id).await.unwrap_err();
+    assert_eq!(forgot.code, errors::BACKEND, "{forgot:?}");
+    let edit = m
+        .put(&Caller::Shell, Place::user(), "Eats fish.".into(), Some(id))
+        .await
+        .unwrap_err();
+    assert_eq!(edit.code, errors::BACKEND, "{edit:?}");
+}
