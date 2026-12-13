@@ -148,6 +148,26 @@ pub const STEPS: &[Step] = &[
             expires INTEGER NOT NULL
         ) WITHOUT ROWID;",
     },
+    // The device network, at this engine: which of the person's other
+    // devices may do what here (one row per device key fingerprint; roles
+    // and the apps whose sessions it may see, one name per line), and this
+    // engine's own network settings by name.
+    Step {
+        format: 1,
+        sql: "CREATE TABLE IF NOT EXISTS device_access (
+            device TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            roles TEXT NOT NULL,
+            apps TEXT NOT NULL,
+            added INTEGER NOT NULL,
+            last_seen INTEGER,
+            suspended INTEGER NOT NULL DEFAULT 0
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS device_settings (
+            name TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        ) WITHOUT ROWID;",
+    },
     // Memory: one row per memory, and its kept revisions, each with its
     // own salt. `n` orders memories by when they were made. Deleting a
     // memory deletes its revisions (and their salts) with it.

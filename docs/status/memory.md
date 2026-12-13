@@ -6,7 +6,7 @@ Newest first. The store of things the person asked Isonomic to remember, and the
 
 **Built** (`crates/memory`):
 
-- **Where memory is kept.** In `registry.db`, beside the session log, through `registry::Store`: schema step 6 adds `memories` (one row per memory: id, scope, owner, container, current revision) and `memory_revisions` (the kept revisions, each with its text, its salt and its salted hash). No new service runs for memory, and a backup or a salvage of the registry carries it. See [the Capsule format](../capsule-format.md).
+- **Where memory is kept.** In `registry.db`, beside the session log, through `registry::Store`: schema step 7 adds `memories` (one row per memory: id, scope, owner, container, current revision) and `memory_revisions` (the kept revisions, each with its text, its salt and its salted hash). No new service runs for memory, and a backup or a salvage of the registry carries it. See [the Capsule format](../capsule-format.md).
 - **`memory::MemoryRecords`** has the calls and rules of the harness's memory store and resolver (`save`, `get`, `revisions`, `search`, `list`, `delete`, `resolve`, with the same types and error codes), and `tests/contract.rs` holds it to the harness's contract for them, row for row, in memory, on disk and on a multi-thread runtime:
   - a write creates a memory or a new revision of one (of the memory it names, or of the memory in the same place whose text matches ignoring case and spacing); a revision keeps the memory's id and place; only the latest 10 revisions are kept, an older one goes with its salt;
   - at most 500 characters per memory and 2,000 memories per scope; a refusal never quotes the text;

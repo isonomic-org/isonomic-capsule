@@ -131,6 +131,18 @@
       "auth": {
         "kind": "register"
       }
+    },
+    {
+      "key": "dropbox",
+      "name": "Dropbox",
+      "vendor": "Dropbox",
+      "server": {
+        "url": "https://mcp.dropbox.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
     }
   ]
 }

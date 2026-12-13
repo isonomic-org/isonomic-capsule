@@ -9,8 +9,10 @@ use rusqlite::{params, Connection};
 use super::schema::{BUSY_TIMEOUT, SCHEMA_VERSION, STEPS};
 use super::*;
 
-const TABLES: [&str; 15] = [
+const TABLES: [&str; 17] = [
     "blobs",
+    "device_access",
+    "device_settings",
     "grants",
     "id_approvals_used",
     "id_folders",

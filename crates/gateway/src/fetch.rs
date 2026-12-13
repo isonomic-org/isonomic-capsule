@@ -13,6 +13,12 @@
 //! half file is never installed: a model counts as installed only under its
 //! final name (see `Catalogue::installed`).
 //!
+//! A part is synced only when its attempt ends, so after a power cut it may
+//! end in bytes that never reached the disk. A fetch that continued such a
+//! part and then fails its checksum starts over once, from nothing, in the
+//! same call; a file fetched whole that fails its checksum is not fetched
+//! again.
+//!
 //! A file larger than the catalogue says can never become the model: a
 //! server that announces one is refused before anything is written, one
 //! that sends more than it should is cut off as soon as it does, and its
@@ -78,13 +84,38 @@ pub fn part_len(dir: &Path, spec: &ModelSpec) -> u64 {
     std::fs::metadata(part_path(dir, spec)).map_or(0, |m| m.len())
 }
 
-/// Fetch `spec` into `dir`, continuing an earlier attempt's part.
+/// Fetch `spec` into `dir`, continuing an earlier attempt's part. When the
+/// file built on that part fails its checksum, the part was not a prefix of
+/// the model (see the module's notes): it is gone by then, and the file is
+/// fetched once more from its start.
 pub async fn fetch(
     client: &reqwest::Client,
     spec: &ModelSpec,
     dir: &Path,
     stall: &Stall,
     progress: Progress<'_>,
+) -> Result<PathBuf, FetchError> {
+    let mut continued = false;
+    match attempt(client, spec, dir, stall, &mut *progress, &mut continued).await {
+        Err(FetchError::Checksum) if continued => {
+            // Nothing is on disk any more: say so before asking again, as
+            // the bytes still to come are counted from what was last told.
+            progress(0, Some(spec.size_bytes).filter(|s| *s > 0));
+            attempt(client, spec, dir, stall, progress, &mut false).await
+        }
+        done => done,
+    }
+}
+
+/// One try at the file. `continued` is set when bytes an earlier attempt
+/// left on disk are part of what this one checks.
+async fn attempt(
+    client: &reqwest::Client,
+    spec: &ModelSpec,
+    dir: &Path,
+    stall: &Stall,
+    progress: Progress<'_>,
+    continued: &mut bool,
 ) -> Result<PathBuf, FetchError> {
     tokio::fs::create_dir_all(dir).await?;
     let dest = dir.join(&spec.file_name);
@@ -99,6 +130,7 @@ pub async fn fetch(
     }
     if expected == Some(offset) {
         // A whole file from an attempt cut off before its rename.
+        *continued = true;
         return finish(&part, &dest, hasher, offset, spec);
     }
 
@@ -120,6 +152,7 @@ pub async fn fetch(
         // The server sent the whole file from the start.
         offset = restart(&part, &mut hasher).await?;
     }
+    *continued = offset > 0;
     let offered = response.content_length().map(|l| l + offset);
     if let (Some(offered), Some(expected)) = (offered, expected) {
         if offered != expected {

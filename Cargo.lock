@@ -180,6 +180,7 @@ version = "0.9.0"
 dependencies = [
  "appdb",
  "capsule-core",
+ "devices",
  "isonomic-client",
  "isonomic-proto",
  "libc",
@@ -493,6 +494,19 @@ checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
 dependencies = [
  "const-oid 0.9.6",
  "zeroize",
+]
+
+[[package]]
+name = "devices"
+version = "0.9.0"
+dependencies = [
+ "capsule-core",
+ "registry",
+ "rusqlite",
+ "tempfile",
+ "test-support",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -1618,6 +1632,13 @@ dependencies = [
  "tempfile",
  "test-support",
  "tokio",
+]
+
+[[package]]
+name = "mesh-plan"
+version = "0.9.0"
+dependencies = [
+ "proptest",
 ]
 
 [[package]]
