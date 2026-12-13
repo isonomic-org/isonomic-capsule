@@ -10,9 +10,11 @@
 //! (`supervisor::should_trip_breaker`): the owner's sandbox is left
 //! `degraded` and not started again until the engine asks.
 //!
-//! A start that takes longer than [`START_LIMIT`] counts as a failed one,
-//! and a stop asked for during a start does not wait for it: the start is
-//! still seen through, on its own, and what it made is stopped at once.
+//! A start that takes longer than [`START_LIMIT`] leaves the owner's
+//! sandbox `degraded` at once (a host that hangs is not asked again and
+//! again), and a stop asked for during a start does not wait for it: the
+//! start is still seen through, on its own, and what it made is stopped
+//! at once. Until it is through, the owner is not started again.
 //!
 //! Every change of state is written to the run log first, then noted and
 //! told to subscribers. Time comes from the injected clock and every wait
@@ -86,6 +88,8 @@ struct Inner {
     /// Waits out [`START_LIMIT`].
     deadline: Mutex<Sleep>,
     owners: Mutex<HashMap<String, Kept>>,
+    /// The starts still being seen through, by owner.
+    starting: Arc<Mutex<HashMap<String, usize>>>,
     next: AtomicU64,
     states: Mutex<HashMap<String, SandboxState>>,
     events: broadcast::Sender<SandboxChange>,
@@ -131,6 +135,7 @@ impl SandboxSupervisor {
                 sleep,
                 deadline: Mutex::new(Arc::new(|wait| Box::pin(tokio::time::sleep(wait)))),
                 owners: Mutex::new(HashMap::new()),
+                starting: Arc::default(),
                 next: AtomicU64::new(0),
                 states: Mutex::new(HashMap::new()),
                 events,
@@ -159,10 +164,10 @@ impl SandboxSupervisor {
     /// again.
     pub fn start(&self, spec: SandboxSpec) -> Result<(), SupervisorError> {
         let mut owners = lock(&self.inner.owners);
-        if let Some(kept) = owners.get(&spec.owner) {
-            if !over(&kept.ended) {
-                return Err(SupervisorError::Already(spec.owner));
-            }
+        let kept = owners.get(&spec.owner).is_some_and(|k| !over(&k.ended));
+        let starting = lock(&self.inner.starting).contains_key(&spec.owner);
+        if kept || starting {
+            return Err(SupervisorError::Already(spec.owner));
         }
         let (stop, stopped) = watch::channel(false);
         let (end, ended) = watch::channel(false);
@@ -240,9 +245,13 @@ async fn keep(inner: Arc<Inner>, spec: SandboxSpec, mut stop: watch::Receiver<bo
         if stop_asked(&stop) {
             return inner.record(owner, SandboxState::Stopped).await;
         }
-        let started = inner.start(&spec, &mut stop).await;
-        let Some(started) = started else {
-            return inner.record(owner, SandboxState::Stopped).await;
+        let started = match inner.start(&spec, &mut stop).await {
+            Started::Stopped => return inner.record(owner, SandboxState::Stopped).await,
+            Started::TooLong(reason) => {
+                return inner.record(owner, SandboxState::Degraded { reason }).await
+            }
+            Started::Failed(reason) => Err(reason),
+            Started::Up(id) => Ok(id),
         };
         if let (true, Ok(id)) = (stop_asked(&stop), &started) {
             inner.stop_quietly(owner, id).await;
@@ -295,21 +304,56 @@ async fn keep(inner: Arc<Inner>, spec: SandboxSpec, mut stop: watch::Receiver<bo
     }
 }
 
+/// What one start came to.
+enum Started {
+    Up(SandboxId),
+    Failed(String),
+    /// It took longer than [`START_LIMIT`].
+    TooLong(String),
+    /// The engine asked to stop meanwhile.
+    Stopped,
+}
+
+/// One start being seen through, counted for its owner until it is.
+struct InFlight {
+    starting: Arc<Mutex<HashMap<String, usize>>>,
+    owner: String,
+}
+
+impl InFlight {
+    fn new(starting: &Arc<Mutex<HashMap<String, usize>>>, owner: &str) -> Self {
+        *lock(starting).entry(owner.to_string()).or_default() += 1;
+        Self {
+            starting: Arc::clone(starting),
+            owner: owner.to_string(),
+        }
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        let mut starting = lock(&self.starting);
+        if let Some(n) = starting.get_mut(&self.owner) {
+            *n -= 1;
+            if *n == 0 {
+                starting.remove(&self.owner);
+            }
+        }
+    }
+}
+
 impl Inner {
-    /// Start a sandbox from `spec`: what the start gave, a failure once it
-    /// took [`START_LIMIT`], or `None` when the engine asked to stop
-    /// meanwhile. A start is seen through, never dropped half-way, so a
-    /// sandbox it made is never left running unwatched: one nobody waits
-    /// for any more is stopped at once.
-    async fn start(
-        &self,
-        spec: &SandboxSpec,
-        stop: &mut watch::Receiver<bool>,
-    ) -> Option<Result<SandboxId, String>> {
+    /// Start a sandbox from `spec`, as far as the engine waits for it. A
+    /// start is seen through, never dropped half-way, so a sandbox it made
+    /// is never left running unwatched: one nobody waits for any more is
+    /// stopped at once.
+    async fn start(&self, spec: &SandboxSpec, stop: &mut watch::Receiver<bool>) -> Started {
         let owner = spec.owner.clone();
         let (host, spec) = (Arc::clone(&self.host), spec.clone());
         let (answer, mut answered) = oneshot::channel::<Result<SandboxId, String>>();
+        let in_flight = InFlight::new(&self.starting, &owner);
         tokio::spawn(async move {
+            let _in_flight = in_flight;
             let started = host.start(&spec).await.map_err(|e| e.to_string());
             if let Err(Ok(id)) = answer.send(started) {
                 if let Err(e) = host.stop(&id).await {
@@ -323,11 +367,17 @@ impl Inner {
         let deadline = (lock(&self.deadline).clone())(START_LIMIT);
         let waited = tokio::select! {
             biased;
-            () = stopped(stop) => None,
-            started = &mut answered => Some(started.unwrap_or_else(|_| Err("the start ended".into()))),
-            () = deadline => Some(Err(format!("it did not start within {} s", START_LIMIT.as_secs()))),
+            () = stopped(stop) => Started::Stopped,
+            started = &mut answered => match started {
+                Ok(Ok(id)) => Started::Up(id),
+                Ok(Err(e)) => Started::Failed(e),
+                Err(_) => Started::Failed("the start ended".into()),
+            },
+            () = deadline => {
+                Started::TooLong(format!("it did not start within {} s", START_LIMIT.as_secs()))
+            }
         };
-        if !matches!(waited, Some(Ok(_))) {
+        if !matches!(waited, Started::Up(_)) {
             // Nobody takes what the start gives from here on; given
             // already, it is stopped here.
             answered.close();

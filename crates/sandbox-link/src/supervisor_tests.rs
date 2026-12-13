@@ -37,6 +37,8 @@ fn rig() -> Rig {
         Box::pin(std::future::ready(()))
     });
     let supervisor = SandboxSupervisor::new(host.clone(), log.clone(), clock.clone(), sleep);
+    // No start reaches its limit unless a test says so.
+    supervisor.set_start_deadline(Arc::new(|_| Box::pin(std::future::pending())));
     Rig {
         host,
         clock,
@@ -184,15 +186,17 @@ async fn stop_stops_the_sandbox_through_the_host() {
     assert!(!rig.supervisor.stop("nobody").await);
 }
 
-/// Yield until `cond` holds; fail after many turns.
+/// Yield until `cond` holds; fail if it has not within a minute (a bound
+/// for a stuck test, never waited out by one that passes).
 async fn until(what: &str, cond: impl Fn() -> bool) {
-    for _ in 0..100_000 {
-        if cond() {
-            return;
+    let waited = tokio::time::timeout(Duration::from_secs(60), async {
+        while !cond() {
+            tokio::task::yield_now().await;
         }
-        tokio::task::yield_now().await;
-    }
-    panic!("{what} did not happen");
+    });
+    waited
+        .await
+        .unwrap_or_else(|_| panic!("{what} did not happen"));
 }
 
 /// A stop during a start does not wait for it. The start is seen through
@@ -209,6 +213,11 @@ async fn a_stop_during_a_start_stops_what_the_start_made() {
     assert!(rig.supervisor.stop("task_1").await);
     assert_eq!(next(&mut rx).await, SandboxState::Stopped);
     assert!(rig.host.stopped().is_empty());
+    // Until that start is through, the owner is not started again.
+    assert_eq!(
+        rig.supervisor.start(spec("task_1")),
+        Err(SupervisorError::Already("task_1".into()))
+    );
     rig.host.release_starts();
     let made = [SandboxId("sbx-1".into())];
     until("what the start made to be stopped", || {
@@ -216,6 +225,10 @@ async fn a_stop_during_a_start_stops_what_the_start_made() {
     })
     .await;
     assert!(rig.host.live().is_empty());
+    let through = || rig.supervisor.start(spec("task_1")).is_ok();
+    until("the owner to be started again", through).await;
+    assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
+    assert_eq!(next(&mut rx).await, running("sbx-2"));
 }
 
 #[tokio::test]
@@ -242,13 +255,15 @@ async fn a_stop_during_a_start_that_fails_leaves_nothing_and_it_can_start_again(
 }
 
 #[tokio::test]
-async fn a_start_that_takes_too_long_counts_as_failed() {
+async fn a_start_that_takes_too_long_leaves_it_degraded() {
     let rig = rig();
     let (fire, fired) = tokio::sync::watch::channel(false);
-    rig.supervisor.set_start_deadline(Arc::new(move |_| {
-        let mut fired = fired.clone();
+    let clock = rig.clock.clone();
+    rig.supervisor.set_start_deadline(Arc::new(move |limit| {
+        let (mut fired, clock) = (fired.clone(), clock.clone());
         Box::pin(async move {
             let _ = fired.wait_for(|f| *f).await;
+            clock.advance(limit.as_secs() as i64);
         })
     }));
     rig.host.hold_starts();
@@ -257,23 +272,28 @@ async fn a_start_that_takes_too_long_counts_as_failed() {
     assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
     fire.send(true).unwrap();
     let late = format!("it did not start within {} s", START_LIMIT.as_secs());
-    assert_eq!(next(&mut rx).await, restarting(1, &late));
-    // Every start hangs past its limit, so the breaker trips.
-    let reason = loop {
-        match next(&mut rx).await {
-            SandboxState::Degraded { reason } => break reason,
-            SandboxState::Starting { .. } | SandboxState::Restarting { .. } => {}
-            other => panic!("unexpected {other:?}"),
-        }
-    };
-    assert_eq!(reason, late);
-    // Each start is still seen through, and what it made is stopped.
+    assert_eq!(next(&mut rx).await, SandboxState::Degraded { reason: late });
+    // The host is not asked again while that start hangs.
+    assert_eq!(rig.host.started().len(), 0);
+    assert_eq!(
+        rig.supervisor.start(spec("task_1")),
+        Err(SupervisorError::Already("task_1".into()))
+    );
+    // Once it is through, what it made is stopped, and the engine may
+    // start the owner again.
     rig.host.release_starts();
-    until("every start's sandbox to be stopped", || {
-        rig.host.stopped().len() == 6
+    let made = [SandboxId("sbx-1".into())];
+    until("what the start made to be stopped", || {
+        rig.host.stopped() == made
     })
     .await;
     assert!(rig.host.live().is_empty());
+    rig.supervisor
+        .set_start_deadline(Arc::new(|_| Box::pin(std::future::pending())));
+    let through = || rig.supervisor.start(spec("task_1")).is_ok();
+    until("the owner to be started again", through).await;
+    assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
+    assert_eq!(next(&mut rx).await, running("sbx-2"));
 }
 
 #[tokio::test]
