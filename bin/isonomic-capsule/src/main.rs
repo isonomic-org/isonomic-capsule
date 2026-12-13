@@ -26,6 +26,7 @@ mod failures;
 mod lifecycle;
 mod memory;
 mod problems;
+mod scheduled;
 mod start;
 #[cfg(test)]
 mod test_log;
@@ -350,6 +351,9 @@ async fn run() -> Result<(), AnyError> {
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;
     let host = Arc::new(host);
+    // Local automations: their runs are the apps' agent sessions.
+    let agents: Arc<dyn broker::Agents> = host.clone();
+    let scheduled = scheduled::start(store.clone(), agents, Arc::clone(&apps)).await;
     // Each approved app's schemas are placed from the grants before any
     // app runs; a store that cannot be read places nothing yet, and each
     // app is placed as it is set up.
@@ -409,7 +413,12 @@ async fn run() -> Result<(), AnyError> {
     let running = lifecycle::Running {
         closing,
         server,
-        agents: Box::pin(async move { host.shutdown().await }),
+        agents: Box::pin(async move {
+            if let Some(scheduled) = scheduled {
+                scheduled.stop().await;
+            }
+            host.shutdown().await
+        }),
         models: Box::pin(async move { gateway.shutdown().await }),
         starting,
         services: Box::pin(async move { stack.shutdown().await }),

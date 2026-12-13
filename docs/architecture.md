@@ -25,6 +25,7 @@ Section 1 describes the engine at commit `2b992bc`, with `SDK_REF` acacbbb, `INF
 | `connections` | Tool-server connections, sign-ins, their secrets, `connections.json`. |
 | `vault` | Small secrets by name (connections' secrets, provider keys, the recovery seed, remote host keys): the login keychain on a Mac, memory elsewhere. |
 | `appdb` | App databases over the bundled database's socket (`sql` interface). |
+| `automations` | Local automations: schedules and their ledger in `registry.db`, the look at each schedule, and the one step type, an agent run made through the `Agents` seam as the automation's app. |
 | `reports`, `packaging` | Problem reports and the log ring; bundled services and the app bundle. |
 
 No dependency cycles: `agents → gateway → broker`; `identity`, `connections`, `gateway` and `agents` depend on `broker` to implement its traits. Leaks:

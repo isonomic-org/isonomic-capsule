@@ -9,7 +9,9 @@ use rusqlite::{params, Connection};
 use super::schema::{BUSY_TIMEOUT, SCHEMA_VERSION, STEPS};
 use super::*;
 
-const TABLES: [&str; 13] = [
+const TABLES: [&str; 15] = [
+    "automation_runs",
+    "automations",
     "blobs",
     "grants",
     "id_approvals_used",

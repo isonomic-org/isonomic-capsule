@@ -13,6 +13,7 @@ members = [
     "crates/reports",
     "crates/connections",
     "crates/vault",
+    "crates/automations",
     "crates/test-support",
     "xtask",
     "bin/isonomic-capsule",
@@ -39,6 +40,7 @@ identity = { path = "crates/identity" }
 reports = { path = "crates/reports" }
 connections = { path = "crates/connections" }
 vault = { path = "crates/vault" }
+automations = { path = "crates/automations" }
 test-support = { path = "crates/test-support" }
 bytes = "1"
 # Linked folders are held open as capability handles.
@@ -100,6 +102,10 @@ futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
 libc = "0.2"
 rusqlite = { version = "0.32", features = ["bundled"] }
+# Dates in a named time zone, for automations' schedules. The time zone
+# database is the one built in, never the system's, so a schedule fires at
+# the same times on every computer and in every test.
+jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 sysinfo = "0.33"
 tempfile = "3"
 thiserror = "2"
