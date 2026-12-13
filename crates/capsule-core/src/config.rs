@@ -18,6 +18,9 @@ pub const ENV_PROFILE: &str = "ISONOMIC_PROFILE";
 /// `on` lets agent sessions run commands in the local sandbox
 /// (`docs/sandbox.md`), each after the person approves it. Off unless set.
 pub const ENV_AGENT_SANDBOX: &str = "ISONOMIC_AGENT_SANDBOX";
+/// The port of the sign-in page for a connection whose app is registered
+/// with a fixed one (1 to 65535).
+pub const ENV_SIGN_IN_PORT: &str = "ISONOMIC_SIGN_IN_PORT";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineConfig {
@@ -34,6 +37,9 @@ pub struct EngineConfig {
     /// Offer agent sessions the sandboxed `run_command` tool. Only the exact
     /// value `on` turns it on.
     pub agent_sandbox: bool,
+    /// The fixed sign-in page port, if one is set. An unreadable value
+    /// sets none, and a sign-in that needs one says so.
+    pub sign_in_port: Option<u16>,
 }
 
 impl EngineConfig {
@@ -58,12 +64,16 @@ impl EngineConfig {
         let profile_override = raw.as_deref().and_then(Profile::parse);
         let profile_override_invalid = raw.filter(|_| profile_override.is_none());
         let agent_sandbox = var(ENV_AGENT_SANDBOX).is_some_and(|v| v == "on");
+        let sign_in_port = var(ENV_SIGN_IN_PORT)
+            .and_then(|v| v.to_str()?.trim().parse::<u16>().ok())
+            .filter(|port| *port != 0);
         Ok(Self {
             paths,
             bundle_dir,
             profile_override,
             profile_override_invalid,
             agent_sandbox,
+            sign_in_port,
         })
     }
 
@@ -129,6 +139,24 @@ mod tests {
             None,
         );
         assert!(matches!(result, Err(CoreError::RelativePath { .. })));
+    }
+
+    #[test]
+    fn the_sign_in_port_is_read_when_it_is_one() {
+        let port = |value: &str| {
+            let var = |name: &str| match name {
+                ENV_CAPSULE_DIR => Some(OsString::from("/c")),
+                ENV_SIGN_IN_PORT => Some(OsString::from(value)),
+                _ => None,
+            };
+            EngineConfig::resolve(var, None).unwrap().sign_in_port
+        };
+        assert_eq!(port("8123"), Some(8123));
+        assert_eq!(port("0"), None);
+        assert_eq!(port("70000"), None);
+        assert_eq!(port("eighty"), None);
+        let unset = EngineConfig::resolve(lookup(&[(ENV_CAPSULE_DIR, "/c")]), None);
+        assert_eq!(unset.unwrap().sign_in_port, None);
     }
 
     #[test]

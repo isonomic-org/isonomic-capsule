@@ -4,7 +4,7 @@ What the window's apps need from the engine, filed by the SDK session. Newest fi
 
 ## R7 · Identity: the Isonomic ID, grants and the check function
 
-**Status:** open. **From:** isonomic-account (formerly isonomic-id). **`ID_REF`:** `b16468e63743a1a854acf754332624d164b5c6b5` (updated 9 Dec 2026 from `d39a507`; version 1 bytes verify unchanged, one key-log rule was clarified after the freeze: a key committed under both roles signs as a recovery key, pinned by the `dual` lines in `vectors/v1/vectors.txt`; everything else since is additive). **Spec:** isonomic-account `docs/spec.md` (version 1, frozen); reference bytes in `vectors/v1/vectors.txt`.
+**Status:** open. **From:** isonomic-account (formerly isonomic-id). **`ID_REF`:** `b16468e63743a1a854acf754332624d164b5c6b5` (updated 9 Dec 2026 from `d39a507`, and the engine's `ID_REF` now names it too; version 1 bytes verify unchanged, one key-log rule was clarified after the freeze: a key committed under both roles signs as a recovery key, pinned by the `dual` lines in `vectors/v1/vectors.txt`; everything else since is additive). **Spec:** isonomic-account `docs/spec.md` (version 1, frozen); reference bytes in `vectors/v1/vectors.txt`.
 
 The window's protocol does not change: app tokens stay as R1 describes. What changes is what stands behind them.
 
@@ -14,6 +14,7 @@ The window's protocol does not change: app tokens stay as R1 describes. What cha
 4. **Every data call goes through `check`.** Blobs, rows and events become resources (`id_resource::ResourceMeta`: owner, parent, collection, and `derived_from` for summaries, embeddings and indexes). Call `id_check::ChainCache::check` before any work, and answer a deny or an ask with its reason. Keep one cache per broker, so a session verifies its chain once.
 5. **Implement `VersionedWorld`.** Bump the version whenever an accepted log or the revocation list changes; the cache drops every chain when it moves. `World::spent` reports usage from the model gateway against grant budgets.
 6. **"Ask first".** A decision of `Ask` becomes an approval prompt. The person's answer is a signed, one-use approval (`id_grants::Approval`) for exactly that caller, action, resource and chain. Check it with `id_check::verify_approval`, record its ID as used in one insert-if-absent step, and only then set the request's `approved` flag and check again.
+   **Engine, 9 Dec 2026:** done for the tool kits' "ask first" grants. An "allow once" answer through `approvals.decide` is signed by the engine with the person's key, and a kit's service acting on that call verifies it, records it as used, and only then checks again with `approved` (`identity::permissions::Permissions::act`). "Allow for this chat" stays a session approval, without a signed approval (`docs/kits-deviations.md`). **Still open, needs the SDK:** an "ask" on a plain app data call (`identity` check of a blob, row or event call) is refused as before, since the window has no way to retry such a call with an approval; that needs a new error code meaning "ask the person", and a way to send the call again carrying the person's approval.
 7. **Moving an agent or app to a new owner.** The log records the move; `id_core::transfer::verify_ownership` shows whether both owners agreed, from their signed consents. Check a move when it is first seen and keep the answer.
 8. **Optional: signed checkpoints for stored data.** `id-stream` chains rows by digest and signs a checkpoint over a stream's head, so session logs and document changes can be synced and verified later without rewriting them.
 
@@ -102,3 +103,11 @@ Then:
 4. **Tokens are never logged.** `Token`'s `Debug` already prints `Token(..)`; keep them out of log lines and error messages too.
 
 **Check:** the SDK's `crates/testkit/tests/tokens.rs` and `tolerance.rs`: tokenless calls are the shell's, app tokens are refused `system` and `apps` and anything their manifest lacks, unknown and revoked tokens are refused, and a newer client's unknown method is answered with its own id.
+
+# Asked of other projects
+
+What the engine needs from another project, until that project takes it into its own requests.
+
+## S1 · SDK: recovery words that clear themselves
+
+**Status:** asked. `identity::RecoveryWords` holds plain strings, which stay in memory after a request or a reply is dropped, and offers no way to take them out. The engine would like `RecoveryWords` to overwrite its words with zeros when dropped (or to give them up by value, `into_inner`, so the engine clears them). The engine already clears every copy of its own (`docs/status/identity.md`, 9 Dec).

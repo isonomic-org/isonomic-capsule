@@ -1,0 +1,13 @@
+[package]
+name = "vault"
+description = "The Isonomic Capsule's secret store: small secrets by name, in the computer's key store"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[dependencies]
+zeroize.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework.workspace = true

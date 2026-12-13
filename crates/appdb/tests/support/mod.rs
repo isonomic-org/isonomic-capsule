@@ -6,7 +6,8 @@
 //! simple-query and extended-query messages for the engine's client, with
 //! answers scripted by words in the statement's text:
 //!
-//! - `slow`: the answer waits until the test releases it;
+//! - `slow`: the answer waits until the test releases it, or until the
+//!   client asks, on a connection of its own, to cancel it;
 //! - `stale`: refused once as a kept statement whose result type changed,
 //!   after the test arms it;
 //! - `gone`: once the test arms it, refused as naming a table that does
@@ -14,11 +15,20 @@
 //! - `syntax`: never prepared, a syntax error;
 //! - `deallocate`: drops every statement prepared on the connection;
 //! - `denied`: always refused for want of a privilege;
+//! - `overtime`: stopped by the statement time limit;
+//! - `cancelled`: stopped by a cancel request from elsewhere;
+//! - `idle_ended`: the connection ended for a transaction left idle;
 //! - `die`: the server drops the connection;
 //! - `insert`, `update`, `delete`, `create`: a write, with no rows;
 //! - the question which app's role owns a schema (`rolsuper`): the role
 //!   the test set in `Seen::owner`, else no rows;
+//! - a statement or plain query holding text the test set in
+//!   `Seen::rows`: those rows, one text column each;
 //! - any other catalogue read (`pg_`): no rows;
+//!
+//! A statement holding text set in `Seen::refuse` is refused, run or sent
+//! as a plain command. Every statement run and every plain command is
+//! recorded with the database it ran in (`Seen::ran_in`).
 //! - anything else: one row with one text column.
 
 use std::collections::HashMap;
@@ -28,9 +38,11 @@ use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 
 pub const PORT: u16 = 5432;
+/// The start-up code of a request to cancel another connection's statement.
+const CANCEL: i32 = 80877102;
 const WROTE: &str = "txid_current_if_assigned";
 const BOOL: i32 = 16;
 const TEXT: i32 = 25;
@@ -47,8 +59,23 @@ pub struct Seen {
     pub options: Mutex<HashMap<String, String>>,
     /// The role answered for the question which app's role owns a schema.
     pub owner: Mutex<Option<String>>,
-    /// Statements now waiting to be released.
+    /// Rows answered for any statement holding the text; those in
+    /// `rows_in_tx` only inside a transaction, and before `rows`.
+    pub rows: Mutex<Vec<(String, Vec<String>)>>,
+    pub rows_in_tx: Mutex<Vec<(String, Vec<String>)>>,
+    /// Text that has a statement refused while it is set.
+    pub refuse: Mutex<Option<String>>,
+    /// Every statement run and plain command sent: role, database, text.
+    pub ran_in: Mutex<Vec<(String, String, String)>>,
+    /// Statements now waiting to be released, and every one that ever
+    /// started to wait.
     pub waiting: AtomicUsize,
+    pub started: AtomicUsize,
+    /// Slow statements stopped by a request to cancel them.
+    pub cancelled: AtomicUsize,
+    /// Each open connection's way to cancel its statement, by its key.
+    cancels: Mutex<HashMap<i32, Arc<Notify>>>,
+    keys: AtomicUsize,
     pub stale: AtomicBool,
     pub gone: AtomicBool,
     /// Connections open now, and the most there have been at once.
@@ -72,10 +99,13 @@ impl FakeDatabase {
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let conn = Conn {
+                    key: 0,
+                    cancel: Arc::default(),
                     stream,
                     seen: Arc::clone(&all),
                     released: released.clone(),
                     role: String::new(),
+                    database: String::new(),
                     statements: HashMap::new(),
                     bound: None,
                     tx: Tx::Idle,
@@ -125,10 +155,14 @@ enum Tx {
 }
 
 struct Conn {
+    /// What a request to cancel this connection's statement names.
+    key: i32,
+    cancel: Arc<Notify>,
     stream: UnixStream,
     seen: Arc<Seen>,
     released: watch::Receiver<bool>,
     role: String,
+    database: String,
     statements: HashMap<String, String>,
     bound: Option<String>,
     tx: Tx,
@@ -151,7 +185,11 @@ fn text(bytes: &[u8]) -> (String, &[u8]) {
 }
 
 fn error(code: &str, says: &str) -> Vec<u8> {
-    let body = format!("SERROR\0VERROR\0C{code}\0M{says}\0\0");
+    severe("ERROR", code, says)
+}
+
+fn severe(severity: &str, code: &str, says: &str) -> Vec<u8> {
+    let body = format!("S{severity}\0V{severity}\0C{code}\0M{says}\0\0");
     message(b'E', body.as_bytes())
 }
 
@@ -187,11 +225,66 @@ fn data_row(value: &[u8]) -> Vec<u8> {
 }
 
 impl Conn {
+    fn record(&self, sql: &str) {
+        let ran = (self.role.clone(), self.database.clone(), sql.to_string());
+        self.seen.ran_in.lock().unwrap().push(ran);
+    }
+
+    /// The rows a test set for a statement holding their text.
+    fn scripted(&self, sql: &str) -> Option<Vec<String>> {
+        let in_tx = self.seen.rows_in_tx.lock().unwrap();
+        let found = in_tx.iter().find(|(text, _)| sql.contains(text.as_str()));
+        if let Some((_, rows)) = found.filter(|_| self.tx == Tx::Open) {
+            return Some(rows.clone());
+        }
+        let rows = self.seen.rows.lock().unwrap();
+        let found = rows.iter().find(|(text, _)| sql.contains(text.as_str()));
+        found.map(|(_, rows)| rows.clone())
+    }
+
+    async fn answer(&mut self, rows: &[String]) -> std::io::Result<()> {
+        for row in rows {
+            self.send(data_row(row.as_bytes())).await?;
+        }
+        let tag = format!("SELECT {}\0", rows.len());
+        self.send(message(b'C', tag.as_bytes())).await
+    }
+
+    fn refused(&self, sql: &str) -> bool {
+        let refuse = self.seen.refuse.lock().unwrap();
+        refuse
+            .as_ref()
+            .is_some_and(|text| sql.contains(text.as_str()))
+    }
+
     async fn serve(mut self) {
+        let Ok(startup) = self.startup().await else {
+            return;
+        };
+        if startup.len() >= 12 && startup[..4] == CANCEL.to_be_bytes() {
+            // A request to cancel: no connection of its own, no answer.
+            let key = i32::from_be_bytes(startup[4..8].try_into().unwrap());
+            let found = self.seen.cancels.lock().unwrap().get(&key).cloned();
+            if let Some(cancel) = found {
+                cancel.notify_waiters();
+            }
+            return;
+        }
         let open = self.seen.open.fetch_add(1, Ordering::SeqCst) + 1;
         self.seen.most_open.fetch_max(open, Ordering::SeqCst);
-        let _ = self.run().await;
+        self.key = self.seen.keys.fetch_add(1, Ordering::SeqCst) as i32 + 1;
+        let cancel = Arc::clone(&self.cancel);
+        self.seen.cancels.lock().unwrap().insert(self.key, cancel);
+        let _ = self.run(startup).await;
+        self.seen.cancels.lock().unwrap().remove(&self.key);
         self.seen.open.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    async fn startup(&mut self) -> std::io::Result<Vec<u8>> {
+        let len = self.stream.read_i32().await? as usize;
+        let mut startup = vec![0; len.saturating_sub(4)];
+        self.stream.read_exact(&mut startup).await?;
+        Ok(startup)
     }
 
     async fn send(&mut self, bytes: Vec<u8>) -> std::io::Result<()> {
@@ -215,10 +308,7 @@ impl Conn {
         self.send(error(code, says)).await
     }
 
-    async fn run(&mut self) -> std::io::Result<()> {
-        let len = self.stream.read_i32().await? as usize;
-        let mut startup = vec![0; len - 4];
-        self.stream.read_exact(&mut startup).await?;
+    async fn run(&mut self, startup: Vec<u8>) -> std::io::Result<()> {
         let mut rest = &startup[4..];
         let mut options = String::new();
         while !rest.is_empty() && rest[0] != 0 {
@@ -226,6 +316,8 @@ impl Conn {
             let (value, after) = text(after);
             if key == "user" {
                 self.role = value;
+            } else if key == "database" {
+                self.database = value;
             } else if key == "options" {
                 options = value;
             }
@@ -241,6 +333,9 @@ impl Conn {
             .entry(self.role.clone())
             .or_default() += 1;
         self.send(message(b'R', &0i32.to_be_bytes())).await?;
+        let mut key = self.key.to_be_bytes().to_vec();
+        key.extend(self.key.to_be_bytes());
+        self.send(message(b'K', &key)).await?;
         self.send(self.ready()).await?;
         loop {
             let tag = self.stream.read_u8().await?;
@@ -285,6 +380,7 @@ impl Conn {
     /// The start and end of a transaction, the question whether it has
     /// written, and anything else as a plain command.
     async fn simple(&mut self, sql: &str) -> std::io::Result<()> {
+        self.record(sql);
         let verb = sql.trim().to_ascii_uppercase();
         if verb == "BEGIN" || verb.starts_with("START TRANSACTION") {
             (self.tx, self.wrote) = (Tx::Open, false);
@@ -295,7 +391,17 @@ impl Conn {
             self.send(error("25P02", says)).await?;
             return self.send(self.ready()).await;
         }
-        if sql.contains(WROTE) {
+        if self.refused(sql) {
+            if self.tx == Tx::Open {
+                self.tx = Tx::Failed;
+            }
+            self.send(error("XX000", "refused by the test")).await?;
+            return self.send(self.ready()).await;
+        }
+        if let Some(rows) = self.scripted(sql) {
+            self.send(row_description(TEXT)).await?;
+            self.answer(&rows).await?;
+        } else if sql.contains(WROTE) {
             self.send(row_description(BOOL)).await?;
             let answer = if self.wrote { b"t" } else { b"f" };
             self.send(data_row(answer)).await?;
@@ -356,16 +462,47 @@ impl Conn {
         }
         let ran = (self.role.clone(), sql.clone());
         self.seen.ran.lock().unwrap().push(ran);
+        self.record(&sql);
+        let scripted = self.scripted(&sql);
         if sql.contains("die") {
             return Ok(false);
         }
         if sql.contains("slow") {
+            let cancel = Arc::clone(&self.cancel);
+            let cancelled = cancel.notified();
+            tokio::pin!(cancelled);
+            cancelled.as_mut().enable();
             self.seen.waiting.fetch_add(1, Ordering::SeqCst);
-            let _ = self.released.wait_for(|released| *released).await;
+            self.seen.started.fetch_add(1, Ordering::SeqCst);
+            let stopped = tokio::select! {
+                _ = self.released.wait_for(|released| *released) => false,
+                _ = cancelled => true,
+            };
             self.seen.waiting.fetch_sub(1, Ordering::SeqCst);
+            if stopped {
+                self.seen.cancelled.fetch_add(1, Ordering::SeqCst);
+                let says = "canceling statement due to user request";
+                self.fail("57014", says).await?;
+                return Ok(true);
+            }
         }
-        if sql.contains("denied") {
+        if sql.contains("idle_ended") {
+            let says = "terminating connection due to idle-in-transaction timeout";
+            self.send(severe("FATAL", "25P03", says)).await?;
+            return Ok(false);
+        }
+        if self.refused(&sql) {
+            self.fail("XX000", "refused by the test").await?;
+        } else if let Some(rows) = scripted {
+            self.answer(&rows).await?;
+        } else if sql.contains("denied") {
             self.fail("42501", "permission denied").await?;
+        } else if sql.contains("overtime") {
+            let says = "canceling statement due to statement timeout";
+            self.fail("57014", says).await?;
+        } else if sql.contains("cancelled") {
+            let says = "canceling statement due to user request";
+            self.fail("57014", says).await?;
         } else if sql.contains("gone") && self.seen.gone.load(Ordering::SeqCst) {
             self.fail("42P01", "relation does not exist").await?;
         } else if sql.contains("deallocate") {

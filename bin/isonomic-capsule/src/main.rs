@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use broker::StackSystem;
 use capsule_core::config::ENV_PROFILE;
-use capsule_core::{EngineConfig, HardwareSource, Profile, SystemHardware, Tier};
+use capsule_core::{EngineConfig, HardwareSource, Profile, SystemClock, SystemHardware, Tier};
 use packaging::Bundle;
 use registry::ServiceRegistry;
 use supervisor::cache::{self, CacheLayout};
@@ -21,15 +21,22 @@ use supervisor::postgres::{self, PostgresLayout};
 use supervisor::vector::{self, VectorLayout};
 use supervisor::ChildEnv;
 
+mod catalogue;
+mod failures;
 mod lifecycle;
 mod memory;
 mod problems;
+mod start;
+#[cfg(test)]
+mod test_log;
 
 type AnyError = Box<dyn std::error::Error + Send + Sync>;
 
 /// One line of the engine's log, kept for a panic report too.
 fn log(line: impl AsRef<str>) {
     reports::log::line(line.as_ref());
+    #[cfg(test)]
+    test_log::keep(line.as_ref());
 }
 
 async fn run() -> Result<(), AnyError> {
@@ -40,40 +47,18 @@ async fn run() -> Result<(), AnyError> {
     let paths = &config.paths;
     paths.create_dirs()?;
     log(format!("capsule directory: {}", paths.root().display()));
-    // Before anything opens the data: a Capsule from a newer build, or on
-    // another database major version, is refused and left as it is.
-    let marker = capsule_core::format::open(paths, env!("CARGO_PKG_VERSION"))?;
-    log(format!(
-        "capsule format {} (made by {}, opened by {})",
-        marker.format, marker.created_by, marker.last_opened_by
-    ));
-
-    // The engine's own log, rotated, now that the Capsule is accepted.
-    if let Err(e) = capsule_core::log::install(&paths.logs_dir()) {
-        log(format!(
-            "the engine log could not be opened: {e}; logging to standard error"
-        ));
-    }
-    // A damaged registry is set aside, never deleted, before anything opens
-    // it, so the engine still starts.
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let unreadable = paths.root().join("unreadable");
-    match registry::check::check_or_set_aside(
-        &paths.registry_db(),
-        &unreadable,
-        &registry::check::stamp(now),
-    ) {
-        Ok(None) => {}
-        Ok(Some(set)) => log(set.message()),
-        Err(e) => log(format!(
-            "the registry check could not set a damaged file aside: {e}"
-        )),
-    }
+    let Some(start::Opened { listener, marker }) = start::open(paths)? else {
+        return Ok(());
+    };
     let hardware: Arc<dyn HardwareSource> = Arc::new(SystemHardware);
     // Problem reports, from here on: the Capsule was not refused.
     let reporter = problems::install(paths, &marker, hardware.probe().total_memory_bytes);
+    if let Err(unfinished) = start::check_registry(paths, &reporter, &SystemClock) {
+        // A stop signal during the wait is a deliberate stop: exit 0.
+        return start::stop(unfinished, listener, paths, &mut signals)
+            .await
+            .map_or(Ok(()), Err);
+    }
     if let Some(raw) = &config.profile_override_invalid {
         log(format!(
             "{ENV_PROFILE}={raw:?} is not a profile (low, standard, high); probing instead"
@@ -93,8 +78,8 @@ async fn run() -> Result<(), AnyError> {
     log(format!("hardware profile: {profile} ({source})"));
     problems::set_profile(&reporter, &profile.to_string());
 
-    // Tier 0: the registry and the broker socket. Binding first refuses a
-    // second engine early and lets the window watch the services start.
+    // Tier 0: the registry and the broker socket, bound above so a second
+    // engine is refused early and the window can watch the services start.
     // One store for `registry.db`: its schema, its settings and the threads
     // SQLite runs on. Everything below that opens the file shares it.
     let store = registry::Store::open(&paths.registry_db())?;
@@ -105,16 +90,6 @@ async fn run() -> Result<(), AnyError> {
         ));
     }
     let registry = Arc::new(ServiceRegistry::on(store.clone()));
-    let listener = match broker::bind(&paths.engine_socket()) {
-        Ok(listener) => listener,
-        // Not a failure: the engine the user wanted is up. Exiting cleanly
-        // keeps the login agent from restarting a duplicate in a loop.
-        Err(error @ broker::BindError::AlreadyRunning(_)) => {
-            log(format!("{error}; exiting"));
-            return Ok(());
-        }
-        Err(error) => return Err(error.into()),
-    };
     log(format!("listening on {}", paths.engine_socket().display()));
 
     let triple = packaging::host_triple().ok_or("this platform has no bundled services")?;
@@ -210,20 +185,22 @@ async fn run() -> Result<(), AnyError> {
     // The person's remote model providers, their keys beside the
     // connections' secrets. An unreadable list serves none and is left as
     // it is.
-    let providers = gateway::providers::Providers::open(
-        paths.root(),
-        Arc::new(ProviderKeys(connections::wire::engine_vault(
-            marker.scratch,
-        ))),
-    );
+    let providers =
+        gateway::providers::Providers::open(paths.root(), vault::engine(marker.scratch));
+    // The built-in model catalogue, or a test's (`catalogue`).
+    let chosen = catalogue::choose(|name| std::env::var(name).ok())?;
+    for note in &chosen.notes {
+        log(note);
+    }
+    let mut models = memory.gateway(chosen.manifest, paths.models_dir(), server, slow);
+    if let Some(source) = chosen.source {
+        models = models.with_source(source);
+    }
+    if let Some(floor) = chosen.memory_floor {
+        models = models.with_memory_floor(floor);
+    }
     let gateway = Arc::new(
-        memory
-            .gateway(
-                isonomic_model_library::Manifest::builtin(),
-                paths.models_dir(),
-                server,
-                slow,
-            )
+        models
             .with_machine(gateway::Machine {
                 profile: profile.to_string(),
                 total_memory_bytes,
@@ -233,6 +210,16 @@ async fn run() -> Result<(), AnyError> {
             .with_idle_unload(profile.model_idle_unload())
             .with_on_worker(problems::on_worker(&reporter)),
     );
+    // Remote models off for this run: read once, here, before anything
+    // reaches a provider.
+    let remote = std::env::var(gateway::REMOTE_MODELS_ENV).ok();
+    if !gateway::remote_models_from(remote.as_deref()) {
+        gateway.set_remote_models(false);
+        log(format!(
+            "remote models: off ({})",
+            gateway::REMOTE_MODELS_ENV
+        ));
+    }
     let gateway = match providers {
         Ok(providers) => {
             let gateway = Arc::new(
@@ -240,9 +227,12 @@ async fn run() -> Result<(), AnyError> {
                     .unwrap_or_else(|_| unreachable!("the gateway is not shared yet"))
                     .with_providers(Arc::new(providers)),
             );
-            // List each provider's models again, off the start path.
-            let listing = Arc::clone(&gateway);
-            tokio::spawn(async move { listing.refresh_providers().await });
+            // List each provider's models again, off the start path; not
+            // while remote models are off, so nothing reaches a provider.
+            if gateway.remote_models_on() {
+                let listing = Arc::clone(&gateway);
+                tokio::spawn(async move { listing.refresh_providers().await });
+            }
             gateway
         }
         Err(e) => {
@@ -267,8 +257,9 @@ async fn run() -> Result<(), AnyError> {
         .vars()
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
+    let port = config.sign_in_port;
     let connections =
-        match connections::wire::open_for_engine(paths.root(), server_env, marker.scratch) {
+        match connections::wire::open_for_engine(paths.root(), server_env, marker.scratch, port) {
             Ok(list) => Some(list),
             Err(e) => {
                 log(format!("connections unavailable: {e}"));
@@ -312,7 +303,23 @@ async fn run() -> Result<(), AnyError> {
     }
     // What the person lets each app's sessions reach: the host asks these.
     let grants = Arc::new(agents::EngineGrants(identity.permissions()));
-    let host = agents::start_with_grants(
+    // One blob store for `blobs.*`, the agents host's attachments and what
+    // a change to a linked folder replaces.
+    let blobs =
+        broker::Blobs::open(&paths.blobs_dir(), &paths.registry_db()).map_err(|e| e.message)?;
+    let attachments = Arc::new(agents::EngineBlobs::new(blobs.clone(), store.clone()));
+    // The files kit over the linked folders, checking the grant at every
+    // call; a trashed item goes to the system Trash.
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let data = std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from);
+    let mut files = agents::EngineFiles::new(identity.permissions());
+    if let Some(home) = home {
+        let trash = agents::files::Trash::of_system(&home, data.as_deref());
+        let clock = Arc::new(capsule_core::SystemClock);
+        files = files.with_changes((*attachments).clone(), trash, clock);
+    }
+    let files = Arc::new(files);
+    let host = agents::start_with_files(
         agents::Parts {
             store: Arc::new(agents::SqliteSessionStore::on(store.clone())),
             scopes: Arc::new(agents::EngineScopes::new(
@@ -339,21 +346,29 @@ async fn run() -> Result<(), AnyError> {
             commands: agent_commands(config.agent_sandbox, paths.agent_workspaces_dir()).await,
         },
         Some(grants),
+        Some(attachments),
+        Some(files),
     )
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;
     let host = Arc::new(host);
+    // Each approved app's schemas are placed from the grants before any
+    // app runs; a store that cannot be read places nothing yet, and each
+    // app is placed as it is set up.
+    let approved = apps.manifests().unwrap_or_default();
     let services = broker::Services {
         apps,
-        blobs: broker::Blobs::open(&paths.blobs_dir(), &paths.registry_db())
-            .map_err(|e| e.message)?,
+        blobs,
         events: broker::Events::default(),
-        sql: broker::Sql::new(Arc::new(appdb::PgDatabase::new(
-            layout.socket_dir.clone(),
-            postgres::SOCKET_PORT,
-            postgres::SUPERUSER,
-            postgres::DATABASE,
-        ))),
+        sql: broker::Sql::new(Arc::new(
+            appdb::PgDatabase::new(
+                layout.socket_dir.clone(),
+                postgres::SOCKET_PORT,
+                postgres::SUPERUSER,
+                postgres::DATABASE,
+            )
+            .placed(&approved),
+        )),
         agents: host.clone(),
         models: gateway.clone(),
         identity: Arc::new(identity),
@@ -421,6 +436,8 @@ fn main() -> ExitCode {
     };
     let code = match runtime.block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
+        // Logged already; its own code, so it can be told apart.
+        Err(error) if error.is::<start::Unfinished>() => ExitCode::from(start::UNFINISHED_EXIT),
         Err(error) => {
             log(format!("fatal: {error}"));
             ExitCode::FAILURE
@@ -428,23 +445,6 @@ fn main() -> ExitCode {
     };
     lifecycle::leave(runtime, lifecycle::LEFTOVER_WORK);
     code
-}
-
-/// The gateway's provider keys, kept where the connections' secrets are.
-struct ProviderKeys(Arc<dyn connections::Vault>);
-
-impl gateway::providers::Keys for ProviderKeys {
-    fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
-        self.0.get(name)
-    }
-
-    fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
-        self.0.set(name, value)
-    }
-
-    fn delete(&self, name: &str) -> Result<(), String> {
-        self.0.delete(name)
-    }
 }
 
 /// Sandboxed agent commands, when `ISONOMIC_AGENT_SANDBOX=on` and this OS

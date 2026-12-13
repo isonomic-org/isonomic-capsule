@@ -188,13 +188,7 @@ pub async fn prepare(
     profile: Profile,
     env: ChildEnv,
 ) -> Result<Prepared, PostgresError> {
-    tokio::fs::create_dir_all(&layout.socket_dir).await?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let user_only = std::fs::Permissions::from_mode(0o700);
-        tokio::fs::set_permissions(&layout.socket_dir, user_only).await?;
-    }
+    crate::cache::user_only_dir(&layout.socket_dir).await?;
     let initialized_now = ensure_initialized(layout, &env).await?;
     let unclean_shutdown = !initialized_now && had_unclean_shutdown(&layout.data_dir);
     Ok(Prepared {

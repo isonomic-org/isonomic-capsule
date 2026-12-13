@@ -5,7 +5,8 @@
 //! Recommended and Not recommended labels (`models.catalogue`).
 //!
 //! Four rules, from the machine alone, never from what is free right now:
-//! - below [`crate::MEMORY_FLOOR`] no local model is recommended;
+//! - below [`crate::MEMORY_FLOOR`] (or a test catalogue's lower floor) no
+//!   local model is recommended;
 //! - a model over the profile's ceiling (`Profile::max_model_bytes`) is not;
 //! - a model whose manifest entry asks for more memory (`min_ram_gb`) than
 //!   the machine has is not; without that field, one needing more than
@@ -26,6 +27,9 @@ pub const SHARE: (u64, u64) = (3, 4);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MachineFit {
     pub total_memory_bytes: u64,
+    /// Below this no local model is recommended: [`crate::MEMORY_FLOOR`],
+    /// or a test catalogue's lower floor.
+    pub floor_bytes: u64,
     /// The profile's model-size ceiling; `None` is no ceiling.
     pub ceiling_bytes: Option<u64>,
     /// Models run on the processor alone: answers come slowly.
@@ -40,6 +44,7 @@ impl MachineFit {
             .unwrap_or_else(|| Profile::from_total_memory(machine.total_memory_bytes));
         Self {
             total_memory_bytes: machine.total_memory_bytes,
+            floor_bytes: crate::MEMORY_FLOOR,
             ceiling_bytes: profile.max_model_bytes(),
             slow,
             slow_limit_bytes,
@@ -76,8 +81,8 @@ pub fn fit(
     let total = machine.total_memory_bytes;
     let has = gb(total);
     let need = running_bytes(size_bytes);
-    if total < crate::MEMORY_FLOOR {
-        let floor = gb(crate::MEMORY_FLOOR);
+    if total < machine.floor_bytes {
+        let floor = gb(machine.floor_bytes);
         return (
             false,
             format!(
@@ -150,6 +155,7 @@ mod tests {
         let total = total_gib * GIB;
         MachineFit {
             total_memory_bytes: total,
+            floor_bytes: crate::MEMORY_FLOOR,
             ceiling_bytes: Profile::from_total_memory(total).max_model_bytes(),
             slow,
             slow_limit_bytes: 2 * GIB,

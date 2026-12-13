@@ -6,53 +6,49 @@
 //! [`Connections`] keeps the list in `connections.json` (no secrets) and
 //! each connection's secrets in a [`Vault`] (the Mac login keychain). It
 //! starts a local server as a command with an allow-listed environment, or
-//! reaches a remote one over HTTP, signs in to a remote one through the
-//! person's browser and a loopback page, and calls tools. Every change of
-//! state is persisted first, then published. [`wire::Wire`] answers the
+//! reaches a remote one over HTTP (or the older event-stream transport,
+//! [`sse`], for a catalogue entry marked so), signs in to a remote one
+//! through the person's browser and a loopback page, and calls tools.
+//! Every change of state is persisted first, then published. [`wire::Wire`] answers the
 //! broker's `connections.*` calls; [`service::Service`] gives the harness
-//! the connected apps.
+//! the connected apps. A connection to a server the [`catalogue`] knows is
+//! signed in to as its entry says, with an app registered ahead of time
+//! ([`clients`]) when the entry names one.
 
+mod address;
+pub mod catalogue;
+pub mod clients;
+mod discovered;
+mod granted;
 pub mod http;
+mod kept;
 mod loopback;
 pub mod oauth;
+mod options;
 mod record;
 pub mod rpc;
 pub mod service;
+mod sign_in;
+pub mod sse;
 pub mod stdio;
 mod store;
-mod vault;
+mod template;
 pub mod wire;
 
+pub use loopback::SignInListener;
+pub use options::Options;
 pub use record::{Connection, NewConnection, Server, State, ToolInfo};
 pub use rpc::CallOutcome;
-pub use vault::{MacVault, MemoryVault, Vault};
+use vault::Vault;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use record::Record;
-use rpc::{BoxFuture, Failure, Session};
+use rpc::{Failure, Session};
 use store::Store;
 use tokio::sync::broadcast;
-
-/// How the engine starts and reaches servers.
-#[derive(Clone, Debug)]
-pub struct Options {
-    /// The whole environment a local server starts with.
-    pub child_env: Vec<(String, String)>,
-    /// The HTTP client for remote servers and sign-ins.
-    pub client: reqwest::Client,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            child_env: Vec::new(),
-            client: http::client(),
-        }
-    }
-}
 
 struct Live {
     record: Record,
@@ -91,6 +87,8 @@ pub struct Connections {
     next: AtomicU64,
     /// How many sign-ins are still finishing in the background.
     sign_ins: tokio::sync::watch::Sender<usize>,
+    /// The current sign-in of each connection.
+    kept: Arc<kept::Kept>,
 }
 
 /// Counts one background sign-in until it is dropped.
@@ -113,43 +111,11 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// A remote connection's sign-in, read from the vault and refreshed there.
-struct Granted {
-    vault: Arc<dyn Vault>,
-    client: reqwest::Client,
-    name: String,
-    grant: tokio::sync::Mutex<oauth::Grant>,
-    token: Mutex<String>,
-}
-
-impl http::Bearer for Granted {
-    fn token(&self) -> Option<String> {
-        Some(lock(&self.token).clone())
-    }
-
-    fn refresh(&self) -> BoxFuture<'_, bool> {
-        Box::pin(async move {
-            let mut grant = self.grant.lock().await;
-            if oauth::refresh(&self.client, &mut grant).await.is_err() {
-                return false;
-            }
-            let Ok(bytes) = serde_json::to_vec(&*grant) else {
-                return false;
-            };
-            if self.vault.set(&self.name, &bytes).is_err() {
-                return false;
-            }
-            *lock(&self.token) = grant.access_token.clone();
-            true
-        })
-    }
-}
-
 impl Connections {
     /// Load the list from `dir` and start connecting each one.
     pub fn open(dir: &Path, vault: Arc<dyn Vault>, options: Options) -> Result<Arc<Self>, String> {
         let store = Store::new(dir);
-        let live = store
+        let live: Vec<Live> = store
             .load()?
             .into_iter()
             .map(|record| Live {
@@ -163,6 +129,10 @@ impl Connections {
             })
             .collect();
         let (events, _) = broadcast::channel(64);
+        let kept = Arc::new(kept::Kept::default());
+        for l in &live {
+            kept.add(&l.record.id);
+        }
         let this = Arc::new(Self {
             store,
             vault,
@@ -171,6 +141,7 @@ impl Connections {
             events,
             next: AtomicU64::new(1),
             sign_ins: tokio::sync::watch::channel(0).0,
+            kept,
         });
         let ids: Vec<String> = lock(&this.live)
             .iter()
@@ -211,7 +182,7 @@ impl Connections {
         }
         match &new.server {
             Server::Remote { url } => {
-                if !(url.starts_with("https://") || is_loopback_url(url)) {
+                if !(url.starts_with("https://") || address::is_loopback_url(url)) {
                     return Err("A tool server's address must start with https://.".into());
                 }
             }
@@ -221,8 +192,10 @@ impl Connections {
             Server::Local { .. } => {}
         }
         let id = self.mint();
+        let had_token = new.token.is_some();
         if let Some(token) = &new.token {
-            self.vault.set(&vault::token_name(&id), token.as_bytes())?;
+            self.vault
+                .set(&vault::names::connection_token(&id), token.as_bytes())?;
         }
         let record = Record {
             id: id.clone(),
@@ -234,8 +207,16 @@ impl Connections {
             let mut live = lock(&self.live);
             let mut records: Vec<Record> = live.iter().map(|l| l.record.clone()).collect();
             records.push(record.clone());
-            // Persist, then publish.
-            self.store.save(&records)?;
+            // Persist, then publish. A list that could not be saved takes
+            // the token kept for it away again: nothing is left that no
+            // connection names.
+            if let Err(e) = self.store.save(&records) {
+                if had_token {
+                    let _ = self.vault.delete(&vault::names::connection_token(&id));
+                }
+                return Err(e);
+            }
+            self.kept.add(&id);
             live.push(Live {
                 record,
                 state: State::Connecting,
@@ -267,8 +248,10 @@ impl Connections {
             self.store.save(&records)?;
             live.remove(at).session
         };
-        let _ = self.vault.delete(&vault::token_name(id));
-        let _ = self.vault.delete(&vault::sign_in_name(id));
+        self.kept.remove(id, || {
+            let _ = self.vault.delete(&vault::names::connection_token(id));
+            let _ = self.vault.delete(&vault::names::connection_sign_in(id));
+        });
         if let Some(session) = session {
             session.close().await;
         }
@@ -319,32 +302,42 @@ impl Connections {
                 self.set_state(id, State::NeedsSignIn, None, hint);
                 Err("The connection needs a sign-in again.".into())
             }
+            Err(Failure::TokenRefused) => {
+                self.token_refused(id);
+                Err(rpc::TOKEN_REFUSED.into())
+            }
             Err(Failure::Failed(message)) => Err(message),
         }
+    }
+
+    /// The server refused the pasted token: it is not kept, and the
+    /// connection fails saying so, until the person pastes a new one.
+    fn token_refused(&self, id: &str) {
+        let _ = self.vault.delete(&vault::names::connection_token(id));
+        self.set_state(id, State::Failed, Some(rpc::TOKEN_REFUSED.into()), None);
     }
 
     /// Start a remote server's sign-in: the page to open in the person's
     /// browser. The outcome arrives as a change to the connection.
     pub async fn sign_in(self: &Arc<Self>, id: &str) -> Result<String, String> {
-        let (url, hint) = {
+        let (url, hint, entry) = {
             let live = lock(&self.live);
             let l = live
                 .iter()
                 .find(|l| l.record.id == id)
                 .ok_or_else(|| format!("There is no connection {id}."))?;
             match &l.record.server {
-                Server::Remote { url } => (url.clone(), l.hint.clone()),
+                Server::Remote { url } => (url.clone(), l.hint.clone(), self.entry(&l.record)),
                 Server::Local { .. } => {
                     return Err("A local tool server has no browser sign-in.".into())
                 }
             }
         };
-        let client = &self.options.client;
-        let endpoints = oauth::discover(client, &url, hint.as_deref()).await?;
-        let page = loopback::Loopback::bind().await?;
-        let redirect = page.redirect();
-        let (client_id, secret) = oauth::register(client, &endpoints, &redirect).await?;
-        let pending = oauth::Pending::new(endpoints, client_id, secret, redirect)?;
+        if let Some(entry) = &entry {
+            entry.may_sign_in()?;
+        }
+        let (page, pending) =
+            sign_in::start(&self.options, entry.as_ref(), &url, hint.as_deref()).await?;
         let browser = pending.url()?;
         let this = Arc::clone(self);
         let id = id.to_string();
@@ -352,7 +345,10 @@ impl Connections {
         tokio::spawn(async move {
             let _counted = counted;
             let done = match page.code(&pending.state).await {
-                Ok(code) => pending.finish(&this.options.client, &code).await,
+                Ok(code) => {
+                    let clock = &*this.options.clock;
+                    pending.finish(&this.options.client, &code, clock).await
+                }
                 Err(e) => Err(e),
             };
             let kept = match done {
@@ -373,30 +369,39 @@ impl Connections {
         Ok(browser)
     }
 
-    /// Keep a finished sign-in's grant. Run on a blocking thread, with no
-    /// lock held across the vault write. The connection is looked up after
-    /// the write: if `remove` took it meanwhile, the grant is deleted again,
-    /// so a sign-in that finishes after a remove keeps no credential.
-    /// `remove` drops the connection from the list before it clears the
-    /// vault, so either it or this check sees the write.
+    /// Keep a finished sign-in's grant, on a blocking thread, as the
+    /// connection's new sign-in. Written only while the connection is
+    /// still there, under the lock `remove` clears the vault under, so a
+    /// sign-in that finishes after a remove keeps no credential.
     fn keep_sign_in(&self, id: &str, grant: &oauth::Grant) -> Result<(), String> {
         let bytes = serde_json::to_vec(grant).map_err(|e| e.to_string())?;
-        let name = vault::sign_in_name(id);
-        self.vault.set(&name, &bytes)?;
-        if lock(&self.live).iter().any(|l| l.record.id == id) {
-            return Ok(());
+        let name = vault::names::connection_sign_in(id);
+        match self.kept.sign_in(id, || self.vault.set(&name, &bytes))? {
+            true => Ok(()),
+            false => Err(format!("There is no connection {id}.")),
         }
-        let _ = self.vault.delete(&name);
-        Err(format!("There is no connection {id}."))
     }
 
+    /// The catalogue entry `record` is signed in to as, if any.
+    fn entry(&self, record: &Record) -> Option<catalogue::Entry> {
+        let server = &record.server;
+        self.options
+            .catalogue
+            .lookup(record.key.as_deref(), server)
+            .cloned()
+    }
+
+    /// A new connection id, from the engine's clock and a count, never
+    /// one already in the list.
     fn mint(&self) -> String {
-        let n = self.next.fetch_add(1, Ordering::Relaxed);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        format!("conn-{now:x}-{n}")
+        let now = self.options.clock.now_unix();
+        loop {
+            let n = self.next.fetch_add(1, Ordering::Relaxed);
+            let id = format!("conn-{now:x}-{n}");
+            if !lock(&self.live).iter().any(|l| l.record.id == id) {
+                return id;
+            }
+        }
     }
 
     fn set_state(&self, id: &str, state: State, error: Option<String>, hint: Option<String>) {
@@ -421,37 +426,52 @@ impl Connections {
 
     /// How a remote connection authenticates: a pasted token, a sign-in,
     /// or nothing.
-    fn bearer(&self, id: &str) -> Result<Option<Arc<dyn http::Bearer>>, String> {
-        if let Some(token) = self.vault.get(&vault::token_name(id))? {
+    fn bearer(
+        &self,
+        id: &str,
+        entry: Option<&catalogue::Entry>,
+    ) -> Result<Option<Arc<dyn http::Bearer>>, String> {
+        if let Some(token) = self.vault.get(&vault::names::connection_token(id))? {
             let token = String::from_utf8(token).map_err(|_| "a token that is not text")?;
-            return Ok(Some(Arc::new(http::Pasted(token))));
+            return Ok(Some(match entry {
+                Some(entry) => entry.pasted(token),
+                None => Arc::new(http::Pasted(token)),
+            }));
         }
-        let name = vault::sign_in_name(id);
-        let Some(bytes) = self.vault.get(&name)? else {
+        let name = vault::names::connection_sign_in(id);
+        let (generation, read) = self.kept.read(id, || self.vault.get(&name));
+        let Some(bytes) = read? else {
             return Ok(None);
         };
         let grant: oauth::Grant = serde_json::from_slice(&bytes)
             .map_err(|_| "The saved sign-in could not be read; sign in again.".to_string())?;
-        Ok(Some(Arc::new(Granted {
-            vault: Arc::clone(&self.vault),
-            client: self.options.client.clone(),
-            name,
-            token: Mutex::new(grant.access_token.clone()),
-            grant: tokio::sync::Mutex::new(grant),
-        })))
+        Ok(Some(Arc::new(granted::Granted::new(
+            (Arc::clone(&self.vault), Arc::clone(&self.kept)),
+            self.options.client.clone(),
+            Arc::clone(&self.options.clock),
+            (id.to_string(), generation, name),
+            grant,
+        ))))
     }
 
-    async fn open_session(&self, id: &str, server: &Server) -> Result<Session, Failure> {
-        let transport: Box<dyn rpc::Transport> = match server {
+    async fn open_session(&self, record: &Record) -> Result<Session, Failure> {
+        let id = &record.id;
+        let transport: Box<dyn rpc::Transport> = match &record.server {
             Server::Local { command, args } => Box::new(stdio::StdioServer::start(
                 command,
                 args,
                 &self.options.child_env,
             )?),
             Server::Remote { url } => {
-                let bearer = self.bearer(id).map_err(Failure::Failed)?;
-                let client = self.options.client.clone();
-                Box::new(http::Http::new(client, url.clone(), bearer))
+                let entry = self.entry(record);
+                let bearer = self.bearer(id, entry.as_ref()).map_err(Failure::Failed)?;
+                let (client, url) = (self.options.client.clone(), url.clone());
+                match entry.map(|e| e.transport) {
+                    Some(catalogue::Transport::Sse) => {
+                        Box::new(sse::Sse::connect(client, url, bearer).await?)
+                    }
+                    _ => Box::new(http::Http::new(client, url, bearer)),
+                }
             }
         };
         Session::open(transport).await
@@ -459,7 +479,7 @@ impl Connections {
 
     /// (Re)connect in the background.
     fn connect(self: Arc<Self>, id: String) {
-        let (server, attempt, view) = {
+        let (record, attempt, view) = {
             let mut live = lock(&self.live);
             let Some(l) = live.iter_mut().find(|l| l.record.id == id) else {
                 return;
@@ -467,13 +487,18 @@ impl Connections {
             l.attempt += 1;
             l.state = State::Connecting;
             l.error = None;
-            (l.record.server.clone(), l.attempt, l.view())
+            (l.record.clone(), l.attempt, l.view())
         };
         let _ = self.events.send(view);
         tokio::spawn(async move {
-            let result = match self.open_session(&id, &server).await {
+            let result = match self.open_session(&record).await {
                 Ok(session) => match session.tools().await {
-                    Ok(tools) => Ok((session, tools)),
+                    Ok(mut tools) => {
+                        if let Some(entry) = self.entry(&record) {
+                            entry.mark(&mut tools);
+                        }
+                        Ok((session, tools))
+                    }
                     Err(e) => {
                         session.close().await;
                         Err(e)
@@ -486,6 +511,7 @@ impl Connections {
     }
 
     fn settle(&self, id: &str, attempt: u64, result: Result<(Session, Vec<ToolInfo>), Failure>) {
+        let refused = matches!(result, Err(Failure::TokenRefused));
         let view = {
             let mut live = lock(&self.live);
             let Some(l) = live.iter_mut().find(|l| l.record.id == id) else {
@@ -506,6 +532,10 @@ impl Connections {
                     l.error = None;
                     l.hint = hint;
                 }
+                Err(Failure::TokenRefused) => {
+                    l.state = State::Failed;
+                    l.error = Some(rpc::TOKEN_REFUSED.into());
+                }
                 Err(Failure::Failed(e)) => {
                     l.state = State::Failed;
                     l.error = Some(e);
@@ -513,22 +543,10 @@ impl Connections {
             }
             l.view()
         };
+        if refused {
+            // A superseded attempt returned above without deleting anything.
+            let _ = self.vault.delete(&vault::names::connection_token(id));
+        }
         let _ = self.events.send(view);
     }
-}
-
-fn host_of(url: &str) -> Option<String> {
-    reqwest::Url::parse(url)
-        .ok()?
-        .host_str()
-        .map(|h| h.to_ascii_lowercase())
-}
-
-/// Plain HTTP only to this computer (the tests' servers, a local proxy).
-fn is_loopback_url(url: &str) -> bool {
-    url.starts_with("http://")
-        && matches!(
-            host_of(url).as_deref(),
-            Some("127.0.0.1") | Some("localhost")
-        )
 }

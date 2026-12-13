@@ -86,11 +86,18 @@ pub fn required(triple: &str) -> Vec<&'static str> {
     }
 }
 
-/// `None` when the file suits the target; otherwise what is wrong.
+/// `None` when the program suits the target; otherwise what is wrong. For
+/// an Apple target a program that is not a Mac executable at all is wrong.
 pub fn problem(found: &[String], triple: &str) -> Option<String> {
     let required = required(triple);
-    if required.is_empty() || found.is_empty() {
-        return None; // not an Apple target, or not Mach-O: nothing to assert
+    if required.is_empty() {
+        return None; // not an Apple target: nothing to assert
+    }
+    if found.is_empty() {
+        return Some(format!(
+            "expected {}, found no Mac executable",
+            required.join(" + ")
+        ));
     }
     let missing = required.iter().any(|arch| !found.iter().any(|f| f == arch));
     missing.then(|| {
@@ -171,9 +178,14 @@ mod tests {
             ),
             None
         );
-        // Not Mach-O, or not an Apple target: outside this check.
-        assert_eq!(problem(&[], "x86_64-apple-darwin"), None);
+        // A program that is not a Mac executable does not suit a Mac.
+        assert_eq!(
+            problem(&[], "x86_64-apple-darwin").as_deref(),
+            Some("expected x86_64, found no Mac executable")
+        );
+        // Not an Apple target: outside this check.
         assert_eq!(problem(&x86, "x86_64-unknown-linux-gnu"), None);
+        assert_eq!(problem(&[], "x86_64-unknown-linux-gnu"), None);
     }
 
     #[test]
@@ -183,5 +195,11 @@ mod tests {
         std::fs::write(&path, thin_header("arm64")).unwrap();
         assert_eq!(check_file(&path, "aarch64-apple-darwin").unwrap(), None);
         assert!(check_file(&path, "x86_64-apple-darwin").unwrap().is_some());
+        std::fs::write(&path, b"#!/bin/sh\necho hi\n").unwrap();
+        assert!(check_file(&path, "aarch64-apple-darwin").unwrap().is_some());
+        assert_eq!(
+            check_file(&path, "aarch64-unknown-linux-gnu").unwrap(),
+            None
+        );
     }
 }

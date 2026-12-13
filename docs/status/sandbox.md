@@ -2,6 +2,12 @@
 
 Local agent sandboxes (`crates/sandbox`) and the `run_command` tool (`agents::RunCommand`). Newest first. Design: [sandbox.md](../sandbox.md).
 
+## 2026-12-13 · Built on the current engine
+
+- **Merged with the engine as it is now:** the agents host's blobs, files kit, session order and approvals, the newer harness and SDK. `run_command` is offered beside them, and a purge removes the sessions' workspaces after the host's own purge. No change to the sandbox itself.
+- **Checked on Linux (kernel 6.1, 64-bit ARM), with and without namespaces.** Still not run on a real kernel: the Landlock signal and abstract-socket scope (ABI 6, kernels from 6.12), which the unit tests cover by level only. The Mac backend has never run on a Mac and stays refused.
+- **Next:** the harness now has a seam of its own for a host command backend; serving it over this sandbox is tracked in issue #91.
+
 ## 2026-12-09 · Workspaces capped and removed, the kernel level explicit, off the runtime
 
 - **Workspaces are capped** at 1 GiB or 100,000 entries. A command that grows its workspace past the cap is stopped with `sandbox.workspace_full`, its output kept; one that starts past it may only shrink it. Measured every second on the injected timer, so the test needs no real time.

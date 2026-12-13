@@ -8,13 +8,22 @@
 //! Built so far: the session log and registry on SQLite, and the token
 //! resolver with user-action tokens.
 
+mod blob_links;
+mod blobs;
+mod cancel;
 mod clients;
 mod command;
 mod convert;
 pub mod deps;
+pub mod files;
 mod grants;
 mod model;
+mod model_events;
 mod model_request;
+mod once;
+mod presence;
+mod preset_order;
+mod privacy;
 mod scopes;
 mod service;
 mod session_stream;
@@ -22,18 +31,22 @@ pub mod settle;
 mod start;
 mod stop_gate;
 mod store;
+mod title_text;
 mod tool_calls;
 mod turn_model;
 mod workspace;
 
+pub use blobs::EngineBlobs;
 pub use clients::ConnectedApps;
 pub use command::{
     AgentCommands, RunCommand, Usage, COMMAND_DEADLINE, OUTPUT_CAP, RUN_COMMAND, WORKSPACE_CAP,
     WORKSPACE_CHECK,
 };
+pub use files::EngineFiles;
 pub use grants::EngineGrants;
 pub use model::{is_title, GatewayModel, TITLE_QUIET, YIELDED};
+pub use privacy::{MEMORY_REFUSAL, MEMORY_STAYS_LOCAL};
 pub use scopes::{EngineScopes, USER_ACTION_TTL_SECS};
 pub use service::{EngineAgents, MAX_MODEL_NAME};
-pub use start::{start, start_with_grants, Parts};
+pub use start::{start, start_with_blobs, start_with_files, start_with_grants, Parts};
 pub use store::SqliteSessionStore;

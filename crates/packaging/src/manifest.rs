@@ -216,6 +216,7 @@ impl Manifest {
         if self.out_dir.is_empty() {
             return fail("outDir must be a non-empty string".into());
         }
+        check_path("outDir", &self.out_dir)?;
         let mut seen = BTreeSet::new();
         for sidecar in &self.sidecars {
             let name = &sidecar.name;
@@ -257,8 +258,12 @@ impl Manifest {
                 ));
             }
             if let Some(build) = &sidecar.build {
-                check_build(name, build)?;
+                // Shared by every target: checked as each will run it.
+                for triple in sidecar.targets.keys() {
+                    check_build(name, build, triple)?;
+                }
             }
+            check_sidecar_paths(sidecar)?;
             // A licence fetched on its own is pinned like any download, and
             // never recorded for the first time by a fetch.
             match (&sidecar.license_url, &sidecar.license_sha256) {
@@ -288,6 +293,7 @@ impl Manifest {
                 ));
             }
             for triple in sidecar.targets.keys() {
+                check_triple(triple).map_err(|e| ManifestError::Invalid(format!("{name}: {e}")))?;
                 let place = format!("{name}[{triple}]");
                 let Some(target) = sidecar.target(triple) else {
                     return fail(format!("{place}: needs url and archive"));
@@ -307,7 +313,10 @@ impl Manifest {
                     ));
                 }
                 if let Some(build) = &target.build {
-                    check_build(&place, build)?;
+                    check_build(&place, build, triple)?;
+                }
+                if let Some(path) = &target.path_in_archive {
+                    check_path(&format!("{place}: pathInArchive"), path)?;
                 }
                 if target.archive == "none" && sidecar.build_for(&target).is_some() {
                     return fail(format!(
@@ -343,7 +352,7 @@ mod tests;
 /// A build is a command run in the source directory, and the path it leaves
 /// behind: the program for a file install, the installed tree for a
 /// directory install.
-fn check_build(place: &str, build: &Value) -> Result<(), ManifestError> {
+fn check_build(place: &str, build: &Value, triple: &str) -> Result<(), ManifestError> {
     let fail = |message: String| Err(ManifestError::Invalid(message));
     let Some(build) = build.as_object() else {
         return fail(format!("{place}: build must be an object"));
@@ -357,5 +366,71 @@ fn check_build(place: &str, build: &Value) -> Result<(), ManifestError> {
             "{place}: build.producesPath is required - name what the build leaves behind"
         ));
     }
+    // Checked as the build will use it, with `{arch}` filled in.
+    let produces = text("producesPath").replace("{arch}", crate::place::arch_name(triple));
+    check_path(&format!("{place}: build.producesPath"), &produces)
+}
+
+/// A target triple names folders the install makes (`<name>-<triple>`), so
+/// it is one plain name: letters, digits, `_`, `.` and `-`, and not `.` or
+/// `..`. Its architecture part, filled in for `{arch}`, is one too.
+pub fn check_triple(triple: &str) -> Result<(), String> {
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+    };
+    if plain(triple) && plain(crate::place::arch_name(triple)) {
+        return Ok(());
+    }
+    Err(format!(
+        "the target {triple:?} must be one plain name (letters, digits, _, . and -)"
+    ))
+}
+
+/// The paths a sidecar names inside its archive and install directory.
+/// `keepInBin` entries are names in `bin/`, so one part each.
+fn check_sidecar_paths(sidecar: &Sidecar) -> Result<(), ManifestError> {
+    let name = &sidecar.name;
+    if let Some(binary) = &sidecar.binary_in_dir {
+        check_path(&format!("{name}: binaryInDir"), binary)?;
+    }
+    for kept in sidecar.keep_in_bin.iter().flatten() {
+        let field = format!("{name}: keepInBin");
+        check_path(&field, kept)?;
+        if kept.contains('/') {
+            return Err(ManifestError::Invalid(format!(
+                "{field} entries are names in bin/, got {kept:?}"
+            )));
+        }
+    }
+    for file in sidecar.license_files.iter().flatten() {
+        check_path(&format!("{name}: licenseFiles"), file)?;
+    }
     Ok(())
+}
+
+/// A path in the manifest stays where it is put: relative, with no `..`,
+/// no empty part and nothing that is not a plain name.
+fn check_path(field: &str, path: &str) -> Result<(), ManifestError> {
+    use std::path::Component;
+    let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
+    let plain = !path.is_empty()
+        && !path.contains('\\')
+        && !path.contains('\0')
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && *part != "." && *part != "..")
+        && Path::new(path)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)));
+    if plain {
+        return Ok(());
+    }
+    Err(ManifestError::Invalid(format!(
+        "{field} must be a relative path inside its folder (no leading /, no .., no empty part), got {path:?}"
+    )))
 }

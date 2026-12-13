@@ -2,6 +2,58 @@
 
 Newest first.
 
+
+## 2026-12-09 · Mach-O checks: other files with the universal magic, and programs that are not Mac executables
+
+- **A file that only shares the universal binary's magic is not a binary**: one whose slice table does not fit in the file, whose slices lie past its end, or whose load commands are cut short has no macOS minimum, and the install goes on. Before, a short read there failed the whole install (`minos::minimums`).
+- **For an Apple target, a program that is not a Mac executable fails the architecture check** ("expected arm64, found no Mac executable"); before, it passed. Other files in the tree are still not checked, and non-Apple targets are unchanged (`macho::problem`).
+- **Tested:** `minos.rs` (a class file, a slice past the end, cut load commands, and a tree of them), `macho.rs` (a script for an Apple target and for a Linux one).
+
+## 2026-12-09 · Fuzz targets for unpacking and Mach-O headers
+
+- **`fuzz/unpack`** unpacks generated `.tar.gz` archives (or tar archives it gzips first) into an empty folder: nothing outside it is made, changed or linked to, a refused archive leaves the folder empty, and an unpacked one holds only files, folders and links that lead inside. **`fuzz/macho`** reads generated headers (`macho::archs`, `minos::minimums`) and versions. The unpacking is reached through the `fuzzing` feature, a hidden `packaging::fuzzing` module that calls it unchanged; only the fuzz crate turns it on.
+- **Fixed:** an archive that made one of its own folders unreadable or unchangeable and was then refused left what it had unpacked in place, as emptying the folder stopped there. The destination is now emptied through folder handles: each folder is opened from the one it sits in, never through a link, opened up to its owner and then emptied and removed; one swapped for a link after it was looked at is removed as the link, and what it points to is left as it is (`unpack_tests::a_refused_archive_is_removed_with_its_shut_folders`, `emptying_never_follows_a_folder_swapped_for_a_link`; the input is in the corpus).
+- **Ten minutes each, no other failure:** `unpack` 2.0 million runs (coverage 2,866 edges), and again after the fix 1.6 million (3,188, the handle-based emptying included); `macho` 18.4 million (518). The `unpack` target also holds the modes of everything outside the destination. Unpacking has no size limit of its own: what an archive holds is bounded by the pinned download it comes from.
+
+## 2026-12-10 · The notice carries the identity library
+
+- **`NOTICES.txt` now ends with the identity library** the engine is built with: its name, licence (GPL-3.0-or-later), where its source is and the commit in `ID_REF`, its copyright notice and the GPL-3.0 text in full. They are compiled into the packaging crate from the pinned checkout (`crates/packaging/src/notices.rs`), so the notice always matches the library that was built. What the licence asks is in [the notices page](../third-party-notices.md#the-identity-library).
+- **Tested:** `licence_tests` (with no program installed, the notice still carries the library's notice and whole licence text and its commit).
+
+## 2026-12-09 · What the engine's login item should set for a start that stops on the registry
+
+The login item (`~/Library/LaunchAgents/com.isonomic.engine.plist`) is written by the desktop app, not by this repository. A start that stops on the registry (a damaged registry whose set-aside cannot begin, or a set-aside that cannot finish) now exits with code **75** (`start::UNFINISHED_EXIT`), after waiting itself (see [Registry](engine-registry.md)): at once for the first three identical failures in a row, then 30 s, doubling up to 10 min. For that pacing to hold, the login item should set:
+
+- `KeepAlive` as a dictionary with `SuccessfulExit` set to `false`, so an exit with 0 (a second engine) is not restarted and an exit with 75 is;
+- `ThrottleInterval` left at its default of 10 s or more: the engine's own wait comes on top of it.
+
+A stop signal (SIGTERM or SIGINT) during that wait ends it at once and the engine exits with **0**, so a deliberate stop is not restarted.
+
+The engine does not depend on any other setting for this. A desktop app that shows the engine's state can tell this exit from a crash by its code, and finds the problem report it wrote in `reports/pending/`.
+
+## 2026-12-09 · Every bundled service for Linux arm64 and x86_64
+
+- **`sidecars.json` declares all four bundled services for `aarch64-unknown-linux-gnu`**, the triple the engine resolves on Linux arm64, and the two that were missing (`llama-server`, `valkey`) for `x86_64-unknown-linux-gnu`. `cargo xtask fetch-sidecars` on either now installs the database, the cache, the vector database and the model server instead of skipping them.
+- **Pins:** the database's arm64 tree `569984d4…` (equal to its release's published `.sha256`); the vector database's arm64 program `d608764d…`, the release's statically linked build, as it has no glibc one for arm64; the model server `b12387` for arm64 `cb6acd00…` and x86_64 `9c58ebcd…` (equal to the release's recorded digests); the cache from the same source archive as the Macs (`7d7232ac…`).
+- **The cache's Mac build flags apply to the Apple targets only.** Each Apple target carries its own build (the same recipe as before, so a Mac install stays current); the shared build is plain `make -j4 valkey-server`, which Linux uses with the defaults.
+- **The model server needs no library path:** its program finds the shared libraries beside it (its run path is its own folder).
+- **Checked on Linux arm64:** all four fetched, verified and installed, each program runs, and the engine started against that bundle brings the database and the cache up ready.
+- **Tested:** the pinned manifest declares every bundled service for both Linux targets, and no Linux build carries a Mac flag.
+
+## 2026-12-09 · A target is one plain name
+
+- **Every target triple in `sidecars.json` is one plain name** (`manifest::check_triple`): letters, digits, `_`, `.` and `-`, not `.` or `..`, and its architecture part (what `{arch}` becomes) too. Install folders are named after it (`<name>-<triple>`), so a target can no longer name a folder outside `outDir`. `cargo xtask fetch-sidecars --target=` takes only such a name.
+- **A build's `producesPath` is checked with `{arch}` filled in**, for every target it runs for, and checked again before the build runs.
+
+## 2026-12-09 · Packaging: nothing from a download lands outside its folder
+
+- **An archive is checked before it is unpacked.** One entry that is absolute or climbs out with `..`, a symbolic link that points outside the archive's folder, a hard link to anything but a file (or a hard link to one) earlier in the archive, an entry below a link of the same archive, or a device or pipe refuses the whole archive, and nothing of it is written (`crates/packaging/src/unpack.rs`). On macOS, names that differ only in case count as one. Links inside the folder (a library's versioned names, `bin/lib -> ../lib`) unpack as before.
+- **The unpacked tree is checked again.** It is walked without following any link, and each symbolic link is resolved from the folder it really sits in; one that leads outside refuses the archive and everything unpacked is removed. This holds where a file system folds or rewrites names in a way the first check does not foresee.
+- **Nothing is read, copied or made executable through a link that leads out.** The licence text, the program kept by a file install (a build's output included), `bin/` of a directory install and the program made executable are each looked up inside their folder first. A directory install's `pathInArchive` must be a directory, not a link.
+- **A directory install is walked again with `pathInArchive` (or the built tree) as the root**, before it moves into place and once more after: a link that climbs out of that folder, even one that stays inside the unpacked archive, refuses the install, since after the move it would lead beside the install. The files the installer writes into an install (`.sha256`, `.license`) never follow a link: whatever is in their place is removed first and the file is created new.
+- **Every path in `sidecars.json` stays inside its folder:** `outDir`, `binaryInDir`, `keepInBin` (single names), `licenseFiles`, `pathInArchive` and `build.producesPath` are refused when absolute, with a `..`, `.` or empty part, or empty. The pinned manifest passes.
+- **Tested:** archives built byte for byte in the tests, with `..`, absolute paths, outward links and hard links, writes through a link and a pipe, a hard link to a link, to a directory or to a later entry, each refused with nothing unpacked and the file beside the folder untouched; a program that is a link to outside, and a build that leaves one, install nothing; `pkg/.sha256` or `pkg/.license` linked to `../victim` (beside the install once it moves) and `pkg/share/up -> ../../other` refused with the file beside untouched; a stamp written over a link replaces the link, not its target; each path field broken each way; the walk on its own refusing trees with an outward link (a hard link to a link among them) and keeping ones that stay inside; on macOS, `q/D -> ..` with a link below `q/d` refused.
+
 ## 2026-12-06 · Packaging: the vector database ships
 
 - The vector database (1.20.1) is no longer deferred in `sidecars.json` (Omar, 6 Dec; it had been held for wave 3). `fetch-sidecars` installs it for both Macs and Linux, and the app's bundle step, which ships every entry that is neither deferred nor draft, takes it as a single program: fused for both Macs into its own folder under `sidecars/`, where the engine finds it.
@@ -66,73 +118,4 @@ Newest first.
 
 The cache build is 3.6 MB (x86_64) and 3.4 MB (arm64); the engine builds it from the pinned source on the Intel Mac for both architectures.
 
-## 2026-11-14 (night) · The universal app (PR #4)
-
-**Built** (`cargo xtask bundle` in this repo)
-
-- `dist/Isonomic.app`, bundle id `com.isonomic.desktop`. The window and the engine are each built in release for `x86_64-apple-darwin` and `aarch64-apple-darwin` and fused with `lipo`. Both PostgreSQL trees ship under `Contents/Resources/sidecars/`; the engine picks the tree for its own slice, so the app needs no launcher logic.
-- The engine repo must be cloned beside this one. The task runs its `cargo xtask fetch-sidecars`, which verifies every hash and architecture, cache hits included.
-- From each PostgreSQL tree the app ships `bin` (`postgres`, `initdb`), `lib`, `share` and the two licence files. Headers and the upstream readme stay out.
-- Signing is ad hoc: every Mach-O file inside, then the bundle. `codesign --verify --strict` must pass or the task fails.
-- `--host-only` builds one architecture for quick local runs.
-
-**Measured** (on the Intel test Mac)
-
-| Part | Size |
-| --- | --- |
-| Window, both architectures | 42.4 MB |
-| Engine, both architectures | 7.8 MB |
-| PostgreSQL tree, Intel | 27.2 MB |
-| PostgreSQL tree, Apple Silicon | 28.3 MB |
-| **The app** | **106.0 MB** (one architecture only: 52.8 MB) |
-
-- Leaving out the headers took each PostgreSQL tree from about 36 MB to 27 to 28 MB.
-- First universal build from clean: about 75 minutes on the Intel Mac while other sessions were compiling (window: about 40 minutes for Intel, 26 for Apple Silicon; engine: 7 and 3). A rebuild with nothing changed takes seconds.
-- `codesign --verify --strict` passes. `lipo` confirms both programs hold x86_64 and arm64.
-- Launched from `dist/` the app runs the window, the engine and PostgreSQL from inside the bundle, and its Capsule goes to the default location under Application Support.
-
-**Found on the Mac and fixed**
-
-- Signing everything in one call failed: `codesign` refuses an app's main program while nested code is unsigned. Nested programs are now signed first and the bundle last.
-
-**Deviations**
-
-- The bundling task lives in this repo's xtask, not the engine's (the engine-supervisor spec lists `dist` there). The app's main program is the window, and the report that measures the app is here too.
-- `LSMinimumSystemVersion` is 11.0, the first macOS that runs on Apple Silicon. The real minimum is open decision 1.
-- No app icon: there is no approved design for one.
-- `Cargo.lock` on `main` lacked the menu bar's dependencies because CI builds without `--locked`; this PR regenerates it.
-
-## 2026-11-14 (later) · Fetch task and bundle lookup ported; local only
-
-**Built** (`packaging` crate and `cargo xtask fetch-sidecars`)
-
-- The pinned manifest is carried over as `sidecars.json`, with every URL and hash unchanged. Entries for services outside Milestone 0 are marked `deferred`: pinned, validated, not fetched.
-- Every manifest rule is ported and tested: versions and licenses required, both Apple slices required, no universal target declared, https only, hashes well-formed, a missing hash fails closed unless the entry is a draft or the run is recording.
-- The installer: download, verify the SHA-256 against the pin, unpack, move into place, then check the Mach-O architecture against the target. An install already in place is architecture-checked again. Nothing is unpacked before its hash matches.
-- `keepInBin`: a directory install keeps only the listed programs. PostgreSQL keeps `postgres` and `initdb`, the two the engine runs.
-- Modes: default, `--check`, `--record`, `--target=`.
-- `Bundle`: finds bundled binaries at run time. An explicit directory wins; inside an app bundle it is `Contents/Resources/sidecars`; otherwise `sidecars` beside the engine. The engine never looks on the user's `PATH`.
-- Pure Rust: no Node, no shelling out to `tar`.
-
-**Verified**
-
-- Hermetic tests with an archive built in memory.
-- A real run from Linux: both Apple builds of PostgreSQL 18.4.0 downloaded, matched their pinned hashes and passed the architecture check (x86_64 and arm64). The Intel hash also matches the vendor's published `.sha256` file.
-- A Linux build was added and pinned from the vendor's published hash, so the engine could be run with the PostgreSQL it fetched itself. It ran end to end: first-time setup, healthy, force-kill and restart, ordered stop.
-
-**Measured**
-
-- PostgreSQL tree after trimming `bin`: 36 MB (Intel), 37 MB (Apple Silicon). Both ship in a universal app, so about 73 MB before any further trimming. The tree still carries headers and other files the engine never reads.
-
-**Deviations**
-
-- Only the directory install shape is implemented. The single-file shape (with the fuse into a universal binary) and build-from-source validate in the manifest and are refused by the installer until a service that needs them is bundled.
-- New manifest fields: `deferred` and `keepInBin`.
-- The downloader uses the system trust store and proxy settings, so it also works behind a corporate proxy.
-
-**Deferred**
-
-- Trimming the tree further (headers, unused shared files): measure in the Milestone 0 report.
-- The universal `.app` and ad-hoc signing. **Done since:** the window's release step (build 96 on the Intel Mac: both architectures, ad-hoc signed).
-
-## 2026-11-14 · Not started
+Earlier entries: [Packaging, earlier](packaging-earlier.md).

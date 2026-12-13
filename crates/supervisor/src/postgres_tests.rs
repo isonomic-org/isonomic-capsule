@@ -171,3 +171,27 @@ async fn the_readiness_probe_speaks_the_wire_protocol_over_the_socket() {
     let nothing = Endpoint::Unix(dir.path().join("absent.sock"));
     assert!(!probe.check(&nothing, Duration::from_millis(300)).await);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_in_place_of_the_socket_directory_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = layout(dir.path(), script(dir.path(), "initdb", FAKE_INITDB));
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::create_dir_all(layout.socket_dir.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &layout.socket_dir).unwrap();
+    let error = prepare(&layout, Profile::Standard, ChildEnv::minimal())
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("is not a directory of its own"),
+        "{error}"
+    );
+    let mode = std::fs::metadata(&elsewhere).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
+    assert!(
+        !is_initialized(&layout.data_dir),
+        "nothing set up behind it"
+    );
+}

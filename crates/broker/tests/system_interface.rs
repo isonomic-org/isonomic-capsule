@@ -304,13 +304,10 @@ async fn shutdown_is_acknowledged_then_passed_to_the_engine() {
         client.call(Call::SystemShutdown).await,
         Outcome::Result(Reply::ShuttingDown {})
     ));
-    for _ in 0..200 {
-        if fake.stopped.load(Ordering::SeqCst) {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("the engine was never asked to shut down");
+    test_support::bound::until("the engine to be asked to shut down", || {
+        fake.stopped.load(Ordering::SeqCst)
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

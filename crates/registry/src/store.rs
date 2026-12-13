@@ -111,6 +111,13 @@ fn run(
         .expect("the registry store's thread starts")
 }
 
+/// Make sure the database file at `path` is there, created user-only if
+/// it is new, so it and its journal files are this user's only.
+pub(crate) fn reserve(path: &Path) -> rusqlite::Result<()> {
+    capsule_core::private::reserve_file(path)
+        .map_err(|e| failure(format!("{}: {e}", path.display())))
+}
+
 fn stopped() -> rusqlite::Error {
     failure("the registry store did not answer")
 }
@@ -140,7 +147,7 @@ impl Store {
     /// The same file opened again in this process is the same store.
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
+            let _ = capsule_core::private::create_dir_all(parent);
         }
         let key = key(path);
         let mut open = open_stores().lock().unwrap_or_else(|p| p.into_inner());
@@ -148,6 +155,9 @@ impl Store {
         if let Some(inner) = open.get(&key).and_then(Weak::upgrade) {
             return Ok(Self { inner });
         }
+        // Made user-only before the first open; the database's journal
+        // files take the same mode.
+        reserve(path)?;
         let mut conn = Connection::open(path)?;
         let journal_mode = schema::configure_writer(&conn, true)?;
         schema::migrate(&mut conn)?;

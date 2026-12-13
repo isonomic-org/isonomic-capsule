@@ -114,8 +114,9 @@ impl services::Connections for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MemoryVault, Options};
+    use crate::Options;
     use harness_toolkit::services::Connections as _;
+    use vault::MemoryVault;
 
     #[test]
     fn nothing_ready_means_the_tools_are_not_offered() {

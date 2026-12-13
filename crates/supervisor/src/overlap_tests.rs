@@ -106,8 +106,14 @@ async fn a_stop_during_the_monitors_re_probe_ends_the_restart() {
 async fn a_stop_that_overlaps_a_newer_start_leaves_that_start_alone() {
     let dir = tempfile::tempdir().unwrap();
     // Ignores the stop signal, so a stop waits for it until the test ends it.
-    let body = "#!/bin/sh\ntrap '' TERM\nexec sleep 3600\n";
-    let bin = write_script(dir.path(), "ignores-term", body);
+    // Each child notes `ready.<pid>` once it ignores the signal: a stop sent
+    // before then would end it at once.
+    let ready = |pid: u32| dir.path().join(format!("ready.{pid}"));
+    let body = format!(
+        "#!/bin/sh\ntrap '' TERM\n: > '{}/ready.'$$\nexec sleep 3600\n",
+        dir.path().display()
+    );
+    let bin = write_script(dir.path(), "ignores-term", &body);
     let gate = Gate::opened().await;
     let mut config = config(bin, &gate);
     config.start_timeout = Duration::from_secs(3600);
@@ -117,6 +123,10 @@ async fn a_stop_that_overlaps_a_newer_start_leaves_that_start_alone() {
     let sup = Arc::new(ServiceSupervisor::new(config, None));
     sup.start().await.unwrap();
     let old = replaced_after_a_hang(&sup, &gate).await;
+    until("the old child never ignored the stop signal", async || {
+        ready(old).exists()
+    })
+    .await;
 
     // The stop takes the old child's pid and waits for it to exit.
     let stopping = tokio::spawn({

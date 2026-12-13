@@ -42,10 +42,7 @@ Omar's decision of 6 Dec. It replaces the deferral of 15 Nov, which held the vec
 - **Bundled.** Its entry in `sidecars.json` (1.20.1, both Macs and Linux) is no longer deferred, so `fetch-sidecars` installs it and the app's bundle step ships it. Its release archive holds the program alone, so its licence text is a pinned download of its own (`licenseUrl`, `licenseSha256`); a changed licence pin installs it again. See [Packaging](status/packaging.md).
 - **Tested** hermetically. The service (`crates/supervisor/tests/vector_service.rs`, through the engine's own registration call): first use, readiness, a wrong key refused, back after a crash, started again after a stop and under the next engine, a clean stop. The engine binary (`bin/isonomic-capsule/tests/vector_engine.rs`): one left running is stopped at start, and a directory that cannot be made does not stop the engine.
 - **Not yet:** nothing in the engine calls it. No interface reaches it, and no part starts it, until its first user (Chat projects or the memory index) lands.
-- **For the orchestrator:**
-  - The spec and status in isonomic-desktop still say deferred, and the app grows by the program's size (75 MB arm64, 84 MB x86_64 unpacked).
-  - A run of the real program under the engine on the Intel Mac is still owed; see Services.
-  - **A ruling on rule 7 is needed.** The program's own name is in `sidecars.json` (the entry's name and its download addresses, now the licence's address too) and in two constants in `supervisor::vector` that locate it in the bundle. Both were on main before this work. The other bundled programs are named in the same places. This work names it nowhere else: tests and docs go through the constants. Either these places are allowed to name a bundled program, or the entry and its folder are renamed, which the window's bundle step must follow.
+- **Open:** the app grows by the program's size (75 MB arm64, 84 MB x86_64 unpacked); a run of the real program under the engine on a Mac is still to do.
 
 ## 2026-12-06 · One storage layer for the registry; SQLite off the runtime
 
@@ -61,7 +58,7 @@ Ranks 1 and 2 of the [ranked changes](architecture-changes.md) to the [architect
 
 - **Broker.** A reply too large to frame is answered with an error for the same request (`too_large`); it used to end the writer and leave the client waiting on an open socket. An event too large to frame closes the connection, so its subscriber sees it. `system.subscribe` listens before its snapshot and forwards only after its reply is queued. Subscriptions that ended are forgotten at the next request.
 - **Model streams.** A stream that ends with no finish reason is a transient error (`model.ended`), never a complete reply, and a failure part way is transient too, so the host tries the step again. `models.stream` ends such a reply with `stop: error`. Token counts are still chunk counts: the inference provider reports no usage.
-- **Lifecycle.** SIGTERM and SIGINT are handled from the engine's first line. Shutdown order: no new connections, the agents host, the model workers, the services by tier, the socket file. Nothing starts again on a connection that is still open, and every step has a time limit, so the socket file is always removed. Detail in [Broker](status/engine-broker.md).
+- **Lifecycle.** SIGTERM and SIGINT are handled from the engine's first line. Shutdown order: no new connections, the agents host, the model workers, the services by tier, the socket file. Nothing starts again on a connection that is still open, and every step has a time limit, so the socket file is always removed. Detail in [Broker](status/engine-broker-2026-11.md).
 - **Tests:** one regression test per fix, and a scripted model server in `test-support`.
 
 ## 2026-12-04 · Robustness pass

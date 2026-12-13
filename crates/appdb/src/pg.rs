@@ -3,33 +3,43 @@
 
 //! The apps' database on the Capsule's own server, over its Unix socket.
 //!
-//! One database holds every app's schemas. Each statement runs in a
-//! transaction, on a connection logged in as the caller's role, with the
-//! search path set to the chosen schema for that transaction only.
-//! Placeholders use the extended protocol, so one call is one statement.
+//! Each schema lives in the database its [`Placement`] gives; one database
+//! holds every app's schemas for now. Each statement runs in a
+//! transaction (`attempt`), on a connection logged in as the caller's role
+//! to that database, with the search path set to the chosen schema for that
+//! transaction only. Placeholders use the extended protocol, so one call is
+//! one statement.
 //!
-//! Connections are pooled by role (`pool`) and keep the statements
-//! prepared on them (`statements`).
+//! Connections are pooled by role and database (`pool`) and keep the
+//! statements prepared on them (`statements`).
 //!
 //! The engine's own role sets things up and runs nothing an app or the
 //! window wrote. Its connections search `pg_catalog` alone, so no object an
 //! app names can stand in for a system one there.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex as SyncMutex;
 
-use isonomic_proto::sql::{Column, Statement};
+use isonomic_proto::sql::Statement;
 use isonomic_proto::{ErrorCode, Manifest, Rows, SqlValue, WireError};
 use tokio::sync::{broadcast, Mutex, OnceCell};
-use tokio_postgres::types::ToSql;
-use tokio_postgres::{Client, Config, NoTls, SimpleQueryMessage, Transaction};
+use tokio_postgres::error::SqlState;
+use tokio_postgres::{Client, Config};
 
+use crate::attempt::{attempt, Answer, Call, Touched};
+use crate::link::{self, Canceller};
+use crate::placement::Placement;
 use crate::pool::{Lease, Pools};
+use crate::remove::{self, Removed};
 use crate::roles::{self, role_name, Setup};
 use crate::statements::{Conn, Refused};
-use crate::values::{Cell, Param};
-use crate::{quote, sql_error, BoxFuture, Database, Runner};
+use crate::{quote, sql_error, BoxFuture, Database, Runner, Written};
+
+/// Every role but the engine's own: a statement is stopped after a minute,
+/// and so is a transaction left open and idle for as long. A call given up
+/// part way has its statement stopped at once (`Conn::busy`).
+const APP_LIMITS: &str = "-c statement_timeout=60s -c idle_in_transaction_session_timeout=60s";
 
 /// The database that holds every app's schemas.
 pub const APPS_DATABASE: &str = "apps";
@@ -43,14 +53,18 @@ pub struct PgDatabase {
     /// A database that always exists, to create the apps' one from.
     bootstrap: String,
     created: OnceCell<()>,
-    /// Each role's connections (`pool`): one app's slow statement holds
-    /// up no other app.
+    /// Each role's connections in each database (`pool`): one app's slow
+    /// statement holds up no other app.
     pools: Pools<Conn>,
+    /// Where each schema lives and who owns it.
+    placement: SyncMutex<Placement>,
     /// One app is set up at a time, whichever connection does it.
     provisioning: Mutex<()>,
     /// Apps whose setup is complete for their current manifest.
-    ready: SyncMutex<HashSet<String>>,
-    written: broadcast::Sender<()>,
+    /// Each app set up, with the approval it was set up under: another
+    /// approval sets it up again.
+    ready: SyncMutex<HashMap<String, String>>,
+    written: broadcast::Sender<Written>,
 }
 
 /// The database's own message for an error, else the driver's.
@@ -64,7 +78,31 @@ pub(crate) fn message(error: &tokio_postgres::Error) -> String {
     }
 }
 
+/// What an app is told when one of its limits (`APP_LIMITS`) stopped it.
+/// The limits are 60 s unless the call set its own: an app may lower (or
+/// raise) `statement_timeout` within a call, so the words name the default
+/// and still say plainly that the time ran out.
+pub const STATEMENT_STOPPED: &str =
+    "The statement ran past its time limit (60 s unless the call set its own) and was stopped.";
+pub const IDLE_ENDED: &str = "The transaction was left idle past its time limit (60 s unless the \
+     call set its own) and was ended; run the call again.";
+
 fn failure(error: tokio_postgres::Error) -> WireError {
+    // A limit that stopped the call says so plainly. A statement the
+    // engine cancels itself is one whose call was given up: nobody is
+    // there to be told, and its refusal ("user request") is not this one.
+    if let Some(db) = error.as_db_error() {
+        let code = db.code();
+        if *code == SqlState::QUERY_CANCELED && db.message().contains("statement timeout") {
+            return sql_error(STATEMENT_STOPPED);
+        }
+        // On a real server the session ended by this limit is closed as
+        // the error is sent, so the app may instead see a closed
+        // connection ("the database is not available") below.
+        if *code == SqlState::IDLE_IN_TRANSACTION_SESSION_TIMEOUT {
+            return sql_error(IDLE_ENDED);
+        }
+    }
     if error.as_db_error().is_none() && error.is_closed() {
         return WireError::new(ErrorCode::Internal, "the database is not available");
     }
@@ -78,19 +116,6 @@ fn unavailable(error: impl std::fmt::Display) -> WireError {
     )
 }
 
-/// One call, as the three methods put it.
-enum Call<'a> {
-    Query(&'a str, &'a [SqlValue]),
-    Execute(&'a str, &'a [SqlValue]),
-    Batch(&'a [Statement]),
-}
-
-enum Answer {
-    Rows(Rows),
-    Count(u64),
-    Counts(Vec<u64>),
-}
-
 impl PgDatabase {
     /// The server listening in `socket_dir` (socket `.s.PGSQL.<port>`),
     /// reached as `admin`, the cluster's superuser, from `bootstrap`.
@@ -102,35 +127,49 @@ impl PgDatabase {
             bootstrap: bootstrap.to_string(),
             created: OnceCell::new(),
             pools: Pools::new(),
+            placement: SyncMutex::new(Placement::new()),
             provisioning: Mutex::new(()),
-            ready: SyncMutex::new(HashSet::new()),
+            ready: SyncMutex::new(HashMap::new()),
             written: broadcast::channel(64).0,
         }
     }
 
-    async fn connect(&self, role: &str, database: &str) -> Result<Client, WireError> {
+    /// The approved apps the engine's records hold, placed before any of
+    /// them is set up: each one's schemas in the database they live in.
+    pub fn placed<'a>(self, manifests: impl IntoIterator<Item = &'a Manifest>) -> Self {
+        *self.lock_placement() = Placement::from_manifests(manifests);
+        self
+    }
+
+    /// A connection as `role` to `database`; `held` is dropped once the
+    /// server has closed it. Every role but the engine's own has its
+    /// statements and its idle transactions cut short ([`APP_LIMITS`]).
+    async fn connect(
+        &self,
+        role: &str,
+        database: &str,
+        held: impl Send + 'static,
+    ) -> Result<(Client, Canceller), WireError> {
         let mut config = Config::new();
         config
-            .host_path(&self.socket_dir)
-            .port(self.port)
             .user(role)
             .dbname(database)
             .application_name("isonomic-capsule");
-        if role == self.admin {
-            config.options("-c search_path=pg_catalog");
-        }
-        let (client, connection) = config.connect(NoTls).await.map_err(unavailable)?;
-        tokio::spawn(async move {
-            let _ = connection.await;
-        });
-        Ok(client)
+        match role == self.admin {
+            true => config.options("-c search_path=pg_catalog"),
+            false => config.options(APP_LIMITS),
+        };
+        let socket = link::socket(&self.socket_dir, self.port);
+        link::open(&socket, &config, held)
+            .await
+            .map_err(unavailable)
     }
 
     /// The apps' database exists and only owners reach `public`.
     async fn ensure_created(&self) -> Result<(), WireError> {
         self.created
             .get_or_try_init(|| async {
-                let boot = self.connect(&self.admin, &self.bootstrap).await?;
+                let (boot, _) = self.connect(&self.admin, &self.bootstrap, ()).await?;
                 let found = boot
                     .query_opt(
                         "SELECT 1 FROM pg_database WHERE datname = $1",
@@ -142,7 +181,7 @@ impl PgDatabase {
                     let create = format!("CREATE DATABASE {}", quote(APPS_DATABASE));
                     boot.batch_execute(&create).await.map_err(failure)?;
                 }
-                let admin = self.lease(&self.admin).await?;
+                let admin = self.lease(&self.admin, APPS_DATABASE).await?;
                 roles::lock_down(&admin.client, APPS_DATABASE)
                     .await
                     .map_err(failure)
@@ -151,41 +190,61 @@ impl PgDatabase {
             .map(|_| ())
     }
 
-    /// A connection logged in as `role`, for one call: one of the role's
-    /// own that is free and still open, else a new one. Waiting for it
-    /// holds nothing another role needs.
-    async fn lease(&self, role: &str) -> Result<Lease<Conn>, WireError> {
-        let open = || async { Ok(Conn::new(self.connect(role, APPS_DATABASE).await?)) };
-        self.pools.lease(role, open).await
+    /// A connection logged in as `role` to `database`, for one call: one of
+    /// the role's own there that is free and still open, else a new one.
+    /// Waiting for it holds nothing another role needs. The engine's own
+    /// role and the window's may take the places kept from the apps.
+    async fn lease(&self, role: &str, database: &str) -> Result<Lease<Conn>, WireError> {
+        let open = |slot| async move {
+            let (client, canceller) = self.connect(role, database, slot).await?;
+            Ok(Conn::new(client, canceller))
+        };
+        let engine = role == self.admin || role == roles::SHELL_ROLE;
+        self.pools.lease(role, database, engine, open).await
     }
 
-    /// The role a runner's statements in `schema` run as, set up first if
-    /// need be. The window's run as the app's role that owns `schema`, else
-    /// as the role that owns nothing (`roles::SHELL_ROLE`).
-    async fn role_for(&self, runner: Runner<'_>, schema: &str) -> Result<String, WireError> {
+    /// The role a runner's statements in `schema` run as, and the database
+    /// they run in, the app set up first if need be. The window's run as
+    /// the app's role that owns `schema`, else as the role that owns nothing
+    /// (`roles::SHELL_ROLE`). The owner comes from the placement once that
+    /// app has been set up during this run; before then, and for a schema no
+    /// app is placed in, the database is asked.
+    async fn role_for(
+        &self,
+        runner: Runner<'_>,
+        schema: &str,
+    ) -> Result<(String, String), WireError> {
         self.ensure_created().await?;
         let Runner::App(manifest) = runner else {
-            let admin = self.lease(&self.admin).await?;
+            if let Some(place) = self.lock_placement().owner(schema) {
+                return Ok((place.role.clone(), place.database.clone()));
+            }
+            let admin = self.lease(&self.admin, APPS_DATABASE).await?;
             let owner = roles::app_owner(&admin.client, schema).await;
-            return Ok(owner
+            let role = owner
                 .map_err(sql_error)?
-                .unwrap_or_else(|| roles::SHELL_ROLE.to_string()));
+                .unwrap_or_else(|| roles::SHELL_ROLE.to_string());
+            return Ok((role, APPS_DATABASE.to_string()));
         };
-        if !self.lock_ready().contains(&manifest.id) {
+        let database = self.lock_placement().database_for(&manifest.id);
+        let approval = approval_of(manifest);
+        let current = |ready: &HashMap<String, String>| ready.get(&manifest.id) == Some(&approval);
+        if !current(&self.lock_ready()) {
             let _one = self.provisioning.lock().await;
             // Another call may have set the app up meanwhile.
-            if !self.lock_ready().contains(&manifest.id) {
-                let admin = self.lease(&self.admin).await?;
-                match roles::provision(&admin.client, APPS_DATABASE, manifest).await {
+            if !current(&self.lock_ready()) {
+                let admin = self.lease(&self.admin, &database).await?;
+                match roles::provision(&admin.client, &database, manifest).await {
                     Ok(Setup::Complete) => {
-                        self.lock_ready().insert(manifest.id.clone());
+                        self.lock_placement().set_up(manifest);
+                        self.lock_ready().insert(manifest.id.clone(), approval);
                     }
-                    Ok(Setup::Waiting) => {}
+                    Ok(Setup::Waiting) => self.lock_placement().set_up(manifest),
                     Err(message) => return Err(sql_error(message)),
                 }
             }
         }
-        Ok(role_name(&manifest.id))
+        Ok((role_name(&manifest.id), database))
     }
 
     /// Run one call in its own transaction, as the runner's role, and tick
@@ -198,17 +257,20 @@ impl PgDatabase {
         schema: &str,
         call: Call<'_>,
     ) -> Result<Answer, WireError> {
-        let role = self.role_for(runner, schema).await?;
-        let mut conn = self.lease(&role).await?;
+        let (role, database) = self.role_for(runner, schema).await?;
+        let mut conn = self.lease(&role, &database).await?;
+        // Left set if this call is given up part way (`Conn::busy`).
+        conn.busy = true;
         let mut done = attempt(&mut conn, schema, &call).await;
         if let Err(Refused::Kept(_)) = &done {
             conn.kept.forget();
             done = attempt(&mut conn, schema, &call).await;
         }
+        conn.busy = false;
         match done {
-            Ok((answer, wrote)) => {
-                if wrote {
-                    let _ = self.written.send(());
+            Ok((answer, touched)) => {
+                if let Some(touched) = touched {
+                    let _ = self.written.send(self.written_by(&role, touched));
                 }
                 Ok(answer)
             }
@@ -217,106 +279,94 @@ impl PgDatabase {
         }
     }
 
-    fn lock_ready(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+    /// Remove an app's data from the database: its schemas and all they
+    /// hold, every right other apps had to read them, whatever else its role
+    /// owns or was granted, and the role; then its place and its pooled
+    /// connections. Apps that listed its schemas for reading are set up
+    /// again at their next statement, and wait for those schemas.
+    ///
+    /// What other apps made over its objects is never dropped unasked: the
+    /// removal is refused, naming each (`remove`). With `force`, other
+    /// apps' views and functions over them are dropped along and named in
+    /// the answer; a column of another app's table typed with its type, or
+    /// anything else that holds another app's data, still refuses.
+    ///
+    /// Engine-internal, waiting for an uninstall call: nothing on the wire
+    /// or outside this crate can reach it yet (the crate's own tests turn
+    /// on the `test-removal` feature to). Its
+    /// caller stops the app's calls first (its approval taken back), so no
+    /// statement sets the app up again meanwhile, and forgets the app's
+    /// records only once this has answered. One that fails or is refused
+    /// leaves the app able to log in and work, a crash part way included
+    /// (its next setup lets it log in again); run again, it starts over
+    /// from what is left, and once done it does nothing more.
+    #[cfg(not(feature = "test-removal"))]
+    #[allow(dead_code)] // Waiting for an uninstall call.
+    pub(crate) async fn remove_app(&self, app: &str, force: bool) -> Result<Removed, WireError> {
+        self.removal(app, force).await
+    }
+
+    /// [`PgDatabase::remove_app`], reachable for the crate's own tests.
+    #[cfg(feature = "test-removal")]
+    pub async fn remove_app(&self, app: &str, force: bool) -> Result<Removed, WireError> {
+        self.removal(app, force).await
+    }
+
+    async fn removal(&self, app: &str, force: bool) -> Result<Removed, WireError> {
+        self.ensure_created().await?;
+        let role = role_name(app);
+        let database = self.lock_placement().database_for(app);
+        // No setup runs meanwhile, for this app or a reader of its schemas.
+        let _one = self.provisioning.lock().await;
+        self.lock_ready().remove(app);
+        self.pools.close(&role);
+        let mut admin = self.lease(&self.admin, &database).await?;
+        let removed = remove::remove(&mut admin.client, &role, force)
+            .await
+            .map_err(|refused| sql_error(refused.to_string()))?;
+        drop(admin);
+        // Any connection of its that was out meanwhile is not kept either.
+        self.pools.close(&role);
+        self.lock_placement().remove(app);
+        self.lock_ready().clear();
+        // Who could read the app's schemas, and what other apps made over
+        // them, is gone with them: any live query may see a change.
+        let written = Written::Any;
+        let _ = self.written.send(written);
+        Ok(removed)
+    }
+
+    /// What a write by `role` may have changed ([`Placement::written_by`]).
+    fn written_by(&self, role: &str, touched: Touched) -> Written {
+        match touched.any {
+            true => Written::Any,
+            false => self
+                .lock_placement()
+                .written_by(role, touched.schemas, &touched.usage),
+        }
+    }
+
+    fn lock_placement(&self) -> std::sync::MutexGuard<'_, Placement> {
+        self.placement.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn lock_ready(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
         self.ready.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
 
-/// Asks whether the transaction has written: the database assigns a
-/// transaction id only on a write.
-const WROTE: &str = "SELECT txid_current_if_assigned() IS NOT NULL";
-
-/// Whether the transaction has written anything. Asked as a plain query:
-/// nothing is prepared for it, so nothing an app's statement does to the
-/// connection's prepared statements can make the question fail.
-async fn wrote(tx: &Transaction<'_>) -> Result<bool, tokio_postgres::Error> {
-    let answer = tx.simple_query(WROTE).await?;
-    Ok(answer.iter().any(|message| match message {
-        SimpleQueryMessage::Row(row) => row.get(0) == Some("t"),
-        _ => false,
-    }))
-}
-
-fn refs(params: &[SqlValue]) -> Vec<Param<'_>> {
-    params.iter().map(Param).collect()
-}
-
-fn dyn_refs<'a>(params: &'a [Param<'a>]) -> Vec<&'a (dyn ToSql + Sync)> {
-    params.iter().map(|p| p as &(dyn ToSql + Sync)).collect()
-}
-
-fn rows_of(
-    statement: &tokio_postgres::Statement,
-    rows: &[tokio_postgres::Row],
-) -> Result<Rows, Refused> {
-    let columns = statement
-        .columns()
-        .iter()
-        .map(|c| Column {
-            name: c.name().to_string(),
-            kind: c.type_().name().to_string(),
-        })
-        .collect::<Vec<_>>();
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        let mut values = Vec::with_capacity(columns.len());
-        for i in 0..columns.len() {
-            let Cell(value) = row
-                .try_get(i)
-                .map_err(|e| Refused::Call(sql_error(message(&e))))?;
-            values.push(value);
-        }
-        out.push(values);
+/// Whether a read in `schema` must change nothing: an app's read in a
+/// schema it does not own, one it only lists for reading.
+fn only_reads(runner: Runner<'_>, schema: &str) -> bool {
+    match runner {
+        Runner::App(manifest) => !manifest.schemas.iter().any(|s| s.name == schema),
+        Runner::Shell => false,
     }
-    Ok(Rows { columns, rows: out })
 }
 
-/// One try at a call: a transaction with the search path set to `schema`
-/// for it alone, the statements, and whether they wrote. Leaving early
-/// drops the transaction, which rolls it back.
-///
-/// The question whether a single statement wrote is sent along with the
-/// statement, not after its answer: any statement may write, whichever
-/// method ran it, so the question is always asked, but it costs no round
-/// trip of its own.
-async fn attempt(
-    conn: &mut Conn,
-    schema: &str,
-    call: &Call<'_>,
-) -> Result<(Answer, bool), Refused> {
-    let Conn { client, kept } = conn;
-    let tx = client.transaction().await?;
-    let path = format!("SET LOCAL search_path TO {}", quote(schema));
-    tx.batch_execute(&path).await?;
-    let (answer, wrote) = match *call {
-        Call::Query(sql, params) => {
-            let prepared = kept.statement(&tx, schema, sql, params).await?;
-            let values = refs(params);
-            let values = dyn_refs(&values);
-            let (rows, wrote) = tokio::join!(tx.query(&prepared.statement, &values), wrote(&tx));
-            let rows = rows.map_err(|e| prepared.refused(e))?;
-            (Answer::Rows(rows_of(&prepared.statement, &rows)?), wrote?)
-        }
-        Call::Execute(sql, params) => {
-            let prepared = kept.statement(&tx, schema, sql, params).await?;
-            let values = refs(params);
-            let values = dyn_refs(&values);
-            let (n, wrote) = tokio::join!(tx.execute(&prepared.statement, &values), wrote(&tx));
-            (Answer::Count(n.map_err(|e| prepared.refused(e))?), wrote?)
-        }
-        Call::Batch(statements) => {
-            let mut counts = Vec::with_capacity(statements.len());
-            for one in statements {
-                let prepared = kept.statement(&tx, schema, &one.sql, &one.params).await?;
-                let values = refs(&one.params);
-                let n = tx.execute(&prepared.statement, &dyn_refs(&values)).await;
-                counts.push(n.map_err(|e| prepared.refused(e))?);
-            }
-            (Answer::Counts(counts), wrote(&tx).await?)
-        }
-    };
-    tx.commit().await?;
-    Ok((answer, wrote))
+/// The approval an app is set up under, as one comparable string.
+fn approval_of(manifest: &Manifest) -> String {
+    format!("{manifest:?}")
 }
 
 impl Database for PgDatabase {
@@ -328,7 +378,32 @@ impl Database for PgDatabase {
         params: &'a [SqlValue],
     ) -> BoxFuture<'a, Result<Rows, WireError>> {
         Box::pin(async move {
-            match self.run(runner, schema, Call::Query(sql, params)).await? {
+            match self
+                .run(
+                    runner,
+                    schema,
+                    Call::Query(sql, params, only_reads(runner, schema)),
+                )
+                .await?
+            {
+                Answer::Rows(rows) => Ok(rows),
+                _ => Err(unavailable("a query answered without rows")),
+            }
+        })
+    }
+
+    fn read<'a>(
+        &'a self,
+        runner: Runner<'a>,
+        schema: &'a str,
+        sql: &'a str,
+        params: &'a [SqlValue],
+    ) -> BoxFuture<'a, Result<Rows, WireError>> {
+        Box::pin(async move {
+            match self
+                .run(runner, schema, Call::Query(sql, params, true))
+                .await?
+            {
                 Answer::Rows(rows) => Ok(rows),
                 _ => Err(unavailable("a query answered without rows")),
             }
@@ -368,7 +443,7 @@ impl Database for PgDatabase {
         self.lock_ready().remove(app);
     }
 
-    fn written(&self) -> broadcast::Receiver<()> {
+    fn written(&self) -> broadcast::Receiver<Written> {
         self.written.subscribe()
     }
 

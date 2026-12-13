@@ -9,14 +9,17 @@ use rusqlite::{params, Connection};
 use super::schema::{BUSY_TIMEOUT, SCHEMA_VERSION, STEPS};
 use super::*;
 
-const TABLES: [&str; 10] = [
+const TABLES: [&str; 13] = [
     "blobs",
     "grants",
+    "id_approvals_used",
     "id_folders",
     "id_kit_grants",
     "id_kit_switches",
     "id_resources",
     "services",
+    "session_blob_sends",
+    "session_blobs",
     "session_events",
     "sessions",
     // SQLite's own, for the tables whose row numbers are never used twice.
@@ -60,6 +63,29 @@ fn a_new_registry_is_wal_fully_synced_and_at_this_builds_schema() {
     assert_eq!(busy, BUSY_TIMEOUT.as_millis() as i64);
     assert_eq!(version, i64::from(SCHEMA_VERSION));
     assert_eq!(names, TABLES);
+}
+
+/// A new registry and its journal files are the user's only, whatever
+/// the process's default mode.
+#[cfg(unix)]
+#[test]
+fn a_new_registry_and_its_journal_are_the_users_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("capsule").join("registry.db");
+    let store = Store::open(&path).unwrap();
+    store
+        .write_blocking(|c| c.execute("INSERT INTO services (name) VALUES ('x')", []))
+        .unwrap();
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&dir.path().join("capsule")), 0o700);
+    for name in ["registry.db", "registry.db-wal", "registry.db-shm"] {
+        assert_eq!(
+            mode(&dir.path().join("capsule").join(name)),
+            0o600,
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -276,7 +302,7 @@ fn writes_from_many_threads_all_land_one_at_a_time() {
         })
         .collect();
     for thread in threads {
-        thread.join().unwrap();
+        test_support::bound::join_within("a writer thread to finish", thread);
     }
     let (rows, count): (i64, i64) = store
         .read_blocking(|c| {

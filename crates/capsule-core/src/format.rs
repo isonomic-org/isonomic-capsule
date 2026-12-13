@@ -188,19 +188,13 @@ fn database_major(dir: &Path) -> Option<u32> {
 }
 
 fn write(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    // Synced before the rename: the marker is rewritten on every open, and a
-    // power cut must not leave an empty one that refuses the Capsule.
-    let part = path.with_extension("json.part");
-    {
-        use std::io::Write;
-        let mut file = std::fs::File::create(&part)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-    }
-    std::fs::rename(&part, path)
+    // Written whole and synced, folder too: the marker is rewritten on every
+    // open, and a power cut must neither leave an empty one that refuses the
+    // Capsule nor lose a new one, whose Capsule ID would then change.
+    crate::durable::write(path, text.as_bytes())?;
+    // The part file earlier builds wrote, if one of them was killed mid-write.
+    let _ = std::fs::remove_file(path.with_extension("json.part"));
+    Ok(())
 }
 
 #[cfg(test)]
@@ -245,6 +239,22 @@ mod tests {
         assert!(is_capsule_id(&marker.capsule_id), "{}", marker.capsule_id);
         assert_eq!(again.capsule_id, marker.capsule_id, "made once and kept");
         assert_eq!(again.last_opened_by, "1.0.0");
+    }
+
+    #[test]
+    fn the_marker_is_written_whole_and_part_files_of_killed_writes_go() {
+        let (dir, paths) = capsule();
+        let killed = format!(".capsule.json.{}-0.part", i32::MAX);
+        std::fs::write(dir.path().join(&killed), b"{\"form").unwrap();
+        std::fs::write(dir.path().join("capsule.json.part"), b"{\"fo").unwrap();
+        let marker = open(&paths, "0.9.0").unwrap();
+        let parts: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".part"))
+            .collect();
+        assert!(parts.is_empty(), "{parts:?}");
+        assert_eq!(open(&paths, "0.9.0").unwrap().capsule_id, marker.capsule_id);
     }
 
     #[test]

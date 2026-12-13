@@ -8,12 +8,17 @@
 //! is built from an allow-list, a service can listen on a Unix socket, and
 //! PostgreSQL gets first-time setup.
 
+#[cfg(test)]
+mod bound;
 pub mod cache;
 pub mod endpoint;
 pub mod env;
 mod guardian;
 pub mod health;
 mod launch;
+mod listener;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod listener_mac;
 pub mod logsink;
 mod monitor;
 mod orphan;
@@ -22,6 +27,7 @@ pub mod probe;
 pub mod service;
 mod spawn;
 pub mod stack;
+mod state;
 pub mod vector;
 
 use std::time::Duration;

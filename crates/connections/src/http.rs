@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use reqwest::header::{
-    HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE,
+    HeaderMap, HeaderName, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE,
 };
 use reqwest::StatusCode;
 use serde_json::Value;
@@ -23,7 +23,7 @@ use crate::rpc::{id_of, is_response, BoxFuture, Failure, Transport};
 const SESSION: &str = "mcp-session-id";
 const VERSION: &str = "mcp-protocol-version";
 /// The largest answer the engine reads from a server.
-const MAX_BODY: usize = 8 << 20;
+pub(crate) const MAX_BODY: usize = 8 << 20;
 
 /// Where a remote connection's bearer token comes from.
 pub trait Bearer: Send + Sync {
@@ -31,6 +31,19 @@ pub trait Bearer: Send + Sync {
     fn token(&self) -> Option<String>;
     /// Try to get a fresh token after a refusal; true if there is one.
     fn refresh(&self) -> BoxFuture<'_, bool>;
+    /// Before a request: get a fresh token if this one is about to end.
+    fn ahead(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+    /// The header the token goes in as given. None: `Authorization`, as
+    /// `Bearer <token>`.
+    fn header(&self) -> Option<&HeaderName> {
+        None
+    }
+    /// Whether the person pasted this token, rather than signing in.
+    fn pasted(&self) -> bool {
+        false
+    }
 }
 
 /// A token the person pasted: it never refreshes.
@@ -42,6 +55,37 @@ impl Bearer for Pasted {
     }
     fn refresh(&self) -> BoxFuture<'_, bool> {
         Box::pin(async { false })
+    }
+    fn pasted(&self) -> bool {
+        true
+    }
+}
+
+/// Whether a challenge says the token itself was refused.
+fn invalid_token(headers: &HeaderMap) -> bool {
+    let challenge = headers.get(WWW_AUTHENTICATE).and_then(|v| v.to_str().ok());
+    challenge.is_some_and(|c| c.contains("invalid_token"))
+}
+
+/// A pasted token sent as given in a header of its own, as a catalogue
+/// entry says. It never refreshes.
+pub struct InHeader {
+    pub header: HeaderName,
+    pub token: String,
+}
+
+impl Bearer for InHeader {
+    fn token(&self) -> Option<String> {
+        Some(self.token.clone())
+    }
+    fn refresh(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+    fn header(&self) -> Option<&HeaderName> {
+        Some(&self.header)
+    }
+    fn pasted(&self) -> bool {
+        true
     }
 }
 
@@ -80,7 +124,59 @@ pub fn resource_metadata(headers: &HeaderMap) -> Option<String> {
     Some(value.to_string()).filter(|v| !v.is_empty())
 }
 
-fn unreachable(url: &str, e: reqwest::Error) -> Failure {
+/// `request` with the connection's token, if it has one, in its header.
+pub(crate) fn with_token(
+    request: reqwest::RequestBuilder,
+    bearer: Option<&Arc<dyn Bearer>>,
+) -> Result<reqwest::RequestBuilder, Failure> {
+    let Some(token) = bearer.and_then(|b| b.token()) else {
+        return Ok(request);
+    };
+    let (name, value) = match bearer.and_then(|b| b.header()) {
+        Some(name) => (name.clone(), token),
+        None => (AUTHORIZATION, format!("Bearer {token}")),
+    };
+    let mut value = HeaderValue::from_str(&value)
+        .map_err(|_| Failure::failed("The connection's token is not valid."))?;
+    value.set_sensitive(true);
+    Ok(request.header(name, value))
+}
+
+/// How a refused answer is taken.
+pub(crate) enum Refusal {
+    /// As it is.
+    Final(Failure),
+    /// After one refresh of the token, if that gives a fresh one; this
+    /// failure if not.
+    RefreshFirst(Failure),
+}
+
+/// Whether `response` refuses the token, and what that means. A pasted
+/// token cannot be refreshed or signed in again. A 403 refuses the token
+/// only when it says so: otherwise the token is fine and may not do this
+/// one thing.
+pub(crate) fn refusal(
+    response: &reqwest::Response,
+    bearer: Option<&dyn Bearer>,
+) -> Option<Refusal> {
+    let pasted = bearer.is_some_and(|b| b.pasted());
+    let headers = response.headers();
+    Some(match response.status() {
+        StatusCode::UNAUTHORIZED if pasted => Refusal::Final(Failure::TokenRefused),
+        StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN if pasted && invalid_token(headers) => {
+            Refusal::Final(Failure::TokenRefused)
+        }
+        StatusCode::FORBIDDEN if pasted => {
+            Refusal::Final(Failure::failed("The tool server answered 403."))
+        }
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+            Refusal::RefreshFirst(Failure::SignIn(resource_metadata(headers)))
+        }
+        _ => return None,
+    })
+}
+
+pub(crate) fn unreachable(url: &str, e: reqwest::Error) -> Failure {
     let host = reqwest::Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
@@ -105,6 +201,9 @@ impl Http {
     }
 
     async fn post(&self, message: &Value) -> Result<reqwest::Response, Failure> {
+        if let Some(bearer) = &self.bearer {
+            bearer.ahead().await;
+        }
         let mut refreshed = false;
         loop {
             let mut request = self
@@ -119,18 +218,14 @@ impl Http {
             if let Some(version) = lock(&self.version).clone() {
                 request = request.header(VERSION, version);
             }
-            if let Some(token) = self.bearer.as_ref().and_then(|b| b.token()) {
-                let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
-                    .map_err(|_| Failure::failed("The connection's token is not valid."))?;
-                value.set_sensitive(true);
-                request = request.header(AUTHORIZATION, value);
-            }
+            request = with_token(request, self.bearer.as_ref())?;
             let response = request
                 .send()
                 .await
                 .map_err(|e| unreachable(&self.url, e))?;
-            match response.status() {
-                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+            match refusal(&response, self.bearer.as_deref()) {
+                Some(Refusal::Final(failure)) => return Err(failure),
+                Some(Refusal::RefreshFirst(failure)) => {
                     if !refreshed {
                         if let Some(bearer) = &self.bearer {
                             refreshed = true;
@@ -139,8 +234,11 @@ impl Http {
                             }
                         }
                     }
-                    return Err(Failure::SignIn(resource_metadata(response.headers())));
+                    return Err(failure);
                 }
+                None => {}
+            }
+            match response.status() {
                 StatusCode::NOT_FOUND if lock(&self.session).is_some() => {
                     // The server forgot the session: start over next time.
                     *lock(&self.session) = None;

@@ -10,7 +10,7 @@
 //! the group, and the readiness wait gives way the moment the stop comes,
 //! whatever its probe is waiting for.
 //!
-//! A first start runs in a task of its own (`ServiceSupervisor::start`), so
+//! A first start runs in a task of its own (`spawn_launch`), so
 //! a caller that stops waiting leaves nothing half done: the launch goes on
 //! to its end, and a stop ends it like any other.
 
@@ -19,10 +19,11 @@ use std::sync::Arc;
 
 use capsule_core::ServiceState;
 use tokio::process::Child;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::Instant;
 
 use crate::endpoint::Endpoint;
+use crate::listener::answer_is_the_childs;
 use crate::monitor::{run_monitor, run_steady_probe};
 use crate::service::{ControlState, ServiceError, Shared};
 use crate::spawn::{kill_group_now, spawn_child};
@@ -77,11 +78,21 @@ pub(crate) async fn await_ready(
         return Outcome::Stopped;
     }
     let deadline = Instant::now() + config.start_timeout;
+    let pid = child.id().unwrap_or(0);
     let probing = async {
         let mut attempt = 0;
+        let mut noted = false;
         loop {
             if config.readiness.check(addr, config.probe_timeout).await {
-                return Outcome::Ready;
+                if answer_is_the_childs(config.port_held_by_child, addr, pid) {
+                    return Outcome::Ready;
+                }
+                if !std::mem::replace(&mut noted, true) {
+                    shared.logs.append(&format!(
+                        "{addr} answers, but not from {} (pid {pid}): still waiting",
+                        config.name
+                    ));
+                }
             }
             if Instant::now() >= deadline {
                 return Outcome::TimedOut;
@@ -114,7 +125,7 @@ pub(crate) async fn set_state_unless_stopped(
     if shared.superseded(generation) {
         return false;
     }
-    shared.set_state(state);
+    shared.set_state(state).await;
     true
 }
 
@@ -129,6 +140,51 @@ pub(crate) async fn clear_child(shared: &Shared, control: &Mutex<ControlState>, 
     let _ = shared
         .pgid
         .compare_exchange(pid, 0, Ordering::SeqCst, Ordering::SeqCst);
+}
+
+/// Counts a launch from just before its task is spawned until the task
+/// ends, however it ends: done, panicked or aborted.
+struct InFlight(Arc<Shared>);
+
+impl InFlight {
+    fn begin(shared: &Arc<Shared>) -> Self {
+        shared.in_flight.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(shared))
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        self.0.in_flight.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A first start's launch, in a task of its own, with the turn, from the
+/// move to Starting on: a caller that stops waiting (the engine giving up
+/// a start that never settles) cancels nothing half way, not even between
+/// Starting being told and the launch beginning. The launch runs to its
+/// end, the next start waits for it, and a stop ends it like any other.
+/// It is counted in flight from before the spawn until the task ends, so
+/// from the outside it is in flight or Starting, or both, until it settles.
+pub(crate) fn spawn_launch(
+    shared: &Arc<Shared>,
+    control: &Arc<Mutex<ControlState>>,
+    turn: OwnedMutexGuard<()>,
+    ctl: OwnedMutexGuard<ControlState>,
+    addr: &Endpoint,
+    generation: u64,
+) -> tokio::task::JoinHandle<Result<(), ServiceError>> {
+    let in_flight = InFlight::begin(shared);
+    let (shared, control, addr) = (Arc::clone(shared), Arc::clone(control), addr.clone());
+    tokio::spawn(async move {
+        let _in_flight = in_flight;
+        let _turn = turn;
+        shared.set_state(ServiceState::Starting).await;
+        // Released before the launch: reaping, spawning and the readiness
+        // wait can take minutes, and a stop must not wait behind them.
+        drop(ctl);
+        first_start(&shared, &control, &addr, generation).await
+    })
 }
 
 /// The first start: spawn, probe to readiness, then hand the child to the
@@ -166,7 +222,7 @@ pub(crate) async fn first_start(
             // `stop`, so a stop never finds a healthy service unwatched.
             let ctl = control.lock().await;
             if !shared.superseded(generation) {
-                shared.set_state(ServiceState::Healthy);
+                shared.set_state(ServiceState::Healthy).await;
                 supervise(shared, control, Some((child, pid)), addr, generation);
                 return Ok(());
             }
@@ -196,7 +252,7 @@ pub(crate) async fn first_start(
             shared.logs.append(&format!("{failure}; retrying"));
             supervise(shared, control, None, addr, generation);
         } else {
-            shared.set_state(ServiceState::Stopped);
+            shared.set_state(ServiceState::Stopped).await;
         }
     }
     drop(ctl);

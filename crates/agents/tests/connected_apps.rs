@@ -14,12 +14,15 @@ use std::time::Duration;
 use agents::{deps::EngineLocale, EngineScopes, Parts, SqliteSessionStore};
 use broker::{Apps, Blobs, Events, Services, Sql, StackSystem, TokenKey};
 use capsule_core::{CapsulePaths, FixedHardware, Profile, SystemClock};
-use connections::{Connections, MemoryVault, NewConnection, Server, State};
+use connections::{Connections, NewConnection, Server, State};
 use harness_host::ScriptedModel;
 use isonomic_client::{unix_connector, Client, Options, SessionUpdate};
 use isonomic_proto::manifest::AgentsAccess;
 use isonomic_proto::{Capabilities, Manifest};
 use registry::GrantStore;
+use test_support::bound::within;
+use tokio::sync::broadcast::error::RecvError;
+use vault::MemoryVault;
 
 const SERVER: &str = r#"#!/bin/sh
 while IFS= read -r line; do
@@ -47,6 +50,7 @@ fn kind(update: &SessionUpdate) -> String {
         SessionUpdate::Delta(_) => "delta".into(),
         SessionUpdate::Ended(_) => "ended".into(),
         SessionUpdate::Gap { .. } => "gap".into(),
+        _ => "other".into(),
     }
 }
 
@@ -89,12 +93,17 @@ async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
             token: None,
         })
         .unwrap();
-    for _ in 0..500 {
-        if list.get(&notes.id).map(|c| c.state) == Some(State::Ready) {
-            break;
+    // Woken by the list's own changes: subscribed before the first look,
+    // so no change is missed.
+    let mut changes = list.subscribe();
+    within("the connection to be ready", async {
+        while list.get(&notes.id).map(|c| c.state) != Some(State::Ready) {
+            if let Err(RecvError::Closed) = changes.recv().await {
+                panic!("the list stopped sending changes");
+            }
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    })
+    .await;
     assert_eq!(list.get(&notes.id).unwrap().state, State::Ready);
 
     let apps = Arc::new(Apps::new(

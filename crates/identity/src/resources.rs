@@ -15,7 +15,8 @@
 //! name (a schema's name, a blob's handle, a session's id). Schema names are
 //! one namespace in the database, so a schema is found by name alone: an app
 //! may list another's schema before that app is granted, and the record is
-//! claimed by its owner's space when it is.
+//! claimed by its owner's space when it is. Once claimed it stays with that
+//! app: another app's claim on it is refused.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -43,17 +44,62 @@ pub struct Resources {
     store: Store,
     owner: PrincipalId,
     /// What has been looked up, so a warm check reads no database. Any
-    /// write clears it: resources change rarely (an approval, a schema).
+    /// write clears it, before and after: resources change rarely (an
+    /// approval, a schema).
     cache: Mutex<Cache>,
     /// Resources recorded through this handle (`recorded`).
     recorded: AtomicU64,
+    /// Run between a read and keeping what it found, in tests only.
+    #[cfg(test)]
+    after_read: Mutex<Option<AfterRead>>,
 }
+
+/// What a test runs between a read and keeping what it found.
+#[cfg(test)]
+type AfterRead = Box<dyn FnOnce(&Resources) + Send>;
 
 #[derive(Default)]
 struct Cache {
     found: HashMap<(String, String, String), ResourceId>,
     metas: HashMap<ResourceId, ResourceMeta>,
+    /// Moves on each clearing. A read keeps what it found only if no
+    /// write began or ended while it read, so a row read before a write
+    /// committed is never kept after it.
+    generation: u64,
 }
+
+impl Cache {
+    fn clear(&mut self) {
+        self.found.clear();
+        self.metas.clear();
+        self.generation += 1;
+    }
+}
+
+/// Why a resource could not be recorded.
+#[derive(Debug)]
+pub enum RecordError {
+    Db(rusqlite::Error),
+    /// The schema of this name is another app's.
+    Taken(String),
+}
+
+impl From<rusqlite::Error> for RecordError {
+    fn from(e: rusqlite::Error) -> Self {
+        RecordError::Db(e)
+    }
+}
+
+impl std::fmt::Display for RecordError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RecordError::Db(e) => write!(f, "{e}"),
+            RecordError::Taken(name) => write!(f, "the schema {name:?} is another app's"),
+        }
+    }
+}
+
+impl std::error::Error for RecordError {}
 
 pub(crate) fn id_from(bytes: Vec<u8>) -> Option<ResourceId> {
     let raw: [u8; 16] = bytes.try_into().ok()?;
@@ -71,6 +117,8 @@ impl Resources {
             owner,
             cache: Mutex::new(Cache::default()),
             recorded: AtomicU64::new(0),
+            #[cfg(test)]
+            after_read: Mutex::new(None),
         })
     }
 
@@ -81,10 +129,33 @@ impl Resources {
         sql: &'static str,
         params: impl rusqlite::Params + Send + 'static,
     ) -> rusqlite::Result<()> {
-        *self.cached() = Cache::default();
-        self.store
+        self.cached().clear();
+        let written = self
+            .store
             .write_blocking(move |conn| conn.prepare_cached(sql)?.execute(params))
-            .map(|_| ())
+            .map(|_| ());
+        // A read made while the write was under way may have kept the row
+        // as it was: forget that too.
+        self.cached().clear();
+        written
+    }
+
+    /// The cache's generation, taken before a read.
+    fn generation(&self) -> u64 {
+        self.cached().generation
+    }
+
+    /// The cache, once a read is done: what it found is kept only if the
+    /// generation is still the one taken before it.
+    fn read_done(&self) -> std::sync::MutexGuard<'_, Cache> {
+        #[cfg(test)]
+        {
+            let hook = self.after_read.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook(self);
+            }
+        }
+        self.cached()
     }
 
     fn cached(&self) -> std::sync::MutexGuard<'_, Cache> {
@@ -121,6 +192,7 @@ impl Resources {
             return Some(*id);
         }
         let (kind_, app_, name_) = key.clone();
+        let generation = self.generation();
         let id = self
             .store
             .read_blocking(move |conn| {
@@ -133,7 +205,10 @@ impl Resources {
             .ok()
             .flatten()
             .and_then(id_from)?;
-        self.cached().found.insert(key, id);
+        let mut cache = self.read_done();
+        if cache.generation == generation {
+            cache.found.insert(key, id);
+        }
         Some(id)
     }
 
@@ -151,26 +226,44 @@ impl Resources {
         Ok(id)
     }
 
+    /// Whether `app` may have the schema `name`: no record yet, one no
+    /// space has claimed, or one its own space holds.
+    pub fn schema_free_for(&self, app: &str, name: &str) -> bool {
+        let Some(id) = self.find("", kind::SCHEMA, name) else {
+            return true;
+        };
+        match self.resource(&id).and_then(|meta| meta.parent) {
+            None => true,
+            Some(parent) => self.find(app, kind::SPACE, app) == Some(parent),
+        }
+    }
+
     /// `kind`/`name` in `app`'s space, recorded if it is not yet. A schema
-    /// recorded earlier without an owner is claimed by this space.
+    /// recorded earlier without an owner is claimed by this space; one
+    /// another app's space holds is refused, and stays that app's.
     pub fn within(
         &self,
         app: &str,
         kind: &str,
         name: &str,
         now_ms: u64,
-    ) -> rusqlite::Result<ResourceId> {
+    ) -> Result<ResourceId, RecordError> {
         let space = self.space(app, now_ms)?;
-        let space = space.as_bytes().to_vec();
         // Schemas are found by name alone; their records keep `app` empty.
         let key_app = if kind == kind::SCHEMA { "" } else { app };
         if let Some(id) = self.find(key_app, kind, name) {
-            self.execute(
-                "UPDATE id_resources SET parent = ?1, collection = ?1 WHERE id = ?2",
-                (space, id.as_bytes().to_vec()),
-            )?;
+            match self.resource(&id).and_then(|meta| meta.parent) {
+                Some(parent) if parent == space => {}
+                Some(_) => return Err(RecordError::Taken(name.to_string())),
+                None => self.execute(
+                    "UPDATE id_resources SET parent = ?1, collection = ?1
+                     WHERE id = ?2 AND parent IS NULL",
+                    (space.as_bytes().to_vec(), id.as_bytes().to_vec()),
+                )?,
+            }
             return Ok(id);
         }
+        let space = space.as_bytes().to_vec();
         let id = ResourceId::new(now_ms);
         self.record(
             "INSERT INTO id_resources (id, kind, app, name, parent, collection)
@@ -243,6 +336,7 @@ impl ResourceLookup for Resources {
             return Some(meta.clone());
         }
         let key = id.as_bytes().to_vec();
+        let generation = self.generation();
         let row = self
             .store
             .read_blocking(move |conn| {
@@ -268,7 +362,14 @@ impl ResourceLookup for Resources {
             collection: id_from(collection)?,
             derived_from: Vec::new(),
         };
-        self.cached().metas.insert(*id, meta.clone());
+        let mut cache = self.read_done();
+        if cache.generation == generation {
+            cache.metas.insert(*id, meta.clone());
+        }
         Some(meta)
     }
 }
+
+#[cfg(test)]
+#[path = "resources_tests.rs"]
+mod tests;

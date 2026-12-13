@@ -7,13 +7,13 @@ use std::sync::Arc;
 
 use harness_core::Profile;
 use harness_host::{
-    memory_config, Deps, Host, InProcessExecutor, MemoryBlobs, ModelClient, Spawner,
+    memory_config, BlobStore, Deps, Host, InProcessExecutor, MemoryBlobs, ModelClient, Spawner,
 };
 use harness_log::SessionStore;
 use harness_toolkit::toolkit;
 
 use crate::deps::{EngineLocale, TokioSpawner, WallClock};
-use crate::{ConnectedApps, EngineAgents, EngineScopes, SqliteSessionStore};
+use crate::{ConnectedApps, EngineAgents, EngineBlobs, EngineScopes, SqliteSessionStore};
 
 /// What the engine supplies to the agents host.
 pub struct Parts {
@@ -50,8 +50,8 @@ fn profile(p: capsule_core::Profile) -> Profile {
 
 /// Build the host, seal turns a previous engine left open, and serve.
 /// Limits and the policy ceiling are the harness's defaults; attachments
-/// are kept in memory until the host's blob store is backed by the
-/// engine's (V1 Chat sends none).
+/// are kept in memory, for hosts without the engine's blobs
+/// ([`start_with_blobs`]).
 pub async fn start(parts: Parts) -> Result<EngineAgents, harness_host::HostError> {
     start_with_grants(parts, None).await
 }
@@ -65,6 +65,38 @@ pub async fn start_with_grants(
     parts: Parts,
     grants: Option<Arc<dyn harness_toolkit::Grants>>,
 ) -> Result<EngineAgents, harness_host::HostError> {
+    start_with_blobs(parts, grants, None).await
+}
+
+/// The same, with the blobs apps store as the attachments' store: an
+/// attachment names one of the session's app's blobs, and is read back
+/// from it after a restart. `None` keeps attachments in memory.
+pub async fn start_with_blobs(
+    parts: Parts,
+    grants: Option<Arc<dyn harness_toolkit::Grants>>,
+    blobs: Option<Arc<EngineBlobs>>,
+) -> Result<EngineAgents, harness_host::HostError> {
+    start_with_files(parts, grants, blobs, None).await
+}
+
+/// The same, with the files kit served over `files`, the person's linked
+/// folders ([`crate::EngineFiles`]). Its tools are offered only where a
+/// grant could cover them. `None` serves no files tool.
+pub async fn start_with_files(
+    parts: Parts,
+    grants: Option<Arc<dyn harness_toolkit::Grants>>,
+    blobs: Option<Arc<EngineBlobs>>,
+    files: Option<Arc<dyn harness_toolkit::files::FileSystem>>,
+) -> Result<EngineAgents, harness_host::HostError> {
+    if let Some(engine) = &blobs {
+        match engine.at_start().await {
+            Ok(0) => {}
+            Ok(n) => {
+                capsule_core::log::line(&format!("agents: deleted {n} blob file(s) with no row"))
+            }
+            Err(e) => capsule_core::log::line(&format!("agents: could not tidy the blobs: {e}")),
+        }
+    }
     let spawner: Arc<dyn Spawner> = Arc::new(TokioSpawner);
     let clients = Arc::new(ConnectedApps::default());
     let deps = Deps {
@@ -72,16 +104,21 @@ pub async fn start_with_grants(
         model: parts.model,
         clients: clients.clone(),
         scopes: parts.scopes.clone(),
-        blobs: Arc::new(MemoryBlobs::default()),
+        blobs: match &blobs {
+            Some(engine) => Arc::clone(engine) as Arc<dyn BlobStore>,
+            None => Arc::new(MemoryBlobs::default()),
+        },
         spawner: Arc::clone(&spawner),
         clock: Arc::new(WallClock),
         executor: Arc::new(InProcessExecutor::new(spawner)),
         locale: Arc::new(parts.locale.clone()),
-        // The files kit and skills are not served yet, so no kit tool is
-        // offered whatever the grants say.
+        // Skills are not served yet.
         grants,
-        files: None,
+        files,
         skills: None,
+        // Neither the web kits nor the shell kit are served yet.
+        web: Default::default(),
+        exec: None,
     };
     let mut config = memory_config();
     config.tools = match parts.engine_tools {
@@ -110,5 +147,6 @@ pub async fn start_with_grants(
     Ok(EngineAgents::new(host, parts.store, parts.gateway)
         .with_scopes(parts.scopes)
         .with_clients(clients)
+        .with_blobs(blobs)
         .with_commands(parts.commands))
 }

@@ -12,4 +12,6 @@ rusqlite.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+libc.workspace = true
 tempfile.workspace = true
+test-support.workspace = true

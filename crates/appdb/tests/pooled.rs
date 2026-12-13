@@ -341,7 +341,9 @@ async fn many_apps_never_hold_more_connections_than_the_limit() {
     let most = rig.server.seen.most_open.load(Ordering::SeqCst);
     // One more while the apps' database is first looked for.
     assert!(most <= appdb::MAX_OPEN + 1, "{most} open at once");
-    assert!(most >= appdb::MAX_OPEN, "the limit was reached: {most}");
+    // The apps reach their share of it: the engine's own places are kept.
+    let share = appdb::MAX_OPEN - appdb::RESERVED;
+    assert!(most >= share, "the apps' limit was reached: {most}");
 
     // The first app's connection was closed to make room; it gets another.
     let first = &apps[0];
@@ -380,4 +382,55 @@ async fn a_connection_the_server_dropped_is_replaced() {
     assert_eq!(lost.unwrap_err().code, ErrorCode::Internal);
     rig.db.query(n, "main", "select 1", &[]).await.unwrap();
     assert_eq!(rig.server.opened(&role_name(&notes.id)), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_batch_that_would_end_its_transaction_is_refused_before_it_runs() {
+    use isonomic_proto::sql::Statement;
+    let rig = rig();
+    let notes = app("notes");
+    let n = Runner::App(&notes);
+    let one = |sql: &str| Statement {
+        sql: sql.into(),
+        params: vec![],
+    };
+    let batch = [
+        one("insert into items values (1)"),
+        one("-- done\n commit"),
+        one("insert into items values (2)"),
+    ];
+    let refused = rig.db.batch(n, "main", &batch).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::SqlError);
+    assert!(refused.message.contains("transaction"), "{refused:?}");
+    // Not one statement of it reached the server.
+    assert_eq!(rig.server.ran("insert into items values (1)"), 0);
+    assert_eq!(rig.server.parsed("insert into items values (1)"), 0);
+    let alone = rig.db.execute(n, "main", "ROLLBACK", &[]).await;
+    assert_eq!(alone.unwrap_err().code, ErrorCode::SqlError);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_stopped_by_a_time_limit_is_told_so_plainly() {
+    let rig = rig();
+    let notes = app("notes");
+    let n = Runner::App(&notes);
+    let stopped = rig.db.query(n, "main", "select overtime", &[]).await;
+    let stopped = stopped.unwrap_err();
+    assert_eq!(stopped.code, ErrorCode::SqlError);
+    assert_eq!(stopped.message, appdb::STATEMENT_STOPPED);
+
+    let ended = rig.db.query(n, "main", "select idle_ended", &[]).await;
+    let ended = ended.unwrap_err();
+    assert_eq!(ended.code, ErrorCode::SqlError);
+    assert_eq!(ended.message, appdb::IDLE_ENDED);
+
+    // A cancel from elsewhere keeps the database's own words.
+    let other = rig.db.query(n, "main", "select cancelled", &[]).await;
+    let other = other.unwrap_err();
+    assert_eq!(other.code, ErrorCode::SqlError);
+    assert!(other.message.contains("user request"), "{other:?}");
+
+    // The role's next call answers.
+    let rows = rig.db.query(n, "main", "select 1", &[]).await.unwrap();
+    assert_eq!(rows.rows, [[SqlValue::Text("ok".into())]]);
 }

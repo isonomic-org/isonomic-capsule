@@ -10,6 +10,17 @@
 //!   --record    download every declared target, write the hashes, and
 //!               un-draft entries once all their targets are pinned
 //!   --target=T  operate on one target triple only
+//!
+//! `cargo xtask connectors-check` asks each connector catalogue entry's
+//! server what it takes, over the network: by hand only, never in tests or
+//! CI (see `connectors.rs`).
+//!
+//! `cargo xtask model-server-standin <dir> [--reply=<file>]` makes a bundle
+//! folder for a test of the whole engine, with a stand-in model server
+//! (see `standin.rs`).
+
+mod connectors;
+mod standin;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -66,6 +77,9 @@ fn fetch_sidecars(args: &[String]) -> Result<(), String> {
     let check = args.iter().any(|a| a == "--check");
     let record = args.iter().any(|a| a == "--record");
     let only = args.iter().find_map(|a| a.strip_prefix("--target="));
+    if let Some(triple) = only {
+        packaging::manifest::check_triple(triple)?;
+    }
     let root = repo_root();
     let path = root.join("sidecars.json");
     let mut manifest = Manifest::read(&path).map_err(|e| e.to_string())?;
@@ -128,10 +142,14 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("fetch-sidecars") => fetch_sidecars(&args[1..]),
-        _ => Err(
-            "usage: cargo xtask fetch-sidecars [--check] [--record] [--target=<triple>]"
-                .to_string(),
-        ),
+        Some("connectors-check") => connectors::check(&repo_root()),
+        Some("model-server-standin") => standin::run(&repo_root(), &args[1..]),
+        _ => Err(concat!(
+            "usage: cargo xtask fetch-sidecars [--check] [--record] [--target=<triple>]\n",
+            "       cargo xtask connectors-check\n",
+            "       cargo xtask model-server-standin <dir> [--reply=<file>]"
+        )
+        .to_string()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

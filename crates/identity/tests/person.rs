@@ -10,10 +10,8 @@ use std::sync::Arc;
 use capsule_core::ManualClock;
 use id_core::log::{replay, Role};
 use id_core::{KeyAlg, Signed};
-use identity::{
-    memory_backend, Backend, IdentityError, MemorySecrets, OpenBackend, Person, Secrets,
-    NO_KEY_STORE,
-};
+use identity::{memory_backend, Backend, IdentityError, OpenBackend, Person, NO_KEY_STORE};
+use vault::{MemoryVault, Vault};
 
 const CAPSULE: &str = "0123456789abcdef0123456789abcdef";
 
@@ -29,18 +27,18 @@ fn person(root: &std::path::Path, open: OpenBackend) -> Person {
 /// One backend shared by every `Person` made from it, as one Mac's.
 fn shared() -> (
     Arc<dyn id_keys::KeyStore>,
-    Arc<MemorySecrets>,
+    Arc<MemoryVault>,
     impl Fn() -> OpenBackend,
 ) {
     let keys: Arc<dyn id_keys::KeyStore> = Arc::new(id_keys::MemoryKeyStore::new());
-    let secrets = Arc::new(MemorySecrets::default());
+    let secrets = Arc::new(MemoryVault::default());
     let (k, s) = (Arc::clone(&keys), Arc::clone(&secrets));
     let open = move || -> OpenBackend {
         let (k, s) = (Arc::clone(&k), Arc::clone(&s));
         Box::new(move || {
             Ok(Backend {
                 keys: Arc::clone(&k),
-                secrets: s.clone() as Arc<dyn Secrets>,
+                secrets: s.clone() as Arc<dyn Vault>,
             })
         })
     };
@@ -138,11 +136,14 @@ fn without_a_key_store_the_reason_is_said_and_nothing_is_written() {
 #[test]
 fn a_refused_key_store_is_said_in_plain_words() {
     struct Locked;
-    impl Secrets for Locked {
+    impl Vault for Locked {
         fn get(&self, _: &str) -> Result<Option<Vec<u8>>, String> {
             Err("User interaction is not allowed.".into())
         }
-        fn put(&self, _: &str, _: &[u8]) -> Result<(), String> {
+        fn set(&self, _: &str, _: &[u8]) -> Result<(), String> {
+            Err("User interaction is not allowed.".into())
+        }
+        fn delete(&self, _: &str) -> Result<(), String> {
             Err("User interaction is not allowed.".into())
         }
     }

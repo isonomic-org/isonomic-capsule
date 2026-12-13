@@ -178,3 +178,20 @@ fn a_changed_licence_pin_installs_again_with_the_new_text() {
     assert_eq!(back.unwrap(), Outcome::Installed);
     assert_eq!(std::fs::read(dest.join(LICENSE)).unwrap(), LICENCE);
 }
+
+#[test]
+fn the_notice_carries_the_identity_library_in_full() {
+    let root = tempfile::tempdir().unwrap();
+    // Nothing installed: the programs are left out, the library never is.
+    let sha = sha256_hex(LICENCE);
+    let (notice, missing) = crate::notices::notice(root.path(), &manifest(&sha, &sha));
+    assert!(missing.is_empty());
+    assert!(notice.contains("Isonomic ID (the identity library) (GPL-3.0-or-later)"));
+    assert!(notice.contains("Copyright 2026 Anud Inc."));
+    assert!(notice.contains("GNU GENERAL PUBLIC LICENSE"));
+    assert!(notice.contains("Version 3, 29 June 2007"));
+    // The whole text, to its last section.
+    assert!(notice.contains("END OF TERMS AND CONDITIONS"));
+    let commit = include_str!("../../../ID_REF").trim();
+    assert!(notice.contains(&format!("at commit {commit}")), "{commit}");
+}

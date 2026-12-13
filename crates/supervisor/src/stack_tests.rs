@@ -11,6 +11,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
+use crate::bound::within;
 use crate::probe::Readiness;
 
 /// Stand-in service that records its own name when asked to stop. It drops a
@@ -64,7 +65,9 @@ async fn starts_core_tiers_and_stops_in_reverse_dependency_order() {
     stack.add("second", Tier::T1, config(dir.path(), "second").await);
     let lazy = stack.add("lazy", Tier::T2, config(dir.path(), "lazy").await);
 
-    stack.start_tier_0_1().await.unwrap();
+    within("the core tiers", stack.start_tier_0_1())
+        .await
+        .unwrap();
     assert_eq!(
         stack.states(),
         [
@@ -75,16 +78,19 @@ async fn starts_core_tiers_and_stops_in_reverse_dependency_order() {
     );
     // One stopped service keeps the light off Healthy until it is started.
     assert_eq!(stack.aggregate_state(), ServiceState::Stopped);
-    lazy.start().await.unwrap();
+    within("the lazy start", lazy.start()).await.unwrap();
     assert_eq!(stack.aggregate_state(), ServiceState::Healthy);
 
     for name in ["first", "second", "lazy"] {
         let ready = dir.path().join(format!("ready-{name}"));
-        while !ready.exists() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        within("the stand-in's signal handler", async {
+            while !ready.exists() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
     }
-    stack.shutdown().await;
+    within("shutdown", stack.shutdown()).await;
     assert!(stack
         .states()
         .iter()
@@ -133,7 +139,9 @@ async fn a_lazy_service_waits_for_first_use_and_concurrent_callers_share_one_sta
     stack.add("lazy", Tier::T2, lazy);
     let stack = Arc::new(stack);
 
-    stack.start_tier_0_1().await.unwrap();
+    within("the core tiers", stack.start_tier_0_1())
+        .await
+        .unwrap();
     assert_eq!(
         stack.get("lazy").unwrap().pid().await,
         None,
@@ -148,13 +156,15 @@ async fn a_lazy_service_waits_for_first_use_and_concurrent_callers_share_one_sta
         })
         .collect();
     for caller in callers {
-        caller.await.unwrap().unwrap();
+        within("a caller", caller).await.unwrap().unwrap();
     }
     assert_eq!(launches(&stack, "lazy"), 1, "one start for every caller");
-    stack.ensure_started("lazy").await.unwrap();
+    within("the lazy start", stack.ensure_started("lazy"))
+        .await
+        .unwrap();
     assert_eq!(launches(&stack, "lazy"), 1, "already running");
     assert_eq!(stack.aggregate_state(), ServiceState::Healthy);
-    stack.shutdown().await;
+    within("shutdown", stack.shutdown()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -180,7 +190,7 @@ async fn a_failed_lazy_start_reaches_every_waiter_and_the_next_call_retries() {
         .collect();
     let mut outcomes = Vec::new();
     for caller in callers {
-        outcomes.push(caller.await.unwrap());
+        outcomes.push(within("a caller", caller).await.unwrap());
     }
     assert!(
         outcomes
@@ -193,9 +203,11 @@ async fn a_failed_lazy_start_reaches_every_waiter_and_the_next_call_retries() {
         1,
         "waiters share the failed attempt"
     );
-    assert!(stack.ensure_started("broken").await.is_err());
+    assert!(within("the retry", stack.ensure_started("broken"))
+        .await
+        .is_err());
     assert_eq!(launches(&stack, "broken"), 2, "a later call tries again");
-    stack.shutdown().await;
+    within("shutdown", stack.shutdown()).await;
     drop(silent);
 }
 
@@ -232,9 +244,11 @@ async fn the_ram_gate_admits_a_lazy_service_that_fits() {
     heavy.binary_path = stand_in(dir.path(), "heavy", false);
     stack.add_gated("heavy", heavy, 4 << 30);
 
-    stack.ensure_started("heavy").await.unwrap();
+    within("the heavy start", stack.ensure_started("heavy"))
+        .await
+        .unwrap();
     assert_eq!(launches(&stack, "heavy"), 1);
-    stack.shutdown().await;
+    within("shutdown", stack.shutdown()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -292,7 +306,9 @@ async fn an_ungated_lazy_service_does_not_consult_the_gate() {
     light.binary_path = stand_in(dir.path(), "light", false);
     stack.add("light", Tier::T2, light);
 
-    stack.ensure_started("light").await.unwrap();
+    within("the light start", stack.ensure_started("light"))
+        .await
+        .unwrap();
     assert_eq!(launches(&stack, "light"), 1);
-    stack.shutdown().await;
+    within("shutdown", stack.shutdown()).await;
 }

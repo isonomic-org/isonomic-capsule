@@ -115,6 +115,41 @@ impl Open {
     }
 }
 
+/// A folder linked for an app, as the file service sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Linked {
+    /// The folder's id, the scope id of its grants.
+    pub id: String,
+    /// What the person and the model call it.
+    pub name: String,
+    /// Where it was linked, resolved: the path a link inside it may name.
+    pub path: PathBuf,
+    /// Linked for reading and writing.
+    pub writable: bool,
+}
+
+impl super::Permissions {
+    /// The folders linked for `app`, in the order they were linked. A
+    /// folder listed here is not yet reachable or allowed: the service
+    /// opens it with [`super::Permissions::folder`] and checks its grant
+    /// with [`super::Permissions::act`] at every call.
+    pub fn linked(&self, app: &str) -> Vec<Linked> {
+        use isonomic_proto::permissions::FolderAccess;
+        let listed = self.with(|open| {
+            let mut mine: Vec<&Folder> = open.folders.iter().filter(|f| f.app == app).collect();
+            mine.sort_by_key(|f| f.n);
+            let linked = |f: &&Folder| Linked {
+                id: f.id(),
+                name: f.name.clone(),
+                path: PathBuf::from(&f.path),
+                writable: f.access == FolderAccess::ReadWrite,
+            };
+            mine.iter().map(linked).collect()
+        });
+        listed.unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

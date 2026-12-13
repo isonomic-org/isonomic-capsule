@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use isonomic_proto::events::{matches, valid_topic};
 use isonomic_proto::{AppEvent, ErrorCode, Event, Json, ServerMessage, WireError};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 
 /// Events a subscriber may fall behind by before it starts missing them.
@@ -149,7 +149,7 @@ pub struct Listener {
 impl Listener {
     /// Forward matching events to `outbox` as `app_event`s on
     /// `subscription`, until either side goes away.
-    pub fn start(self, subscription: u64, outbox: mpsc::Sender<ServerMessage>) -> JoinHandle<()> {
+    pub fn start(self, subscription: u64, outbox: crate::Outbox) -> JoinHandle<()> {
         let Listener {
             mut receiver,
             topics,
@@ -188,7 +188,7 @@ mod tests {
     #[tokio::test]
     async fn scopes_are_apart_and_the_shell_can_name_an_apps() {
         let events = Events::default();
-        let (tx, mut rx) = mpsc::channel(8);
+        let (tx, mut rx) = crate::Outbox::new(1 << 20);
         let listener = events
             .subscribe(Some("com.isonomic.a"), None, vec![])
             .unwrap();
@@ -216,7 +216,7 @@ mod tests {
     #[tokio::test]
     async fn an_event_over_the_limit_is_refused_and_one_at_it_goes_out() {
         let events = Events::default();
-        let (tx, mut rx) = mpsc::channel(8);
+        let (tx, mut rx) = crate::Outbox::new(1 << 20);
         let _task = events.subscribe(None, None, vec![]).unwrap().start(1, tx);
         // `{"topic":"t","data":"…"}`: 23 bytes around the text.
         let at = "x".repeat(MAX_EVENT_BYTES - 23);
@@ -249,7 +249,7 @@ mod tests {
             panic!()
         };
         assert_eq!(got.data, json(serde_json::json!(at)));
-        assert!(rx.try_recv().is_err(), "a refused event went out");
+        assert!(rx.try_recv().is_none(), "a refused event went out");
     }
 
     #[tokio::test]

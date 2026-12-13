@@ -16,6 +16,7 @@ use isonomic_inference_testkit::FakeModelServer;
 use isonomic_proto::agents::SessionId;
 use isonomic_proto::ErrorCode;
 use support::{chat_manifest, engine, engine_with};
+use test_support::bound::within;
 use tokio::runtime::Runtime;
 
 #[test]
@@ -149,11 +150,13 @@ fn a_prompt_racing_the_shutdown_is_refused_or_its_turn_is_ended_and_written() {
             })
             .collect();
         let mut first_taken = first_taken;
-        first_taken.recv().await.expect("no prompt was taken");
-        host.shutdown().await;
+        within("a prompt to be taken", first_taken.recv())
+            .await
+            .expect("no prompt was taken");
+        within("the host to shut down", host.shutdown()).await;
         let mut accepted = Vec::new();
         for caller in callers {
-            accepted.extend(caller.await.unwrap());
+            accepted.extend(within("a caller to be answered", caller).await.unwrap());
         }
         assert!(accepted.contains(&true), "no prompt was taken");
         assert!(accepted.contains(&false), "no prompt was refused");

@@ -48,6 +48,25 @@ async fn output_that_is_not_utf8_does_not_stop_the_log_pump() {
     );
 }
 
+#[tokio::test]
+async fn a_line_over_the_cap_is_cut_and_the_next_line_is_whole() {
+    let long = vec![b'x'; 3 * crate::spawn::LINE_CAP];
+    let exact = vec![b'y'; crate::spawn::LINE_CAP - 1];
+    let output = [&long[..], b"\n", &exact[..], b"\nnext\n"].concat();
+    let lines = pumped(&output).await;
+    let cut = format!("[stdout] {} [line cut]", "x".repeat(crate::spawn::LINE_CAP));
+    let whole = format!("[stdout] {}", "y".repeat(crate::spawn::LINE_CAP - 1));
+    assert_eq!(
+        lines,
+        [
+            cut,
+            whole,
+            "[stdout] next".into(),
+            "[stdout] the end".into()
+        ]
+    );
+}
+
 /// A child's output as the test scripts it: each read gives the next
 /// piece, or fails. The end of the script is the end of the output, and
 /// reading it says so once.

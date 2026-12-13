@@ -1,14 +1,17 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A small pool of connections for each role, under one limit for all.
+//! A small pool of connections for each role in each database, under one
+//! limit for all.
 //!
-//! Every statement runs on a connection logged in as its caller's role, so
-//! connections are kept by role. The pools are locked only to take or give
-//! back a connection, never while waiting for one or opening one: an app
-//! whose statement is slow holds its own role's connections and nobody
-//! else's. Within a role, up to [`PER_ROLE`] statements run at once, each
-//! on its own connection; the next one waits its turn.
+//! Every statement runs on a connection logged in as its caller's role, to
+//! the database its schema lives in, so connections are kept by role and
+//! database: one [`Key`]. Below, "a role" is a role in one database. The
+//! pools are locked only to take or give back a connection, never while
+//! waiting for one or opening one: an app whose statement is slow holds
+//! its own role's connections and nobody else's. Within a role, up to
+//! [`PER_ROLE`] statements run at once, each on its own connection; the
+//! next one waits its turn.
 //!
 //! The database's connection limit is shared by every app, so the pools
 //! never have more than [`MAX_OPEN`] connections open between them, well
@@ -18,10 +21,19 @@
 //! connection is also closed once it has gone unused for [`IDLE_FOR`]:
 //! the next call by any app closes it, so an app that has gone quiet does
 //! not keep its connections for as long as the engine runs.
+//!
+//! A connection keeps its place under the limit until it has closed on
+//! the server, not only until the pool lets go of it: each one carries a
+//! [`Slot`] that is given up only then. A role that closes an idle one to
+//! make room waits for that close before it opens its own.
+//!
+//! The engine's own connections (setting apps up, the window's) have
+//! [`RESERVED`] places the apps cannot take, so apps whose statements hold
+//! every connection they may have never keep those out.
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
@@ -34,12 +46,16 @@ pub(crate) const PER_ROLE: usize = 2;
 /// room for more than twice this (the supervisor's `MAX_CONNECTIONS`).
 pub const MAX_OPEN: usize = 40;
 
+/// Places under [`MAX_OPEN`] only the engine's own roles may take.
+pub const RESERVED: usize = 2 * PER_ROLE;
+
 /// How long a connection may sit unused before it is closed.
 pub(crate) const IDLE_FOR: Duration = Duration::from_secs(300);
 
 /// What the pool needs to know of a connection.
 pub(crate) trait Pooled {
-    /// The connection is gone and must not be handed out again.
+    /// The connection is gone, or is in a state no other call may
+    /// inherit, and must not be handed out again.
     fn closed(&self) -> bool;
 }
 
@@ -50,6 +66,8 @@ pub(crate) type Elapsed = Box<dyn Fn() -> Duration + Send + Sync>;
 pub(crate) struct Limits {
     pub per_role: usize,
     pub max_open: usize,
+    /// Of `max_open`, the places kept for the engine's own roles.
+    pub reserved: usize,
     pub idle_for: Duration,
 }
 
@@ -58,6 +76,7 @@ impl Default for Limits {
         Self {
             per_role: PER_ROLE,
             max_open: MAX_OPEN,
+            reserved: RESERVED,
             idle_for: IDLE_FOR,
         }
     }
@@ -71,9 +90,13 @@ struct Role<C> {
     idle: Vec<(C, Duration)>,
 }
 
+/// Whose connections a pool keeps: a role, in one database.
+pub(crate) type Key = (String, String);
+
 struct State<C> {
-    roles: HashMap<String, Role<C>>,
-    /// Connections open or being opened, idle ones included.
+    roles: HashMap<Key, Role<C>>,
+    /// Connections open, being opened or still closing, idle ones
+    /// included: one for each [`Slot`] held.
     open: usize,
 }
 
@@ -81,7 +104,7 @@ struct Shared<C> {
     limits: Limits,
     elapsed: Elapsed,
     state: Mutex<State<C>>,
-    /// Told whenever a connection comes back or is closed.
+    /// Told whenever a connection comes back or has closed.
     freed: Notify,
 }
 
@@ -91,7 +114,7 @@ pub(crate) struct Pools<C>(Arc<Shared<C>>);
 /// A connection out of its pool; it goes back when this is dropped.
 pub(crate) struct Lease<C: Pooled> {
     conn: Option<C>,
-    role: String,
+    role: Key,
     shared: Arc<Shared<C>>,
     _turn: OwnedSemaphorePermit,
 }
@@ -102,17 +125,20 @@ enum Next<C> {
     Kept(C),
     /// Open one: its place under the limit is taken.
     Open,
-    /// Every connection is out: wait for one to come back.
+    /// Every connection is out, or one is closing to make room: wait for
+    /// one to come back or close.
     Wait,
 }
 
-/// A place under the limit, held while its connection is being opened and
-/// given up if that fails or is abandoned.
-struct Place<'a, C>(Option<&'a Shared<C>>);
+/// A place under the limit. Whoever opens a connection keeps it for as
+/// long as the connection is open on the server, and drops it once the
+/// connection has closed; dropped early, when the open fails or is
+/// abandoned, it gives the place back at once.
+pub(crate) struct Slot<C>(Weak<Shared<C>>);
 
-impl<C> Drop for Place<'_, C> {
+impl<C> Drop for Slot<C> {
     fn drop(&mut self) {
-        if let Some(shared) = self.0.take() {
+        if let Some(shared) = self.0.upgrade() {
             shared.lock().open -= 1;
             shared.freed.notify_waiters();
         }
@@ -126,7 +152,7 @@ impl<C> Shared<C> {
 }
 
 impl<C: Pooled> Shared<C> {
-    fn turns(&self, role: &str) -> Arc<Semaphore> {
+    fn turns(&self, role: &Key) -> Arc<Semaphore> {
         let mut state = self.lock();
         if let Some(found) = state.roles.get(role) {
             return Arc::clone(&found.turns);
@@ -136,43 +162,50 @@ impl<C: Pooled> Shared<C> {
             turns: Arc::clone(&turns),
             idle: Vec::new(),
         };
-        state.roles.insert(role.to_string(), made);
+        state.roles.insert(role.clone(), made);
         turns
     }
 
-    fn next(&self, role: &str) -> Next<C> {
+    /// What `role` does next, and the connections to close, which the
+    /// caller drops once the lock is let go: a connection's place is given
+    /// back under the same lock.
+    fn next(&self, role: &Key, engine: bool) -> (Next<C>, Vec<C>) {
         let now = (self.elapsed)();
         let mut state = self.lock();
         // Close what the server dropped and what has sat unused too long.
-        let mut gone = 0;
+        let mut closing = Vec::new();
         for pool in state.roles.values_mut() {
-            let before = pool.idle.len();
-            pool.idle.retain(|(conn, since)| {
-                !conn.closed() && now.saturating_sub(*since) < self.limits.idle_for
-            });
-            gone += before - pool.idle.len();
+            let (keep, gone) =
+                std::mem::take(&mut pool.idle)
+                    .into_iter()
+                    .partition(|(conn, since)| {
+                        !conn.closed() && now.saturating_sub(*since) < self.limits.idle_for
+                    });
+            pool.idle = keep;
+            closing.extend(gone.into_iter().map(|(conn, _)| conn));
         }
-        state.open -= gone;
         if let Some((conn, _)) = state.roles.get_mut(role).and_then(|r| r.idle.pop()) {
-            return Next::Kept(conn);
+            return (Next::Kept(conn), closing);
         }
-        if state.open < self.limits.max_open {
+        let limit = match engine {
+            true => self.limits.max_open,
+            false => self.limits.max_open - self.limits.reserved,
+        };
+        if state.open < limit {
             state.open += 1;
-            return Next::Open;
+            return (Next::Open, closing);
         }
-        // At the limit: the connection idle longest gives up its place.
+        // At the limit: the connection idle longest closes, and its place
+        // is taken once it has.
         let longest = state
             .roles
             .values_mut()
             .filter(|r| !r.idle.is_empty())
             .min_by_key(|r| r.idle[0].1);
-        match longest {
-            Some(pool) => {
-                pool.idle.remove(0);
-                Next::Open
-            }
-            None => Next::Wait,
+        if let Some(pool) = longest {
+            closing.push(pool.idle.remove(0).0);
         }
+        (Next::Wait, closing)
     }
 }
 
@@ -189,7 +222,8 @@ impl<C: Pooled> Pools<C> {
             limits: Limits {
                 per_role,
                 // Room for every role to make progress.
-                max_open: limits.max_open.max(1),
+                max_open: limits.max_open.max(1 + limits.reserved),
+                reserved: limits.reserved,
                 idle_for: limits.idle_for,
             },
             elapsed,
@@ -201,19 +235,24 @@ impl<C: Pooled> Pools<C> {
         }))
     }
 
-    /// A connection for `role`: an idle one that is still open, else one
-    /// made by `open`, once the role has a turn free and there is a place
-    /// under the limit.
+    /// A connection for `role` in `database`: an idle one that is still
+    /// open, else one made by `open`, once the role has a turn free and
+    /// there is a place under the limit. `engine` roles may take the
+    /// reserved places. `open` is given the place: it keeps it until the
+    /// connection it makes has closed.
     pub(crate) async fn lease<E, F>(
         &self,
         role: &str,
-        open: impl FnOnce() -> F,
+        database: &str,
+        engine: bool,
+        open: impl FnOnce(Slot<C>) -> F,
     ) -> Result<Lease<C>, E>
     where
         F: Future<Output = Result<C, E>>,
     {
         let shared = &self.0;
-        let turn = shared.turns(role).acquire_owned().await;
+        let role: Key = (role.to_string(), database.to_string());
+        let turn = shared.turns(&role).acquire_owned().await;
         // The semaphore is never closed.
         let turn = turn.unwrap_or_else(|_| unreachable!("the pool's semaphore is never closed"));
         let kept = loop {
@@ -222,7 +261,9 @@ impl<C: Pooled> Pools<C> {
             let freed = shared.freed.notified();
             tokio::pin!(freed);
             freed.as_mut().enable();
-            match shared.next(role) {
+            let (next, closing) = shared.next(&role, engine);
+            drop(closing);
+            match next {
                 Next::Kept(conn) => break Some(conn),
                 Next::Open => break None,
                 Next::Wait => freed.await,
@@ -230,19 +271,41 @@ impl<C: Pooled> Pools<C> {
         };
         let conn = match kept {
             Some(conn) => conn,
-            None => {
-                let mut place = Place(Some(shared.as_ref()));
-                let conn = open().await?;
-                place.0 = None;
-                conn
-            }
+            None => open(Slot(Arc::downgrade(shared))).await?,
         };
         Ok(Lease {
             conn: Some(conn),
-            role: role.to_string(),
+            role,
             shared: Arc::clone(shared),
             _turn: turn,
         })
+    }
+
+    /// Close every idle connection `role` has, in any database, and keep
+    /// none it gives back from now on: the role is being removed. A call
+    /// for the role after this starts a pool of its own again.
+    ///
+    /// The caller stops the app's calls first. Connections still out when
+    /// the role is closed keep their turns in the pool that is gone, so a
+    /// new pool for the role could briefly have up to twice
+    /// [`PER_ROLE`] connections out. They still count under the limit
+    /// shared by every role.
+    pub(crate) fn close(&self, role: &str) {
+        let shared = &self.0;
+        let mut state = shared.lock();
+        let keys: Vec<Key> = state
+            .roles
+            .keys()
+            .filter(|(r, _)| r == role)
+            .cloned()
+            .collect();
+        let closing: Vec<Role<C>> = keys
+            .iter()
+            .filter_map(|key| state.roles.remove(key))
+            .collect();
+        drop(state);
+        drop(closing);
+        shared.freed.notify_waiters();
     }
 }
 
@@ -263,16 +326,19 @@ impl<C: Pooled> std::ops::DerefMut for Lease<C> {
 impl<C: Pooled> Drop for Lease<C> {
     fn drop(&mut self) {
         // Back before the turn is given up, so the next in line finds it.
+        // One that must not be used again is closed, out of the lock; its
+        // place comes back once it has closed.
         let now = (self.shared.elapsed)();
         let mut state = self.shared.lock();
-        match self.conn.take().filter(|c| !c.closed()) {
-            Some(conn) => match state.roles.get_mut(&self.role) {
-                Some(pool) => pool.idle.push((conn, now)),
-                None => state.open -= 1,
-            },
-            None => state.open -= 1,
-        }
+        let closing = match (self.conn.take(), state.roles.get_mut(&self.role)) {
+            (Some(conn), Some(pool)) if !conn.closed() => {
+                pool.idle.push((conn, now));
+                None
+            }
+            (conn, _) => conn,
+        };
         drop(state);
+        drop(closing);
         self.shared.freed.notify_waiters();
     }
 }

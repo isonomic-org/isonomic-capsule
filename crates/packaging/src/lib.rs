@@ -19,6 +19,9 @@
 //! stop the build: nothing fails open.
 
 pub mod bundle;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing;
 pub mod install;
 #[cfg(test)]
 mod licence_tests;
@@ -29,6 +32,7 @@ mod minimum_tests;
 pub mod minos;
 pub mod notices;
 pub mod place;
+mod unpack;
 pub mod usage;
 
 pub use bundle::{host_triple, BinaryStatus, Bundle};

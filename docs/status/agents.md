@@ -1,144 +1,69 @@
 # Agents: status
 
-Newest first. The host for agent sessions (`crates/agents`), over the harness host.
+Newest first. The host for agent sessions (`crates/agents`), over the harness host. Earlier entries of 9 Dec 2026 are in [agents-2026-12-09.md](agents-2026-12-09.md), of 7 Dec and 27 Nov 2026 in [agents-2026-12-07.md](agents-2026-12-07.md), of 16 Nov 2026 in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
 
-## 2026-12-07 · Agents: the remote-model rule at every turn
+## 2026-12-09 · Files: an undo the person confirmed may overwrite; moved folders followed
 
-- **Before a turn begins** (`sessions.send`, `sessions.continue`), a session whose reply or title model is a connected provider's model is checked against the manifest of the app that owns it, as it stands then (`agents::turn_model`). An app's call uses its own manifest; the window's call on an app's session uses that app's approved manifest. Refused as `unknown_model`, like a new session on that model.
-- **Not checked:** sessions on local models, and the person's own sessions made by the window. A turn already running when the manifest changes finishes.
-- **Why there:** the model client calls the gateway as the engine, because a model request does not say which session it is for.
-- **Tests:** `tests/remote_model.rs`, against a scripted provider: a remote id resolves, reports the provider's context length (or 128 000) and no prefill, tool calls come back whole, `local:` never names a remote model; a session runs a whole turn on the provider, is refused once its app loses `remote` (from the app and from the window), and goes on when it is allowed again.
+- **Built on harness `25a19d8`:** `EngineFiles` implements `FileSystem::undo_with(app, by, overwrite)`; `undo` is `undo_with(.., false)`, as before. The contract's test service forwards `overwrite`.
+- **Told to overwrite** (`files/overwrite.rs`), the undo first checks every place, both ends of a move and the folders above, then moves what is in the way to the Trash: at a written file's place whatever is there other than what was written, at a trashed or moved item's place whatever is there now, and inside a moved folder whatever was added at a path it did not hold (a move notes up to 4,096 paths, `files/noted.rs`). Removed folders above are made again; then the change is put back. A moved file, or a file inside a moved folder, edited in place goes back as it is (a move keeps no content); a moved item replaced or gone, an item no longer in the Trash, a folder above that is now a file, and a protected place refuse it, changing nothing. A file the change made under a folder removed since is gone with it: the undo has nothing to remove. Should putting back fail, what went to the Trash comes back. An undo that moved something to the Trash is noted (`EngineFiles::overwritten(app)`, the last 4,096 of all apps; a purged session's go with it).
+- **Moved folders followed:** a move's folder is read where it is now, following the engine's later moves of it or of a folder above (`watch::now_at`); and an undo notes it again only after sweeping the folders it made. Each removal of a made folder (after an undo, when the oldest change is let go, on forget) notes the moved folders holding it. Outside changes are still caught in every order.
+- **Split:** the `FileSystem` impl moved to `files/service.rs`.
+- **Tests:** `tests/files_undo_overwrite.rs` (an outside edit, a file added inside a moved folder, a file put where a moved item was, a removed folder made again, a made file under a removed folder, a folder above made a file on either end of a move, a later change first, what went to the Trash taken back when putting back fails at the `Step::Cleared` point, a purged session's notes forgotten), and in `tests/files_undo_conflict.rs` a folder an undo made inside a moved folder, a folder moved again (itself or a folder above), and outside changes in a folder moved again; the whole contract with its overwrite row.
 
-## 2026-11-27 · Agents: tool calls on local models
+## 2026-12-09 · Agents: an app counts as connected by its own session streams; titles from a small model
 
-- **`GatewayModel`** now says `tools: true`. The harness's tools go to the model as tool definitions (their input schema as JSON text). Earlier calls go back on the assistant message under the harness's call id, and each result is a tool message answering that id; structured results are sent as JSON text.
-- **Streamed fragments are joined by index** (`agents::tool_calls`, one small type, to be replaced by the inference library's joiner when it lands). Each whole call is a `ModelEvent::ToolCall`, in index order, and the reply ends `ToolUse`. A call with no arguments gets `{}`.
-- **The request code moved** to `agents::model_request`, to keep `model.rs` small.
-- **Test:** `tests/model_tools.rs`, against the fake model server's two interleaved calls.
+- **Client tools reach an app while it holds a live `sessions.subscribe`** (`presence.rs`), the stream it reads its calls on, counted per app across connections. Before, an app counted as connected while any connection it had called on was open, so an app run over a shared connection (`client.scoped(token)`) never went: a call open when it left waited until the turn was cancelled. Now its last stream ending (unsubscribed, its session purged, or its connection closed) leaves it gone. The host is told so only when a call handed to the app is still open in its log: the session awaits it, and the call ends `client.gone` at its deadline unless a new stream brings it back. With no such call nothing is told, so an app switching streams writes no status into its sessions (telling the host writes one into each); a call made while the app is away is held for it all the same, as the host asks whether it is connected. A call is handed over under the same lock that counts streams, so none goes to an app whose last stream has just ended. The broker no longer tells the agents host of connections (`broker::Agents::connected`/`disconnected` are gone); it still counts them for the per-app connection limit.
+- **Behaviour change:** an app with an open connection but no live session stream is not connected for client tool calls.
+- **Titles checked end to end** against a scripted model server answering the title step with what a small model was seen to send: a turn header and a closed thinking block are cleaned off and the title is the model's (`title_text::clean`); a reply cut off while still thinking, an empty reply, and one with only reasoning give the quick title from the first prompt (`source: heuristic`). The title step goes out with thinking off (`enable_thinking: false`) except on a model that always reasons (`tests/title_always_reasons.rs`). Each time, `sessions.list` read as soon as the `title` event arrives already shows the title: the host writes the session's row before it delivers the event.
+- **Tests:** `tests/shared_connection.rs` (an app on the shell's connection whose stream ends mid-call: awaited, then `client.gone` at the deadline on the host's manual clock; one that subscribes again is back and its result closes the call `ok`; switching streams leaves another session's log as it was; with two streams open, one ending keeps the app connected; a purge ends the stream and the app's count), `clients.rs` (the calls named when the last stream ends), `tests/title_replies.rs` (the four replies above).
 
-## 2026-11-16 · Agents: after a stop, the next reply waits until the model server has ended the stopped one
+## 2026-12-09 · Files: a change over the kept limit is made as one that cannot be undone; undo conflicts
 
-- **#79 did not hold on the Mac.** A continue straight after a stop still went to slot 1 and read 268 prompt tokens (2.97 s), so the cause was confirmed. No timed wait ran: the continue came later than #79's window, yet slot 0 was still busy.
-- **What the engine does now:** a reply sent within 3 s of a stop first asks the model server's own slot list (`GET /slots`, with the launch's key) until no slot is working. It asks every 20 ms, for at most 1 s (`gateway::slots`). The server then gives it the slot whose cache matches it best, which is the conversation's. The engine logs `reply: the model server's slots were free after N ms`.
-  - If a slot is still working at 1 s, the reply goes anyway, and the log says so.
-  - If the server gives no slot list, the engine waits about one token gap instead (#79's rule), and the log says why.
-- **The certain fix needs the inference repo.** That fix is to name the slot in the request (the server's `id_slot`), so a continue simply queues behind the stopped task on its own slot. But the provider builds the request body from `ChatRequest`, which is frozen and has no such field. It is a request to isonomic-inference, through the orchestrator.
-- **Checked:**
-  - against a local stand-in for the slot list: the reply waits until the stopped task has ended, it waits no longer than the limit, and a refused or missing slot list is said so, with the launch's key checked;
-  - the stop test still passes, on the fallback, since the fake model server has no slot list.
-- **The Mac check:** `turn_stages`'s stop-then-continue case now fails unless the continue lands on prompt 1's slot and evaluates fewer than 64 prompt tokens. It prints `continue: slot N (T prompt tokens); the conversation's slot is M`.
+- **Built on harness `ffbc903`:** the files tools hand each change its call's own `reversible_at` answer (`write_with`, `rename_with`, `trash_with`), so no notes per place are kept. `EngineFiles` implements them.
+- **Told it cannot be undone,** a write to a file over `PRE_IMAGE_MAX` (16 MiB) is made with nothing kept: the temporary file and the rename as always, its mode kept; an append copies the old file into the temporary one as it reads it, never loading it. Its journal entry (`Did::Unkept`) answers an undo with `files.not_found`, saying it cannot be undone, and an earlier change on the same place answers the same. A file within the limit is kept as before, whatever the answer. **Told it can be undone,** a file over the limit by then (it grew after the ask) is refused with `files.too_large`, the file unchanged. Moves and the Trash keep no content and are made and undone as before, whatever they are told. The plain `write` is a write told it can be undone.
+- **A write renames over the old file only if it is untouched since it was read** (same file, time of writing and size), kept or not: another program's append while a large file is copied is never lost; the write answers that the file changed.
+- **Made folders** waiting to go are tried again also when the oldest change is let go and when a session is forgotten.
+- **The service lists its changes** (`EngineFiles::changes(app)`, oldest first): each with its places and whether it can still be undone; an unkept change, one before it on the same place, and a purged session's change list as not undoable.
+- **Undo conflicts (harness #159):** a place no longer holding what the change left there, or a folder above one gone or no longer a folder, now answers `files.undo_conflict` (was `files.changed_since`), changing nothing; `files.changed_since` stays for a later change still to be undone. A moved folder's contents are noted as the move left them (paths, kinds, file numbers, and for files their time of writing and size) and must match for its undo. Each later change or undo of the engine's own inside it notes them again, but only if the folder held just before what was noted (`files/watch.rs`), so a file another program added at any time is never noted over; a folder that cannot be read, when moved or undone, is a conflict. An item the person has since taken out of the Trash answers `files.not_found`, saying so. A folder a change made stays, after that change's undo, while a later change still to be undone has a place in it (moved or trashed out), and goes with the last of them.
+- **Behaviour changes to ported code:** the conflict code above; a change over the limit told it cannot be undone is made instead of refused; an undo of a move is refused when the moved folder's contents changed since (before, only the folder itself was compared); a made folder is kept for a later change's undo as above.
+- **Tests:** `tests/files_kept_limit.rs` (the write tool over a sparse 16 MiB + 1 file, whole and appended, made and listed as not undoable; a file grown past the limit after an undoable ask refused unchanged; at a small limit, an append with nothing kept, its mode kept, an earlier change no longer undoable, moves and the Trash undone as before), `tests/files_undo_conflict.rs` (a folder above gone or made a file; a moved folder that gained or changed a file, also before or around the engine's own change inside it; one that could not be read; a Trash emptied since; a made folder kept for a later change, and let go when its session is forgotten), `files_races.rs` (an append by another program during a write, kept or not), the updated codes in `files_write.rs` and `files_races.rs`, and the whole contract with its new undo-conflict row.
 
-## 2026-11-16 · Agents: a continue after a stop lands on the conversation's slot
+## 2026-12-09 · Agents: a cancelled step stops waiting on a host that stopped reading
 
-- **What the Mac measured:** a continue straight after a stop reached first text in about 5 s in three of five runs, and in 0.2 s in the other two.
-- **The likely cause:** the chat worker has two slots. A stopped reply's request was dropped only when its next token came, and the model server frees the slot only when it next tries to send that reply a token. A continue sent before then found the conversation's slot busy, went to the other slot, which holds no cache of the conversation, and read the whole prompt again.
-- **What the engine does now:**
-  - **The stop drops the reply's request at once.** `sessions.cancel` raises `Gateway::reply_stopped`. A reply being written wakes on it, checks its own stop flag, and lets go.
-  - **The next reply waits for the slot** (`agents::settle`). The engine remembers when a reply was stopped and how far apart its last tokens came. The next reply, a continue or a new prompt, waits until about one token gap plus 50 ms has passed since the stop, at most 600 ms, or 450 ms when fewer than two tokens came. It then finds the conversation's slot free.
-  - **The wait is logged** as `reply: waited N ms for the stopped reply's slot`.
-- **Checked:**
-  - against the fake model server: a reply being written ends at once when it is stopped, the next reply waits the settle time and the log says so, and a reply long after a stop does not wait;
-  - the settle times in a unit test.
-- **The Mac check:** `turn_stages` gains a third case: a chat whose second prompt is stopped at its first text and continued at once. It prints the engine's `reply:` lines, the model server's slot and prompt-token lines for the continue, and "continue after a stop: first text".
+- **A model step cancelled while its stream is full ends at once** (`GatewayModel::stream`, `model_events::send`): every event it passes on mid-reply (text, reasoning, tool calls, the title, its end or its error) now also waits on the cancel token, so a host that cancels but keeps the stream unread no longer holds the model request open until it drops the stream. An event with room still goes through as before. A text or reasoning send that fails (stream dropped or step cancelled) now ends the step through `settle.stopped`, as the wait on a dropped stream already did, so the next reply waits for the stopped one's slot.
+- **Tests:** against a scripted provider sending more text than the stream holds and then keeping its side open, a step cancelled once its stream is full closes its connection (`tests/dropped_streams.rs`); `model_events` tests a send on a full channel giving way to the cancel.
 
-## 2026-11-16 · Agents: the title rules now hold on the standard profile
+## 2026-12-09 · Agents: a cancel reaches only the caller's own sessions
 
-- **#77 did not hold on the Mac.** A second prompt sent at once still waited 6.4 s: the title's model request started within about 0.2 s of the turn ending, and never yielded.
-- **Why:** #77 told titles apart by the model `local:smallest`, which the preset names as its title model. But the harness uses that model only on the low profile. On the standard and high profiles, which Omar's Mac is, the title names the reply's own model. So no title matched, and none waited or yielded.
-- **The fix:** a title is told apart by the harness's own title instruction, its system prompt (`harness_log::history::TITLE_PROMPT`), whatever model it names.
-- **The engine says what each title did,** in its log:
-  - `title: waiting 2000 ms for quiet`;
-  - `title: sent`;
-  - `title: yielded before it was sent`;
-  - `title: yielded while it was being written`.
-  `turn_stages` prints these lines in its timeline. The test no longer counts the first text twice; that had made the Mac run fail on its own bookkeeping.
-- **Checked:**
-  - the adapter tests now ask for titles on the reply's own model, as the standard profile does;
-  - **new: through the whole engine on the standard profile,** a second prompt sent as soon as the first reply ends is answered in well under the quiet period, the chat gets its quick title, the model server never sees a title request, and the engine logs that the title yielded;
-  - with the title rules off, the same test fails, because the chat gets the model's title, so it does test the fix.
+- **Tested:** another app's session and a made-up session id each answer not found to `sessions.cancel`, and the stop the model server shares between sessions is not set off; the owner's cancel of a session with no turn open stops nothing either (`tests/cancel_scope.rs`, `cancel.rs`).
 
-## 2026-11-16 · Agents: a person's prompt never waits behind a title
+## 2026-12-09 · Agents: a model step given up lets go of its request at once
 
-- **What the Mac measured** (`turn_stages`, the 2B model). A second prompt sent as soon as the first reply ended reached its first text after 4.8 s, the same instant the title was written. One sent after the title took 1.8 s. The cache was reused either way (25 prompt tokens evaluated on turn 2), and the check took microseconds.
-- **Why:** after turn 1 the harness writes the chat's title inside that turn, on the model's other slot, re-reading about 200 tokens. A new prompt waits for the turn, and so for the title.
-- **What the engine does now** (`GatewayModel::with_title_quiet`, on in the engine):
-  - a title request waits `TITLE_QUIET` (2 s) after its turn before it is sent;
-  - if a person's turn begins meanwhile (`sessions.send` or `sessions.continue`, through `Gateway::foreground_began`), the title ends at once with `title.yielded`;
-  - it also ends at once if the turn begins while the title is being written. Its model request is then dropped, so the model server stops it.
-  The harness then gives the chat its quick title from the first prompt, and runs the person's turn. Replies never wait.
-- **Title requests are told apart** by the harness's own title instruction, which is their system prompt (`harness_log::history::TITLE_PROMPT`). The model a title names depends on the profile: on the standard and high profiles it is the reply's own model.
-- **What the engine cannot do alone:**
-  - **cancel a prompt evaluation already running on the model server.** A batch in progress finishes first, which is why the quiet period matters most;
-  - **try the model title again after the next turn.** The harness marks a chat titled before it tries, and gives the quick title when a title step fails;
-  - **reuse the conversation slot's cache for the title.** The harness builds the title with its own system prompt, so it shares no prefix with the conversation.
-  These are requests to the harness, filed through the orchestrator.
-- **Checked:**
-  - on tokio's paused clock: a title that meets a turn in its quiet period yields unsent, one that meets none is sent after the period, and a reply is sent at once;
-  - against the fake model server: a title being written yields the moment a turn begins.
-- **The Mac check:** `turn_stages` now fails if the second prompt sent at once reaches its first text later than one and a half times the after-title case plus a second. The engine's title rules are on in it.
+- **A model step the host stops or drops frees its place on the model server at once** (`GatewayModel::stream`): the step now also waits on the turn's cancel token and on its own stream being dropped, while it waits for quiet before a title, waits after a stop, opens the request and reads the reply. Before, a cancel was seen only at the next chunk or a person's stop, and a dropped stream only when a send failed, so a reply sending only tool-call pieces, or a server that had not answered, kept its place. No polling: the cancel token wakes the step.
+- **Tests:** against a scripted provider that keeps its side open, a step dropped while the reply sends only a tool-call piece, and one cancelled while the server has not answered, both close their connection (`tests/dropped_streams.rs`).
 
-## 2026-11-16 · Agents: harness `ae4f1a7`, chat preset version 3
+## 2026-12-09 · Files and blobs: the kept-size answer's edges
 
-- Pins: isonomic-sdk `99630cc`, harness `ae4f1a7`.
-  - Chat preset version 3 asks for shorter answers, with `max_output_tokens = 1024`.
-  - No request is larger than the model's window: the context the gateway reports (8192 per slot) minus the reply's limit.
-  - A message too long for it ends its turn `failed` with `context.too_large`.
-  - The window is the picked model's, when a session names one. Conformance: 30 of 30.
-- **Measured here** (4 cores, llama.cpp `b12387`). Through the engine, "Plan one day in Lisbon." in six fresh sessions (`real_model`'s `the_same_first_request_in_fresh_sessions`).
-  - **Qwen3.5 2B:** 182 to 368 tokens. Warm runs took 15 to 26 s, with first text in 0.3 to 1.8 s; the first run took 43 s with the model's load. On the same server and prompt, preset version 2 wrote 902 and 1080 tokens in 92 and 81 s.
-  - **Quality, 2B:** it refused none of the six. Every reply names real places (Belém Tower, the Jerónimos Monastery, São Jorge Castle, Alfama, Chiado). Every one also has mistakes: Porto's sights placed in Lisbon, a "Louvre Palace Museum", a train to Funchal.
-  - **Qwen3.5 0.8B:** 110 to 227 tokens in 4 to 8 s warm. It refused none, but nearly every place is invented or in another city, as before.
-- **On the Intel Mac** (release build 96, acceptance check): the second turn's first text went from 27.5 s to 2.62 s with the cache fix of #53.
+- Tests (`agents/tests/files_kept_limit_links.rs`): without a standing read grant a big file is answered as its folder answers (no size is looked at); a link out of the folder is answered as the folder answers and the change refused as leading out; a link inside the folder to a big file is answered as that file, as the change through it is refused for its size. No behaviour changed.
+- Notes: `EngineBlobs::new` must be given the broker's own `Blobs` (one lock); its `meta` reads the row alone, so a missing or short file under a complete row is caught only when bytes are read.
 
-## 2026-11-16 · Gateway and agents: the model picker and the agents follow-ups (isonomic-sdk #30, harness #41 and #42)
+## 2026-12-09 · Files: a change to a file over the kept limit asks as one that cannot be undone, and is refused
 
-- `models.list` and `models.info` mark the model `models.recommended` names for this machine (`ModelInfo.recommended`).
-- `sessions.create` takes a `model`: trimmed, at most 128 characters (`agents::MAX_MODEL_NAME`), blank means the preset's own, then checked with the `models.stream` rule (`unknown_model`, `model_unavailable`, `unsupported`, and `capability_denied` from `proto::auth`), and passed to the host's create-time override.
-- A model name the gateway does not know fails the turn with a reason ("The model … is not available on this computer.") rather than falling back to another model.
-- Chat preset version 2 with no engine tools offered: the persona takes the most likely reading instead of asking, and the tools paragraph is gone. Measured against llama.cpp `b12387` with this exact prompt, 24 replies each: Qwen3.5 0.8B refused or asked to clarify 1 in 24 (about 1 in 6 before) but still invented places in most replies; Qwen3.5 2B refused none and named real Lisbon places in all 24.
-- `SessionSummary.model` reports the picked model (absent for the preset's own).
-- **Model rules, as the SDK has them:** a name is checked with `proto::agents::model_name`, so a blank name is now `bad_request` instead of meaning the preset's own model. The app's manifest is checked before the model is looked up (`capability_denied` before `unknown_model`), so an app learns nothing about models it may not use. Every model a preset the app stored names is held to the same rule: its reply model (unless the session names its own) and its title model, which runs either way. Built-in presets, and the engine's own `local:default` and `local:smallest`, are not.
-- **Streams end with `session_ended { reason: purged }`** when the host ends a subscription, so an app can tell a purge from a dropped connection.
-- **`approvals.user_action`** (shell only) mints the token with the engine's own resolver, the one the host verifies decisions with; it holds for the app named, that session and that approval.
-- **`artifacts.get` comes in chunks** of at most `CHUNK_BYTES` from `offset` (fewer with `length`). Reading at or past the end of a body that is not empty is `bad_request`.
-- Pins: isonomic-sdk `12ddf2f` (main with #30), harness `9a3809f`. Conformance: 30 of 30, with `agents.model_rules` and `agents.session_ended`.
+- **Built on harness `2a3109c`:** the files tools ask `FileSystem::reversible_at(place)` for every place a change touches (a move: both names, so its destination folder counts too). `EngineFiles` answers no for a file over `PRE_IMAGE_MAX` (16 MiB) as it is then, walked as a read walks it; elsewhere the folder's answer. Asked per place, not per act, so a move or a move to the Trash of such a file asks as one that cannot be undone too, though the service can still undo it.
+- **Such a write is still refused** with `files.too_large`, the file left as it is: the approval now already says it cannot be undone. Making it with nothing kept waits for the harness to say which call an ask is for (isonomic-harness#156).
+- **Skills:** `MemoryScopes::allow_skill_save` is the harness's in-memory switch; the engine's own resolver keeps the default for `may_save_skills` (every app) until skills are on the wire.
+- **Tests:** `tests/files_kept_limit.rs`: the write tool over a sparse file of 16 MiB and one byte asks with `reversible: false` and is refused with `files.too_large`, whole or appended, the file unchanged; a file one byte under the limit is kept and undone; at the service, writes over a small limit are refused and moves and the Trash are made and undone as before; a move into another folder, inside one linked for reading only, and into a folder the disk will not write in answer as before. The contract's service wrapper passes `reversible_at` through.
 
-## 2026-11-15 · Agents: the host's (session, id) keys (isonomic-harness #37)
+## 2026-12-09 · Fuzz targets for the files kit's paths
 
-- `SDK_REF` is `c0d2bf7`, and every harness crate is pinned to `f0612113`, the same URL and rev string as the SDK's, so cargo builds one copy.
-- `approvals.decide`, `questions.answer` and `tools.result` pass the wire's `session` to the host, which now keys pending work by (session, id); the adapter's own checks of the pair are gone, except for a tool result: the host answers a late result for a call id never issued with `Ok` and an audit record, so the adapter still looks for the call in the session's log and answers `not_found` otherwise. `sessions.purge` passes the app (the caller's own, or the one the shell names). User-action tokens are minted and checked per (session, approval).
-- Streams await `Subscription::next_update()`, durable events and live deltas alike, so the 40 ms drain is gone (isonomic-harness #32).
-- `apps.grant` refuses the app id `shell`, which owns the shell's own sessions.
-- Against `f061211`: the hermetic suite, the end-to-end turns, and conformance 28 of 28 pass.
+- **`fuzz/files_walk`** walks generated paths, as given and as `files::resolve` parses them, over a real folder tree with up to eight generated links (relative, or full paths into the folder or beside it). What the walk opened is always inside the linked folder and is what the path it reports names there; it never opens version-control metadata or anything inside it. **`fuzz/files_names`** checks the protected-name folding and `files::resolve`: folding twice is folding once, a protected name stays protected in any case, everything the harness protects is protected here, a parsed place has only plain steps. The walk and the guard were already public; nothing in `agents` changed.
+- **Ten minutes each, no failure:** `files_walk` 2.5 million runs (coverage 1,296 edges), `files_names` 0.9 million (691). The minimised corpus is committed (`fuzz/corpus/`); how to run them is in `fuzz/README.md`. A place whose last step is white space alone does not parse back to itself (the space is trimmed); that is the harness's parsing and the target allows it.
 
-## 2026-11-15 · Agents: stop and continue on local models
+## 2026-12-09 · Attachments: the owner check reads no bytes; tidying at start
 
-- `GatewayModel` now says it can continue a reply (`prefill`). A continue request ends with the sealed partial reply as the last assistant message, and the llama.cpp server continues a final assistant message (its assistant prefill, on by default in `b12387`).
-- Verified end to end through the gateway with the fake model server: a reply is stopped after its first text, continued, and the server is asked with the partial text as the final assistant message.
-
-## 2026-11-15 · Agents: the `agents` interface served by the harness host
-
-- `SDK_REF` is `21ed50d` (isonomic-sdk #16 and #19: the agents interface and the `agents.` conformance checks). The SDK pins harness-core at the same URL and rev as this repo (`7a73ca6`). `welcome` carries `schema`, the session event schema the host writes.
-- The broker hands every `agents` call, after the token and capability checks, to `broker::Agents`; `agents::EngineAgents` implements it over the harness host. Each of the 22 methods maps one to one onto a host call. `sessions.subscribe` replays the durable log after `from_seq`, then live events, as `session_event` and `live_delta` events; only the opening token ends it.
-- The host is built from the engine's parts (`agents::start`): the SQLite session log, the token resolver over `broker::Apps`, Tokio for background work, the wall clock, and the system's locale (zone from `/etc/localtime`, offset from the C library, language from `LANG`). Limits and the policy ceiling are the harness defaults. `recover()` seals turns a previous engine left open before the broker serves.
-- (session, id) is checked in the adapter for `approvals.decide`, `questions.answer` and `tools.result`, since the host takes the id alone (isonomic-harness #30). The shell's purge names an app and runs as that app.
-- Conformance: **28 of 28**, the six `agents.` checks included, against the real agents host with a scripted model. End-to-end tests drive a Chat turn over the socket: the reply streams, the log replays from the store, another app's session answers `not_found`, purge is per app, stop is safe to repeat.
-- Deviations:
-  - Live deltas do not wake a subscriber in the host (isonomic-harness #32), so a stream also drains them every 40 ms. **Done since:** streams await `next_update` (see the entry above).
-  - The engine binary runs the host with no model until the gateway lands: a turn ends with a readable `model_unavailable` error in the log. **Done since:** the gateway (#28).
-  - Client tools are refused and attachments are kept in memory; V1 Chat uses neither.
-  - The engine's profiles have no `intel` tier yet, so Intel Macs run under `low`, `standard` or `high` by memory.
-
-## 2026-11-15 · Agents: the token resolver and user-action tokens
-
-- `EngineScopes`, the harness host's `ScopeResolver`: a capability token resolves through `broker::Apps`, exactly as the broker resolves it, to `Caller::app(id, FirstParty)`; an unknown token is `Unauthorized`. Every app the engine grants is first-party; Views and third-party code get their kinds when they arrive.
-- User-action tokens: `EngineScopes::mint(caller, approval)` when the shell reports that a person acted. Random (256 bits), single use (spent by the first check, right or wrong), bound to that caller's scope and that approval, and good for 120 s on the engine's injected clock. Kept in memory only.
-- `broker::Services.apps` is now shared (`Arc`), so the broker and the agents host resolve the same tokens. harness-host is pinned at the same URL and rev as harness-core.
-- Not yet wired: the broker has no method that mints a user-action token; that arrives with the `agents` interface (isonomic-sdk #16). **Done since:** `approvals.user_action` (#54).
-
-## 2026-11-15 · Agents: the session log on SQLite (preparation)
-
-- New crate `agents`, planned in `docs/plans/agents.md`: adapters over the harness host's traits, and nothing of the loop or policy.
-- Built: harness-log's `SessionStore` over two tables in the registry database. One row per event (session, seq, schema version, payload), appended in one transaction that refuses a gap, an overwrite or another session's event. One registry row per session; deletes only through `purge`. Tested call for call against the harness's `MemoryStore`, and across a reopen.
-- harness-core and harness-log come from isonomic-harness at the URL and rev isonomic-sdk #16 pins (`7a73ca6`), so cargo builds one copy of harness-core. CI passes `harness: true`; `HARNESS_DEPLOY_KEY` is visible to this repo.
-- Not started, waiting on isonomic-sdk #16: the `agents` methods, `welcome.schema`, and moving `SDK_REF`. Waiting on the model gateway: `ModelClient`.
+- **`EngineBlobs::meta`** answers the host's owner check on an attachment from the blob's row (owner, first linked session, media type, size), as `get` would but without opening the file. A blob whose row is whole but whose file cannot be read is still taken by `sessions.send` (`tests/attachments.rs`).
+- **At start** (`EngineBlobs::at_start`, before the host recovers): every record in `session_blob_sends` is deleted (records only; the links they held stay, as for a send the host took), and blob files with no registry row are deleted (`broker::Blobs::sweep_unlisted`).
+- **A refused send** whose links cannot be let go of answers the host's refusal, not `internal`; the failure is logged and the links are only kept longer.
+- **Skills:** `ScopeResolver::may_save_skills` keeps the host's default (true): no manifest permission exists for it yet, and no skills are served.
+- **Input bounds:** `tests/input_bounds.rs` calls the service in-process with input over 8 MiB: `bad_request` for a message and a worded decision, `invalid_tools`, `invalid_preset`.
+- **Files:** `tests/files_contract.rs` also runs the contract's reading rows (`contract::run_reads`) against the service with no blob store. `tests/files_read.rs` drops the checks the contract makes and keeps the rest: stat and the list of links, relative links and `..`, reads at the limit and text that is not UTF-8, search never leading out, version control read directly, the revokes, the prefix canary, a folder swapped for a link, the kit.

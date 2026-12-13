@@ -192,6 +192,30 @@ fn an_always_approval_is_a_grant_that_can_be_revoked() {
     assert_eq!(check(&p, CHAT, "s9", &READ, &design), GrantAnswer::Allow);
 }
 
+/// Two tools with the same effect on the same scope leave one "allow for
+/// this chat": revoking it by its id ends it, and the session asks again.
+#[test]
+fn a_session_approval_is_kept_once_and_ended_by_its_id() {
+    let world = World::new();
+    let p = world.service().permissions();
+    let held = link(&p, CHAT, &world.folder("Design"), FolderAccess::ReadWrite).unwrap();
+    let design = held.folders[0].id.clone();
+    let chat = AppId::from(CHAT);
+    let scope = folder_scope(&design);
+    for _ in 0..2 {
+        p.remember(&chat, &session("s1"), &WRITE, &scope, &Remember::Session);
+    }
+    // Another session's approval is its own.
+    p.remember(&chat, &session("s2"), &WRITE, &scope, &Remember::Session);
+    let approvals = list(&p, CHAT).approvals;
+    assert_eq!(approvals.len(), 2, "{approvals:?}");
+    let mine = approvals.iter().find(|a| a.session == Some(session("s1")));
+    revoke(&p, CHAT, Revocable::Approval(mine.unwrap().id.clone())).unwrap();
+    assert_eq!(check(&p, CHAT, "s1", &WRITE, &design), GrantAnswer::Ask);
+    assert_eq!(check(&p, CHAT, "s2", &WRITE, &design), GrantAnswer::Allow);
+    assert_eq!(list(&p, CHAT).approvals.len(), 1);
+}
+
 #[test]
 fn a_kit_switch_has_three_states_and_web_access_is_two_grants() {
     let world = World::new();

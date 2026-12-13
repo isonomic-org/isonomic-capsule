@@ -28,3 +28,35 @@ async fn a_second_engine_exits_cleanly_while_the_first_serves() {
     assert!(log.contains("another engine is already serving"), "{log}");
     assert!(log.contains("exiting"), "{log}");
 }
+
+#[tokio::test]
+async fn a_second_engine_leaves_the_first_engines_files_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = CapsulePaths::new(dir.path());
+    let _first = broker::bind(&paths.engine_socket()).unwrap();
+    // What the second would take as damage, were it to look.
+    let registry = b"not a registry the second engine may judge".repeat(100);
+    std::fs::write(paths.registry_db(), &registry).unwrap();
+    std::fs::write(
+        dir.path().join("registry.db-wal"),
+        b"the first engine's log",
+    )
+    .unwrap();
+
+    let second = Command::new(env!("CARGO_BIN_EXE_isonomic-capsule"))
+        .env_clear()
+        .env("ISONOMIC_CAPSULE_DIR", dir.path())
+        .env("HOME", dir.path())
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&second.stderr);
+    assert!(second.status.success(), "{:?}: {log}", second.status);
+    assert!(log.contains("another engine is already serving"), "{log}");
+    assert_eq!(std::fs::read(paths.registry_db()).unwrap(), registry);
+    assert!(dir.path().join("registry.db-wal").exists(), "{log}");
+    assert!(!dir.path().join("unreadable").exists(), "{log}");
+    assert!(
+        !paths.capsule_marker().exists(),
+        "the format check waits too"
+    );
+}

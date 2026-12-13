@@ -272,3 +272,139 @@ fn a_damaged_page_in_one_chats_history_costs_only_part_of_that_chat() {
         "{message}"
     );
 }
+
+#[test]
+fn chats_after_a_long_run_of_deleted_ones_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("registry.db");
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch(&format!("PRAGMA page_size = {PAGE}; {SCHEMA}"))
+        .unwrap();
+    conn.execute_batch(
+        "BEGIN;
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12000)
+         INSERT INTO sessions SELECT printf('ses_%05d', i), 'com.isonomic.chat', 'm' FROM n;
+         DELETE FROM sessions WHERE rowid <= 11000;
+         CREATE INDEX sessions_by_app ON sessions (app);
+         COMMIT;",
+    )
+    .unwrap();
+    // A page the chats do not live on: the index's root.
+    let root: i64 = conn
+        .query_row(
+            "SELECT rootpage FROM sqlite_master WHERE name = 'sessions_by_app'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    drop(conn);
+    spoil_page(&db, root as usize);
+    let set = set_aside(dir.path());
+    let got = &set.salvage;
+    assert_eq!((got.chats, got.chats_lost), (1000, 0), "{got:?}");
+    assert!(got.uncounted.is_empty(), "{got:?}");
+    assert_eq!(count(&db, "sessions"), 1000);
+}
+
+/// The root page of `name`, from the registry's own schema.
+fn root_page(db: &Path, name: &str) -> usize {
+    Connection::open(db)
+        .unwrap()
+        .query_row(
+            "SELECT rootpage FROM sqlite_master WHERE name = ?1",
+            [name],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap() as usize
+}
+
+#[test]
+fn chats_at_the_edges_of_the_rowid_range_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("registry.db");
+    registry(&db);
+    let conn = Connection::open(&db).unwrap();
+    for (rowid, id) in [(i64::MAX, "ses_last"), (-5, "ses_below")] {
+        conn.execute(
+            "INSERT INTO sessions (rowid, id, app, meta) VALUES (?1, ?2, 'com.isonomic.chat', 'm')",
+            rusqlite::params![rowid, id],
+        )
+        .unwrap();
+    }
+    drop(conn);
+    spoil_page(&db, root_page(&db, "sessions_by_app"));
+    let set = set_aside(dir.path());
+    let got = &set.salvage;
+    assert_eq!(
+        (got.chats, got.chats_lost),
+        (CHATS as u64 + 2, 0),
+        "{got:?}"
+    );
+    assert_eq!(count(&db, "sessions"), CHATS + 2);
+}
+
+/// Used one-use approvals, in the table the engine keeps them in; the
+/// pages they fill, first and last.
+fn used_approvals(db: &Path, n: usize) -> (usize, usize) {
+    let conn = Connection::open(db).unwrap();
+    let pages = |c: &Connection| {
+        c.query_row("PRAGMA page_count", [], |r| r.get::<_, i64>(0))
+            .unwrap() as usize
+    };
+    conn.execute_batch(
+        "CREATE TABLE id_approvals_used (id BLOB PRIMARY KEY, expires INTEGER NOT NULL) WITHOUT ROWID;",
+    )
+    .unwrap();
+    let before = pages(&conn);
+    conn.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+         INSERT INTO id_approvals_used SELECT CAST(printf('approval-%08d', i) AS BLOB), i FROM n",
+        [n as i64],
+    )
+    .unwrap();
+    (before + 1, pages(&conn))
+}
+
+#[test]
+fn used_one_use_approvals_come_back_and_a_damaged_page_of_them_is_reported() {
+    const USED: usize = 3000;
+    // Whole: every used approval comes back.
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("registry.db");
+    registry(&db);
+    used_approvals(&db, USED);
+    spoil_page(&db, root_page(&db, "sessions_by_app"));
+    let set = set_aside(dir.path());
+    assert!(set.salvage.uncounted.is_empty(), "{:?}", set.salvage);
+    assert_eq!(count(&db, "id_approvals_used"), USED);
+
+    // One page of them damaged: the rows on both sides of it come back,
+    // and the loss is reported.
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("registry.db");
+    registry(&db);
+    let (first, last) = used_approvals(&db, USED);
+    assert!(last - first >= 10, "they span pages {first}..{last}");
+    spoil_page(&db, (first + last) / 2);
+    let set = set_aside(dir.path());
+    assert!(
+        set.salvage
+            .uncounted
+            .iter()
+            .any(|t| t == "id_approvals_used"),
+        "{:?}",
+        set.salvage
+    );
+    let kept = count(&db, "id_approvals_used");
+    assert!(kept > USED / 2 && kept < USED, "{kept} kept");
+    let conn = Connection::open(&db).unwrap();
+    let edges: (i64, i64) = conn
+        .query_row(
+            "SELECT min(expires), max(expires) FROM id_approvals_used",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(edges, (1, USED as i64), "both ends come back");
+    assert_eq!(set.salvage.chats, CHATS as u64);
+}

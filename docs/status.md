@@ -2,22 +2,23 @@
 
 Newest first. This file is the engine's status from now on. The history of each area, moved here from `isonomic-desktop/docs/architecture/<area>/status.md` at that repo's commit `eb30c136`, is in `docs/status/`:
 
-- [Broker](status/engine-broker.md): the socket server and the wire interfaces (tokens, blobs, events, sql).
+- [Broker](status/engine-broker.md): the socket server and the wire interfaces (tokens, blobs, events, sql); older entries in [earlier 9 December](status/engine-broker-2026-12-09.md), [16 November to 6 December](status/engine-broker-2026-11.md) and [its earliest file](status/engine-broker-earlier.md).
 - [Agents](status/agents.md): agent sessions over the harness host.
-- [Gateway](status/gateway.md): local models, the catalogue, downloads and the chat workers.
+- [Gateway](status/gateway.md): local models, the catalogue, downloads and the chat workers; older entries in [its earlier file](status/gateway-earlier.md).
 - [Remote model providers](status/providers.md): providers connected with the person's own key.
 - [Registry](status/engine-registry.md): observed state, grants.
 - [Engine core and supervisor](status/engine-supervisor.md): profiles, the lazy tier, the RAM gate.
 - [Services](status/engine-services.md): the database, the cache, the vector database.
-- [Packaging](status/packaging.md): bundled services and the app bundle.
-- [Connections](status/connections.md): the person's tool servers, their sign-ins and tools.
+- [Packaging](status/packaging.md): bundled services, the app bundle and its notice; older entries in [its earlier file](status/packaging-earlier.md).
+- [Connections](status/connections.md): the person's tool servers, their sign-ins and tools; older entries in [its earlier file](status/connections-earlier.md).
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
+- [Identity, earlier 9 Dec](status/identity-2026-12-09.md), [17 to 29 Nov](status/identity-2026-11.md) and [16 Nov and earlier](status/identity-earlier.md): its older entries.
 - [Sandbox](status/sandbox.md): local agent sandboxes and `run_command`.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
-- [Later modules](status/engine-later.md): reserved crates.
-- [Earlier entries](status/earlier.md): entries of 6 Dec and before, moved out of this file.
+- [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
+- [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
-## 2026-12-09 · Local agent sandboxes (off by default)
+## 2026-12-13 · Local agent sandboxes (off by default)
 
 A new crate, `sandbox`, and an agent tool, `run_command`, behind `ISONOMIC_AGENT_SANDBOX=on`. Design: [sandbox.md](sandbox.md). Detail and history: [Sandbox](status/sandbox.md).
 
@@ -28,67 +29,74 @@ A new crate, `sandbox`, and an agent tool, `run_command`, behind `ISONOMIC_AGENT
 - **The kernel level is explicit:** below Landlock ABI 6 (kernels before 6.12) commands are offered only with namespaces, and the engine log says what holds a command on this machine.
 - **Not yet:** the built-in chat preset does not list `run_command`, so chat sessions are not offered it. That needs the tool in the harness's chat preset.
 
-## 2026-12-09 · A preset's models: the manifest's rule first, for all of them
+## 2026-12-09 · Remote models: the usage book at shutdown, and set-aside books kept apart
 
-- **An app's own preset is checked against the manifest for every model it names before the gateway is asked about any** (`agents::service::check_preset_model`). A reply model the manifest allows but the gateway does not know no longer hides a title model outside the manifest: the app gets `capability_denied`, not `unknown_model`, whatever else the preset names. Closes #114.
+- **Gateway:** the engine's shutdown writes the remote usage book last, so a count whose write was still queued is not lost; a second unparsable book moved aside in the same second gets a name of its own (`-2`, `-3`, ...) instead of replacing the first. No wire change. See [Remote model providers](status/providers.md).
 
-## 2026-12-09 · Model downloads: the disk check on a new Capsule, files larger than the catalogue
+## 2026-12-09 · Remote models: what they used, per app and project
 
-- **The free-space check runs on a Capsule that has never held a model** (`gateway::disk::SystemDisk`). It read the `models` folder, which does not exist before the first download, and an unreadable volume was not refused; it now reads the nearest folder that exists. A first download that cannot fit is refused with `too_large` and how much to free, instead of filling the disk. Closes #113.
-- **A file larger than the catalogue says is never kept** (`gateway::fetch`). A server that announces a different size is refused before anything is written; one that sends more than the model's size is cut off as soon as it does, and its part file is removed, as one that fails its checksum is. Only a short part is kept for the next try. Closes #121.
+- **Gateway:** a remote reply's token usage, as its provider reports it, is kept in a usage book per app, project and model (`remote-usage.json`), reaches the last chunk of `models.stream`, and a session step's own usage. A reply the remote switch ends counts what was reported up to then. The per-app and per-session meters now count a remote model's real input and output tokens, not chunks. Nothing on the wire names a project yet. See [Remote model providers](status/providers.md).
 
-## 2026-12-09 · Built on SDK 890dea8: one owner per schema, exact numbers
+## 2026-12-09 · Remote model providers: keys by handle, a provider test, orphaned keys deleted again
 
-- **`SDK_REF` moves to `890dea8`** and `UI_REF` to `07898bc`, the commit that SDK builds on.
-- **`apps.grant` refuses a manifest that declares a schema another app declared** (`Manifest::check_owners` against every app ever approved, revoked ones too, checked under the same lock as the write, so two approvals cannot both take one). Schema names are checked by the SDK's `validate`: lowercase, at most 63 bytes, none of the names the engine keeps for itself. The database's own roles still refuse a schema another app owns.
-- **A float the wire cannot carry arrives as text.** NaN and infinities read from the apps' database are answered as `"NaN"`, `"Infinity"` and `"-Infinity"` (the database's own spelling); the wire refuses them as numbers. Integers come only from integer columns of at most 64 bits; `numeric` still asks for a cast.
+- **Gateway:** the providers file keeps each provider's key handle (`provider:<id>`, the name the key was always kept under) and the key is read by it for every request; a key the vault will not delete is kept as an orphaned handle and deleted again later; `Providers::test` lists a provider's models with its handle's key; a refused change names the field and the rule only. No wire change. See [Remote model providers](status/providers.md).
 
-## 2026-12-09 · An app's quick answer to a client tool call is kept
+## 2026-12-09 · Identity: finishing a stopped restore handles more of what it finds
 
-- **A `tools.result` that arrives before the host starts waiting for it is held, not dropped** (`agents::ConnectedApps::handed`). The host writes a client tool call to the session's log a moment before it hands the call over; an app that read the call and answered at once could land in between, and the host dropped the answer as late, so the turn never ended. The answer now waits for the handover, at most 5 s. It goes straight on when the session's log shows the host holding the call for an app that was away (the host never hands those over), or the call closed already.
+- A restored log that is not text or not a plain file now puts this Mac's ID back instead of refusing at every start; a stop just after the restored ID is written still leaves its log in the directory; two set-asides in the same second each get a folder of their own. Details in [Identity](status/identity.md).
 
-## 2026-12-09 · Events have a size limit
+## 2026-12-09 · Tests: the time since a stop read from a clock the test moves
 
-- **`events.publish` refuses an event over 64 KiB as JSON** (topic, data and sender) with `too_large`; larger content belongs in a blob or the app's database, with the event naming it. A scope keeps one shared copy of each event for all its subscribers, so what it holds for subscribers that fall behind is bounded (256 events × 64 KiB).
+- **Gateway:** whether a reply follows a recent stop (the 3 s window before it asks for the stopped reply's slot) is read from an injectable clock, the system's monotonic clock by default, so the engine behaves as before; the stop test moves a manual clock and also shows a reply past the window does not wait ([Gateway](status/gateway.md)). **Supervisor:** the stand-in in the test of a stop that overlaps a newer start notes when it ignores the stop signal, and the test stops it only after that. No wire change.
 
-## 2026-12-09 · The socket folder must be the user's own
+## 2026-12-09 · Identity: a recovery kit restore stopped part-way is finished at the next start
 
-- **The run directory is checked through a handle that does not follow symlinks** (`capsule_core::CapsulePaths::create_dirs`). A symlink or a file in its place, or a directory that belongs to another user, is refused; a directory of the user's own is set back to user-only. This matters most for the short form under the shared temporary folder, used when the Capsule's path is too deep for a socket path.
-- **The Capsule root, `logs` and `services` are created user-only** when the engine creates them; existing ones keep their permissions.
+- A restore marks its set-aside of this Mac's unused ID, and the next start finishes a stopped one: the restored ID stays if it was written whole, otherwise this Mac's own ID comes back. A read of the ID waits for a restore in progress instead of making one in its gap. A restore whose kit status cannot be written still gives the new kit and says so. Details in [Identity](status/identity.md) (#210).
 
-## 2026-12-09 · Built on SDK c40e613
+## 2026-12-09 · App databases: what a write reaches follows readers granted access at run time
 
-- **`SDK_REF` moves to `c40e613`**, and the harness crates come from its public HTTPS address at the same commit (`d9511fb`), as the SDK's do, so one harness is built, not two. Purging sessions is the shell's alone now: an app's `sessions.purge` answers `capability_denied` (checked by `proto::auth`); the tests and the one-turn example purge from the shell, naming the app.
+- **App databases:** each write now works out which apps it reaches through any right granted at run time on a schema or on anything in it, as well as through manifest read lists, transitively, asked in the write's own transaction; a right everyone holds or a role no placed app has, a large object written, or a change to the catalogue's schemas, tables, columns, functions or default rights (a revoke, a drop) makes it reach everything, and so does removing an app's data. Scoped live-query reruns stay off: every write still runs every live query again, as before. A measurement of what reruns cost, run by hand on a real server, is added (part of #215; [Broker](status/engine-broker.md)). **Supervisor:** two doc comments fixed. No wire change.
 
-## 2026-12-08 · The window's SQL runs with an app's rights at most
+## 2026-12-09 · Tests across the engine: every open-ended wait has an upper limit
 
-- **The window's statements no longer run as the database's superuser** (`appdb`). In a schema an app owns they run as that app's role, so a view, function or trigger the app left there runs with no more than the app's own rights; anywhere else they run as `shell`, a role that owns nothing and is granted nothing. The engine's own role only sets roles and schemas up, on connections that search `pg_catalog` alone.
+- **Tests:** outside the supervisor too, the tests' waits for a channel, a notify, a joined task or thread, a stand-in's connection or a child's file are bounded by one shared limit in `test-support` (`bound::within` and its siblings for polls, threads and blocking work), so a hang fails its test instead of holding the run. The limit is a safety net only: no outcome depends on it. Polls that slept between looks now yield instead, or wait on the change itself. No engine code changed.
 
-## 2026-12-08 · Only an app's schemas can be listed for reading
+## 2026-12-09 · Supervisor: a lazy start given up before it launches frees its memory at once
 
-- **An app's manifest can list only another app's schema under `capabilities.sql.schemas`** (`appdb`). The database's own schemas (`pg_*`, `information_schema`, `public`) and any schema no app's role owns are refused, the app's statements answer `sql_error` saying so, and read access granted to them earlier is taken back. Declaring one of the database's own schemas as the app's own is refused too.
+- **Supervisor:** a gated lazy start whose caller stops waiting while nothing is starting the service (it waited its turn, the control lock, or its data folder) started nothing; its RAM reservation now ends at once. Before, the service's state never moved, so the reservation stood until its time limit and could refuse other starts. A caller that leaves while a launch is in flight (counted from before its task is spawned until the task ends) or while the service is Starting keeps the reservation, which ends as that start settles. The launch task moves to `launch.rs`.
 
-## 2026-12-08 · Client tools reach the app
+## 2026-12-09 · Supervisor tests: every wait has an upper limit
 
-- **An app's client tool calls are served** (`agents::ConnectedApps`). An app counts as connected while a broker connection it has called on is open; the broker tells the host as apps come and go. A call reaches the app as `tool.call` and its `tools.result` closes it. A call open when the app drops waits for it and closes once it answers again.
-## 2026-12-08 · The chat preset's engine tools are offered
+- **Tests:** every wait in the supervisor's tests for a start, a shutdown, a caller or a held protocol answer is bounded by one shared limit, so a hang fails its test instead of holding the run. The limit is a safety net only: no outcome depends on it. The poll for a stand-in's signal handler no longer sleeps.
 
-- **The engine serves its own tools** (`ask_user`, `todo`, `plan`, `now`) to sessions whose preset allows them, so a chat can ask the person a question. Every model the gateway serves takes them, as it takes the connection tools.
+## 2026-12-09 · Vault v0: one store for the engine's secrets
 
-## 2026-12-07 · Remote model providers: the rule at every turn, and what the wire tests hold
+- **Vault:** a new `vault` crate holds the engine's small secrets by name: connections' tokens and sign-ins, remote model providers' keys and the ID's recovery seed, through one trait (`get`, `set`, `delete`, `put_once`). The Mac keychain back end moved over unchanged, with the same service and account names, so an existing install reads what it kept; a test pins them. Elsewhere secrets stay in memory and do not survive a restart, as before. A typed helper keeps remote host keys under the Capsule's id and refuses a missing one in plain words; nothing calls it yet. No change for apps or the window. See [Vault and later modules](status/engine-later.md), which now also lists which reserved crates exist.
 
-- **A session's remote model is checked at every turn** (`agents::turn_model`). `sessions.send` and `sessions.continue` look at the manifest of the app that owns the session as it stands then, so an app whose manifest loses `remote` gets no further turn on a remote model on the sessions it already has, from the app or from the window (`unknown_model`). Its sessions on local models go on, and so do the person's own.
-- **The turn check refuses when it cannot decide.** A session that cannot be opened, a preset that cannot be read, and an app's session reached from the window when the app's manifest cannot be looked up are all refused. A model name of a provider model's shape (`<provider>/<id>`) that no local model has counts as remote whether or not a provider lists it at that moment, so a provider that is disconnected and connected again, or lists its models again, opens no gap.
-- **A grant recorded as revoked allows nothing at once,** also when its row could not be removed from `registry.db`. It used to answer Allow until the next start. It stays listed, so revoking it again removes it.
-- **A key the provider quotes in its model list is never saved or shown:** a model whose id holds the key is left out, and the key is cut out of names.
-- **Tested against a scripted provider** (`test-support`): redirects are never followed, a reply cut before its finish reason is an error, a quiet provider ends the reply, an `http` provider is not called through a proxy; and sessions on a remote model at the agents level (limits, a whole turn, tool calls). See [Remote model providers](status/providers.md).
-- **Moved out of this file:** the provider entries of 6 Dec and 29 Nov to [Remote model providers](status/providers.md); linked folders (29 Nov) and the recovery kit on the wire (25 Nov) to [Identity](status/identity.md); connected apps and tool server connections (27 Nov) to [Connections](status/connections.md).
+## 2026-12-09 · App databases: where each schema lives, scoped reruns built (off), removing an app's data
+
+- **App databases:** each schema is placed in the database it lives in with the role that owns it, the window's statements find their owner without a lookup once it is set up, running an app's live queries again only for writes they may see is built but off (every write still runs every live query), and an engine-internal function removes an app's data, refusing while other apps' objects depend on it (nothing calls it yet) ([Broker](status/engine-broker.md)). No wire change.
+
+## 2026-12-09 · Recovery kit: words compared in constant time and cleared after use; a failed restore puts the ID back
+
+- **Identity:** what the recovery words derive is compared in constant time, and the seed, the words and their working buffers are cleared from memory after use; the words on the wire wait for the SDK (`docs/requests.md`, S1). A restore that fails after setting this Mac's unused ID aside puts it back and says so (closes #81, #147; [Identity](status/identity.md)).
+
+## 2026-12-09 · Supervisor: a start whose caller stops waiting always launches
+
+- **Supervisor:** a start's move to Starting now happens in the start's own task, with the launch. Before, a caller that stopped waiting just after Starting was told, and before the launch began, left the service Starting with nothing running: a gated service's RAM reservation then stood until its time limit, and the lazy start never settled. Now the launch always follows, settles, and ends the reservation.
+- **Tests:** the RAM reservation tests bound their waits, so a start that never settles fails the test instead of holding the run.
+
+## 2026-12-09 · Built on SDK adfdc03 and harness 25a19d8: an undo the person confirmed may overwrite
+
+- **Pins:** `SDK_REF` `adfdc03`, the harness crates at `25a19d8` (the SDK's). No wire change.
+- **Files, an undo told to overwrite** (harness #160, `undo_with`): once the person confirms after `files.undo_conflict`, what is in the way goes to the Trash, never away, a removed folder above is made again, and the change is put back; the undo is noted with what it moved (`EngineFiles::overwritten`). A folder above that is now a file, a protected place, a later change and the permission checks still refuse it, changing nothing ([Agents](status/agents.md), `docs/kits-deviations-files.md`).
+- **Files, moved folders:** an undo no longer wrongly answers `files.undo_conflict` after the engine's own changes when a folder an undo made was removed after the moved folder was noted, or when the engine moved the folder, or one above it, again.
+- **Docs:** the file service's changing deviations moved to `docs/kits-deviations-files.md`.
 
 ## Known limitations of version 1
 
 - **Same-user trust on the engine's socket.** The socket is user-only (0600, in a user-only folder), and a caller with no token is the shell. So any program running as the same user can do what the window can: read every app's data and sessions, grant apps, stop the engine. Other users on the Mac cannot. Most desktop apps share this limit. Tokens for the shell itself are planned for Milestone 4.
 - **A full disk is refused as `too_large`**, with a plain message giving the space needed and free. A code of its own waits until after version 1.
-- **Attachments are kept in memory** by the agents host and would not survive a restart. Chat's attach button is off in version 1.
 - **Until the person has an Isonomic ID, apps are held by their manifests alone.** The person's grants are checked on every data call once the ID exists (first run makes it before any app opens). Off the Mac, where no ID can be made, the manifests are all there is.
 - **The Isonomic ID's recovery key is on the same Mac** until the recovery kit exists (isonomic-id issue 14). Its seed waits in the login keychain for the kit to show it to the person, so for now it does not help if the Mac is lost. The ID never has to be made again for it.
 

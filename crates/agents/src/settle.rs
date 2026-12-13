@@ -13,9 +13,14 @@
 //! So the engine remembers when a reply was stopped and how far apart its
 //! last tokens came, and the next reply waits until about one token gap
 //! has passed since the stop (at most [`MOST`]) before it is sent.
+//!
+//! The time since the stop is read from a [`Clock`]: the system's
+//! monotonic clock in the engine, a manual one in tests.
 
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use capsule_core::clock::{Clock, SystemClock};
 
 /// The longest a reply ever waits for a stopped reply's slot.
 pub const MOST: Duration = Duration::from_millis(600);
@@ -25,24 +30,40 @@ pub const UNKNOWN_GAP: Duration = Duration::from_millis(400);
 const MARGIN: Duration = Duration::from_millis(50);
 
 /// When the last reply was stopped, and its last gap between tokens.
-#[derive(Default)]
 pub struct Settle {
-    stopped: Mutex<Option<(Instant, Duration)>>,
+    clock: Arc<dyn Clock>,
+    stopped: Mutex<Option<(Duration, Duration)>>,
+}
+
+impl Default for Settle {
+    fn default() -> Self {
+        Self::with_clock(Arc::new(SystemClock))
+    }
 }
 
 impl Settle {
+    /// A settle that reads the time since a stop from `clock`.
+    pub fn with_clock(clock: Arc<dyn Clock>) -> Self {
+        Self {
+            clock,
+            stopped: Mutex::default(),
+        }
+    }
+
     /// A reply was stopped, its last tokens `gap` apart (`None`: fewer
     /// than two came).
     pub fn stopped(&self, gap: Option<Duration>) {
         let gap = gap.unwrap_or(UNKNOWN_GAP);
-        *self.stopped.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), gap));
+        *self.stopped.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some((self.clock.monotonic(), gap));
     }
 
     /// How long a reply sent now should wait, if at all.
     pub fn wait(&self) -> Option<Duration> {
         let (at, gap) = (*self.stopped.lock().unwrap_or_else(|p| p.into_inner()))?;
         let until = (gap + MARGIN).min(MOST);
-        until.checked_sub(at.elapsed()).filter(|d| !d.is_zero())
+        let elapsed = self.clock.monotonic().saturating_sub(at);
+        until.checked_sub(elapsed).filter(|d| !d.is_zero())
     }
 
     /// Wait as [`Settle::wait`] says, and say so in the engine's log.
@@ -60,10 +81,12 @@ impl Settle {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use capsule_core::ManualClock;
 
     #[test]
     fn a_reply_waits_about_one_token_after_a_stop_and_never_long() {
-        let settle = Settle::default();
+        let clock = Arc::new(ManualClock::at(1_000));
+        let settle = Settle::with_clock(clock.clone());
         assert_eq!(settle.wait(), None, "no stop, no wait");
         settle.stopped(Some(Duration::from_millis(200)));
         let wait = settle.wait().unwrap();
@@ -75,5 +98,7 @@ mod tests {
         assert!(settle.wait().unwrap() <= MOST);
         settle.stopped(None);
         assert!(settle.wait().unwrap() <= UNKNOWN_GAP + MARGIN);
+        clock.advance(1);
+        assert_eq!(settle.wait(), None, "long after a stop, no wait");
     }
 }

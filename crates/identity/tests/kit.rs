@@ -16,10 +16,11 @@ use id_core::log::{Commitment, Directory, Log, Op, Role};
 use id_core::KeyAlg;
 use id_keys::{KeyHandle, KeyStore, MemoryKeyStore, StoredKey};
 use identity::kit::{Kit, KitError, RecoveryError};
-use identity::{Backend, IdentityService, MemorySecrets, OpenBackend, Person, Secrets};
+use identity::{Backend, IdentityService, OpenBackend, Person};
 use isonomic_proto::manifest::{BlobAccess, Schema};
 use isonomic_proto::{Call, Capabilities, Manifest};
 use registry::GrantStore;
+use vault::{MemoryVault, Vault};
 
 const CAPSULE: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 
@@ -27,7 +28,7 @@ const CAPSULE: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 struct Mac {
     dir: tempfile::TempDir,
     keys: Arc<dyn KeyStore>,
-    secrets: Arc<dyn Secrets>,
+    secrets: Arc<dyn Vault>,
     apps: Arc<Apps>,
     service: IdentityService,
 }
@@ -35,7 +36,7 @@ struct Mac {
 fn mac() -> Mac {
     let dir = tempfile::tempdir().unwrap();
     let keys: Arc<dyn KeyStore> = Arc::new(MemoryKeyStore::new());
-    let secrets: Arc<dyn Secrets> = Arc::new(MemorySecrets::default());
+    let secrets: Arc<dyn Vault> = Arc::new(MemoryVault::default());
     let (k, s) = (Arc::clone(&keys), Arc::clone(&secrets));
     let backend: OpenBackend = Box::new(move || {
         Ok(Backend {
@@ -166,7 +167,7 @@ async fn a_restore_that_failed_after_keeping_its_seed_can_be_tried_again() {
     // the generation. The key store refuses to overwrite that name.
     let new = mac();
     let left = format!("capsule/{CAPSULE}/person/2/recovery-seed");
-    new.secrets.put(&left, &[7; 32]).unwrap();
+    new.secrets.put_once(&left, &[7; 32]).unwrap();
     let restored = new
         .service
         .kit_restore(&kit.document, &kit.words, false)

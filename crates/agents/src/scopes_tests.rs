@@ -16,6 +16,10 @@ impl Clock for Manual {
     fn now_unix(&self) -> i64 {
         self.0.load(Ordering::SeqCst)
     }
+
+    fn monotonic(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.0.load(Ordering::SeqCst).max(0) as u64)
+    }
 }
 
 fn manifest(id: &str) -> Manifest {

@@ -8,8 +8,8 @@
 //!
 //! Spec: architecture section 4.2. Spawning lives in `spawn.rs`, one launch
 //! (spawn, readiness, clean-up) in `launch.rs`, the crash and hang monitors
-//! in `monitor.rs`, tests in `service_tests.rs`, `recovery_tests.rs`,
-//! `retry_tests.rs`, `overlap_tests.rs`, `cancel_tests.rs` and
+//! in `monitor.rs`, state changes in `state.rs`, tests in `service_tests.rs`, `orphan_tests.rs`,
+//! `recovery_tests.rs`, `retry_tests.rs`, `overlap_tests.rs`, `cancel_tests.rs` and
 //! `pump_tests.rs`: one responsibility per file, every file small.
 
 use std::collections::VecDeque;
@@ -26,7 +26,7 @@ use registry::ServiceRegistry;
 
 use crate::endpoint::Endpoint;
 use crate::env::ChildEnv;
-use crate::launch::first_start;
+use crate::launch::spawn_launch;
 use crate::logsink::{LogSink, DEFAULT_ROTATE_BYTES};
 use crate::probe::Readiness;
 use crate::restart_backoff_secs;
@@ -122,6 +122,9 @@ pub struct ServiceConfig {
     /// backoff schedule again. The breaker window by default, so the backoff
     /// forgets a crash when the breaker does.
     pub backoff_reset_after: Duration,
+    /// On a loopback port: count an answer as ready only once the child is
+    /// seen listening on that port itself (`listener`). Off by default.
+    pub port_held_by_child: bool,
 }
 
 impl ServiceConfig {
@@ -149,6 +152,7 @@ impl ServiceConfig {
             own_pid_file: None,
             retry_first_start: false,
             backoff_reset_after: BREAKER_WINDOW,
+            port_held_by_child: false,
         }
     }
 
@@ -205,6 +209,13 @@ pub(crate) struct Shared {
     /// The running child's guardian (`guardian`): it stops the child if
     /// the engine dies without doing so itself.
     pub(crate) guardian: std::sync::Mutex<Option<crate::guardian::Guardian>>,
+    /// Launches whose task has not ended yet (`launch::spawn_launch`).
+    pub(crate) in_flight: AtomicU64,
+    /// Held by each state change from its registry write to its publish
+    /// (`state`), so changes are kept and told in order.
+    pub(crate) state_turn: Arc<Mutex<()>>,
+    #[cfg(test)]
+    pub(crate) write_hook: std::sync::Mutex<Option<crate::state::WriteHook>>,
 }
 
 /// `Shared::monitor_gen` before any monitor has run.
@@ -227,33 +238,6 @@ impl Shared {
     }
 }
 
-impl Shared {
-    pub(crate) fn set_state(&self, state: ServiceState) {
-        // Registry first, watch second: anyone woken by the watch must never
-        // observe a stale registry row (a test caught exactly this race).
-        if let Some(registry) = &self.registry {
-            let result = if state == ServiceState::Healthy {
-                registry.record_healthy(&self.config.name)
-            } else {
-                registry.record_state(&self.config.name, state.as_str())
-            };
-            if let Err(error) = result {
-                self.logs.append(&format!("registry write failed: {error}"));
-            }
-        }
-        self.state_tx.send_replace(state);
-    }
-
-    pub(crate) fn note_restart(&self) {
-        self.restart_total.fetch_add(1, Ordering::SeqCst);
-        if let Some(registry) = &self.registry {
-            if let Err(error) = registry.record_restart(&self.config.name) {
-                self.logs.append(&format!("registry write failed: {error}"));
-            }
-        }
-    }
-}
-
 pub(crate) struct ControlState {
     pub(crate) pid: Option<u32>,
     pub(crate) addr: Option<Endpoint>,
@@ -262,7 +246,7 @@ pub(crate) struct ControlState {
 /// Supervises one service. Dropping the supervisor tears the process group down
 /// (parent-death watchdog: nothing survives supervisor exit).
 pub struct ServiceSupervisor {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
     control: Arc<Mutex<ControlState>>,
     /// One `start` at a time. Held through the readiness wait, which the
     /// control lock no longer is, so `stop` never queues behind a start.
@@ -298,6 +282,10 @@ impl ServiceSupervisor {
                 probe_now: Semaphore::new(0),
                 monitor_gen: AtomicU64::new(NO_MONITOR),
                 guardian: std::sync::Mutex::new(None),
+                state_turn: Arc::new(Mutex::new(())),
+                in_flight: AtomicU64::new(0),
+                #[cfg(test)]
+                write_hook: std::sync::Mutex::new(None),
             }),
             control: Arc::new(Mutex::new(ControlState {
                 pid: None,
@@ -352,7 +340,7 @@ impl ServiceSupervisor {
         }
 
         let turn = Arc::clone(&self.starting).lock_owned().await;
-        let mut ctl = self.control.lock().await;
+        let mut ctl = Arc::clone(&self.control).lock_owned().await;
         let generation = self.shared.generation.load(Ordering::SeqCst);
         let state = *self.shared.state_tx.borrow();
         match state {
@@ -399,28 +387,25 @@ impl ServiceSupervisor {
         };
 
         self.shared.stopping.store(false, Ordering::SeqCst);
-        self.shared.set_state(ServiceState::Starting);
-        // Released before the launch: reaping, spawning and the readiness
-        // wait can take minutes, and a stop must not wait behind them.
-        drop(ctl);
 
-        // In a task of its own, with the turn: a caller that stops waiting
-        // (the engine giving up a start that never settles) cancels nothing
-        // half way. The launch runs to its end, the next start waits for
-        // it, and a stop ends it like any other.
-        let (shared, control) = (Arc::clone(&self.shared), Arc::clone(&self.control));
-        let launch = tokio::spawn({
-            let addr = addr.clone();
-            async move {
-                let _turn = turn;
-                first_start(&shared, &control, &addr, generation).await
-            }
-        });
+        let launch = spawn_launch(&self.shared, &self.control, turn, ctl, &addr, generation);
         match launch.await {
             Ok(launched) => launched?,
             Err(lost) => return Err(ServiceError::Io(std::io::Error::other(lost))),
         }
         Ok(addr)
+    }
+
+    /// Holds the control lock until the guard is dropped, so a test can
+    /// stop a start before its launch begins.
+    #[cfg(test)]
+    pub(crate) async fn hold_control(&self) -> impl Send {
+        Arc::clone(&self.control).lock_owned().await
+    }
+
+    /// Whether a start's launch is still running in its own task.
+    pub(crate) fn launch_in_flight(&self) -> bool {
+        self.shared.in_flight.load(Ordering::SeqCst) > 0
     }
 
     /// The monitor is restarting the service: its outcome is this start's.
@@ -444,7 +429,11 @@ impl ServiceSupervisor {
     /// "Report + retry": clear the breaker window and return to Stopped.
     pub async fn reset(&self) {
         stop_with(&self.shared, &self.control).await;
-        self.shared.restarts.lock().expect("restarts lock").clear();
+        self.shared
+            .restarts
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
     }
 }
 
@@ -476,13 +465,17 @@ async fn stop_with(shared: &Arc<Shared>, control: &Arc<Mutex<ControlState>>) {
     if shared.stopping.load(Ordering::SeqCst) {
         shared.pgid.store(0, Ordering::SeqCst);
         crate::orphan::forget(&shared.config);
-        shared.set_state(ServiceState::Stopped);
+        shared.set_state(ServiceState::Stopped).await;
     }
 }
 
 #[cfg(all(test, unix))]
 #[path = "service_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "orphan_tests.rs"]
+mod orphan_tests;
 
 #[cfg(all(test, unix))]
 #[path = "recovery_tests.rs"]

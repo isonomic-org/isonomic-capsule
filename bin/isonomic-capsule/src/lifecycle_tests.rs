@@ -97,7 +97,7 @@ async fn a_stuck_agents_host_or_model_worker_does_not_keep_the_services_running(
     assert_eq!(*steps.lock().unwrap(), ["start", "services"]);
     assert!(!engine.socket.exists(), "the socket file was left behind");
     assert_eq!(began.elapsed(), limits.agents + limits.models);
-    let log = reports::log::tail().join("\n");
+    let log = crate::test_log::logged().join("\n");
     for line in [
         "shutdown: the agents host did not finish in 10 s; going on without it",
         "shutdown: the model workers did not finish in 30 s; going on without it",
@@ -169,7 +169,9 @@ fn a_blocking_call_that_never_returns_does_not_keep_the_engine_from_exiting() {
         began.send(()).unwrap();
         let _ = released.recv();
     });
-    has_begun.recv().unwrap();
+    has_begun
+        .recv_timeout(test_support::bound::BOUND)
+        .expect("the blocking call to begin");
 
     leave(runtime, Duration::ZERO);
     drop(release);

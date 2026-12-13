@@ -17,7 +17,7 @@ use broker::models::ModelsAnswer;
 use broker::Models;
 use capsule_core::{RamDenial, RamGate};
 use futures_util::StreamExt;
-use gateway::providers::{MemoryKeys, Providers};
+use gateway::providers::Providers;
 use gateway::Gateway;
 use isonomic_model_library::Manifest as Library;
 use isonomic_proto::auth::Caller;
@@ -28,6 +28,7 @@ use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 use test_support::provider::{
     Answer, ScriptedProvider, CHAT_END, CHAT_MODELS, CHAT_START, MESSAGES_START,
 };
+use vault::MemoryVault;
 
 const KEY: &str = "test-key-51c9-do-not-print";
 const MESSAGES_MODELS: &str = r#"{"data":[{"type":"model","id":"m-large"}],"has_more":false}"#;
@@ -42,7 +43,7 @@ impl RamGate for Admit {
 
 /// A gateway whose providers may go quiet for `quiet`.
 fn gateway(dir: &Path, quiet: Option<Duration>) -> Gateway {
-    let mut providers = Providers::open(dir, Arc::new(MemoryKeys::default())).unwrap();
+    let mut providers = Providers::open(dir, Arc::new(MemoryVault::default())).unwrap();
     if let Some(quiet) = quiet {
         providers = providers.with_quiet(quiet);
     }

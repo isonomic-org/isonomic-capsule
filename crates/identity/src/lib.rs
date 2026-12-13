@@ -9,18 +9,21 @@
 //! (Linux, in CI and development) it is unavailable, in plain words; tests
 //! give it the identity library's in-memory store instead.
 
+pub mod approvals;
 pub mod apps;
 pub mod check;
 pub mod directory;
 mod files;
 pub mod kit;
 mod kit_calls;
+mod kit_reply;
+mod kit_status;
 mod misses;
 pub mod permissions;
 mod person;
 pub mod recovery;
 pub mod resources;
-mod secrets;
+pub mod secret;
 pub mod store_choice;
 pub mod words;
 pub mod world;
@@ -33,9 +36,6 @@ use isonomic_proto::identity::Identity;
 use isonomic_proto::{ErrorCode, WireError};
 
 pub use person::{Backend, IdentityError, OpenBackend, Person};
-#[cfg(target_os = "macos")]
-pub use secrets::MacSecrets;
-pub use secrets::{MemorySecrets, Secrets};
 
 /// What a person reads when this computer cannot make an ID.
 pub const NO_KEY_STORE: &str =
@@ -48,7 +48,7 @@ pub fn system_backend() -> OpenBackend {
         Box::new(|| {
             Ok(Backend {
                 keys: Arc::new(id_keys::MacKeyStore::new()),
-                secrets: Arc::new(MacSecrets),
+                secrets: Arc::new(vault::Keychain::IDENTITY),
             })
         })
     }
@@ -62,7 +62,7 @@ pub fn system_backend() -> OpenBackend {
 /// lasts only while the process does, though its log stays in the Capsule.
 pub fn memory_backend() -> OpenBackend {
     let keys: Arc<dyn id_keys::KeyStore> = Arc::new(id_keys::MemoryKeyStore::new());
-    let secrets: Arc<dyn Secrets> = Arc::new(MemorySecrets::default());
+    let secrets: Arc<dyn vault::Vault> = Arc::new(vault::MemoryVault::default());
     Box::new(move || {
         Ok(Backend {
             keys: Arc::clone(&keys),
@@ -221,9 +221,15 @@ impl Inner {
         Some(held)
     }
 
-    fn revoked(&self) -> Arc<BTreeSet<id_grants::GrantId>> {
+    /// Every revoked grant. A list that cannot be read is an error, kept
+    /// for no one: it is read again on the next check.
+    fn revoked(&self) -> Result<Arc<BTreeSet<id_grants::GrantId>>, IdentityError> {
         let mut kept = self.revoked.lock().unwrap_or_else(|p| p.into_inner());
-        Arc::clone(kept.get_or_insert_with(|| Arc::new(self.apps.revoked())))
+        if let Some(revoked) = kept.as_ref() {
+            return Ok(Arc::clone(revoked));
+        }
+        let read = self.apps.revoked().map_err(revoked_unreadable)?;
+        Ok(Arc::clone(kept.insert(Arc::new(read))))
     }
 
     /// The check for one call, without issuing anything (see `Checked`).
@@ -256,7 +262,11 @@ impl Inner {
         let Some(resource) = found else {
             return Checked::NeedsGrants;
         };
-        let revoked = self.revoked();
+        // No grant is honoured while the revoked list cannot be read.
+        let revoked = match self.revoked() {
+            Ok(r) => r,
+            Err(e) => return Checked::Refused(unavailable(e)),
+        };
         let world = world::CapsuleWorld {
             logs: self.person.logs(),
             resources: &resources,
@@ -295,7 +305,10 @@ impl Inner {
         }
         self.misses.changed();
         let mut given = 0;
-        for manifest in approved.manifests() {
+        let manifests = approved
+            .manifests()
+            .map_err(|e| IdentityError::Unavailable(e.message))?;
+        for manifest in manifests {
             if self.apps.grants(&manifest.id).is_empty() {
                 self.granted(&manifest)?;
                 given += 1;
@@ -304,6 +317,15 @@ impl Inner {
         self.misses.changed();
         Ok(given)
     }
+}
+
+/// The revoked grants list could not be read: logged, and an error that
+/// lets no grant be honoured until it can be.
+pub(crate) fn revoked_unreadable(e: std::io::Error) -> IdentityError {
+    capsule_core::log::line(&format!(
+        "identity: the revoked grants list can't be read ({e}); no grant is honoured until it can"
+    ));
+    IdentityError::Unreadable(format!("the revoked grants list: {e}"))
 }
 
 fn unavailable(e: impl std::fmt::Display) -> WireError {

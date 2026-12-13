@@ -208,7 +208,7 @@ fn fetch_license(
             actual,
         });
     }
-    Ok(std::fs::write(dest.join(LICENSE), text)?)
+    Ok(crate::unpack::write_new(&dest.join(LICENSE), text)?)
 }
 
 /// Install one sidecar for one target. `root` is the repo root.
@@ -284,8 +284,8 @@ pub fn install_one(
     placed?;
     fetch_license(&sidecar, &dest, &label, downloader)?;
     verify_minimum(manifest, &dest, triple, &label)?;
-    std::fs::write(
-        dest.join(STAMP),
+    crate::unpack::write_new(
+        &dest.join(STAMP),
         format!("{}\n", stamp(&sidecar, &target, &actual)),
     )?;
     verify_arch(&dest.join(&program), triple, &label)?;

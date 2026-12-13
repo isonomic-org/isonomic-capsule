@@ -7,7 +7,9 @@
 //!
 //! The key is sent to the provider's own address and nowhere else:
 //! redirects are never followed. Every message that leaves here has the
-//! key cut out of it, should a provider ever quote it back.
+//! key cut out of it, should a provider ever quote it back. A reply's
+//! event-stream lines and events are read only up to the bounds in
+//! [`crate::reply_bounds`].
 
 mod convert;
 
@@ -17,11 +19,13 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use isonomic_inference_core::{ChatChunk, ChatRequest};
 use isonomic_model_protocol::{
-    Chat, EmitOptions, ErrorKind, HubError, Limits, Messages, StreamDecoder, WireClient,
+    Chat, Delta, EmitOptions, ErrorKind, HubError, Messages, StreamDecoder, WireClient,
 };
 use isonomic_proto::providers::ProviderFormat;
 use isonomic_provider::{ChatStream, GatewayError};
 use serde::{Deserialize, Serialize};
+
+use crate::remote_usage::UsageTap;
 
 /// The messages format's version header and the version this engine
 /// speaks. The wire format fixes the header's name, and a provider
@@ -66,9 +70,10 @@ pub(crate) struct Remote {
 }
 
 impl Remote {
-    /// A client for the provider at `base`, which may go quiet for `quiet`
-    /// ([`QUIET`] in the engine).
-    pub(crate) fn new(format: ProviderFormat, base: &str, key: String, quiet: Duration) -> Self {
+    /// The HTTP client for the provider at `base`, which may go quiet for
+    /// `quiet` ([`QUIET`] in the engine). One per provider, kept with it,
+    /// so its calls share connections instead of each making its own.
+    pub(crate) fn client(base: &str, quiet: Duration) -> reqwest::Client {
         let mut http = reqwest::Client::builder()
             // The key goes to the address the person gave, nowhere else.
             .redirect(reqwest::redirect::Policy::none())
@@ -79,15 +84,29 @@ impl Remote {
             // environment would be handed the key in the clear.
             http = http.no_proxy();
         }
-        let http = http
-            .build()
-            .expect("a client with these settings always builds");
+        http.build()
+            .expect("a client with these settings always builds")
+    }
+
+    /// Calls to the provider at `base` with `key`, through `http`, the
+    /// provider's [`Remote::client`].
+    pub(crate) fn on(
+        format: ProviderFormat,
+        base: &str,
+        key: String,
+        http: reqwest::Client,
+    ) -> Self {
         Self {
             format,
             base: base.trim_end_matches('/').to_string(),
             key,
             http,
         }
+    }
+
+    /// The client its calls go through.
+    pub(crate) fn http(&self) -> &reqwest::Client {
+        &self.http
     }
 
     fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
@@ -175,15 +194,23 @@ impl Remote {
         Ok(listed.take(MAX_MODELS).collect())
     }
 
-    /// Open a chat on the provider's model `model`.
+    /// Open a chat on the provider's model `model`. The usage the provider
+    /// reports while it answers goes to `tap`.
     pub(crate) async fn chat(
         &self,
         model: &str,
         request: &ChatRequest,
+        tap: UsageTap,
     ) -> Result<ChatStream, GatewayError> {
         match self.format {
-            ProviderFormat::Messages => self.open::<Messages>("/messages", model, request).await,
-            _ => self.open::<Chat>("/chat/completions", model, request).await,
+            ProviderFormat::Messages => {
+                self.open::<Messages>("/messages", model, request, tap)
+                    .await
+            }
+            _ => {
+                self.open::<Chat>("/chat/completions", model, request, tap)
+                    .await
+            }
         }
     }
 
@@ -192,6 +219,7 @@ impl Remote {
         path: &str,
         model: &str,
         request: &ChatRequest,
+        tap: UsageTap,
     ) -> Result<ChatStream, GatewayError>
     where
         W: WireClient + 'static,
@@ -223,16 +251,33 @@ impl Remote {
             let words = self.decode_error(status.as_u16(), &body);
             return Err(GatewayError::Unavailable(words));
         }
+        Ok(self.decode::<W>(Box::pin(response.bytes_stream()), tap))
+    }
+
+    /// A reply's chunks, decoded from its bytes in the format `W`.
+    pub(crate) fn decode<W>(&self, bytes: Bytes, tap: UsageTap) -> ChatStream
+    where
+        W: WireClient + 'static,
+        W::Decoder: Send,
+    {
         let state = Reading::<W> {
-            bytes: Box::pin(response.bytes_stream()),
-            decoder: StreamDecoder::new(Limits::default()),
+            bytes,
+            decoder: StreamDecoder::new(crate::reply_bounds::decoder_limits()),
             ready: VecDeque::new(),
             failed: None,
             ended: false,
             stopped: false,
             remote: self.clone(),
+            tap,
         };
-        Ok(Box::pin(futures_util::stream::unfold(state, Reading::next)))
+        Box::pin(futures_util::stream::unfold(state, Reading::next))
+    }
+
+    /// Whether a reply in this format reports its usage after its finish
+    /// reason: the chat format, which the engine asks for it
+    /// (`include_usage`). The messages format reports it before.
+    pub(crate) fn usage_after_finish(&self) -> bool {
+        !matches!(self.format, ProviderFormat::Messages)
     }
 }
 
@@ -257,7 +302,7 @@ async fn read(response: reqwest::Response) -> Result<Vec<u8>, ()> {
     Ok(body)
 }
 
-type Bytes = std::pin::Pin<
+pub(crate) type Bytes = std::pin::Pin<
     Box<dyn futures_util::Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send>,
 >;
 
@@ -273,6 +318,8 @@ struct Reading<W: WireClient> {
     /// The reply said why it stopped, so it is whole.
     stopped: bool,
     remote: Remote,
+    /// Where the provider's usage goes.
+    tap: UsageTap,
 }
 
 impl<W: WireClient> Reading<W> {
@@ -297,7 +344,10 @@ impl<W: WireClient> Reading<W> {
     /// Read the next bytes and decode what they complete.
     async fn read(&mut self) -> Result<(), GatewayError> {
         let protocol = |remote: &Remote, e: isonomic_model_protocol::ProtocolError| {
-            GatewayError::Protocol(remote.scrub(&e.to_string()))
+            match crate::reply_bounds::from_decoder(&e) {
+                Some(over) => over.error(),
+                None => GatewayError::Protocol(remote.scrub(&e.to_string())),
+            }
         };
         let Some(next) = self.bytes.next().await else {
             self.ended = true;
@@ -315,6 +365,10 @@ impl<W: WireClient> Reading<W> {
             .push(&bytes)
             .map_err(|e| protocol(&self.remote, e))?;
         for delta in deltas {
+            if let Delta::Usage { usage } = &delta {
+                self.tap.report(usage);
+                continue;
+            }
             match convert::chunk(delta) {
                 Ok(Some(chunk)) => {
                     self.stopped |= chunk.finish_reason.is_some();

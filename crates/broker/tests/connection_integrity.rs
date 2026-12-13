@@ -181,7 +181,9 @@ async fn a_stopped_accept_loop_refuses_new_connections_and_serves_the_open_ones(
 
     stop.send(()).unwrap();
     // The loop is over: it hands back the single-engine lock.
-    let lock = server.await.unwrap();
+    let lock = test_support::bound::within("the accept loop to end", server)
+        .await
+        .unwrap();
 
     // No new connection: the socket file is still there, and nothing
     // listens on it.
@@ -227,7 +229,7 @@ async fn a_reply_too_large_to_frame_is_answered_with_an_error() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_event_too_large_to_frame_closes_the_connection() {
+async fn an_event_too_large_to_frame_is_dropped_and_the_connection_goes_on() {
     let (fake, _read) = Fake::new();
     let (_dir, socket) = serve(fake.clone()).await;
     let mut client = Client::greeted(&socket).await;
@@ -238,9 +240,19 @@ async fn an_event_too_large_to_frame_closes_the_connection() {
     fake.changes
         .send(service("x".repeat(MAX_FRAME_BYTES + 1)))
         .unwrap();
-    // Not silence on an open socket: the subscriber sees the connection
-    // end, with no gap in the subscription to miss.
-    assert!(client.next().await.is_none());
+    fake.changes.send(service("cache".into())).unwrap();
+    // The change too large is left out; the next one arrives.
+    match client.next().await {
+        Some(ServerMessage::Event {
+            event: Event::ServiceStatus(status),
+            ..
+        }) => assert_eq!(status.name, "cache"),
+        other => panic!("expected the next change, got {other:?}"),
+    }
+    // And the connection goes on answering.
+    let Outcome::Result(Reply::Status(_)) = client.call(Call::SystemStatus).await else {
+        panic!()
+    };
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

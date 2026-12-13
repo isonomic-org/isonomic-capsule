@@ -13,7 +13,7 @@ use broker::models::ModelsAnswer;
 use broker::Models;
 use capsule_core::{RamDenial, RamGate};
 use futures_util::StreamExt;
-use gateway::providers::{Keys, MemoryKeys, Providers};
+use gateway::providers::Providers;
 use gateway::Gateway;
 use isonomic_model_library::Manifest as Library;
 use isonomic_proto::auth::Caller;
@@ -26,6 +26,7 @@ use isonomic_proto::providers::{
 use isonomic_proto::{Call, Capabilities, ErrorCode, Manifest, ModelInfo, Reply, WireError};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use vault::{MemoryVault, Vault};
 
 const KEY: &str = "test-key-7f3a-do-not-print";
 
@@ -164,7 +165,7 @@ impl RamGate for Admit {
     }
 }
 
-fn gateway(dir: &Path, keys: Arc<dyn Keys>) -> Gateway {
+fn gateway(dir: &Path, keys: Arc<dyn Vault>) -> Gateway {
     let providers = Providers::open(dir, keys).unwrap();
     Gateway::new(
         Library::builtin(),
@@ -255,7 +256,7 @@ async fn a_chat_format_provider_is_connected_listed_and_used() {
     provider.route("/v1/models", 200, CHAT_MODELS);
     provider.route("/v1/chat/completions", 200, CHAT_REPLY);
     let dir = tempfile::tempdir().unwrap();
-    let keys = Arc::new(MemoryKeys::default());
+    let keys = Arc::new(MemoryVault::default());
     let gateway = gateway(dir.path(), keys.clone());
 
     let connected = added(
@@ -345,7 +346,7 @@ async fn a_messages_format_provider_is_called_with_its_key_header() {
     provider.route("/v1/models", 200, MESSAGES_MODELS);
     provider.route("/v1/messages", 200, MESSAGES_REPLY);
     let dir = tempfile::tempdir().unwrap();
-    let gateway = gateway(dir.path(), Arc::new(MemoryKeys::default()));
+    let gateway = gateway(dir.path(), Arc::new(MemoryVault::default()));
     let connected = added(&gateway, add(&provider, ProviderFormat::Messages, None)).await;
     assert_eq!(connected.id, "example-models");
     let models = listed(&gateway, None).await;
@@ -371,7 +372,7 @@ async fn a_refused_key_keeps_nothing_and_never_quotes_the_key() {
         format!(r#"{{"error":{{"message":"bad key {KEY}","type":"invalid_request_error"}}}}"#);
     provider.route("/v1/models", 400, &quoting);
     let dir = tempfile::tempdir().unwrap();
-    let keys = Arc::new(MemoryKeys::default());
+    let keys = Arc::new(MemoryVault::default());
     let gateway = gateway(dir.path(), keys.clone());
 
     let error = reply(&gateway, None, add(&provider, ProviderFormat::Chat, None)).await;
@@ -414,7 +415,7 @@ async fn a_provider_outlives_the_engine_and_removing_it_forgets_the_key() {
     provider.route("/v1/models", 200, CHAT_MODELS);
     provider.route("/v1/chat/completions", 200, CHAT_REPLY);
     let dir = tempfile::tempdir().unwrap();
-    let keys = Arc::new(MemoryKeys::default());
+    let keys = Arc::new(MemoryVault::default());
     {
         let first = gateway(dir.path(), keys.clone());
         added(
@@ -472,7 +473,7 @@ async fn a_provider_error_in_a_chat_is_plain_words_without_the_key() {
     );
     provider.route("/v1/chat/completions", 429, &quoting);
     let dir = tempfile::tempdir().unwrap();
-    let gateway = gateway(dir.path(), Arc::new(MemoryKeys::default()));
+    let gateway = gateway(dir.path(), Arc::new(MemoryVault::default()));
     added(
         &gateway,
         add(&provider, ProviderFormat::Chat, Some("example")),

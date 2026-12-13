@@ -2,12 +2,23 @@
 
 Newest first. The engine's problem reports: the panic hook, the service and model watchers, the log ring, and the SDK's shared crate. Moved here from `docs/status.md`.
 
+
+## 2026-12-09 · Reports are saved synced, each under a name of its own
+
+- **`Store::save` claims a report's name only if it is free** (`capsule_core::durable::create_new`: a synced part file linked to its name, never over another file), so two reports of one kind in the same millisecond both stay, one as `-1`. `Store::replace` uses `durable::write`. Both sync the file and the folder.
+- **Part files left by a save that was killed are swept when the store is opened** (`durable::sweep_folder`: those of a process no longer running). A `.json.part` file an earlier build left is not touched.
+- **Tested:** `store.rs` (eight saves at once with one kind and millisecond, all kept with their own contents; a dead writer's part file gone on open), `durable.rs` (a new file never replaces one there; a folder sweep takes dead writers' parts of any target and keeps a live one's).
+
+## 2026-12-09 · Reports are written with `Report::document`
+
+- The reporter writes `Report::document(..)`, whose top-level and built fields keep their documented order in every build; `Store::save` takes the report's kind and any serializable document. A repeated panic is matched on the document's `kind`, `message` and `component.id` as before. Nothing else changed.
+
 ## 2026-11-16 · Engine core and reports: the engine's own log rotates; a run of identical panics is one report
 
 - **`logs/engine.log` is written by the engine now**, through `capsule_core::log`. It is rotated past 1 MiB, keeping one previous file (`engine.log.1`), like the services' logs. Lines also go to the terminal when the engine runs in one.
   - Lines from before the Capsule is accepted still go to standard error, so a refused Capsule gets no log written into it.
   - Until now the login agent sent standard error straight into `engine.log` and nothing rotated it.
-  - The window's plist should point `StandardErrorPath` at `logs/engine.stderr`, which then holds only what comes before the log opens and a panic's own output. I asked isonomic-desktop for this through the orchestrator.
+  - The window's plist should point `StandardErrorPath` at `logs/engine.stderr`, which then holds only what comes before the log opens and a panic's own output. This is a request to the window.
 - **A run of identical panics is one report.** A panic with the same message and component as a pending panic report from the last 10 minutes updates that report rather than writing another:
   - `repeats` counts the panics after the first;
   - `when.last_unix_secs` says when the latest was;

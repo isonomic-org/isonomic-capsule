@@ -1,0 +1,175 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "monday",
+      "name": "monday.com",
+      "vendor": "monday.com",
+      "server": {
+        "url": "https://mcp.monday.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sentry",
+      "name": "Sentry",
+      "vendor": "Sentry",
+      "server": {
+        "url": "https://mcp.sentry.dev/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "stripe",
+      "name": "Stripe",
+      "vendor": "Stripe",
+      "server": {
+        "url": "https://mcp.stripe.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "cloudflare",
+      "name": "Cloudflare",
+      "vendor": "Cloudflare",
+      "server": {
+        "url": "https://bindings.mcp.cloudflare.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "netlify",
+      "name": "Netlify",
+      "vendor": "Netlify",
+      "server": {
+        "url": "https://netlify-mcp.netlify.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "supabase",
+      "name": "Supabase",
+      "vendor": "Supabase",
+      "server": {
+        "url": "https://mcp.supabase.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "neon",
+      "name": "Neon",
+      "vendor": "Neon",
+      "server": {
+        "url": "https://mcp.neon.tech/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "prisma",
+      "name": "Prisma Postgres",
+      "vendor": "Prisma",
+      "server": {
+        "url": "https://mcp.prisma.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "huggingface",
+      "name": "Hugging Face",
+      "vendor": "Hugging Face",
+      "server": {
+        "url": "https://huggingface.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "context7",
+      "name": "Context7",
+      "vendor": "Upstash",
+      "server": {
+        "url": "https://mcp.context7.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "exa",
+      "name": "Exa",
+      "vendor": "Exa",
+      "server": {
+        "url": "https://mcp.exa.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jam",
+      "name": "Jam",
+      "vendor": "Jam",
+      "server": {
+        "url": "https://mcp.jam.dev/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "webflow",
+      "name": "Webflow",
+      "vendor": "Webflow",
+      "server": {
+        "url": "https://mcp.webflow.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "wix",
+      "name": "Wix",
+      "vendor": "Wix",
+      "server": {
+        "url": "https://mcp.wix.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

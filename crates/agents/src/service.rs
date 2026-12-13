@@ -15,16 +15,17 @@
 use std::sync::Arc;
 
 use broker::agents::{AgentsAnswer, BoxFuture};
-use harness_core::{AppId, SessionId};
+use harness_core::SessionId;
 use harness_host::{
     AnswerInput, AppKind, Caller, ClientOutcome, CreateOptions, Host, HostError, Input,
-    UserActionToken,
 };
 use harness_log::SessionStore;
 use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 
 use gateway::Gateway;
+use identity::permissions::Permissions;
 
+use crate::presence::Presence;
 use crate::stop_gate::StopGate;
 use crate::{convert, ConnectedApps, EngineScopes};
 
@@ -37,14 +38,20 @@ pub struct EngineAgents {
     /// Mints the tokens `approvals.user_action` hands the window; `None`
     /// answers that call `unsupported`.
     scopes: Option<Arc<EngineScopes>>,
-    /// The apps with a live connection: the host's client tool channel,
-    /// told of each connection the broker opens and closes.
+    /// The apps with a live session stream: the host's client tool
+    /// channel, told of each stream an app opens and ends.
     clients: Arc<ConnectedApps>,
     /// Closed when the engine stops. Every call passes it and holds it
     /// open until the host has answered, so the host's shutdown starts
     /// with no call in flight and none arrives after: nothing is accepted
     /// that the shutdown would not write down.
-    gate: StopGate,
+    gate: Arc<StopGate>,
+    /// An app's `presets.put` and `sessions.create` take turns.
+    presets: crate::preset_order::PresetOrder,
+    /// The blobs attachments name; `None` leaves them to the host's store.
+    blobs: Option<Arc<crate::EngineBlobs>>,
+    /// Signs an "allow once" answer (`once`); `None` signs none.
+    approvals: Option<Permissions>,
     /// Sandboxed commands, whose workspaces go with their sessions.
     commands: Option<crate::AgentCommands>,
 }
@@ -76,7 +83,10 @@ impl EngineAgents {
             gateway,
             scopes: None,
             clients: Arc::default(),
-            gate: StopGate::default(),
+            gate: Arc::default(),
+            presets: Default::default(),
+            blobs: None,
+            approvals: None,
             commands: None,
         }
     }
@@ -107,6 +117,18 @@ impl EngineAgents {
     /// with, so its client tool calls reach apps that are connected.
     pub fn with_clients(mut self, clients: Arc<ConnectedApps>) -> Self {
         self.clients = clients;
+        self
+    }
+
+    /// Sign "allow once" answers with the person's `permissions`.
+    pub fn with_approvals(mut self, permissions: Permissions) -> Self {
+        self.approvals = Some(permissions);
+        self
+    }
+
+    /// Check `sessions.send`'s attachments against `blobs`, the host's store.
+    pub fn with_blobs(mut self, blobs: Option<Arc<crate::EngineBlobs>>) -> Self {
+        self.blobs = blobs;
         self
     }
 
@@ -205,6 +227,8 @@ impl EngineAgents {
         let err = convert::error;
         let reply = match call {
             Call::SessionsCreate(c) => {
+                // The check and the creation see the same preset version.
+                let _turn = self.presets.hold(manifest).await;
                 let overridden = c.model.is_some();
                 self.check_preset_model(manifest, who, &c.preset, overridden)
                     .await?;
@@ -256,7 +280,8 @@ impl EngineAgents {
                     content: s.content,
                     client_ref: s.client_ref,
                 };
-                let accepted = host.send(who, &s.session, input).await.map_err(err)?;
+                let blobs = self.blobs.as_ref();
+                let accepted = crate::blobs::send(host, blobs, who, &s.session, input).await?;
                 Reply::Accepted {
                     queued: accepted.queued,
                 }
@@ -269,13 +294,8 @@ impl EngineAgents {
                 done(host.continue_reply(who, &r.session).await)?
             }
             Call::SessionsCancel(r) => {
-                let stopped = host.cancel(who, &r.session).await;
-                // The reply's own stop flag is set: wake it, so it drops
-                // its request now and frees the model server's slot.
-                if let Some(gateway) = &self.gateway {
-                    gateway.reply_stopped();
-                }
-                done(stopped)?
+                let gateway = self.gateway.as_deref();
+                done(crate::cancel::cancel(host, gateway, who, &r.session).await)?
             }
             Call::SessionsPurge(p) => {
                 // `proto::auth` refuses every app's purge; the shell must
@@ -317,11 +337,7 @@ impl EngineAgents {
                 Reply::Approvals(wanted.map(convert::approval).collect())
             }
             Call::ApprovalsDecide(d) => {
-                let token = d.user_action.map(UserActionToken);
-                let decision = convert::decision(d.decision);
-                let decided =
-                    host.decide_approval(who, &d.session, &d.approval, decision, d.remember, token);
-                done(decided.await)?
+                crate::once::decide(host, self.approvals.as_ref(), who, d).await?
             }
             // `proto::auth` lets only the shell mint one.
             Call::ApprovalsUserAction(m) => {
@@ -377,9 +393,11 @@ impl EngineAgents {
                 let preset = host.get_preset(who, &g.preset).await.map_err(err)?;
                 Reply::Preset(Box::new(convert::preset_detail(preset)))
             }
-            Call::PresetsPut(p) => Reply::PresetSaved {
-                reference: host.put_preset(who, p.text).await.map_err(err)?,
-            },
+            Call::PresetsPut(p) => {
+                let _turn = self.presets.hold(manifest).await;
+                let reference = host.put_preset(who, p.text).await.map_err(err)?;
+                Reply::PresetSaved { reference }
+            }
             Call::ArtifactsGet(g) => {
                 let version = host.get_artifact(who, &g.artifact, g.version).await;
                 let chunk = convert::artifact(version.map_err(err)?, g.offset, g.length)?;
@@ -413,28 +431,13 @@ impl broker::Agents for EngineAgents {
                 // The passage is held until the host has answered.
                 Some(_passage) => self.reply(manifest, call).await,
             };
+            // An app's stream counts it as connected while it runs.
+            let (apps, gate, store) = (&self.clients, &self.gate, &self.store);
+            let answer = Presence::count(answer, manifest, apps, &self.host, gate, store).await;
             if let Err(e) = &answer {
                 refused(app, method, e);
             }
             answer
-        })
-    }
-
-    fn connected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
-        let app = AppId::from(app);
-        Box::pin(async move {
-            self.clients
-                .change(&app, true, &self.host, &self.gate)
-                .await
-        })
-    }
-
-    fn disconnected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
-        let app = AppId::from(app);
-        Box::pin(async move {
-            self.clients
-                .change(&app, false, &self.host, &self.gate)
-                .await
         })
     }
 }

@@ -14,6 +14,7 @@ version = "0.9.0"
 dependencies = [
  "appdb",
  "broker",
+ "cap-std",
  "capsule-core",
  "connections",
  "futures-util",
@@ -21,6 +22,7 @@ dependencies = [
  "harness-core",
  "harness-host",
  "harness-log",
+ "harness-policy",
  "harness-preset",
  "harness-toolkit",
  "harness-tools",
@@ -32,15 +34,18 @@ dependencies = [
  "isonomic-model-library",
  "isonomic-proto",
  "libc",
+ "proptest",
  "registry",
  "rusqlite",
  "sandbox",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "supervisor",
  "tempfile",
  "test-support",
  "tokio",
+ "vault",
 ]
 
 [[package]]
@@ -65,12 +70,14 @@ checksum = "e9d4ee0d472d1cd2e28c97dfa124b3d8d992e10eb0a035f33f5d12e3a177ba3b"
 name = "appdb"
 version = "0.9.0"
 dependencies = [
+ "appdb",
  "bytes",
  "capsule-core",
  "isonomic-proto",
  "sha2 0.10.9",
  "supervisor",
  "tempfile",
+ "test-support",
  "tokio",
  "tokio-postgres",
 ]
@@ -244,7 +251,9 @@ dependencies = [
  "libc",
  "sysinfo",
  "tempfile",
+ "test-support",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -323,15 +332,16 @@ dependencies = [
  "harness-core",
  "harness-toolkit",
  "isonomic-proto",
+ "libc",
  "reqwest",
  "ring",
- "security-framework 3.7.0",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "test-support",
  "tokio",
+ "vault",
 ]
 
 [[package]]
@@ -752,6 +762,7 @@ dependencies = [
  "test-support",
  "thiserror",
  "tokio",
+ "vault",
 ]
 
 [[package]]
@@ -829,7 +840,7 @@ dependencies = [
 [[package]]
 name = "harness-compact"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=d9511fb92ad6cba9922d3f27e4c2851ed0ef3021#d9511fb92ad6cba9922d3f27e4c2851ed0ef3021"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=25a19d8957bd171787e95c71a704c09173d62a73#25a19d8957bd171787e95c71a704c09173d62a73"
 dependencies = [
  "harness-core",
  "harness-log",
@@ -838,7 +849,7 @@ dependencies = [
 [[package]]
 name = "harness-core"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=d9511fb92ad6cba9922d3f27e4c2851ed0ef3021#d9511fb92ad6cba9922d3f27e4c2851ed0ef3021"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=25a19d8957bd171787e95c71a704c09173d62a73#25a19d8957bd171787e95c71a704c09173d62a73"
 dependencies = [
  "serde",
 ]
@@ -846,7 +857,7 @@ dependencies = [
 [[package]]
 name = "harness-host"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=d9511fb92ad6cba9922d3f27e4c2851ed0ef3021#d9511fb92ad6cba9922d3f27e4c2851ed0ef3021"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=25a19d8957bd171787e95c71a704c09173d62a73#25a19d8957bd171787e95c71a704c09173d62a73"
 dependencies = [
  "harness-core",
  "harness-log",
@@ -861,7 +872,7 @@ dependencies = [
 [[package]]
 name = "harness-log"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=d9511fb92ad6cba9922d3f27e4c2851ed0ef3021#d9511fb92ad6cba9922d3f27e4c2851ed0ef3021"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=25a19d8957bd171787e95c71a704c09173d62a73#25a19d8957bd171787e95c71a704c09173d62a73"
 dependencies = [
  "harness-core",
  "serde",
@@ -871,7 +882,7 @@ dependencies = [
 [[package]]
 name = "harness-loop"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=d9511fb92ad6cba9922d3f27e4c2851ed0ef3021#d9511fb92ad6cba9922d3f27e4c2851ed0ef3021"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=25a19d8957bd171787e95c71a704c09173d62a73#25a19d8957bd171787e95c71a704c09173d62a73"
 dependencies = [
  "harness-compact",
  "harness-core",
@@ -885,7 +896,7 @@ dependencies = [
 [[package]]
 name = "harness-policy"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=d9511fb92ad6cba9922d3f27e4c2851ed0ef3021#d9511fb92ad6cba9922d3f27e4c2851ed0ef3021"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=25a19d8957bd171787e95c71a704c09173d62a73#25a19d8957bd171787e95c71a704c09173d62a73"
 dependencies = [
  "harness-core",
 ]
@@ -893,7 +904,7 @@ dependencies = [
 [[package]]
 name = "harness-preset"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=d9511fb92ad6cba9922d3f27e4c2851ed0ef3021#d9511fb92ad6cba9922d3f27e4c2851ed0ef3021"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=25a19d8957bd171787e95c71a704c09173d62a73#25a19d8957bd171787e95c71a704c09173d62a73"
 dependencies = [
  "harness-core",
  "harness-policy",
@@ -904,7 +915,7 @@ dependencies = [
 [[package]]
 name = "harness-skills"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=d9511fb92ad6cba9922d3f27e4c2851ed0ef3021#d9511fb92ad6cba9922d3f27e4c2851ed0ef3021"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=25a19d8957bd171787e95c71a704c09173d62a73#25a19d8957bd171787e95c71a704c09173d62a73"
 dependencies = [
  "harness-core",
  "harness-tools",
@@ -913,7 +924,7 @@ dependencies = [
 [[package]]
 name = "harness-toolkit"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=d9511fb92ad6cba9922d3f27e4c2851ed0ef3021#d9511fb92ad6cba9922d3f27e4c2851ed0ef3021"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=25a19d8957bd171787e95c71a704c09173d62a73#25a19d8957bd171787e95c71a704c09173d62a73"
 dependencies = [
  "harness-core",
  "harness-tools",
@@ -923,7 +934,7 @@ dependencies = [
 [[package]]
 name = "harness-tools"
 version = "0.1.0"
-source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=d9511fb92ad6cba9922d3f27e4c2851ed0ef3021#d9511fb92ad6cba9922d3f27e4c2851ed0ef3021"
+source = "git+https://github.com/isonomic-org/isonomic-harness.git?rev=25a19d8957bd171787e95c71a704c09173d62a73#25a19d8957bd171787e95c71a704c09173d62a73"
 dependencies = [
  "harness-core",
 ]
@@ -1227,6 +1238,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "id-testkit"
+version = "0.0.0"
+dependencies = [
+ "id-check",
+ "id-core",
+ "id-grants",
+ "id-keys",
+ "id-resource",
+]
+
+[[package]]
 name = "identity"
 version = "0.9.0"
 dependencies = [
@@ -1239,19 +1261,23 @@ dependencies = [
  "id-grants",
  "id-keys",
  "id-resource",
+ "id-testkit",
  "isonomic-proto",
  "libc",
  "proptest",
  "registry",
  "ring",
  "rusqlite",
- "security-framework 3.7.0",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "subtle",
  "tempfile",
+ "test-support",
  "thiserror",
  "tokio",
+ "vault",
+ "zeroize",
 ]
 
 [[package]]
@@ -1323,18 +1349,23 @@ dependencies = [
  "capsule-core",
  "connections",
  "gateway",
+ "harness-core",
  "identity",
+ "isonomic-client",
  "isonomic-model-library",
+ "isonomic-proto",
  "libc",
  "packaging",
  "registry",
  "reports",
  "sandbox",
  "serde_json",
+ "sha2 0.10.9",
  "supervisor",
  "tempfile",
  "test-support",
  "tokio",
+ "vault",
 ]
 
 [[package]]
@@ -1372,6 +1403,7 @@ name = "isonomic-inference-testkit"
 version = "0.1.0"
 dependencies = [
  "isonomic-inference-core",
+ "serde_json",
  "tokio",
 ]
 
@@ -1387,9 +1419,11 @@ dependencies = [
 name = "isonomic-model-library"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "futures-util",
  "hex",
  "isonomic-inference-core",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",
@@ -1427,7 +1461,9 @@ dependencies = [
  "futures-util",
  "isonomic-inference-core",
  "isonomic-llama",
+ "isonomic-model-protocol",
  "reqwest",
+ "serde",
  "serde_json",
  "thiserror",
 ]
@@ -1436,6 +1472,7 @@ dependencies = [
 name = "isonomic-reports"
 version = "0.0.1"
 dependencies = [
+ "serde",
  "serde_json",
 ]
 
@@ -1655,7 +1692,9 @@ dependencies = [
 name = "packaging"
 version = "0.9.0"
 dependencies = [
+ "cap-std",
  "flate2",
+ "libc",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1967,8 +2006,10 @@ name = "registry"
 version = "0.9.0"
 dependencies = [
  "capsule-core",
+ "libc",
  "rusqlite",
  "tempfile",
+ "test-support",
  "tokio",
 ]
 
@@ -1981,6 +2022,7 @@ dependencies = [
  "isonomic-inference-testkit",
  "isonomic-llama",
  "isonomic-reports",
+ "serde",
  "serde_json",
  "supervisor",
  "tempfile",
@@ -2539,6 +2581,11 @@ dependencies = [
 [[package]]
 name = "test-support"
 version = "0.9.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "thiserror"
@@ -2842,6 +2889,14 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
+
+[[package]]
+name = "vault"
+version = "0.9.0"
+dependencies = [
+ "security-framework 3.7.0",
+ "zeroize",
+]
 
 [[package]]
 name = "vcpkg"
@@ -3228,6 +3283,7 @@ name = "xtask"
 version = "0.9.0"
 dependencies = [
  "packaging",
+ "serde_json",
  "ureq",
 ]
 

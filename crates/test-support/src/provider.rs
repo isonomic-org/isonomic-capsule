@@ -8,10 +8,10 @@
 //! does, and the engine must stand.
 
 use std::collections::VecDeque;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 /// A chat-format model list: `small`, and `vendor/large` with a window.
 pub const CHAT_MODELS: &str = r#"{"object":"list","data":[{"id":"vendor/large","name":"Large","context_length":200000},{"id":"small"}]}"#;
@@ -64,6 +64,8 @@ struct State {
     seen: Mutex<Vec<Seen>>,
     /// Connections left open on purpose.
     open: Mutex<Vec<TcpStream>>,
+    /// Told each time one more is left open.
+    left_open: Condvar,
     stopped: AtomicBool,
 }
 
@@ -125,6 +127,51 @@ impl ScriptedProvider {
             .filter(|s| s.line.starts_with(&wanted))
             .cloned()
             .collect()
+    }
+
+    /// Block until the `index`th connection is left open (counting from
+    /// 0): its answer, if any, has been written.
+    pub fn wait_open(&self, index: usize) {
+        drop(self.left_open(index));
+    }
+
+    fn left_open(&self, index: usize) -> std::sync::MutexGuard<'_, Vec<TcpStream>> {
+        let open = self.state.open.lock().expect("the connections");
+        let (open, waited) = (self.state.left_open)
+            .wait_timeout_while(open, crate::bound::BOUND, |open| open.len() <= index)
+            .expect("the connections");
+        assert!(
+            !waited.timed_out(),
+            "connection {index} was not left open within {:?}",
+            crate::bound::BOUND
+        );
+        open
+    }
+
+    /// Block until the engine closes the `index`th connection left open
+    /// (counting from 0, in the order they were left open).
+    pub fn wait_closed(&self, index: usize) {
+        let open = self.left_open(index);
+        let mut stream = open[index].try_clone().expect("a second handle");
+        drop(open);
+        // The engine sends nothing more: a read ends only when it closes.
+        // The read timeout only bounds a failing test.
+        stream
+            .set_read_timeout(Some(crate::bound::BOUND))
+            .expect("a read timeout");
+        let mut buf = [0u8; 256];
+        loop {
+            match stream.read(&mut buf) {
+                Ok(n) if n > 0 => {}
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    panic!(
+                        "connection {index} was not closed within {:?}",
+                        crate::bound::BOUND
+                    )
+                }
+                _ => return,
+            }
+        }
     }
 
     /// How many requests arrived, whatever they asked for.
@@ -216,5 +263,6 @@ fn serve(mut stream: TcpStream, state: &State) {
     let _ = stream.flush();
     if keep {
         state.open.lock().expect("the connections").push(stream);
+        state.left_open.notify_all();
     }
 }

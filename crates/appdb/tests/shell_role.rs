@@ -80,5 +80,7 @@ async fn the_engines_own_connections_search_the_system_catalog_alone() {
         .unwrap();
     let options = server.seen.options.lock().unwrap();
     assert_eq!(options[ADMIN], "-c search_path=pg_catalog");
-    assert_eq!(options[SHELL_ROLE], "");
+    // Every other role has its statements and idle transactions cut short.
+    let limits = "-c statement_timeout=60s -c idle_in_transaction_session_timeout=60s";
+    assert_eq!(options[SHELL_ROLE], limits);
 }

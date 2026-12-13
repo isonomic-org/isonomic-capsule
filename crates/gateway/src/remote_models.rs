@@ -14,7 +14,8 @@ use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 use isonomic_provider::ChatStream;
 
 use crate::providers::Providers;
-use crate::{failure, Gateway};
+use crate::remote_usage::{metered, UsageBook, UsageKey, UsageTap};
+use crate::Gateway;
 
 /// What a remote model's conversation can hold when its provider does not
 /// say: compaction works from this number.
@@ -30,6 +31,12 @@ impl Gateway {
     /// The providers, if this engine serves any.
     pub fn providers(&self) -> Option<&Arc<Providers>> {
         self.providers.as_ref()
+    }
+
+    /// What remote models used, per app, project and model; `None` when
+    /// this engine serves no providers.
+    pub fn remote_usage(&self) -> Option<&Arc<UsageBook>> {
+        self.providers.as_ref().map(|p| p.usage())
     }
 
     /// A connected provider's model, by its id; `None` for any other id.
@@ -69,6 +76,9 @@ impl Gateway {
         let Some(providers) = &self.providers else {
             return Vec::new();
         };
+        if !self.remote_models_on() {
+            return Vec::new();
+        }
         let mut models = providers.models();
         models.retain(|m| allowed(&m.id));
         models
@@ -89,6 +99,7 @@ impl Gateway {
         info: ModelInfo,
     ) -> Result<ModelDetail, WireError> {
         self.remote_allowed(caller, &info.id)?;
+        self.remote_switch_on()?;
         Ok(ModelDetail {
             info,
             size_bytes: None,
@@ -116,25 +127,42 @@ impl Gateway {
         }
     }
 
-    /// Open a chat on the remote model `model`, if it is one.
+    /// Open a chat on the remote model `model`, if it is one: refused while
+    /// remote models are off, and ended when they are turned off. The
+    /// provider's usage goes to `tap`, and to the usage book under `key`.
     pub(crate) async fn remote_chat(
         &self,
         caller: Caller<'_>,
         model: &str,
         request: StreamRequest,
+        meter: (Option<UsageKey>, UsageTap),
     ) -> Option<Result<(String, ChatStream), WireError>> {
         let providers = self.providers.as_ref()?;
         let info = providers.info(model)?;
         let open = async {
             self.remote_allowed(caller, &info.id)?;
+            self.remote_switch_on()?;
             let Some(found) = providers.find(model) else {
                 let message = "This provider's key is not in the computer's key store. \
                                Connect the provider again.";
                 return Err(crate::unavailable(message));
             };
-            let chat = crate::chat_request(found.info.id.clone(), request)?;
-            let stream = found.remote.chat(&found.upstream, &chat).await;
-            Ok((found.info.id, stream.map_err(failure)?))
+            let chat = crate::chat::chat_request(found.info.id.clone(), request)?;
+            let (key, tap) = meter;
+            let opened = found.remote.chat(&found.upstream, &chat, tap.clone());
+            let stream = self.switched(opened).await?;
+            // Outside the switch: a finish already come wins over it.
+            let stream = crate::remote_hold::held(stream, found.hold);
+            // The book counts the reply once it is dropped, however it
+            // ended: whole, stopped, failed or cut by the switch.
+            let stream = match key {
+                Some(key) => {
+                    let book = Arc::clone(providers.usage());
+                    metered(stream, tap, book, key, found.info.id.clone())
+                }
+                None => stream,
+            };
+            Ok((found.info.id, stream))
         };
         Some(open.await)
     }

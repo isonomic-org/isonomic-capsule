@@ -5,8 +5,8 @@
 //! capability, then hands every `models` call here. The gateway lives in
 //! its own crate, which depends on this one.
 
-use isonomic_proto::{Call, ErrorCode, Manifest, Reply, ServerMessage, WireError};
-use tokio::sync::{mpsc, oneshot};
+use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use crate::agents::BoxFuture;
@@ -14,9 +14,8 @@ use crate::agents::BoxFuture;
 /// Starts a model stream's forwarding task, given its subscription id, the
 /// outbox, and a signal that fires on `models.cancel`. The task ends the
 /// stream with exactly one chunk that has `stop`.
-pub type StreamStarter = Box<
-    dyn FnOnce(u64, mpsc::Sender<ServerMessage>, oneshot::Receiver<()>) -> JoinHandle<()> + Send,
->;
+pub type StreamStarter =
+    Box<dyn FnOnce(u64, crate::Outbox, oneshot::Receiver<()>) -> JoinHandle<()> + Send>;
 
 pub enum ModelsAnswer {
     Reply(Reply),

@@ -141,12 +141,18 @@ async fn a_title_being_written_yields_the_moment_a_turn_begins() {
     );
     let model = GatewayModel::new(Arc::clone(&gateway)).with_title_quiet(Duration::from_millis(10));
     let mut title = model.stream(title(), CancelToken::default());
-    // The title is being written: its first words are out, the rest held.
-    let first = tokio::time::timeout(Duration::from_secs(30), next(&mut title))
+    // The title is being written: the server has it and sent its first
+    // words, the rest held. A title is sent whole once cleaned, so nothing
+    // of it reaches the stream yet.
+    let asked = async {
+        while server.requests_to("POST /v1/chat/completions").is_empty() {
+            tokio::task::yield_now().await;
+        }
+    };
+    // The limit only ends a test that already failed.
+    tokio::time::timeout(Duration::from_secs(30), asked)
         .await
-        .expect("the title starts")
-        .unwrap();
-    assert!(matches!(first, Ok(ModelEvent::Text(_))), "{first:?}");
+        .expect("the title starts");
     gateway.foreground_began();
     let ended = tokio::time::timeout(Duration::from_secs(5), next(&mut title))
         .await

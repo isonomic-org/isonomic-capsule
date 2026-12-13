@@ -5,11 +5,16 @@
 //! depends on the wall clock.
 
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub trait Clock: Send + Sync {
     /// Seconds since the Unix epoch.
     fn now_unix(&self) -> i64;
+
+    /// Time since a fixed point, for measuring how long something has
+    /// stood. It never steps back or jumps when the wall clock is set.
+    fn monotonic(&self) -> Duration;
 }
 
 /// The real clock.
@@ -22,6 +27,11 @@ impl Clock for SystemClock {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0)
+    }
+
+    fn monotonic(&self) -> Duration {
+        static START: OnceLock<Instant> = OnceLock::new();
+        START.get_or_init(Instant::now).elapsed()
     }
 }
 
@@ -47,6 +57,11 @@ impl Clock for ManualClock {
     fn now_unix(&self) -> i64 {
         self.0.load(Ordering::SeqCst)
     }
+
+    /// The same seconds the test set.
+    fn monotonic(&self) -> Duration {
+        Duration::from_secs(u64::try_from(self.now_unix()).unwrap_or(0))
+    }
 }
 
 #[cfg(test)]
@@ -61,6 +76,13 @@ mod tests {
         assert_eq!(clock.now_unix(), 1_030);
         clock.set(5);
         assert_eq!(clock.now_unix(), 5);
+        assert_eq!(clock.monotonic(), Duration::from_secs(5));
+    }
+
+    #[test]
+    fn the_monotonic_clock_never_goes_back() {
+        let first = SystemClock.monotonic();
+        assert!(SystemClock.monotonic() >= first);
     }
 
     #[test]

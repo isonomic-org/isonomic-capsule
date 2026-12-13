@@ -14,39 +14,56 @@
 //! (`admission`).
 //!
 //! Remote models are served from the providers the person connected with
-//! their own key ([`providers`]); with none connected there is none.
+//! their own key ([`providers`]); with none connected there is none. One
+//! switch turns every remote model off at once ([`remote_switch`]).
 
 mod admission;
 mod catalogue;
+mod chat;
 mod chat_worker;
 mod disk;
 mod downloads;
 pub mod fetch;
 mod fit;
+pub mod provider_keys;
+mod provider_rules;
 pub mod providers;
+mod reasons;
+pub mod redirects;
 mod remote;
+mod remote_hold;
 mod remote_models;
+mod remote_switch;
+pub mod remote_usage;
+pub mod reply_bounds;
 mod service;
 mod setup;
 pub mod slots;
+pub mod test_catalogue;
 mod tools;
+mod usage_book;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use isonomic_inference_core::{Capability, ChatMessage, ChatRequest, ReasoningChoice};
+use isonomic_inference_core::Capability;
 use isonomic_llama::{LlamaConfig, LlamaSupervisor, ServerMode};
 use isonomic_model_library::{Manifest, ModelEntry};
 use isonomic_proto::auth::{authorize_model, Caller};
-use isonomic_proto::models::{ModelState, Role, StreamRequest};
+use isonomic_proto::models::ModelState;
 use isonomic_proto::{ErrorCode, WireError};
-use isonomic_provider::{ChatStream, GatewayError, InferenceProvider, LocalLlama};
+use isonomic_provider::{GatewayError, LocalLlama};
 
 pub use catalogue::{Catalogue, SLOW_CHAT_MODEL};
 pub use chat_worker::{CHAT_SAMPLING, CHAT_SLOTS, SLOT_CONTEXT};
 pub use disk::{DiskSpace, FixedDisk, SystemDisk, DISK_HEADROOM};
+pub use isonomic_provider::ReasoningPolicy;
+pub(crate) use reasons::cannot_answer_here;
+pub use reasons::{answers_under, CANNOT_ANSWER_HERE};
 pub use remote_models::REMOTE_CONTEXT;
+pub use remote_switch::{remote_models_from, REMOTE_ENDED, REMOTE_MODELS_ENV, REMOTE_OFF};
+pub use remote_usage::{UsageBook, UsageKey, UsageTap};
 
 /// No local model runs on less memory than this: 16 GiB.
 pub const MEMORY_FLOOR: u64 = 16 << 30;
@@ -88,8 +105,10 @@ pub struct Gateway {
     /// Counts the person's stops, so a reply being written drops its
     /// request at once rather than at its next token.
     stops: tokio::sync::watch::Sender<u64>,
-    /// When the person last stopped a reply.
-    last_stop: Mutex<Option<std::time::Instant>>,
+    /// When the person last stopped a reply, on `clock`'s monotonic time.
+    last_stop: Mutex<Option<std::time::Duration>>,
+    /// Reads the time since a stop: real time unless a test sets one.
+    clock: Arc<dyn capsule_core::Clock>,
     /// The llama.cpp server program; `None` when the bundle has none.
     server: Option<PathBuf>,
     /// The memory gate, and what it has promised to workers still
@@ -97,8 +116,14 @@ pub struct Gateway {
     ledger: Arc<capsule_core::RamLedger>,
     configure: Configure,
     workers: Mutex<HashMap<String, Arc<LocalLlama>>>,
+    /// Models `models.remove` is taking away: no worker is made for one
+    /// until its file is gone. Changed with `workers` locked.
+    removing: Mutex<std::collections::HashSet<String>>,
     downloads: downloads::Downloads,
     machine: Machine,
+    /// Below this much memory no local model is offered: [`MEMORY_FLOOR`]
+    /// unless a test catalogue lowers it (`test_catalogue`).
+    memory_floor: u64,
     source: Source,
     disk: Arc<dyn DiskSpace>,
     stall: fetch::Stall,
@@ -107,6 +132,8 @@ pub struct Gateway {
     idle_unload: Option<Option<std::time::Duration>>,
     /// The person's remote model providers; `None` serves none.
     providers: Option<Arc<providers::Providers>>,
+    /// Whether remote models may be used ([`remote_switch`]).
+    remote_on: tokio::sync::watch::Sender<bool>,
     /// Set by `shutdown`, with `workers` locked: no worker is made or
     /// left running after it.
     stopping: std::sync::atomic::AtomicBool,
@@ -145,17 +172,21 @@ impl Gateway {
             foreground: tokio::sync::watch::Sender::new(0),
             stops: tokio::sync::watch::Sender::new(0),
             last_stop: Mutex::new(None),
+            clock: Arc::new(capsule_core::SystemClock),
             server,
             ledger: Arc::new(capsule_core::RamLedger::new(gate)),
             configure: Box::new(|_| {}),
             workers: Mutex::new(HashMap::new()),
+            removing: Mutex::default(),
             downloads: downloads::Downloads::default(),
             machine: Machine::default(),
+            memory_floor: MEMORY_FLOOR,
             source: Box::new(ModelEntry::spec),
             disk: Arc::new(SystemDisk),
             stall: fetch::stall_limit(),
             idle_unload: None,
             providers: None,
+            remote_on: remote_switch::new_switch(),
             stopping: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -196,6 +227,20 @@ impl Gateway {
         self
     }
 
+    /// Whether a request may turn reasoning on here: this machine's own
+    /// policy by default. The workers run with it, and a model that always
+    /// reasons is not picked, offered or downloaded where it is always off.
+    pub fn with_reasoning_policy(mut self, policy: ReasoningPolicy) -> Self {
+        self.catalogue.set_reasoning(policy);
+        self
+    }
+
+    /// Where the time since the person's last stop is read (tests).
+    pub fn with_stop_clock(mut self, clock: Arc<dyn capsule_core::Clock>) -> Self {
+        self.clock = clock;
+        self
+    }
+
     pub fn with_machine(mut self, machine: Machine) -> Self {
         self.machine = machine;
         self
@@ -213,7 +258,7 @@ impl Gateway {
 
     /// The person stopped a reply.
     pub fn reply_stopped(&self) {
-        *self.last_stop.lock().unwrap_or_else(|p| p.into_inner()) = Some(std::time::Instant::now());
+        *self.last_stop.lock().unwrap_or_else(|p| p.into_inner()) = Some(self.clock.monotonic());
         self.stops.send_modify(|n| *n = n.wrapping_add(1));
     }
 
@@ -223,7 +268,7 @@ impl Gateway {
     /// no running worker.
     pub async fn settle_after_stop(&self, model: &str) -> Option<slots::SlotWait> {
         let stopped = *self.last_stop.lock().unwrap_or_else(|p| p.into_inner());
-        if stopped?.elapsed() > slots::AFTER_STOP {
+        if self.clock.monotonic().saturating_sub(stopped?) > slots::AFTER_STOP {
             return None;
         }
         let worker = {
@@ -286,6 +331,9 @@ impl Gateway {
             let message = format!("{id} cannot do {kind}");
             return Err(WireError::new(ErrorCode::Unsupported, message));
         }
+        if !self.answers_here(entry) {
+            return Err(cannot_answer_here(id));
+        }
         Ok(entry)
     }
 
@@ -311,6 +359,9 @@ impl Gateway {
         if self.is_stopping() {
             return Err(setup::stopping());
         }
+        if self.is_removing(&id) {
+            return Err(setup::removed(&id));
+        }
         if let Some(worker) = workers.get(&id) {
             return Ok(Arc::clone(worker));
         }
@@ -321,9 +372,18 @@ impl Gateway {
         let supervisor = Arc::new(LlamaSupervisor::new(config, gate.clone()));
         gate.watch(&supervisor);
         (self.on_worker)(&id, &supervisor);
-        let worker = Arc::new(LocalLlama::for_model(supervisor, &entry.meta));
+        let worker = LocalLlama::for_model(supervisor, &entry.meta)
+            .with_reasoning_policy(self.catalogue.reasoning())
+            .with_always_reasons(entry.always_reasons);
+        let worker = Arc::new(worker);
         workers.insert(id, Arc::clone(&worker));
         Ok(worker)
+    }
+
+    /// Whether `entry` can answer at all on this machine: a model that
+    /// always reasons cannot where reasoning is always off.
+    pub fn answers_here(&self, entry: &ModelEntry) -> bool {
+        self.catalogue.answers(entry)
     }
 
     /// What `entry`'s worker is launched with in `mode`; `None` without the
@@ -356,86 +416,14 @@ impl Gateway {
             return ModelState::Stopped;
         };
         match worker.supervisor().state() {
-            isonomic_llama::ServiceState::Stopped => ModelState::Stopped,
+            // A worker on its way out counts as stopped: the next request
+            // starts it again.
+            isonomic_llama::ServiceState::Stopped | isonomic_llama::ServiceState::Stopping => {
+                ModelState::Stopped
+            }
             isonomic_llama::ServiceState::Starting => ModelState::Starting,
             isonomic_llama::ServiceState::Healthy => ModelState::Ready,
             isonomic_llama::ServiceState::Degraded => ModelState::Degraded,
         }
-    }
-
-    /// Open a chat stream: choose, check memory, start the worker if need
-    /// be, send the request. The model's id comes back with the stream.
-    pub async fn chat(
-        &self,
-        caller: Caller<'_>,
-        request: StreamRequest,
-    ) -> Result<(String, ChatStream), WireError> {
-        if let Some(model) = request.model.clone() {
-            if let Some(opened) = self.remote_chat(caller, &model, request.clone()).await {
-                return opened;
-            }
-        }
-        let entry = self.choose(caller, request.model.as_deref(), Capability::Chat)?;
-        self.admit(entry)?;
-        let worker = self.worker(entry, ServerMode::Chat)?;
-        let id = entry.meta.id.as_str().to_string();
-        let chat = chat_request(id.clone(), request)?;
-        let stream = worker.chat(chat).await;
-        self.unless_stopping(&worker).await?;
-        Ok((id, stream.map_err(failure)?))
-    }
-
-    /// Embed every input, in order.
-    pub async fn embed(
-        &self,
-        caller: Caller<'_>,
-        named: Option<&str>,
-        input: Vec<String>,
-    ) -> Result<(String, Vec<Vec<f32>>), WireError> {
-        if let Some(model) = named {
-            self.local_only(caller, model, "it does not make embeddings")?;
-        }
-        let entry = self.choose(caller, named, Capability::Embeddings)?;
-        self.admit(entry)?;
-        let worker = self.worker(entry, ServerMode::Embedding)?;
-        let id = entry.meta.id.as_str().to_string();
-        let request = isonomic_inference_core::EmbedRequest {
-            model: Some(id.clone()),
-            input,
-        };
-        let embeddings = worker.embeddings(request).await;
-        self.unless_stopping(&worker).await?;
-        Ok((id, embeddings.map_err(failure)?.vectors))
-    }
-}
-
-/// A stream request as the inference layer takes it, for the model `id`.
-pub(crate) fn chat_request(id: String, request: StreamRequest) -> Result<ChatRequest, WireError> {
-    Ok(ChatRequest {
-        model: Some(id),
-        messages: request.messages.into_iter().map(message).collect(),
-        temperature: request.temperature,
-        max_tokens: request.max_tokens,
-        reasoning: request.reasoning.map(|on| match on {
-            true => ReasoningChoice::On,
-            false => ReasoningChoice::Off,
-        }),
-        tools: tools::offered(request.tools)?,
-        ..ChatRequest::default()
-    })
-}
-
-fn message(m: isonomic_proto::models::Message) -> ChatMessage {
-    let role = match m.role {
-        Role::System => "system",
-        Role::User => "user",
-        Role::Assistant => "assistant",
-        Role::Tool => "tool",
-    };
-    ChatMessage {
-        role: role.to_string(),
-        content: m.content,
-        tool_calls: m.tool_calls.into_iter().map(tools::call).collect(),
-        tool_call_id: m.tool_call_id,
     }
 }

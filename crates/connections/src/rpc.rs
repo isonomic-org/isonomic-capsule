@@ -15,7 +15,7 @@ use crate::record::ToolInfo;
 
 /// The protocol revision the engine speaks; a server may answer with an
 /// older one it supports, which the engine accepts.
-pub const PROTOCOL_VERSION: &str = "2025-06-18";
+pub const PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// At most this many pages of `tools/list`, so a server cannot keep the
 /// engine listing forever.
@@ -29,9 +29,15 @@ pub enum Failure {
     /// The server wants a sign-in. Carries the protected-resource metadata
     /// address its refusal named, if it named one.
     SignIn(Option<String>),
+    /// The server refused the access token the person pasted: a sign-in
+    /// would not help, a new token would.
+    TokenRefused,
     /// Anything else, in plain words to show the person.
     Failed(String),
 }
+
+/// What the person is told when a pasted token is refused.
+pub const TOKEN_REFUSED: &str = "The server did not accept this access token. Paste a new one.";
 
 impl Failure {
     pub fn failed(message: impl Into<String>) -> Self {

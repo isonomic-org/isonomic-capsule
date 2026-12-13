@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The model setup: `models.catalogue` lists every local model with a
-//! label for this machine, and `models.remove` uninstalls one.
+//! label for this machine, and `models.remove` uninstalls one. A model that
+//! always reasons is not offered where reasoning is always off; one already
+//! installed there is listed as not fitting, with the reason.
 
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use isonomic_inference_core::Capability;
 use isonomic_model_library::ModelEntry;
@@ -23,7 +26,9 @@ impl Gateway {
             .get(crate::SLOW_CHAT_MODEL)
             .map(|e| e.meta.size_bytes)
             .unwrap_or(3 << 30);
-        MachineFit::new(&self.machine, self.catalogue().slow(), slow_limit)
+        let mut fit = MachineFit::new(&self.machine, self.catalogue().slow(), slow_limit);
+        fit.floor_bytes = self.memory_floor;
+        fit
     }
 
     /// `models.catalogue`: every chat and embedding model in the manifest,
@@ -39,10 +44,17 @@ impl Gateway {
             .filter(|e| {
                 e.meta.supports(Capability::Chat) || e.meta.supports(Capability::Embeddings)
             })
+            // A model that could not answer on this machine is not offered;
+            // one already on it stays listed, so it can be removed.
+            .filter(|e| self.answers_here(e) || self.state(e) != ModelState::NotInstalled)
             .map(|e| {
                 let id = e.meta.id.as_str();
                 let chat = e.meta.supports(Capability::Chat);
-                let (fits, reason) = fit(&machine, e.meta.size_bytes, chat, e.min_ram_gb);
+                let (fits, reason) = if self.answers_here(e) {
+                    fit(&machine, e.meta.size_bytes, chat, e.min_ram_gb)
+                } else {
+                    (false, crate::CANNOT_ANSWER_HERE.to_string())
+                };
                 let marked = recommended.as_deref() == Some(id);
                 CatalogueEntry {
                     detail: crate::catalogue::detail(e, self.state(e), marked),
@@ -57,7 +69,8 @@ impl Gateway {
 
     /// `models.remove`: delete an installed model's file. A model whose
     /// worker runs is unloaded first; a chat that needs it again gets
-    /// `model_unavailable` until it is downloaded again.
+    /// `model_unavailable` until it is downloaded again. A model not
+    /// installed whose download was cancelled has its part deleted.
     pub async fn remove(&self, id: &str) -> Result<(), WireError> {
         let entry: &ModelEntry = self
             .catalogue()
@@ -68,14 +81,16 @@ impl Gateway {
             return Err(WireError::new(ErrorCode::DownloadRunning, message));
         }
         if !self.catalogue().installed(entry) {
-            let message = format!("{id} is not installed");
-            return Err(WireError::new(ErrorCode::NotInstalled, message));
+            return self.remove_part(entry).await;
         }
-        let worker = self
-            .workers
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(id);
+        // From here until the file is gone no worker is made for it; one a
+        // call already holds is stopped by that call (`unless_gone`).
+        let worker = {
+            let mut workers = self.workers.lock().unwrap_or_else(|p| p.into_inner());
+            self.lock_removing().insert(id.to_string());
+            workers.remove(id)
+        };
+        let _removing = Removing(self, id);
         if let Some(worker) = worker {
             worker.supervisor().stop().await;
         }
@@ -88,10 +103,49 @@ impl Gateway {
         Ok(())
     }
 
+    /// What a cancelled or failed download left of `entry`, deleted once
+    /// no run holds it; `not_installed` when there is none.
+    async fn remove_part(&self, entry: &ModelEntry) -> Result<(), WireError> {
+        let id = entry.meta.id.as_str();
+        let part = crate::fetch::part_path(self.catalogue().dir(), &(self.source)(entry));
+        let not_installed = || {
+            let message = format!("{id} is not installed");
+            WireError::new(ErrorCode::NotInstalled, message)
+        };
+        if !part.exists() {
+            return Err(not_installed());
+        }
+        let _held = self.downloads.part(id).lock_owned().await;
+        // A download started again meanwhile waits for the part; it then
+        // starts from nothing.
+        match std::fs::remove_file(&part) {
+            Ok(()) => {
+                capsule_core::log::line(&format!("models: removed the partial download of {id}"));
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(not_installed()),
+            Err(e) => Err(WireError::new(
+                ErrorCode::Internal,
+                format!("could not delete the partial download of {id}: {e}"),
+            )),
+        }
+    }
+
+    fn lock_removing(&self) -> std::sync::MutexGuard<'_, std::collections::HashSet<String>> {
+        self.removing.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Whether `models.remove` is taking `id` away now.
+    pub(crate) fn is_removing(&self, id: &str) -> bool {
+        self.lock_removing().contains(id)
+    }
+
     /// Stop every model worker, for the engine's shutdown: each gets its
     /// stop signal and its grace, as when a model is removed. From here on
     /// the gateway starts none: a `models` call on a connection that is
-    /// still open is answered `model_unavailable`.
+    /// still open is answered `model_unavailable`. Last, the remote usage
+    /// book is written as it is, so a count whose write was still queued
+    /// is not lost.
     pub async fn shutdown(&self) {
         let workers: Vec<_> = {
             let mut workers = self.workers.lock().unwrap_or_else(|p| p.into_inner());
@@ -101,6 +155,9 @@ impl Gateway {
         for (id, worker) in workers {
             worker.supervisor().stop().await;
             capsule_core::log::line(&format!("models: stopped the worker of {id}"));
+        }
+        if let Some(book) = self.remote_usage() {
+            book.flush();
         }
     }
 
@@ -119,6 +176,40 @@ impl Gateway {
         worker.supervisor().stop().await;
         Err(stopping())
     }
+
+    /// After a call on `worker`, `id`'s: as [`Self::unless_stopping`], and
+    /// likewise when the model was removed while the call held its worker,
+    /// which the call may have started again on a file about to go.
+    pub(crate) async fn unless_gone(
+        &self,
+        id: &str,
+        worker: &Arc<LocalLlama>,
+    ) -> Result<(), WireError> {
+        self.unless_stopping(worker).await?;
+        let current = {
+            let workers = self.workers.lock().unwrap_or_else(|p| p.into_inner());
+            workers.get(id).is_some_and(|w| Arc::ptr_eq(w, worker))
+        };
+        if current {
+            return Ok(());
+        }
+        worker.supervisor().stop().await;
+        Err(removed(id))
+    }
+}
+
+/// Lets a model be used again once its removal has ended, done or not.
+struct Removing<'a>(&'a Gateway, &'a str);
+
+impl Drop for Removing<'_> {
+    fn drop(&mut self) {
+        self.0.lock_removing().remove(self.1);
+    }
+}
+
+/// What a call on a model being removed is answered.
+pub(crate) fn removed(id: &str) -> WireError {
+    crate::unavailable(format!("{id} was removed"))
 }
 
 /// What a `models` call that needs a worker is answered once the engine is

@@ -22,7 +22,7 @@ use agents::{deps::EngineLocale, EngineScopes, GatewayModel, Parts, SqliteSessio
 use broker::models::ModelsAnswer;
 use broker::{Apps, Blobs, Events, Models, Services, Sql, StackSystem, TokenKey};
 use capsule_core::{CapsulePaths, FixedHardware, Profile, SystemClock};
-use gateway::providers::{MemoryKeys, Providers};
+use gateway::providers::Providers;
 use gateway::Gateway;
 use harness_core::future::BoxStream;
 use harness_core::ErrorInfo;
@@ -38,6 +38,7 @@ use isonomic_proto::{Call, Capabilities, ErrorCode, Manifest, Reply};
 use registry::GrantStore;
 use support::{catalogue, Open, PlainReplies};
 use test_support::provider::{ScriptedProvider, CHAT_END, CHAT_MODELS, CHAT_START, CHAT_TOOL_CALL};
+use vault::MemoryVault;
 
 const KEY: &str = "test-key-a4e1-do-not-print";
 const CHATS: &str = "POST /v1/chat/completions";
@@ -49,7 +50,7 @@ async fn gateway(root: &std::path::Path, provider: &ScriptedProvider, port: u16)
     std::fs::create_dir_all(&models).unwrap();
     std::fs::write(models.join("small.gguf"), [0u8; 16]).unwrap();
     let program = write_script(root, "stand-in", "#!/bin/sh\nexec /bin/sleep 3600\n");
-    let providers = Providers::open(root, Arc::new(MemoryKeys::default())).unwrap();
+    let providers = Providers::open(root, Arc::new(MemoryVault::default())).unwrap();
     let gateway = Gateway::new(catalogue(), models, Some(program), Arc::new(Open), false)
         .with_configure(Box::new(move |config| {
             config.port = Some(port);

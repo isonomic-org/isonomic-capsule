@@ -9,6 +9,11 @@
 //! Each install keeps the licence text from its own archive or source tree
 //! (`install::LICENSE`); this gathers them into one file beside the
 //! installs, `NOTICES.txt`, which the app bundle carries.
+//!
+//! The engine is also built with the identity library, under the GNU GPL
+//! version 3 or later, which asks the same of every copy: its copyright
+//! notice and licence text are compiled in from the pinned checkout and
+//! follow the programs in the notice.
 
 use std::path::{Path, PathBuf};
 
@@ -18,9 +23,45 @@ use crate::manifest::Manifest;
 /// The notice's file name, in the manifest's output directory.
 pub const NOTICE_FILE: &str = "NOTICES.txt";
 
-const OPENING: &str = "Isonomic includes the following programs, each under its own \
-licence. Each licence asks that its copyright notice and licence text come with every \
-copy, so they are reproduced here in full.\n";
+const OPENING: &str = "Isonomic includes the following programs and libraries, each \
+under its own licence. Each licence asks that its copyright notice and licence text \
+come with every copy, so they are reproduced here in full.\n";
+
+/// The identity library the engine is built with, at its pinned commit.
+const IDENTITY: Library = Library {
+    name: "Isonomic ID (the identity library)",
+    license: "GPL-3.0-or-later",
+    source: "https://github.com/isonomic-org/isonomic-account",
+    commit: include_str!("../../../ID_REF"),
+    notice: include_str!("../../../../isonomic-id/NOTICE"),
+    text: include_str!("../../../../isonomic-id/LICENSE"),
+};
+
+/// A library compiled into the engine whose licence asks for its notice
+/// and text to come with every copy.
+struct Library {
+    name: &'static str,
+    license: &'static str,
+    source: &'static str,
+    commit: &'static str,
+    notice: &'static str,
+    text: &'static str,
+}
+
+impl Library {
+    fn section(&self) -> String {
+        format!(
+            "\n{rule}\n{} ({})\nFrom {} at commit {}\n{rule}\n\n{}\n\n{}\n",
+            self.name,
+            self.license,
+            self.source,
+            self.commit.trim(),
+            self.notice.trim_end(),
+            self.text.trim_end(),
+            rule = "=".repeat(72),
+        )
+    }
+}
 
 /// The notice for every installed program the manifest bundles, and the
 /// names of installed programs with no licence text: a release build must
@@ -59,6 +100,7 @@ pub fn notice(root: &Path, manifest: &Manifest) -> (String, Vec<String>) {
             rule = "=".repeat(72),
         ));
     }
+    text.push_str(&IDENTITY.section());
     (text, missing)
 }
 

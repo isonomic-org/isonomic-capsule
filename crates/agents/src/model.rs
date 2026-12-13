@@ -27,6 +27,9 @@ use isonomic_model_library::ModelEntry;
 use isonomic_proto::auth::Caller;
 use tokio::sync::mpsc;
 
+use crate::model_events::{send, Events};
+use crate::tool_calls::{too_large, ToolCalls};
+
 pub struct GatewayModel {
     gateway: Arc<Gateway>,
     /// How long a title waits after its turn before it is sent; `None`
@@ -62,6 +65,13 @@ impl GatewayModel {
             settle: Arc::default(),
             replied: Arc::default(),
         }
+    }
+
+    /// Measure the time since a stopped reply on `clock` (the system's
+    /// monotonic clock unless set).
+    pub fn with_settle_clock(mut self, clock: Arc<dyn capsule_core::Clock>) -> Self {
+        self.settle = Arc::new(crate::settle::Settle::with_clock(clock));
+        self
     }
 
     /// Titles yield to the person: each waits `quiet` after its turn, and
@@ -192,9 +202,22 @@ impl ModelClient for GatewayModel {
                 return Box::pin(Events(rx));
             }
         };
+        // Memory never goes to a remote provider: refused before anything
+        // is sent.
+        if let Some(refused) = crate::privacy::refusal(&gateway, model.as_deref(), &req) {
+            capsule_core::log::line("reply: memory kept from a remote model");
+            let _ = tx.try_send(Err(refused));
+            return Box::pin(Events(rx));
+        }
         let model_id = model.clone();
-        let request = crate::model_request::request(model, &req);
+        let mut request = crate::model_request::request(model, &req);
         let titling = is_title(&req);
+        // A model that always reasons cannot answer with reasoning off: its
+        // title asks with no choice, and the title is cleaned of thinking.
+        let reasons = (model_id.as_deref()).and_then(|id| self.gateway.catalogue().get(id));
+        if titling && reasons.is_some_and(|e| e.always_reasons) {
+            request.reasoning = None;
+        }
         let quiet = self.title_quiet.filter(|_| titling);
         let replied = Arc::clone(&self.replied);
         tokio::spawn(async move {
@@ -207,7 +230,7 @@ impl ModelClient for GatewayModel {
                 // The person's next prompt came between the reply and this
                 // title: `changed` below would never see it.
                 capsule_core::log::line("title: yielded before it was sent");
-                let _ = tx.send(Err(yielded())).await;
+                let _ = send(&tx, &cancel, Err(yielded())).await;
                 return;
             }
             let mut stops = gateway.stops();
@@ -217,9 +240,11 @@ impl ModelClient for GatewayModel {
                 capsule_core::log::line(&waiting);
                 tokio::select! {
                     _ = tokio::time::sleep(quiet) => {}
+                    _ = cancel.cancelled() => return,
+                    _ = tx.closed() => return,
                     _ = person.changed() => {
                         capsule_core::log::line("title: yielded before it was sent");
-                        let _ = tx.send(Err(yielded())).await;
+                        let _ = send(&tx, &cancel, Err(yielded())).await;
                         return;
                     }
                 }
@@ -230,36 +255,56 @@ impl ModelClient for GatewayModel {
             } else {
                 // A reply right after a stop waits for the stopped reply's
                 // slot, which holds the conversation, to be freed.
-                after_stop(&gateway, model_id.as_deref(), &settle).await;
+                tokio::select! {
+                    _ = after_stop(&gateway, model_id.as_deref(), &settle) => {}
+                    _ = cancel.cancelled() => return,
+                    _ = tx.closed() => return,
+                }
             }
             let opened = tokio::select! {
-                opened = gateway.chat(Caller::Shell, request) => opened,
+                // A session's usage is kept in its own log, by its app.
+                opened = gateway.chat_metered(Caller::Shell, request, None) => opened,
+                // Dropping the request frees its place on the server.
+                _ = cancel.cancelled() => return,
+                _ = tx.closed() => return,
                 _ = person.changed(), if quiet.is_some() => {
                     capsule_core::log::line("title: yielded while the server opened it");
-                    let _ = tx.send(Err(yielded())).await;
+                    let _ = send(&tx, &cancel, Err(yielded())).await;
                     return;
                 }
             };
-            let mut stream = match opened {
-                Ok((_, stream)) => stream,
+            let (mut stream, tap) = match opened {
+                Ok((_, stream, tap)) => (stream, tap),
                 Err(e) => {
-                    let _ = tx.send(Err(error(e.message))).await;
+                    let _ = send(&tx, &cancel, Err(error(e.message))).await;
                     return;
                 }
             };
             let mut stop = ModelStop::End;
+            let mut title = String::new();
             // Whether the server gave the reply a finish reason: without
             // one, the end of the stream is not the end of the reply.
             let mut finished = false;
-            let mut calls = crate::tool_calls::ToolCalls::default();
-            // The server streams about one token per chunk and reports no
-            // usage through the provider, so chunks stand in for tokens.
+            let mut calls = ToolCalls::default();
+            // A local server streams about one token per chunk and reports
+            // no usage through the provider, so chunks stand in for tokens.
             let mut chunks: u64 = 0;
             // How far apart the last two chunks came, for `settle`.
             let (mut last, mut gap): (Option<Instant>, Option<Duration>) = (None, None);
             loop {
                 let item = tokio::select! {
                     item = stream.next() => item,
+                    // Stopped, or the host let go of the reply (a shutdown,
+                    // a purge, a hang): its request is dropped now, so the
+                    // server's slot is freed even if no chunk would be sent.
+                    _ = cancel.cancelled() => {
+                        settle.stopped(gap);
+                        return;
+                    }
+                    _ = tx.closed() => {
+                        settle.stopped(gap);
+                        return;
+                    }
                     // The person stopped a reply: if it is this one, drop
                     // its request now, not at its next token.
                     _ = stops.changed() => {
@@ -273,7 +318,7 @@ impl ModelClient for GatewayModel {
                     // server stops writing the title.
                     _ = person.changed(), if quiet.is_some() => {
                         capsule_core::log::line("title: yielded while it was being written");
-                        let _ = tx.send(Err(yielded())).await;
+                        let _ = send(&tx, &cancel, Err(yielded())).await;
                         return;
                     }
                 };
@@ -287,8 +332,12 @@ impl ModelClient for GatewayModel {
                 }
                 let chunk = match item {
                     Ok(chunk) => chunk,
+                    Err(e) if gateway::reply_bounds::is_over(&e) => {
+                        let _ = send(&tx, &cancel, Err(too_large(e.to_string()))).await;
+                        return;
+                    }
                     Err(e) => {
-                        let _ = tx.send(Err(interrupted(e.to_string()))).await;
+                        let _ = send(&tx, &cancel, Err(interrupted(e.to_string()))).await;
                         return;
                     }
                 };
@@ -296,18 +345,28 @@ impl ModelClient for GatewayModel {
                 if !chunk.delta.is_empty() || reasoned {
                     chunks += 1;
                 }
-                if let Some(reasoning) = chunk.reasoning.filter(|r| !r.is_empty()) {
-                    if tx.send(Ok(ModelEvent::Reasoning(reasoning))).await.is_err() {
+                if titling {
+                    // A title is cleaned whole before it is sent.
+                    title.push_str(&chunk.delta);
+                } else {
+                    if let Some(reasoning) = chunk.reasoning.filter(|r| !r.is_empty()) {
+                        if !send(&tx, &cancel, Ok(ModelEvent::Reasoning(reasoning))).await {
+                            settle.stopped(gap);
+                            return;
+                        }
+                    }
+                    if !chunk.delta.is_empty()
+                        && !send(&tx, &cancel, Ok(ModelEvent::Text(chunk.delta))).await
+                    {
+                        settle.stopped(gap);
                         return;
                     }
                 }
-                if !chunk.delta.is_empty()
-                    && tx.send(Ok(ModelEvent::Text(chunk.delta))).await.is_err()
-                {
-                    return;
-                }
                 for delta in chunk.tool_calls {
-                    calls.push(delta);
+                    if let Err(over) = calls.push(delta) {
+                        let _ = send(&tx, &cancel, Err(too_large(over.to_string()))).await;
+                        return;
+                    }
                 }
                 match chunk.finish_reason.as_deref() {
                     Some("length") => stop = ModelStop::MaxTokens,
@@ -318,42 +377,38 @@ impl ModelClient for GatewayModel {
             }
             if !finished {
                 capsule_core::log::line("reply: the model stream ended with no finish reason");
-                let _ = tx.send(Err(cut_short())).await;
+                let _ = send(&tx, &cancel, Err(cut_short())).await;
                 return;
             }
             if !calls.is_empty() {
                 stop = ModelStop::ToolUse;
             }
             for (tool, input) in calls.finish() {
-                if tx
-                    .send(Ok(ModelEvent::ToolCall { tool, input }))
-                    .await
-                    .is_err()
-                {
+                if !send(&tx, &cancel, Ok(ModelEvent::ToolCall { tool, input })).await {
                     return;
                 }
             }
-            let usage = Usage {
-                output_tokens: chunks,
-                ..Usage::default()
+            let title = crate::title_text::clean(&title);
+            if !title.is_empty() && !send(&tx, &cancel, Ok(ModelEvent::Text(title))).await {
+                return;
+            }
+            // A remote provider's own figures, when it gave them.
+            let usage = match tap.spent() {
+                Some(s) => Usage {
+                    input_tokens: s.input_tokens,
+                    output_tokens: s.output_tokens,
+                    reasoning_tokens: s.reasoning_tokens,
+                    cached_tokens: s.cached_input_tokens,
+                    cost_micros: None,
+                },
+                None => Usage {
+                    output_tokens: chunks,
+                    ..Usage::default()
+                },
             };
-            let _ = tx.send(Ok(ModelEvent::Done { stop, usage })).await;
+            let _ = send(&tx, &cancel, Ok(ModelEvent::Done { stop, usage })).await;
         });
         Box::pin(Events(rx))
-    }
-}
-
-/// The forwarding task's output, as the harness's own stream type.
-struct Events(mpsc::Receiver<Result<ModelEvent, ErrorInfo>>);
-
-impl harness_core::future::Stream for Events {
-    type Item = Result<ModelEvent, ErrorInfo>;
-
-    fn poll_next(
-        self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Self::Item>> {
-        self.get_mut().0.poll_recv(cx)
     }
 }
 

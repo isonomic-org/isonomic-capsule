@@ -29,13 +29,17 @@ use id_keys::{KeyError, KeyHandle, KeyStore, StoredKey};
 
 use crate::directory::Logs;
 use crate::recovery::{new_seed, recovery_public_key, SEED_BYTES};
-use crate::secrets::Secrets;
+use crate::secret::Seed;
+use vault::Vault;
+
+mod aside;
+mod restoring;
 
 /// The key store and secrets a person's ID is made with.
 #[derive(Clone)]
 pub struct Backend {
     pub keys: Arc<dyn KeyStore>,
-    pub secrets: Arc<dyn Secrets>,
+    pub secrets: Arc<dyn Vault>,
 }
 
 /// Opens the backend the first time an ID is made, not at engine start, so
@@ -65,6 +69,17 @@ pub enum IdentityError {
     Save(String),
     #[error("Your Isonomic ID's record can't be read ({0}). Nothing was changed.")]
     Unreadable(String),
+    /// A restore from a recovery kit was stopped part-way and could not be
+    /// finished; this Capsule's own ID is kept, whole, in `aside`.
+    #[error(
+        "A restore from a recovery kit was stopped part-way, and Isonomic couldn't finish it \
+         ({cause}). Your Isonomic ID is kept in {aside}; none of it was deleted. Restart \
+         Isonomic to try again."
+    )]
+    Unfinished { cause: String, aside: String },
+    /// Another app recorded this schema first; it stays that app's.
+    #[error("The schema \"{0}\" belongs to another app, so this app can't have it. Nothing was changed.")]
+    SchemaTaken(String),
 }
 
 pub struct Person {
@@ -80,13 +95,25 @@ pub struct Person {
     known: Mutex<Option<PrincipalId>>,
     /// The key store, once opened: only to make or sign, never to show.
     backend: Mutex<Option<Backend>>,
+    /// Held by a recovery kit's restore from its checks to its last write,
+    /// and around each change to the kit's status: two at once take turns.
+    kit: Mutex<()>,
+    /// Called at each fixed point of an export or a restore (tests only).
+    kit_steps: Option<KitHook>,
 }
+
+/// What [`Person::at_each_kit_step`] calls.
+type KitHook = Arc<dyn Fn(crate::kit::KitStep) + Send + Sync>;
 
 impl Person {
     /// The person of the Capsule whose root is `root` and whose marker names
     /// `capsule_id`.
+    /// A restore from a recovery kit stopped part-way is finished first,
+    /// before anything reads the ID ([`restoring`]). One `Person` is made
+    /// per Capsule root, at engine start, so no restore runs meanwhile.
     pub fn new(root: &Path, capsule_id: &str, open: OpenBackend, clock: Arc<dyn Clock>) -> Self {
-        Self {
+        let finished = finish_restore(root);
+        let person = Self {
             root: root.to_path_buf(),
             file: root.join("identity").join("person.log"),
             capsule_id: capsule_id.to_string(),
@@ -95,7 +122,59 @@ impl Person {
             logs: Arc::new(Logs::open(root)),
             known: Mutex::new(None),
             backend: Mutex::new(None),
+            kit: Mutex::new(()),
+            kit_steps: None,
+        };
+        if matches!(finished, Some(restoring::Finished::Restored(_))) {
+            person.accept_restored();
         }
+        person
+    }
+
+    /// A restore stopped after the restored ID was written whole keeps
+    /// that ID; its log goes into the directory as the restore would have
+    /// put it, before anything looks an ID up there.
+    pub(crate) fn accept_restored(&self) {
+        match self.read() {
+            Ok(Some(log)) => {
+                let _ = self.logs.accept(log.entries());
+            }
+            Ok(None) => {}
+            Err(e) => capsule_core::log::line(&format!(
+                "identity: the restored ID's log was not taken into the directory ({e}); the \
+                 next read of the ID does"
+            )),
+        }
+    }
+
+    /// The same person, calling `hook` at each fixed point of a recovery
+    /// kit's export or restore, for tests to act at.
+    #[doc(hidden)]
+    pub fn at_each_kit_step(
+        mut self,
+        hook: impl Fn(crate::kit::KitStep) + Send + Sync + 'static,
+    ) -> Self {
+        self.kit_steps = Some(Arc::new(hook));
+        self
+    }
+
+    pub(crate) fn at(&self, step: crate::kit::KitStep) {
+        if let Some(hook) = &self.kit_steps {
+            hook(step);
+        }
+    }
+
+    /// Whether the recovery kit's lock is held now (tests only).
+    pub(crate) fn kit_busy(&self) -> bool {
+        matches!(
+            self.kit.try_lock(),
+            Err(std::sync::TryLockError::WouldBlock)
+        )
+    }
+
+    /// The recovery kit's lock (`kit`).
+    pub(crate) fn kit_lock(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.kit.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// The key store, opened the first time it is needed.
@@ -121,6 +200,11 @@ impl Person {
         Ok((id, key))
     }
 
+    /// The engine's clock.
+    pub(crate) fn clock(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.clock)
+    }
+
     /// When now is, for what the person signs.
     pub(crate) fn now(&self) -> u64 {
         self.clock.now_unix().max(0) as u64
@@ -143,7 +227,9 @@ impl Person {
             return Ok(Some(id.clone()));
         }
         let found = self.read()?.map(|log| log.id().clone());
-        if let Some(id) = &found {
+        // While a restore's mark is in place the ID may be about to change:
+        // what was read is not kept.
+        if let Some(id) = found.as_ref().filter(|_| !self.marked()) {
             *known = Some(id.clone());
         }
         Ok(found)
@@ -156,6 +242,25 @@ impl Person {
 
     /// The person's ID, and whether this call made it.
     pub fn get(&self) -> Result<(PrincipalId, bool), IdentityError> {
+        if let Some(id) = self
+            .known
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+        {
+            return Ok((id.clone(), false));
+        }
+        // Not known: a restore from a recovery kit may have set this ID
+        // aside. Its lock is held from its checks to its last write, so
+        // this read waits for it and finds the ID it restored, rather than
+        // making one in its gap. The kit's lock comes before `known`, as
+        // in every restore; a caller may hold the permissions' lock here,
+        // so whoever holds the kit's lock never waits for that one.
+        self.at(crate::kit::KitStep::ReadWaits);
+        let _kit = self.kit_lock();
+        // A restore's mark left now, with no restore running, is of one
+        // stopped part-way: finished before the ID is read.
+        self.finish_stopped()?;
         let mut known = self.known.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(id) = known.as_ref() {
             return Ok((id.clone(), false));
@@ -202,7 +307,7 @@ impl Person {
 
     /// The recovery seed the person's ID commits to, for the kit. Read from
     /// the key store; never made here.
-    pub(crate) fn recovery_seed(&self) -> Result<[u8; SEED_BYTES], IdentityError> {
+    pub(crate) fn recovery_seed(&self) -> Result<Seed, IdentityError> {
         let backend = self.backend()?;
         let kept = backend
             .secrets
@@ -211,8 +316,7 @@ impl Person {
             .ok_or_else(|| {
                 IdentityError::KeyStore("no recovery seed is kept for this ID".into())
             })?;
-        kept.try_into()
-            .map_err(|_| IdentityError::KeyStore("the kept recovery seed is not 32 bytes".into()))
+        as_seed(kept)
     }
 
     /// Adopt `kept` (a recovery kit's log, already checked against `seed`)
@@ -224,7 +328,7 @@ impl Person {
         &self,
         mut kept: Log,
         seed: &[u8; SEED_BYTES],
-    ) -> Result<(Log, [u8; SEED_BYTES]), IdentityError> {
+    ) -> Result<(Log, Seed), IdentityError> {
         let mut known = self.known.lock().unwrap_or_else(|p| p.into_inner());
         let backend = self.backend()?;
         // The first generation past this one with no kept seed: an attempt
@@ -235,6 +339,7 @@ impl Person {
             .secrets
             .get(&self.label_at(generation, "recovery-seed"))
             .map_err(IdentityError::KeyStore)?
+            .map(zeroize::Zeroizing::new)
             .is_some()
         {
             generation = generation
@@ -246,7 +351,7 @@ impl Person {
         let fresh = new_seed().map_err(|_| IdentityError::KeyStore("no random bytes".into()))?;
         backend
             .secrets
-            .put(&label("recovery-seed"), &fresh)
+            .put_once(&label("recovery-seed"), fresh.as_slice())
             .map_err(IdentityError::KeyStore)?;
         let signing = key(&backend.keys, &label("device-signing"), KeyAlg::P256)?;
         let rotation = key(&backend.keys, &label("device-rotation"), KeyAlg::P256)?;
@@ -278,27 +383,12 @@ impl Person {
             format!("generation {generation}\n").as_bytes(),
         )
         .map_err(|e| IdentityError::Save(e.to_string()))?;
+        self.at(crate::kit::KitStep::Labelled);
         self.write(&kept)?;
+        self.at(crate::kit::KitStep::Written);
         let _ = self.logs.accept(kept.entries());
         *known = Some(kept.id().clone());
         Ok((kept, fresh))
-    }
-
-    /// Move this Capsule's identity records aside, whole, into
-    /// `identity/replaced-<stamp>/`: never deleted.
-    pub(crate) fn set_aside(&self, stamp: &str) -> std::io::Result<PathBuf> {
-        let dir = self.root.join("identity");
-        let to = dir.join(format!("replaced-{stamp}"));
-        std::fs::create_dir_all(&to)?;
-        for entry in std::fs::read_dir(&dir)?.flatten() {
-            let name = entry.file_name();
-            if name.to_string_lossy().starts_with("replaced-") {
-                continue;
-            }
-            std::fs::rename(entry.path(), to.join(&name))?;
-        }
-        *self.known.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        Ok(to)
     }
 
     fn make(&self) -> Result<Log, IdentityError> {
@@ -320,15 +410,15 @@ impl Person {
     }
 
     /// The recovery seed: kept before anything commits to it.
-    fn seed(&self, secrets: &dyn Secrets) -> Result<[u8; SEED_BYTES], IdentityError> {
+    fn seed(&self, secrets: &dyn Vault) -> Result<Seed, IdentityError> {
         let name = self.label("recovery-seed");
         if let Some(kept) = secrets.get(&name).map_err(IdentityError::KeyStore)? {
-            return kept.try_into().map_err(|_| {
-                IdentityError::KeyStore("the kept recovery seed is not 32 bytes".into())
-            });
+            return as_seed(kept);
         }
         let seed = new_seed().map_err(|_| IdentityError::KeyStore("no random bytes".into()))?;
-        secrets.put(&name, &seed).map_err(IdentityError::KeyStore)?;
+        secrets
+            .put_once(&name, seed.as_slice())
+            .map_err(IdentityError::KeyStore)?;
         Ok(seed)
     }
 
@@ -346,6 +436,38 @@ impl Person {
         crate::files::write_log(&self.file, log.entries())
             .map_err(|e| IdentityError::Save(e.to_string()))
     }
+}
+
+/// Finish a restore stopped part-way in the Capsule at `root`, saying
+/// what was done; an error is logged, and the next read of the ID, export
+/// or restore tries again, refusing while it can't be finished.
+fn finish_restore(root: &Path) -> Option<restoring::Finished> {
+    match restoring::finish(root) {
+        Ok(done) => {
+            aside::log_finished(&done);
+            Some(done)
+        }
+        Err(e) => {
+            capsule_core::log::line(&format!(
+                "identity: a restore stopped part-way could not be finished ({})",
+                e.cause
+            ));
+            None
+        }
+    }
+}
+
+/// A seed the key store kept, its bytes zeroed once copied.
+fn as_seed(kept: Vec<u8>) -> Result<Seed, IdentityError> {
+    let kept = zeroize::Zeroizing::new(kept);
+    let mut seed: Seed = zeroize::Zeroizing::new([0u8; SEED_BYTES]);
+    if kept.len() != SEED_BYTES {
+        return Err(IdentityError::KeyStore(
+            "the kept recovery seed is not 32 bytes".into(),
+        ));
+    }
+    seed.copy_from_slice(&kept);
+    Ok(seed)
 }
 
 /// The key under `label`, made with `alg` if it is not kept yet.

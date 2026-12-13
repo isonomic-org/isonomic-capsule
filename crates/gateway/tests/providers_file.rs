@@ -7,7 +7,8 @@
 
 use std::sync::Arc;
 
-use gateway::providers::{MemoryKeys, Providers};
+use gateway::providers::Providers;
+use vault::MemoryVault;
 
 fn record(id: &str, url: &str) -> String {
     format!(
@@ -29,7 +30,7 @@ fn an_edited_record_is_left_out() {
     let file = format!(r#"{{"version":1,"providers":[{}]}}"#, records.join(","));
     std::fs::write(dir.path().join("providers.json"), file).unwrap();
 
-    let providers = Providers::open(dir.path(), Arc::new(MemoryKeys::default())).unwrap();
+    let providers = Providers::open(dir.path(), Arc::new(MemoryVault::default())).unwrap();
     let ids: Vec<_> = providers.list().into_iter().map(|p| p.id).collect();
     assert_eq!(ids, ["kept", "own"]);
     assert_eq!(providers.models().len(), 2);

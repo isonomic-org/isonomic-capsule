@@ -26,6 +26,7 @@ use isonomic_proto::{SqlValue, WireError};
 use tokio_postgres::error::SqlState;
 use tokio_postgres::{Client, Statement, Transaction};
 
+use crate::link::Canceller;
 use crate::pool::Pooled;
 use crate::sql_error;
 
@@ -37,20 +38,35 @@ pub(crate) const KEPT: usize = 64;
 pub(crate) struct Conn {
     pub client: Client,
     pub kept: Kept,
+    /// Set while a call runs on the connection. A call given up part way
+    /// leaves it set: the server may still be running its statement, so
+    /// the connection is not used again, and the statement is stopped.
+    pub busy: bool,
+    canceller: Canceller,
 }
 
 impl Conn {
-    pub(crate) fn new(client: Client) -> Self {
+    pub(crate) fn new(client: Client, canceller: Canceller) -> Self {
         Self {
             client,
             kept: Kept::default(),
+            busy: false,
+            canceller,
         }
     }
 }
 
 impl Pooled for Conn {
     fn closed(&self) -> bool {
-        self.client.is_closed()
+        self.busy || self.client.is_closed()
+    }
+}
+
+impl Drop for Conn {
+    fn drop(&mut self) {
+        if self.busy && !self.client.is_closed() {
+            self.canceller.cancel();
+        }
     }
 }
 

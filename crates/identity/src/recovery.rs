@@ -50,11 +50,11 @@ impl id_core::Signer for RecoverySigner {
     }
 }
 
-/// A new seed from the system's generator.
-pub fn new_seed() -> Result<[u8; SEED_BYTES], ring::error::Unspecified> {
+/// A new seed from the system's generator, zeroed when dropped.
+pub fn new_seed() -> Result<crate::secret::Seed, ring::error::Unspecified> {
     use ring::rand::{SecureRandom, SystemRandom};
-    let mut seed = [0u8; SEED_BYTES];
-    SystemRandom::new().fill(&mut seed)?;
+    let mut seed = zeroize::Zeroizing::new([0u8; SEED_BYTES]);
+    SystemRandom::new().fill(seed.as_mut())?;
     Ok(seed)
 }
 
@@ -86,6 +86,6 @@ mod tests {
 
     #[test]
     fn every_seed_is_new() {
-        assert_ne!(new_seed().unwrap(), new_seed().unwrap());
+        assert_ne!(*new_seed().unwrap(), *new_seed().unwrap());
     }
 }

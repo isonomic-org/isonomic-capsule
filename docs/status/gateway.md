@@ -2,6 +2,49 @@
 
 Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`. Remote model providers have their own file: [Remote model providers](providers.md).
 
+## 2026-12-09 · The time since a stop read from a clock
+
+- `Gateway::with_stop_clock` sets where the time since the person's last stop is read; by default it is the system's monotonic clock, so the engine is unchanged. `settle_after_stop` asks for the slot list only within `slots::AFTER_STOP` on that clock. The agents' stop test drives it, and the reply's own settle, from one manual clock.
+
+## 2026-12-09 · Downloads: the progress callback tested on its own
+
+- The callback a download reports its bytes through is `downloads::Report`; a unit test shows it tells bytes and the total, and tells nothing once the download was cancelled. No behaviour changed.
+
+## 2026-12-09 · Gateway: downloads that stall early, removal during a call, and memory given back
+
+- **A download whose server never answers** now fails as stalled: the stall limit covers sending the request and waiting for the answer's headers too, and opening the connection has a 30 s limit (`fetch`, `redirects::download_client`).
+- **`models.remove` during a call on the model:** while the worker is stopped and the file deleted, a call on that model is refused with `model_unavailable` ("was removed") rather than starting a worker on the file about to go, and a call that already held the worker stops it again before answering (`setup`, `Gateway::unless_gone`).
+- **A model start gives its memory back as soon as it ends** (`admission::WorkerGate::reserve`): the worker's supervisor holds the reservation and gives it back once the worker is healthy or the start has ended in any way, a start nobody waits for any more or one whose launch failed before the worker's state moved included. Before, such a start kept its reservation until its time limit, and other models were refused meanwhile as "still starting". The state watch stays as a last bound.
+- **Cancelled downloads end cleanly:** a cancel stops the download between two writes, never in the middle of one, and a write that still finishes after it never replaces the "cancelled" event, so every follower ends with it; a download started again at once waits for the cancelled run to let go of its part file, and a run that ends late no longer takes a newer run's place (`downloads`). `models.remove` on a model that is not installed deletes what a cancelled or failed download left (its `.part`), and is `not_installed` only when there is nothing. The free-space check before a download counts what the other running downloads still have to write.
+- **Tests:** `tests/fetch.rs` (a server that reads the request and never answers), `tests/remove.rs` (a stream during a removal held open by a stand-in worker that holds its stop: refused, no second worker), unit tests in `admission_tests.rs`, and `tests/downloads.rs` (started again at once after a cancel, a chunk landing after a cancel, a cancelled download's part removed, room kept for a running download).
+
+## 2026-12-09 · Gateway: a test model catalogue, its memory floor, and a stand-in model server
+
+- **A test model catalogue** (`gateway::test_catalogue`): with `ISONOMIC_MODEL_MANIFEST=<absolute path>` the engine reads that file in place of the built-in manifest, and logs `model catalogue: the test catalogue <path> (<n> models)`. The format is the built-in one. A `source_url` may also be `http://` on this computer (`127.0.0.1` or `[::1]`, written as the address, with no user name or password); that address is given to the download only, and the download's rules hold as always: the size, the SHA-256 (a file that differs is discarded) and the hops (a download that began on this computer may stay there). Every other address must be https. A model of several files must come over https. A catalogue that cannot be read stops the engine with the reason, so a test never runs on the built-in one by mistake.
+- **The built-in manifest is unchanged:** it, and any manifest read by `Manifest::from_json`, takes https sources only. Only a test catalogue reaches an address on this computer.
+- **A lower memory floor for tests** (`Gateway::with_memory_floor`): with a test catalogue, `ISONOMIC_MODEL_MEMORY_FLOOR=<bytes>` takes the place of `MEMORY_FLOOR` (16 GiB) in `models.recommended`, in `models.catalogue`'s `fits` and in the picker's recommended model, so a runner with less memory still gets a model. Without a test catalogue the variable is ignored and the log says so; `ISONOMIC_PROFILE` still sets the profile only, and does not move the floor. The memory gate itself is unchanged.
+- **A stand-in model server** (`test-support`'s `model-server-standin`, `test_support::standin_server`): a program the engine runs from `ISONOMIC_BUNDLE_DIR/llama-server-<triple>/llama-server`. It answers `--version`, listens on the `--host` and `--port` given, requires the per-launch API key, answers `GET /health` and streams `POST /v1/chat/completions` one word at a time. Its reply is scripted in `standin-reply.json` beside it (`reply`, optional `reasoning`, optional `hold_after`), since the engine passes a model server no variables of its own. With `hold_after`, the first fresh request sends that many words and then nothing until the client closes it, as a stopped turn does; a request whose last message is the assistant's gets the rest of the reply after that text. Each chat request is appended to `standin-requests.jsonl` beside it. It answers no tool calls and no embeddings.
+- **Tests:** the catalogue's rules (`test_catalogue_tests.rs`); a download from loopback installed, one with a wrong checksum refused, and the lower floor giving an 8 GiB machine a model only when set (`tests/test_catalogue.rs`); the engine's choice of catalogue (`bin/isonomic-capsule/src/catalogue.rs`); the stand-in program streaming its script behind its key, a held reply ended by the client and continued, and an unreadable script (`crates/test-support/tests/standin_server.rs`).
+
+## 2026-12-09 · Gateway: a model that always reasons, where reasoning is off
+
+- **Where reasoning is always off** (`ReasoningPolicy::AlwaysOff`, Intel Macs), a model that always reasons could never answer, so the engine never picks or offers it: `local:default`, `local:smallest`, `models.recommended` and the slow-machine default pass over it (`Catalogue::answers`, used by `smallest`, `default_for` and `first_model`); `models.list` leaves it out, as a model the caller cannot use; `models.download` refuses it with `unsupported`; `models.stream`, embeddings and `sessions.create` naming it are refused with `unsupported` and the plain reason "this model always reasons, and reasoning is off on this computer".
+- **`models.catalogue`** still hides such a model that is not installed. One already installed stays listed, with `fits: false` and that reason as `fit_reason`, so the setup screen shows it and can remove it.
+- **The policy is the gateway's** (`Gateway::with_reasoning_policy`, this machine's by default) and its workers run with it, so tests choose it rather than reading the machine they run on. Tests cover the catalogue (installed and not), the defaults, the download and chat refusals, a title on such a model going out with no reasoning choice, its worker being marked as always reasoning, and that no built-in model is split into several files (the engine downloads and loads one file per model).
+
+## 2026-12-09 · Built on SDK 3d1c130 and inference d197971; models that always reason
+
+- **Pins:** `SDK_REF` `3d1c130` (the harness stays at `78b8f36`, the SDK's pin), `INFERENCE_REF` `d197971`. The model library now brings faster readiness, metrics and state reasons, keeping a model loaded for a set time, resumable downloads and entries made of several files; the engine keeps its own download path for now.
+- **A model that always reasons is marked so** (`LocalLlama::with_always_reasons`, from the catalogue's `always_reasons`): a request that would ask it to answer with reasoning off is refused with a plain reason before the server starts. Its title asks with no reasoning choice, so the title still comes (cleaned of thinking). On a machine where reasoning is always off, such a model could never answer, so it is not offered in `models.catalogue` there.
+- Session streams in the SDK's client may now end as "fell behind" (`SessionUpdate::Behind`); the engine's tests and example handle it.
+
+## 2026-12-09 · Gateway: bounded model replies and download hops
+
+- **Model replies are bounded** (`gateway::reply_bounds`), for local models and remote providers alike, on every `Gateway::chat` stream: 8 MiB of text, reasoning, tool names and arguments together; 128 tool calls; 2 MiB of arguments per call; 256 bytes per tool name. A remote reply's event-stream line is read up to 1 MiB and an event up to 4 MiB. Past a bound the stream ends with "The model's reply was larger than this computer accepts: ...", the offending chunk is not handed on, and nothing more is read.
+  - The agents host joins tool-call fragments under the same bounds (`ToolCalls::push`) and fails the step with `model.too_large`. The error is **not transient**: the same step would most likely bring the same reply again, and on a provider each try is paid for.
+- **Download hops** (`gateway::redirects`): a model download follows at most 5 hops, only to `https` addresses, and never to an address with a user name or password (`FetchError::Redirect`, nothing written). A download that began on this computer's own plain address may stay on such addresses. The size and checksum rules hold after any hop: a file larger than the catalogue's is still refused or cut off.
+- **Tests:** `gateway/tests/reply_bounds.rs` (each bound against a scripted provider, and a local model's reply), `gateway/tests/fetch_redirects.rs` (hops followed, too many, in the clear, with credentials, an oversized file after a hop), `agents/tests/reply_bounds.rs` (the step fails for good, no tool runs), and unit tests.
+
 ## 2026-11-27 · Gateway: the model setup, and tools
 
 - **`models.catalogue`** (shell only): every chat and embedding model of the manifest, in its order, each with its `models.info` detail (state included). The manifest is the only source of local models, so an installed model is always one of its entries.
@@ -14,7 +57,7 @@ Newest first. The model gateway: local models through isonomic-inference, the ca
 ## 2026-11-16 · Gateway: a model stays loaded for its profile's idle time
 
 - A local model's worker is unloaded after the profile's idle time (`Profile::model_idle_unload`): 5 min on low, 15 min on standard, never on high. Before this, every profile used the inference supervisor's default, 5 min. On the 16 GB Intel Mac (standard), a reader who answered after 5 minutes paid a cold load (about 5 s there) and a full re-read of the conversation. The test covers each profile and the default.
-- The reader's pass over the docs (Worker reports): deferrals since done are marked so in their area files; the known limitations of version 1 are listed above.
+- A pass over the docs: deferrals since done are marked so in their area files; the known limitations of version 1 are listed above.
 - **A database left by an engine killed outright is stopped before the next one starts.** The Intel Mac showed it: after `kill -9` of the engine, the model server was gone (its guardian), but PostgreSQL and the cache kept running until the next start.
   - Reaping (#23) already stopped them, by the engine's pid files in the run directory.
   - If the run directory had been cleaned meanwhile, the next engine missed the old database. Its own server could not start on the locked data directory, and its readiness probe answered from the old server's socket. Checked here: the new engine "started" against a server it did not own.
@@ -51,44 +94,4 @@ Newest first. The model gateway: local models through isonomic-inference, the ca
 - **Refused agents calls are logged** with their method, app and code (`info: sessions.continue from com.isonomic.chat refused: continue_refused: …`).
 - **Continue after a stop on the first token** was checked against the real server, and the engine does not refuse it. With a one-character first token ("-", "#", "7") or a five-character one ("Hello", "Under"), the continued turn ends `done`. A stop before any text leaves nothing to continue, and the engine says so (`continue_refused`, "There is no partial reply to continue.").
 
-## 2026-11-15 · Gateway: Qwen3.5 2B is the chat model on slow machines
-
-- On an Intel Mac or the low profile, the default chat model is Qwen3.5 2B when it is installed (`gateway::SLOW_CHAT_MODEL`), else the smallest installed one; `models.recommended` names Qwen3.5 2B there. The 0.8B model is faster but invents facts (see the entry on small models below); it stays for titles, which ask for `local:smallest`.
-- Other machines keep the manifest's default (Qwen3.5 4B).
-- Measured on the 2020 Intel MacBook Pro (i7-8850H, 16 GB, lightly loaded), three turns: model load 5.3 s; first text 1.4–2.0 s; 7.7–16.1 tok/s; every reply named real places. The 0.8B model answered first in 1.0–1.5 s there, with nonsense.
-
-## 2026-11-15 · Gateway and agents: groundwork for the model picker; no engine tools for plain chat
-
-- `Gateway::recommended_id()`: the model `models.recommended` names for this machine's own profile (none below the memory floor), for the picker's `recommended` mark once the wire carries it.
-- `Gateway::check_session_model()`: the rule `models.stream` applies, for `sessions.create` naming a model once the wire and the host carry it: the app's `models` capability must allow it (`capability_denied`), it must exist (`unknown_model`), be installed (`model_unavailable`) and chat (`unsupported`).
-- `agents::Parts::engine_tools` (off in the engine): the harness's engine tools are no longer offered to sessions. Local models take no tools, and with none offered the chat preset's next version leaves its tools and approvals paragraph out of the prompt.
-
-## 2026-11-15 · Agents and gateway: a better first answer from small models; timed turns
-
-- Why the 0.8B model refused "plan one day in Lisbon" on the Intel Mac, found by replaying the exact request against the same llama.cpp build and model here (4 cores): the request context ("Current date: …") arrived glued to the person's words in the user turn, and the persona says to ask when a request is unclear. Mostly, though, it is the model: in 36 replies the 0.8B model attempted the plan five times in six but invented places that are not in Lisbon, and refused or asked to clarify about one time in six, wherever the context sat. Qwen3.5 2B named real places in every reply and refused once in 24, never once the context moved.
-- `GatewayModel` now puts the latest request context at the end of the system message. Reasoning was already off on Intel Macs (the provider's policy).
-- Chat workers start with the Qwen3.5 model cards' sampling without thinking (`--temp 0.7 --top-p 0.8 --top-k 20 --min-p 0`; the server's own defaults are 0.8, 0.95, 40, 0.05), checked to take effect on `b12387`. No clear effect on refusals in these trials.
-- Turn usage now counts the server's streamed chunks as output tokens (about one token each; the provider reports no usage).
-- `one_turn` times the model load apart (a 1-token stream), then N warm turns: first text, total, tokens, tokens per second. Run here against the real engine binary, llama.cpp `b12387` and Qwen3.5 0.8B: load 5.1 s, first text 0.3–0.5 s, 23–28 tok/s. `docs/turn-check.md` has the corrected command (the engine is its own build) and the results.
-
-## 2026-11-15 · Gateway: model downloads and the first model (isonomic-sdk #26)
-
-- `SDK_REF` is `de3e0da`, isonomic-sdk main with #26 merged.
-- `models.download`, `models.download_cancel` and `models.recommended`, all shell only (`proto::auth`).
-- **The engine owns each download.** It runs in the gateway with the model library's downloader: the file arrives as `<name>.part`, its SHA-256 is checked against the manifest, then it is renamed in, so a model is installed only whole. A second `models.download` attaches to the running one and is first sent where it stands; an installed model gets one final `installed` event. The event with an `outcome` (`installed`, `failed` with the reason, `cancelled`) is the last. Sizes are absent when unknown, never 0.
-- **Cancel takes the model** and ends every follower `cancelled`; with nothing running it answers `not_downloading`. A cancelled download leaves at most a `.part` file, which the next attempt replaces.
-- **The first model:** below 16 GiB of total memory, `insufficient_memory` with the machine's total as `available_bytes`. Otherwise the smallest chat model for an Intel Mac or the `low` profile, else the manifest's default (Qwen3.5 4B today). An unknown profile is `bad_request`.
-- `models.info` reports `downloading` and `not_installed`; streams and embeddings refuse a model that is not installed (`model_unavailable`).
-- Downloads come only from the manifest's https sources. Tests inject a loopback source (`Gateway::with_source`) and serve the file from the test itself, held halfway for the attach and cancel cases.
-
-## 2026-11-15 · Gateway: local models through isonomic-inference (SDK request R2)
-
-- New crate `gateway`, pinned to isonomic-inference `4d01814` (`INFERENCE_REF`; CI passes `inference: true`). The broker hands `models` calls to it through `broker::Models`, after the token and capability checks.
-- **Catalogue:** the model library's manifest. A model is installed when its file is in `<capsule>/models` at full size. `models.list` shows the installed models the caller may use; `models.info` reports the worker's state.
-- **Choosing:** a named model, else the user's default. On a slow machine (an Intel Mac, or the low profile) the default chat model is the smallest installed one, following the inference benchmarks; otherwise the manifest's default if installed. `proto::auth::authorize_model` runs on the model chosen. Not installed answers `model_unavailable`; the wrong kind of model, `unsupported`.
-- **Memory:** the engine's profile gate is checked before a worker starts, so `insufficient_memory` carries the gate's own numbers. The same gate is handed to the inference supervisor.
-- **Workers:** one llama.cpp server per model, from the bundle, started on first use and unloaded when idle by the inference supervisor, with a per-launch API key. Without the bundled server, streams answer `model_unavailable`.
-- **Streams:** text and reasoning chunks as they come, then exactly one chunk with `stop` (`end`, `max_tokens`, `error` with the reason, or `cancelled`). `models.cancel` belongs to the opening token and ends the stream with `stop: cancelled`; a closed connection drops the stream, which stops the server generating. `models.embed` runs on the embeddings model, in input order.
-- **Agents:** `agents::GatewayModel` is the harness host's model client over the gateway (`local:default`, `local:smallest` or `local:<id>`). The engine binary runs agent sessions on it.
-- **Verified** with the inference testkit's fake model server and a stand-in worker: default and slow-machine choice, filtered list, refusals, the gate's numbers, embeddings, owner-only cancel, and one Chat turn end to end through the broker, the agents host and the gateway, with the reply's text in the session's log.
-- Not yet: tools on local models (the provider takes none: `unsupported`), usage numbers (the provider reports none), continuing a reply (`prefill` off), the download methods (isonomic-sdk #26, in review). The llama.cpp server is still a deferred sidecar in `sidecars.json`, so a packaged app does not carry it yet. **Done since:** usage counts streamed chunks, continue works (`prefill` on), the download methods (isonomic-sdk #26) and the bundled server (`b12387`). Tools on local models remain off: plain chat offers none.
+Earlier entries: [Gateway, earlier](gateway-earlier.md).

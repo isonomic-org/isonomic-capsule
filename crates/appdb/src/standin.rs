@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use isonomic_proto::sql::Statement;
 use isonomic_proto::{Manifest, Rows, SqlValue, WireError};
 
-use crate::{BoxFuture, Database, Runner};
+use crate::{BoxFuture, Database, Runner, Written};
 
 /// One statement as the stand-in received it: the app (`None` for the
 /// shell), the schema and the text.
@@ -20,8 +20,9 @@ pub type Ran = (Option<String>, String, String);
 pub struct StandIn {
     scripted: Mutex<HashMap<String, Rows>>,
     ran: Mutex<Vec<Ran>>,
+    approvals: Mutex<Vec<Option<Manifest>>>,
     prepared: Mutex<Vec<String>>,
-    written: tokio::sync::broadcast::Sender<()>,
+    written: tokio::sync::broadcast::Sender<Written>,
 }
 
 impl Default for StandIn {
@@ -29,6 +30,7 @@ impl Default for StandIn {
         Self {
             scripted: Mutex::default(),
             ran: Mutex::default(),
+            approvals: Mutex::default(),
             prepared: Mutex::default(),
             written: tokio::sync::broadcast::channel(64).0,
         }
@@ -51,13 +53,27 @@ impl StandIn {
         self.ran.lock().unwrap().clone()
     }
 
+    /// The approved manifest each statement so far ran under (`None` for
+    /// the shell), oldest first, one for each entry of [`StandIn::ran`].
+    pub fn approvals(&self) -> Vec<Option<Manifest>> {
+        self.approvals.lock().unwrap().clone()
+    }
+
     fn record(&self, runner: Runner<'_>, schema: &str, sql: &str) {
-        let app = match runner {
-            Runner::Shell => None,
-            Runner::App(manifest) => Some(manifest.id.clone()),
+        let (app, approval) = match runner {
+            Runner::Shell => (None, None),
+            Runner::App(manifest) => (Some(manifest.id.clone()), Some(manifest.clone())),
         };
+        self.approvals.lock().unwrap().push(approval);
         let row = (app, schema.to_string(), sql.to_string());
         self.ran.lock().unwrap().push(row);
+    }
+}
+
+fn written_by(runner: Runner<'_>) -> Written {
+    match runner {
+        Runner::App(manifest) => Written::by(manifest, &[]),
+        Runner::Shell => Written::Any,
     }
 }
 
@@ -82,7 +98,7 @@ impl Database for StandIn {
         _: &'a [SqlValue],
     ) -> BoxFuture<'a, Result<u64, WireError>> {
         self.record(runner, schema, sql);
-        let _ = self.written.send(());
+        let _ = self.written.send(written_by(runner));
         Box::pin(async { Ok(0) })
     }
 
@@ -96,7 +112,7 @@ impl Database for StandIn {
             self.record(runner, schema, &one.sql);
         }
         let counts = vec![0; statements.len()];
-        let _ = self.written.send(());
+        let _ = self.written.send(written_by(runner));
         Box::pin(async move { Ok(counts) })
     }
 
@@ -107,8 +123,10 @@ impl Database for StandIn {
         Box::pin(async { Ok(()) })
     }
 
-    /// Ticks after every `execute` and `batch` (reads change nothing here).
-    fn written(&self) -> tokio::sync::broadcast::Receiver<()> {
+    /// Ticks after every `execute` and `batch` (reads change nothing here):
+    /// an app's write is in the schemas it declares; the window's could be
+    /// anywhere.
+    fn written(&self) -> tokio::sync::broadcast::Receiver<Written> {
         self.written.subscribe()
     }
 }

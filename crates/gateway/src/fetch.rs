@@ -7,7 +7,8 @@
 //! The file arrives as `<name>.part` beside its final place. A later attempt
 //! continues the part with a range request, re-hashing what is already on
 //! disk, and starts over only if the server ignores the range. A transfer
-//! that stops sending for the stall limit fails and keeps its part. The file
+//! that stops sending for the stall limit fails and keeps its part, and so
+//! does one whose server takes the request and never answers it. The file
 //! is renamed into place only once its SHA-256 matches the manifest, so a
 //! half file is never installed: a model counts as installed only under its
 //! final name (see `Catalogue::installed`).
@@ -15,7 +16,9 @@
 //! A file larger than the catalogue says can never become the model: a
 //! server that announces one is refused before anything is written, one
 //! that sends more than it should is cut off as soon as it does, and its
-//! part is removed. Only a short part is kept for the next try.
+//! part is removed. Only a short part is kept for the next try. That holds
+//! wherever the catalogue's address sends the download on to, and which
+//! hops it follows is up to [`crate::redirects`].
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -46,6 +49,8 @@ pub fn stall_limit() -> Stall {
 pub enum FetchError {
     #[error("the download stopped: {0}")]
     Network(#[from] reqwest::Error),
+    #[error("{0}, so nothing was downloaded")]
+    Redirect(crate::redirects::Refused),
     #[error("the connection stopped sending")]
     Stalled,
     #[error("the downloaded file did not match its checksum, so it was discarded")]
@@ -101,7 +106,14 @@ pub async fn fetch(
     if offset > 0 {
         request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
     }
-    let response = request.send().await?;
+    // A server that takes the request and never answers stalls it too.
+    let sent = tokio::select! {
+        sent = request.send() => sent,
+        () = stall() => return Err(FetchError::Stalled),
+    };
+    let response = sent.map_err(|e| {
+        crate::redirects::refusal(&e).map_or(FetchError::Network(e), FetchError::Redirect)
+    })?;
     let resumed = offset > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
     let response = response.error_for_status()?;
     if offset > 0 && !resumed {

@@ -15,6 +15,7 @@ pub(crate) fn error(e: host::HostError) -> WireError {
     use host::HostError as H;
     let (code, message) = match e {
         H::NotFound => (ErrorCode::NotFound, "not found".to_string()),
+        H::InvalidInput(why) => (ErrorCode::BadRequest, why),
         // A token the resolver refused; the broker checks tokens first, so
         // this means the approval behind it went away meanwhile.
         H::Unauthorized => (ErrorCode::UnknownToken, "the token is not valid".into()),

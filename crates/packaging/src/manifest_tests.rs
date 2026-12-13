@@ -183,3 +183,150 @@ fn pinning_fills_a_target_and_reports_completeness() {
     assert!(sidecar.fully_pinned());
     assert_eq!(sidecar.target("x86_64-apple-darwin").unwrap().sha256, SHA);
 }
+
+#[test]
+fn every_path_stays_inside_its_folder() {
+    let inside = "must be a relative path inside its folder";
+    let nul = ["a", "b"].join("\0");
+    let bad_paths = [
+        "/abs",
+        "../up",
+        "a/../../b",
+        "a//b",
+        "./a",
+        "a/./b",
+        "a\\b",
+        &nul,
+        "",
+    ];
+    for bad in bad_paths {
+        let bad = json!(bad);
+        if bad != json!("") {
+            rejects(|m| m["outDir"] = bad.clone(), inside);
+        }
+        rejects(
+            |m| m["sidecars"][0]["binaryInDir"] = bad.clone(),
+            "binaryInDir",
+        );
+        rejects(
+            |m| m["sidecars"][0]["keepInBin"] = json!([bad.clone()]),
+            "keepInBin",
+        );
+        rejects(
+            |m| m["sidecars"][0]["licenseFiles"] = json!([bad.clone()]),
+            "licenseFiles",
+        );
+        rejects(
+            |m| m["sidecars"][0]["targets"]["x86_64-apple-darwin"]["pathInArchive"] = bad.clone(),
+            "pathInArchive",
+        );
+    }
+    for bad in ["/abs", "../up", "a/../../b", &nul] {
+        rejects(
+            |m| {
+                m["sidecars"][0]["build"] = json!({ "command": "make", "producesPath": bad });
+            },
+            inside,
+        );
+        rejects(
+            |m| {
+                m["sidecars"][0]["targets"]["x86_64-apple-darwin"]["build"] =
+                    json!({ "command": "make", "producesPath": bad });
+            },
+            inside,
+        );
+    }
+    rejects(
+        |m| m["sidecars"][0]["keepInBin"] = json!(["sub/postgres"]),
+        "entries are names in bin/",
+    );
+    // Nested names are fine where a path is meant.
+    check(
+        |m| m["sidecars"][0]["licenseFiles"] = json!(["share/doc/COPYRIGHT"]),
+        true,
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_pinned_manifest_passes_its_path_rules() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sidecars.json");
+    Manifest::read(&root).unwrap().validate(true).unwrap();
+}
+
+/// Every bundled service is declared for both Linux targets the engine
+/// resolves at run time, and no Linux build takes the Mac's flags.
+#[test]
+fn the_pinned_manifest_covers_linux_without_apple_flags() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sidecars.json");
+    let manifest = Manifest::read(&root).unwrap();
+    let bundled = manifest
+        .sidecars
+        .iter()
+        .filter(|s| !s.is_deferred() && !s.is_draft());
+    for sidecar in bundled {
+        for triple in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
+            let name = &sidecar.name;
+            let target = sidecar
+                .target(triple)
+                .unwrap_or_else(|| panic!("{name}: no {triple} target"));
+            let Some(build) = sidecar.build_for(&target) else {
+                continue;
+            };
+            let recipe = build.to_string();
+            for apple in ["-arch", "macosx", "MACOSX_DEPLOYMENT_TARGET", "clang"] {
+                assert!(
+                    !recipe.contains(apple),
+                    "{name}[{triple}] builds with {apple}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_target_is_one_plain_name() {
+    for bad in [
+        "x/../../../../somewhere",
+        "..",
+        ".",
+        "a b",
+        "a\\b",
+        "..-apple-darwin",
+        "x86_64/apple",
+        "",
+    ] {
+        rejects(
+            |m| m["sidecars"][0]["targets"][bad] = target(SHA),
+            "one plain name",
+        );
+    }
+    for good in [
+        "x86_64-unknown-linux-gnu",
+        "aarch64-apple-darwin",
+        "armv7-unknown-linux-gnueabihf",
+    ] {
+        assert!(check_triple(good).is_ok(), "{good}");
+    }
+}
+
+#[test]
+fn a_build_output_is_checked_with_its_architecture_filled_in() {
+    let built = |m: &mut Value| {
+        let build = json!({ "command": "make", "producesPath": "{arch}/out" });
+        m["sidecars"][0]["targets"]["aarch64-apple-darwin"]["build"] = build.clone();
+        m["sidecars"][0]["targets"]["x86_64-apple-darwin"]["build"] = build;
+    };
+    check(built, true).unwrap();
+    // An architecture that is `..` would put the output outside: refused,
+    // here as a target that is not one plain name.
+    rejects(
+        |m| {
+            built(m);
+            let build = json!({ "command": "make", "producesPath": "{arch}/out" });
+            m["sidecars"][0]["targets"]["..-apple-darwin"] = target(SHA);
+            m["sidecars"][0]["targets"]["..-apple-darwin"]["build"] = build;
+        },
+        "one plain name",
+    );
+}

@@ -126,11 +126,12 @@ async fn each_apps_role_is_the_real_guard() {
         db.execute(r, "notes", "delete from items", &[]).await,
         "permission denied",
     );
-    // Through `sql.query` too: the role, not the method, is the guard.
+    // Through `sql.query` too: a read where the app may only read runs
+    // where nothing can change, and the role refuses it besides.
     refused(
         db.query(r, "notes", "delete from items returning id", &[])
             .await,
-        "permission denied",
+        "read-only transaction",
     );
     // An unlisted schema is out of reach, and so is the engine's role.
     refused(
@@ -160,6 +161,25 @@ async fn each_apps_role_is_the_real_guard() {
         },
     ];
     refused(db.batch(n, "notes", &batch).await, "does not exist");
+    let count = db
+        .query(n, "notes", "select count(*) as n from items", &[])
+        .await
+        .unwrap();
+    assert_eq!(count.rows, [[SqlValue::Int(1)]]);
+
+    // Even with a commit in the middle: it is refused, and nothing is kept.
+    let mut with_commit = batch.to_vec();
+    with_commit.insert(
+        1,
+        Statement {
+            sql: "/* now */ COMMIT".into(),
+            params: vec![],
+        },
+    );
+    refused(db.batch(n, "notes", &with_commit).await, "transaction");
+    for sql in ["rollback", "savepoint a", "set transaction read write"] {
+        refused(db.execute(n, "notes", sql, &[]).await, "transaction");
+    }
     let count = db
         .query(n, "notes", "select count(*) as n from items", &[])
         .await

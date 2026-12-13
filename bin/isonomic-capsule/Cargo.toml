@@ -14,6 +14,7 @@ appdb.workspace = true
 broker.workspace = true
 capsule-core.workspace = true
 connections.workspace = true
+vault.workspace = true
 identity.workspace = true
 packaging.workspace = true
 registry.workspace = true
@@ -24,7 +25,16 @@ supervisor.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+harness-core.workspace = true
+isonomic-client.workspace = true
+isonomic-proto.workspace = true
+sha2.workspace = true
 libc.workspace = true
 test-support.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+
+# Its own program is also the stand-in model server, so it has no harness.
+[[test]]
+name = "model_turn"
+harness = false

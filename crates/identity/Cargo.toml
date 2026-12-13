@@ -7,6 +7,7 @@ license = "AGPL-3.0-or-later"
 publish.workspace = true
 
 [dependencies]
+vault.workspace = true
 broker.workspace = true
 cap-std.workspace = true
 capsule-core.workspace = true
@@ -24,14 +25,15 @@ rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+subtle.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-security-framework.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
+id-testkit.workspace = true
 proptest.workspace = true
 registry.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+test-support.workspace = true

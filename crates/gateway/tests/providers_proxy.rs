@@ -14,7 +14,7 @@ use broker::models::ModelsAnswer;
 use broker::Models;
 use capsule_core::{RamDenial, RamGate};
 use futures_util::StreamExt;
-use gateway::providers::{MemoryKeys, Providers};
+use gateway::providers::Providers;
 use gateway::Gateway;
 use isonomic_model_library::Manifest as Library;
 use isonomic_proto::auth::Caller;
@@ -23,6 +23,7 @@ use isonomic_proto::models::{Message, StreamRequest};
 use isonomic_proto::providers::{AddProvider, ProviderFormat};
 use isonomic_proto::{Call, Reply};
 use test_support::provider::{ScriptedProvider, CHAT_END, CHAT_MODELS, CHAT_START};
+use vault::MemoryVault;
 
 const KEY: &str = "test-key-0d42-do-not-print";
 
@@ -56,7 +57,7 @@ fn a_plain_http_provider_is_not_called_through_the_proxy() {
         &format!("{CHAT_START}{CHAT_END}"),
     );
     let dir = tempfile::tempdir().unwrap();
-    let providers = Providers::open(dir.path(), Arc::new(MemoryKeys::default())).unwrap();
+    let providers = Providers::open(dir.path(), Arc::new(MemoryVault::default())).unwrap();
     let models = dir.path().join("models");
     let gateway = Gateway::new(Library::builtin(), models, None, Arc::new(Admit), false)
         .with_providers(Arc::new(providers));

@@ -16,10 +16,14 @@ pub mod connections;
 pub mod events;
 pub mod host;
 pub mod identity;
+pub mod limits;
 pub mod models;
+pub mod outbox;
 mod random;
+mod read;
 pub mod sql;
 mod status_feed;
+pub mod system_calls;
 mod writer;
 
 use std::path::{Path, PathBuf};
@@ -36,7 +40,9 @@ pub use connections::{Connections, NoConnections};
 pub use events::Events;
 pub use host::StackSystem;
 pub use identity::{Identity, NoIdentity};
+pub use limits::Limits;
 pub use models::{Models, ModelsAnswer, NoModels};
+pub use outbox::{Closed, Outbox, OutboxReceiver};
 pub use sql::Sql;
 
 /// Protocol versions this engine speaks.
@@ -51,6 +57,16 @@ pub trait System: Send + Sync + 'static {
     /// Recent log lines of one service; `None` if there is no such service.
     fn logs(&self, service: &str, limit: usize) -> Option<Vec<String>>;
     fn profile(&self) -> HardwareProfile;
+    /// `system.retry`: start a degraded service again, in the background;
+    /// its outcome arrives as status changes. Refused for a service that
+    /// does not exist (`unknown_service`) or is not degraded
+    /// (`not_degraded`).
+    fn retry(&self, service: &str) -> Result<(), isonomic_proto::WireError> {
+        Err(isonomic_proto::WireError::new(
+            isonomic_proto::ErrorCode::UnknownMethod,
+            format!("this engine cannot retry {service}"),
+        ))
+    }
     /// Ask the engine to stop everything in order.
     fn request_shutdown(&self);
 }
@@ -141,14 +157,31 @@ pub struct EngineLock(#[allow(dead_code)] std::fs::File);
 
 /// Accept connections until `stop` resolves. From then on no new
 /// connection is accepted; the ones already open go on being served, so a
-/// client still hears how its work ended.
+/// client still hears how its work ended. Served under the engine's
+/// default [`Limits`].
 pub async fn serve_until(
     socket: EngineSocket,
     system: Arc<dyn System>,
     services: Arc<Services>,
     stop: impl std::future::Future<Output = ()>,
 ) -> EngineLock {
+    serve_limited(socket, system, services, Limits::default(), stop).await
+}
+
+/// [`serve_until`] under the given `limits`. A connection past
+/// `limits.connections` is sent one `too_large` error and closed, unless
+/// it takes one of `limits.shell_reserve` places kept for the shell: then
+/// it is served if its first request is the shell's, and otherwise
+/// answered `too_large` and closed.
+pub async fn serve_limited(
+    socket: EngineSocket,
+    system: Arc<dyn System>,
+    services: Arc<Services>,
+    limits: Limits,
+    stop: impl std::future::Future<Output = ()>,
+) -> EngineLock {
     let EngineSocket { listener, _lock } = socket;
+    let shared = limits::Shared::new(limits);
     tokio::pin!(stop);
     loop {
         let accepted = tokio::select! {
@@ -157,10 +190,16 @@ pub async fn serve_until(
         };
         match accepted {
             Ok((stream, _)) => {
+                let Some(slot) = shared.admit() else {
+                    refuse(&stream, shared.full());
+                    continue;
+                };
                 tokio::spawn(conn::handle(
                     stream,
                     Arc::clone(&system),
                     Arc::clone(&services),
+                    Arc::clone(&shared),
+                    slot,
                 ));
             }
             Err(_) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
@@ -168,4 +207,13 @@ pub async fn serve_until(
     }
     drop(listener);
     EngineLock(_lock)
+}
+
+/// Tell a connection past the limit why it is closed, in one frame, without
+/// waiting on its peer; then drop it.
+fn refuse(stream: &tokio::net::UnixStream, text: String) {
+    let message = writer::error(0, isonomic_proto::ErrorCode::TooLarge, text);
+    if let Ok(frame) = isonomic_proto::frame::encode(&message) {
+        let _ = stream.try_write(&frame);
+    }
 }

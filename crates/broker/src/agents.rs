@@ -9,14 +9,13 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use isonomic_proto::{Call, ErrorCode, Manifest, Reply, ServerMessage, WireError};
-use tokio::sync::mpsc;
+use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 use tokio::task::JoinHandle;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Starts a subscription's forwarding task, given its id and the outbox.
-pub type Starter = Box<dyn FnOnce(u64, mpsc::Sender<ServerMessage>) -> JoinHandle<()> + Send>;
+pub type Starter = Box<dyn FnOnce(u64, crate::Outbox) -> JoinHandle<()> + Send>;
 
 /// What an agents call leads to.
 pub enum AgentsAnswer {
@@ -33,19 +32,6 @@ pub trait Agents: Send + Sync + 'static {
         manifest: Option<&'a Manifest>,
         call: Call,
     ) -> BoxFuture<'a, Result<AgentsAnswer, WireError>>;
-
-    /// `app` made its first call on a connection. Client tool calls reach
-    /// an app only while it has one open.
-    fn connected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
-        let _ = app;
-        Box::pin(async {})
-    }
-
-    /// A connection `app` had called on closed.
-    fn disconnected<'a>(&'a self, app: &'a str) -> BoxFuture<'a, ()> {
-        let _ = app;
-        Box::pin(async {})
-    }
 }
 
 /// No agents host: every call is answered `unknown_method`.

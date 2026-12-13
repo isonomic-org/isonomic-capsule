@@ -23,6 +23,7 @@ Section 1 describes the engine at commit `2b992bc`, with `SDK_REF` acacbbb, `INF
 | `gateway` | Local models: catalogue, fit, downloads, chat workers, slot settle. |
 | `identity` | The person's ID, apps' IDs and grants, the check on every call, the recovery kit. |
 | `connections` | Tool-server connections, sign-ins, their secrets, `connections.json`. |
+| `vault` | Small secrets by name (connections' secrets, provider keys, the recovery seed, remote host keys): the login keychain on a Mac, memory elsewhere. |
 | `appdb` | App databases over the bundled database's socket (`sql` interface). |
 | `reports`, `packaging` | Problem reports and the log ring; bundled services and the app bundle. |
 
@@ -76,7 +77,7 @@ No PRAGMA is set (only `quick_check` at start-up). So the journal is the default
 
 ### Concurrency
 
-- **Runtime.** One multi-thread tokio runtime. Per connection: a read loop plus a writer task behind a bounded outbox (256). Broadcasts are bounded (256 or 64). There are no unbounded channels.
+- **Runtime.** One multi-thread tokio runtime. Per connection: a read loop plus a writer task behind an outbox held to a byte budget (`broker::limits::OUTBOX_BYTES`, a quarter of it kept for replies). Broadcasts are bounded (256 or 64). The outbox's queue is the one channel without a count limit: every frame on it holds its share of the byte budget, so it is bounded by bytes instead.
 - **Requests run one at a time per connection.** A slow `models.stream` start, `sessions.send`, keychain call or SQL query holds up `models.cancel` and unsubscribes behind it. Finished subscriptions stay in the connection's maps until disconnect.
 - **Blocking work on runtime threads:**
   - every `SessionStore` call (`ready(...)` around synchronous SQLite with full syncs; up to a 5 s busy wait);
@@ -107,7 +108,7 @@ No PRAGMA is set (only `quick_check` at start-up). So the journal is the default
 | F7 | Supervisor, ported:<br>• a failed spawn leaves Starting;<br>• the log pump stops at non-UTF-8, and the child may then get SIGPIPE;<br>• the backoff counter never resets after a healthy run (60 s waits after a few crashes);<br>• the guardian is not stood down on start failure;<br>• timeout and hang kill the leader only;<br>• the control lock is held through the readiness loop, so Quit waits;<br>• a failed first start is never retried. | `supervisor/src/service.rs`, `monitor.rs`, `spawn.rs` | Confirmed; fixed with the owner's approval ([Supervisor](status/engine-supervisor.md)) |
 | F8 | A poisoned grants mutex (`expect("grants lock")`) turns one panic into a panic on every later token check. | `registry/src/grants.rs` | Confirmed; fixed |
 | F9 | Blob orphans; `connections.json` not synced; renames without a directory sync. | See write paths | Confirmed; `connections.json` fixed |
-| F10 | Attachments live in memory (`MemoryBlobs`), lost on restart; Chat's attach button is off in version 1. | `agents/src/start.rs` | Known |
+| F10 | Attachments lived in memory (`MemoryBlobs`), lost on restart. | `agents/src/start.rs` | Fixed: the app's own blobs, linked to the session ([Agents](status/agents.md)) |
 
 ### API surface
 
@@ -124,7 +125,6 @@ No PRAGMA is set (only `quick_check` at start-up). So the journal is the default
 
 - `docs/plans/agents.md` is out of date:
   - it says "the model client waits on the gateway", but that is done;
-  - `BlobStore` is `MemoryBlobs`, not the content store;
   - `ClientToolChannel` is `NoClientTools`, not the broker;
   - the Clock is the wall clock, not injected;
   - it requires `shutdown()`, which was not called (F4).
