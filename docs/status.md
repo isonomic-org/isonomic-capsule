@@ -14,6 +14,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Connections](status/connections.md): the person's tool servers, their sign-ins and tools; older entries in [its earlier file](status/connections-earlier.md).
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
 - [Identity, earlier 9 Dec](status/identity-2026-12-09.md), [17 to 29 Nov](status/identity-2026-11.md) and [16 Nov and earlier](status/identity-earlier.md): its older entries.
+- [Sandbox](status/sandbox.md): local agent sandboxes and `run_command`.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.

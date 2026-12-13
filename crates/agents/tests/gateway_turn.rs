@@ -73,6 +73,7 @@ async fn a_chat_turn_streams_from_the_gateway_into_the_log() {
         },
         profile: Profile::Standard,
         engine_tools: false,
+        commands: None,
         gateway: Some(Arc::clone(&gateway)),
         connections: None,
     })
@@ -184,6 +185,7 @@ async fn a_stopped_reply_continues_from_its_partial_text() {
         },
         profile: Profile::Standard,
         engine_tools: false,
+        commands: None,
         gateway: Some(Arc::clone(&gateway)),
         connections: None,
     })

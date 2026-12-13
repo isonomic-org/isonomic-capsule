@@ -22,6 +22,7 @@ use supervisor::vector::{self, VectorLayout};
 use supervisor::ChildEnv;
 
 mod catalogue;
+mod commands;
 mod failures;
 mod lifecycle;
 mod memory;
@@ -342,6 +343,8 @@ async fn run() -> Result<(), AnyError> {
             connections: connections
                 .as_ref()
                 .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
+            // Sandboxed commands, when the flag is on and the OS holds them.
+            commands: commands::agent_commands(config.agent_sandbox, paths).await,
         },
         Some(grants),
         Some(attachments),
