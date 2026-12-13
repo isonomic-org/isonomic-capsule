@@ -13,6 +13,7 @@ members = [
     "crates/reports",
     "crates/connections",
     "crates/vault",
+    "crates/memory",
     "crates/test-support",
     "xtask",
     "bin/isonomic-capsule",

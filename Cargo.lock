@@ -1606,6 +1606,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "memory"
+version = "0.9.0"
+dependencies = [
+ "capsule-core",
+ "harness-core",
+ "registry",
+ "ring",
+ "rusqlite",
+ "sha2 0.10.9",
+ "tempfile",
+ "test-support",
+ "tokio",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

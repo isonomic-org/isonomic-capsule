@@ -148,6 +148,31 @@ pub const STEPS: &[Step] = &[
             expires INTEGER NOT NULL
         ) WITHOUT ROWID;",
     },
+    // Memory: one row per memory, and its kept revisions, each with its
+    // own salt. `n` orders memories by when they were made. Deleting a
+    // memory deletes its revisions (and their salts) with it.
+    Step {
+        format: 1,
+        sql: "CREATE TABLE IF NOT EXISTS memories (
+            n INTEGER PRIMARY KEY AUTOINCREMENT,
+            id TEXT NOT NULL UNIQUE,
+            scope TEXT NOT NULL,
+            owner TEXT NOT NULL,
+            container TEXT,
+            current INTEGER NOT NULL,
+            normalized TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS memories_by_scope ON memories (scope, owner, container);
+        CREATE TABLE IF NOT EXISTS memory_revisions (
+            memory INTEGER NOT NULL REFERENCES memories (n) ON DELETE CASCADE,
+            revision INTEGER NOT NULL,
+            text TEXT NOT NULL,
+            salt BLOB NOT NULL,
+            hash TEXT NOT NULL,
+            at INTEGER NOT NULL,
+            PRIMARY KEY (memory, revision)
+        );",
+    },
 ];
 
 /// The `user_version` of a database with every step applied.

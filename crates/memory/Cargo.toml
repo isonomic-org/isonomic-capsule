@@ -1,0 +1,21 @@
+[package]
+name = "memory"
+description = "Memory of the Isonomic Capsule engine: the memory store in registry.db and the engine's side of the memory interface"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[dependencies]
+harness-core.workspace = true
+capsule-core.workspace = true
+registry.workspace = true
+ring.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+test-support.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
