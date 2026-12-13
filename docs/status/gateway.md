@@ -2,6 +2,11 @@
 
 Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`. Remote model providers have their own file: [Remote model providers](providers.md).
 
+## 2026-12-13 · Downloads: a continued part that fails its checksum starts over once
+
+- **A fetch that continued an earlier attempt's part and then fails its checksum fetches the file once more from its start, in the same call** (`gateway::fetch`). A part is synced only when its attempt ends, so after a power cut it may end in bytes that never reached the disk; the download used to fail and had to be asked for again. A file fetched whole that fails its checksum is not fetched again, and neither is one whose server did not continue the part: asking again would bring the same file. Closes QA-19 of the review of 8 Dec.
+- **Tests** (`tests/fetch.rs`, a loopback server in the test): a corrupt leftover, a whole leftover that is not the model, a file wrong from its start (one request), a leftover whose second fetch is wrong too (two requests, then the failure), and a leftover the server did not continue (one request).
+
 ## 2026-12-09 · The time since a stop read from a clock
 
 - `Gateway::with_stop_clock` sets where the time since the person's last stop is read; by default it is the system's monotonic clock, so the engine is unchanged. `settle_after_stop` asks for the slot list only within `slots::AFTER_STOP` on that clock. The agents' stop test drives it, and the reply's own settle, from one manual clock.
@@ -63,35 +68,5 @@ Newest first. The model gateway: local models through isonomic-inference, the ca
   - If the run directory had been cleaned meanwhile, the next engine missed the old database. Its own server could not start on the locked data directory, and its readiness probe answered from the old server's socket. Checked here: the new engine "started" against a server it did not own.
   - Now the service's own pid file (PostgreSQL's `postmaster.pid`) is read when the engine's is gone.
   - Tested on a real PostgreSQL with a real orphan: the first engine is a child process killed with SIGKILL, in both cases (`crates/supervisor/tests/orphan_database.rs`, opt-in).
-
-## 2026-11-16 · Gateway and agents: what a first-time user can hit
-
-- **Downloads survive a quit, sleep or lost connection** (`gateway::fetch`, in place of the model library's downloader, which always started over and could wait forever on a dead connection).
-  - The file arrives as `<name>.part`; the next attempt continues it with a range request, re-reading what is on disk into the checksum. A server that ignores the range gets a clean restart.
-  - A transfer that sends nothing for 60 s fails and keeps its part. Progress starts from what is already on disk.
-  - Only a whole file whose SHA-256 matches is renamed into place, so a half file never counts as installed. A part that fails the checksum is thrown away; a whole part left before its rename installs without a request.
-  - An explicit cancel also keeps the part, for the next attempt.
-- **Disk space is checked before a download starts**: the bytes still missing plus 1 GiB to spare. Without room the call is refused (`too_large`, the nearest code the wire has) in plain words: "There is not enough free disk space to download Qwen3.5 2B: it needs 2.4 GB and 0.9 GB is free. Free up some space, then try again." A volume that cannot be read is not refused.
-- **A crash mid-turn leaves the session usable.** Checked by dropping an engine's runtime mid-reply, with nothing shut down, and starting another on the same Capsule:
-  - the socket binds again;
-  - the interrupted turn is sealed `interrupted`;
-  - the session takes the next message and the turn ends `done`;
-  - no worker process is left behind.
-- **On the Intel Mac** (`later_turns`, capsule `fad9379`, the 2B model, idle): turn 1 first text 11.73 s; turns 2 and 3 first text 0.42 s and 0.39 s (each about 8 s in all).
-
-## 2026-11-16 · Gateway and agents: later turns reuse the conversation's cache
-
-- **Why the second turn was slow** (27.5 s to first text on the Intel Mac, against 7.1 s for the first): every turn read the previous reply again from scratch. Found from llama.cpp `b12387`'s own slot logs with Qwen3.5 2B, through the engine's gateway and agents host (`crates/agents/tests/real_model.rs`). There were two causes:
-  - **The title step evicted the conversation.** The worker had one slot, and the title prompt differs from the conversation's, so the next turn found the title's cache.
-  - **The model's chat template drops the empty thinking block** (`<think>\n\n</think>`) from every reply before the latest request. The model wrote the reply after that block, so the cached tokens stop matching at the start of the previous reply, even on a slot of its own. This is the larger cost: on a slow machine it grows with every long answer.
-- **Chat workers now run two slots of 8192 tokens** (`-np 2 -c 16384`): the conversation keeps one and the title takes the other. This costs about 116 MB more resident memory with the 2B model (2.73 → 2.84 GB).
-- **Qwen3.5 models get their own template with one line changed** (`crates/gateway/templates/history-kept.jinja`, written into `<models>/templates/` and passed with `--chat-template-file`): earlier replies keep the empty thinking block, as when they were written. The template is checked identical in the 0.8B and 2B models. Other models keep their own template.
-- **Measured here** (4 cores, 2B model, three turns of a day plan, the title running after turn 1), first text for turns 2 and 3:
-  - before: 3.1 s and 2.6 s, reading 597 and 497 tokens again;
-  - two slots only: 2.9 s and 2.8 s;
-  - two slots and the template: 0.36 s and 0.37 s, reading only the new 23–25 tokens (the slot keeps 100%).
-- **`ModelClient::caps` reports the real context:** the model's window cut to the worker's slot (8192), not the catalogue's 262144. Compaction works from this number.
-- **Refused agents calls are logged** with their method, app and code (`info: sessions.continue from com.isonomic.chat refused: continue_refused: …`).
-- **Continue after a stop on the first token** was checked against the real server, and the engine does not refuse it. With a one-character first token ("-", "#", "7") or a five-character one ("Hello", "Under"), the continued turn ends `done`. A stop before any text leaves nothing to continue, and the engine says so (`continue_refused`, "There is no partial reply to continue.").
 
 Earlier entries: [Gateway, earlier](gateway-earlier.md).
