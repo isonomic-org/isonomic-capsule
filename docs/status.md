@@ -16,7 +16,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Identity, earlier 9 Dec](status/identity-2026-12-09.md), [17 to 29 Nov](status/identity-2026-11.md) and [16 Nov and earlier](status/identity-earlier.md): its older entries.
 - [Sandbox](status/sandbox.md): local agent sandboxes and `run_command`.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
+- [Memory](status/memory.md): the memory store in `registry.db` and the engine's side of the memory interface.
+- [Automations](status/automations.md): local automations, their schedules and runs.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
+- [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
 - [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
 ## 2026-12-13 · Agent sandboxes: the engine's side, apart from the sandbox library
@@ -27,6 +30,18 @@ Newest first. This file is the engine's status from now on. The history of each 
 - **A supervisor** starts and restarts long-lived sandboxes, one per owner, on the services' backoff and breaker, and stops a session's with it (issue #131, the engine's part).
 - **Commands on another device** go to that device's engine, which checks the asking device and runs them in its own sandbox and workspace; the person approves here.
 - **Not yet:** the sandbox library is not published, so no build links it and no command runs (`sandbox_link::platform()` says why); no device network carries a run to another device; the built-in chat preset does not list `run_command`.
+
+## 2026-12-13 · Local automations: schedules on the registry, one step type
+
+- **Automations (new crate):** an app's agent runs started by the engine on a cron schedule in a named time zone, an interval, one time, or by "Run now". Automations and the ledger of their runs are two new tables in `registry.db` (schema step 8, no format change). A fire is started once; fires missed while the computer slept get one catch-up run for the newest (or none, by choice); never two runs of one automation, at most two at once. The one step type, an agent run, is a session of the automation's app made through the agents interface, so every check of the app's own call applies; an approval or a question nobody can answer stops the run as blocked. Runs cut off by a stop are marked interrupted. No wire interface yet. See [Automations](status/automations.md).
+
+## 2026-12-13 · Memory: the store in `registry.db`, and who reaches which memory
+
+- **Memory (#18, part):** new crate `memory`. Memories and their kept revisions live in `registry.db` (schema step 7, no format change); the store has the calls and rules of the harness's memory store and resolver and is held to the harness's contract for them, row for row. A delete takes every revision and salt at once and leaves no trace of the text in the files; purging sessions leaves memory. `Memories` is the engine's side of the memory interface: the shell reaches every memory, an app its own and, with the person's grant, the user's; list in pages, search, get, the person's add and edit, forget, reset of one place, resolve, and a feed of committed changes per caller. No wire change yet: the SDK has no memory calls. See [Memory](status/memory.md).
+
+## 2026-12-13 · Device network and compute mesh: the access list, the device door, the planner
+
+- **Devices (new crate `devices`):** which of the person's other devices may do what at this engine (roles `control`, `approve`, `models`; `approve` not given yet), for which apps' sessions; empty by default, one way, suspended after 30 days unseen, written to `registry.db` before it is published; and the device network settings (connections off by default, up to four rendezvous servers, stay awake), with when the network socket may be open. **Broker:** serves any byte stream; `DeviceDoor` serves streams from another device under a limit of its own, never as the shell, refusing app tokens and, for now, every call. **Planner (new crate `mesh-plan`):** pure placement of a whole model on one of the person's devices: filter, fit, score, pins, the session's host; property tests. Nothing calls them yet: the wire, transport, device record and remote caller they need are listed in [Device network and compute mesh](status/devices.md). No wire change.
 
 ## 2026-12-13 · Where the engine stands: features and review findings
 
