@@ -22,10 +22,12 @@ use supervisor::vector::{self, VectorLayout};
 use supervisor::ChildEnv;
 
 mod catalogue;
+mod commands;
 mod failures;
 mod lifecycle;
 mod memory;
 mod problems;
+mod scheduled;
 mod start;
 #[cfg(test)]
 mod test_log;
@@ -342,6 +344,8 @@ async fn run() -> Result<(), AnyError> {
             connections: connections
                 .as_ref()
                 .map(|list| Arc::new(connections::service::Service(Arc::clone(list))) as _),
+            // Sandboxed commands, when the flag is on and the OS holds them.
+            commands: commands::agent_commands(config.agent_sandbox, paths).await,
         },
         Some(grants),
         Some(attachments),
@@ -350,6 +354,11 @@ async fn run() -> Result<(), AnyError> {
     .await
     .map_err(|e| format!("the agents host did not start: {e:?}"))?;
     let host = Arc::new(host);
+    // Local automations: their runs are the apps' agent sessions.
+    let agents: Arc<dyn broker::Agents> = host.clone();
+    // Their first look waits until the core services' start has settled.
+    let (start_settled, settled) = tokio::sync::oneshot::channel();
+    let scheduled = scheduled::start(store.clone(), agents, Arc::clone(&apps), settled).await;
     // Each approved app's schemas are placed from the grants before any
     // app runs; a store that cannot be read places nothing yet, and each
     // app is placed as it is set up.
@@ -398,6 +407,7 @@ async fn run() -> Result<(), AnyError> {
                 }
                 Err(error) => log(format!("core services did not start: {error}")),
             }
+            let _ = start_settled.send(());
         })
     };
 
@@ -409,7 +419,12 @@ async fn run() -> Result<(), AnyError> {
     let running = lifecycle::Running {
         closing,
         server,
-        agents: Box::pin(async move { host.shutdown().await }),
+        agents: Box::pin(async move {
+            if let Some(scheduled) = scheduled {
+                scheduled.stop().await;
+            }
+            host.shutdown().await
+        }),
         models: Box::pin(async move { gateway.shutdown().await }),
         starting,
         services: Box::pin(async move { stack.shutdown().await }),

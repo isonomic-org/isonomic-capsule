@@ -235,6 +235,7 @@ async fn rig(clock: Shared) -> (tempfile::TempDir, AppClient) {
         },
         profile: Profile::Standard,
         engine_tools: false,
+        commands: None,
         gateway: Some(Arc::clone(&gateway)),
         connections: None,
     })

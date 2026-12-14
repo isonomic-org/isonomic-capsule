@@ -6,10 +6,17 @@ edition.workspace = true
 license = "AGPL-3.0-or-later"
 publish.workspace = true
 
+[features]
+# Link the sandbox library behind the engine's sandbox contract (see
+# crates/sandbox-link). Not published yet: on, the engine says so and
+# offers no commands.
+sandbox-host = ["sandbox-link/sandbox-host"]
+
 [dependencies]
 gateway.workspace = true
 isonomic-model-library.workspace = true
 agents.workspace = true
+automations.workspace = true
 appdb.workspace = true
 broker.workspace = true
 capsule-core.workspace = true
@@ -19,6 +26,7 @@ identity.workspace = true
 packaging.workspace = true
 registry.workspace = true
 reports.workspace = true
+sandbox-link.workspace = true
 serde_json.workspace = true
 supervisor.workspace = true
 tokio.workspace = true

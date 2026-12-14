@@ -144,6 +144,7 @@ pub async fn engine_and_gateway(
         },
         profile: Profile::Standard,
         engine_tools: false,
+        commands: None,
         gateway: Some(Arc::clone(&gateway)),
         connections: None,
     })
