@@ -180,6 +180,7 @@ version = "0.9.0"
 dependencies = [
  "appdb",
  "capsule-core",
+ "devices",
  "isonomic-client",
  "isonomic-proto",
  "libc",
@@ -332,6 +333,7 @@ dependencies = [
  "harness-toolkit",
  "isonomic-proto",
  "libc",
+ "registry",
  "reqwest",
  "ring",
  "serde",
@@ -493,6 +495,19 @@ checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
 dependencies = [
  "const-oid 0.9.6",
  "zeroize",
+]
+
+[[package]]
+name = "devices"
+version = "0.9.0"
+dependencies = [
+ "capsule-core",
+ "registry",
+ "rusqlite",
+ "tempfile",
+ "test-support",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -1604,6 +1619,31 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
+name = "memory"
+version = "0.9.0"
+dependencies = [
+ "agents",
+ "capsule-core",
+ "harness-core",
+ "harness-log",
+ "registry",
+ "ring",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "test-support",
+ "tokio",
+]
+
+[[package]]
+name = "mesh-plan"
+version = "0.9.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "miniz_oxide"
@@ -2881,7 +2921,9 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 name = "vault"
 version = "0.9.0"
 dependencies = [
+ "libc",
  "security-framework 3.7.0",
+ "tempfile",
  "zeroize",
 ]
 

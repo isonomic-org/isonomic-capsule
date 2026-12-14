@@ -15,8 +15,23 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
 - [Identity, earlier 9 Dec](status/identity-2026-12-09.md), [17 to 29 Nov](status/identity-2026-11.md) and [16 Nov and earlier](status/identity-earlier.md): its older entries.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
+- [Memory](status/memory.md): the memory store in `registry.db` and the engine's side of the memory interface.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
+- [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
 - [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
+
+## 2026-12-13 · Local connectors: sandboxed local servers, connections per app, secrets kept on Linux, servers' own notices and resources
+
+- **Connections:** a local tool server runs sandboxed. It reads the system's folders and what its command line names, writes only a private home in the Capsule, and opens no Unix socket. It can be kept off the network. Where the sandbox cannot be applied, it is not started. Each app's sessions reach only the connections its approved manifest names by catalogue key; the shell's reach all. A server's tool-list changes, resource updates and questions to the person (when the engine is given someone to ask) are acted on, resources can be listed, read and subscribed to, and the catalogue can be listed with each entry available or coming soon. No wire change: the catalogue call, sandbox settings and questions to the person need SDK interface changes. See [Connections](status/connections.md).
+- **Vault:** on Linux, secrets are kept in the desktop's secret service over the session bus, so sign-ins and keys last across restarts; where none answers they are in memory for the run, said once in the log. See [Vault and later modules](status/engine-later.md).
+
+## 2026-12-13 · Memory: the store in `registry.db`, and who reaches which memory
+
+- **Memory (#18, part):** new crate `memory`. Memories and their kept revisions live in `registry.db` (schema step 7, no format change); the store has the calls and rules of the harness's memory store and resolver and is held to the harness's contract for them, row for row. A delete takes every revision and salt at once and leaves no trace of the text in the files; purging sessions leaves memory. `Memories` is the engine's side of the memory interface: the shell reaches every memory, an app its own and, with the person's grant, the user's; list in pages, search, get, the person's add and edit, forget, reset of one place, resolve, and a feed of committed changes per caller. No wire change yet: the SDK has no memory calls. See [Memory](status/memory.md).
+
+## 2026-12-13 · Device network and compute mesh: the access list, the device door, the planner
+
+- **Devices (new crate `devices`):** which of the person's other devices may do what at this engine (roles `control`, `approve`, `models`; `approve` not given yet), for which apps' sessions; empty by default, one way, suspended after 30 days unseen, written to `registry.db` before it is published; and the device network settings (connections off by default, up to four rendezvous servers, stay awake), with when the network socket may be open. **Broker:** serves any byte stream; `DeviceDoor` serves streams from another device under a limit of its own, never as the shell, refusing app tokens and, for now, every call. **Planner (new crate `mesh-plan`):** pure placement of a whole model on one of the person's devices: filter, fit, score, pins, the session's host; property tests. Nothing calls them yet: the wire, transport, device record and remote caller they need are listed in [Device network and compute mesh](status/devices.md). No wire change.
 
 ## 2026-12-13 · Where the engine stands: features and review findings
 
