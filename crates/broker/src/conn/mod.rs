@@ -18,7 +18,7 @@ use isonomic_proto::lenient::{decode_client, FromClient};
 use isonomic_proto::{
     negotiate, Call, ClientMessage, ErrorCode, Outcome, Reply, ServerMessage, WireError,
 };
-use tokio::net::UnixStream;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::oneshot;
 
 use crate::agents::{AgentsAnswer, Starter};
@@ -30,21 +30,25 @@ use crate::sql::Answer;
 use crate::status_feed::StatusFeed;
 use crate::system_calls::Answered;
 use crate::writer::{error, write_loop};
-use crate::{Services, System, ENGINE_VERSIONS};
+use crate::{Origin, Services, System, ENGINE_VERSIONS};
 
 use apps_here::AppsHere;
 use subscriptions::{forget_finished, over_limit, Kind, Open, Subscriptions};
 
 /// Serve one connection. `slot` is its place in the socket's connection
-/// limit, given back when the connection ends.
-pub(crate) async fn handle(
-    stream: UnixStream,
+/// limit, given back when the connection ends. `origin` says where the
+/// stream came from: only the engine socket can carry the shell.
+pub(crate) async fn handle<S>(
+    stream: S,
+    origin: Origin,
     system: Arc<dyn System>,
     services: Arc<Services>,
     shared: Arc<Shared>,
     slot: Slot,
-) {
-    let (mut reader, writer) = stream.into_split();
+) where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    let (mut reader, writer) = tokio::io::split(stream);
     let (outbox, inbox) = Outbox::new(shared.limits.outbox_bytes);
     let writer_task = tokio::spawn(write_loop(writer, inbox));
     let mut subscriptions = Subscriptions::new();
@@ -121,6 +125,13 @@ pub(crate) async fn handle(
             let _ = outbox
                 .send(error(id, ErrorCode::HelloRequired, "send hello first"))
                 .await;
+            continue;
+        }
+        // Another device is never the shell, and never an app: its token
+        // is not even looked up. No call is open to it yet.
+        if let Some(refusal) = origin.refusal(token.is_some(), &call) {
+            let outcome = Outcome::Error(refusal);
+            let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
             continue;
         }
 
