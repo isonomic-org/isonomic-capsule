@@ -10,6 +10,7 @@ publish.workspace = true
 gateway.workspace = true
 isonomic-model-library.workspace = true
 agents.workspace = true
+automations.workspace = true
 appdb.workspace = true
 broker.workspace = true
 capsule-core.workspace = true
