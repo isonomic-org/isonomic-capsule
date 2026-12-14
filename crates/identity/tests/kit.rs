@@ -193,13 +193,26 @@ async fn wrong_words_damaged_kits_and_other_ids_are_refused_plainly() {
     other.service.get().await.unwrap();
     let other_kit = other.service.kit_export(true).unwrap();
 
-    let mut swapped = kit.words.clone();
-    swapped.swap(0, 1);
-    let refused = new_mac_restore(&kit.document, &swapped).unwrap_err();
-    assert!(
-        matches!(refused, RecoveryError::Kit(KitError::Words(_))),
-        "{refused:?}"
-    );
+    // Two words out of order. The words carry a short checksum, so a swap
+    // now and then still checks out (and the kit then refuses the words as
+    // not its own): the first swap the checksum catches is the one looked
+    // at, and every swap is refused.
+    let refused = (0..kit.words.len() - 1)
+        .filter(|&i| kit.words[i] != kit.words[i + 1])
+        .map(|i| {
+            let mut swapped = kit.words.clone();
+            swapped.swap(i, i + 1);
+            new_mac_restore(&kit.document, &swapped).unwrap_err()
+        })
+        .find(|refused| {
+            let other = matches!(refused, RecoveryError::Kit(KitError::NotThisKit));
+            assert!(
+                other || matches!(refused, RecoveryError::Kit(KitError::Words(_))),
+                "{refused:?}"
+            );
+            !other
+        })
+        .expect("the checksum caught no swap of two words");
     assert!(
         refused.to_string().contains("mistyped or out of order"),
         "{refused}"
