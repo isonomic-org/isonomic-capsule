@@ -28,6 +28,7 @@ Section 1 describes the engine at commit `2b992bc`, with `SDK_REF` acacbbb, `INF
 | `devices` | The person's other devices at this engine: the access list (roles, app scope, suspension) and the device network settings. |
 | `mesh-plan` | Pure placement of a whole model on one of the person's devices: filter, fit, score, pins. |
 | `appdb` | App databases over the bundled database's socket (`sql` interface). |
+| `memory` | The memory store in `registry.db`, with the calls and rules of the harness's memory store, and the engine's side of the memory interface (who reaches which memory, the change feed). |
 | `reports`, `packaging` | Problem reports and the log ring; bundled services and the app bundle. |
 
 No dependency cycles: `agents → gateway → broker`; `identity`, `connections`, `gateway` and `agents` depend on `broker` to implement its traits. Leaks:

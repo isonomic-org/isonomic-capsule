@@ -15,6 +15,7 @@ members = [
     "crates/vault",
     "crates/mesh-plan",
     "crates/devices",
+    "crates/memory",
     "crates/test-support",
     "xtask",
     "bin/isonomic-capsule",
