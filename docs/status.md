@@ -16,9 +16,14 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Identity, earlier 9 Dec](status/identity-2026-12-09.md), [17 to 29 Nov](status/identity-2026-11.md) and [16 Nov and earlier](status/identity-earlier.md): its older entries.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Memory](status/memory.md): the memory store in `registry.db` and the engine's side of the memory interface.
+- [Automations](status/automations.md): local automations, their schedules and runs.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
 - [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
+
+## 2026-12-13 · Local automations: schedules on the registry, one step type
+
+- **Automations (new crate):** an app's agent runs started by the engine on a cron schedule in a named time zone, an interval, one time, or by "Run now". Automations and the ledger of their runs are two new tables in `registry.db` (schema step 8, no format change). A fire is started once; fires missed while the computer slept get one catch-up run for the newest (or none, by choice); never two runs of one automation, at most two at once. The one step type, an agent run, is a session of the automation's app made through the agents interface, so every check of the app's own call applies; an approval or a question nobody can answer stops the run as blocked. Runs cut off by a stop are marked interrupted. No wire interface yet. See [Automations](status/automations.md).
 
 ## 2026-12-13 · Memory: the store in `registry.db`, and who reaches which memory
 
