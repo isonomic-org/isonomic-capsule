@@ -28,6 +28,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - Answering a question, an ask card or a component action now needs the person's token from the window. See [Agents](status/agents.md) for what the window and apps must send, and what is not served yet.
 
+## 2026-12-23 · Account: signing in with a wallet, and signing out, in test builds
+
+- A test build also signs the person in with their own wallet, on a page it serves on 127.0.0.1, and signs them out without a recovery kit. An ordinary build does neither. See [Account](status/account.md).
+
 ## 2026-12-23 · Account: signing in with an email code, in test builds
 
 - The window can sign the person in with an email code, against a stand-in service on the same computer. Only a build with the `test-sign-in` feature can; an ordinary build has no such service and refuses one. See [Account](status/account.md).
