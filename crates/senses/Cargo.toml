@@ -1,0 +1,71 @@
+[package]
+name = "senses"
+description = "The Isonomic Capsule helper's three jobs on the person's computer: the key that starts dictation, the microphone, and typing into the app in front"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[dependencies]
+sha2.workspace = true
+thiserror.workspace = true
+
+# The system's own interfaces. Nothing here builds on other systems, so they
+# get the traits, the rules and no Mac code.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+cpal = "0.18"
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "block2", "objc2"] }
+global-hotkey = "0.11"
+objc2 = "0.6"
+# Only what is used: each of these can load a whole system framework.
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSApplication",
+    "NSPasteboard",
+    "NSPasteboardItem",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSWorkspace",
+    "libc",
+] }
+objc2-application-services = { version = "0.3", default-features = false, features = [
+    "std",
+    "HIServices",
+    "AXError",
+    "AXUIElement",
+    "libc",
+] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "AVCaptureDevice",
+    "AVMediaFormat",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "CFData",
+    "CFDictionary",
+    "CFNumber",
+    "CFString",
+] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+    "std",
+    "CGEvent",
+    "CGEventSource",
+    "CGEventTypes",
+    "CGRemoteOperation",
+    "libc",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSData",
+    "NSEnumerator",
+    "NSObject",
+    "NSProcessInfo",
+    "NSString",
+] }
+
+[dev-dependencies]
+proptest.workspace = true
