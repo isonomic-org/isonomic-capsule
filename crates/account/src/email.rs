@@ -125,7 +125,7 @@ impl Emails {
     }
 
     /// The address is new: this computer's ID becomes its account.
-    pub(crate) fn create(&self, challenge: &str) -> Result<(), WireError> {
+    pub(crate) fn create(&self, challenge: &str) -> Result<Record, WireError> {
         self.finish(challenge, |found| match found {
             Verified::NoAccount => Ok(None),
             Verified::Account(_) => Err("this email has an account already: join it"),
@@ -133,7 +133,7 @@ impl Emails {
     }
 
     /// The address has an account: this computer joins it.
-    pub(crate) fn join(&self, challenge: &str) -> Result<(), WireError> {
+    pub(crate) fn join(&self, challenge: &str) -> Result<Record, WireError> {
         self.finish(challenge, |found| match found {
             Verified::Account(held) => Ok(Some(held)),
             Verified::NoAccount => Err("this email has no account yet: create one"),
@@ -147,7 +147,7 @@ impl Emails {
         &self,
         challenge: &str,
         pick: impl Fn(&Verified) -> Result<Option<&Held>, &'static str>,
-    ) -> Result<(), WireError> {
+    ) -> Result<Record, WireError> {
         self.not_signed_in()?;
         let mut slot = self.pending();
         let pending = slot
@@ -185,7 +185,7 @@ impl Emails {
         record::write(&self.accounts.root, &kept).map_err(not_kept)?;
         // Said to have worked only once it reads back.
         match self.accounts.account() {
-            Ok(Some(_)) => Ok(()),
+            Ok(Some(_)) => Ok(kept),
             Ok(None) => Err(not_kept("it didn't read back".into())),
             Err(e) => Err(not_kept(e.to_string())),
         }
@@ -271,6 +271,18 @@ fn login(e: LoginError, now: u64) -> WireError {
              recovery kit.",
         ),
         Refusal::HasAccount => refused("This email or this computer already has an account."),
-        _ => start_again(),
+        Refusal::NoChallenge
+        | Refusal::OtherComputer
+        | Refusal::NoTriesLeft
+        | Refusal::NotVerified
+        | Refusal::NoAccount
+        | Refusal::NotAContinuation => start_again(),
+        // A new code would not help with the rest.
+        why => {
+            capsule_core::log::line(&format!("account: the sign-in service refused: {why}"));
+            refused(format!(
+                "The sign-in service can't sign this computer in ({why})."
+            ))
+        }
     }
 }

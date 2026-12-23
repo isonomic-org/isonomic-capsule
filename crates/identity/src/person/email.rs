@@ -17,12 +17,17 @@
 //! never merged, as for a recovery kit, and only while no app has data
 //! under it. The device key stays the one the code was asked for with.
 //!
+//! **The address of this very ID** ([`Person::email_join`] too) signs in
+//! again when the account's record here was lost, and after the recovery
+//! kit brought the ID to this computer. The kit's entry takes the managed
+//! key out, so the service is told, forgets the account, and has it anew.
+//!
 //! `identity/email-login.json` says which managed key is the service's,
 //! since the log cannot. It counts only while `person.log` commits that key.
 
 use iam_account::managed::{commit_managed_entry, commitment, has_managed};
 use iam_account::Reach;
-use iam_email_login::{Challenge, Client, Held, LoginError, Service};
+use iam_email_login::{Challenge, Client, Held, LoginError, Refusal, Service};
 use id_core::log::{Commitment, Log};
 use id_core::{Digest, KeyAlg, PrincipalId, Signer};
 use serde::{Deserialize, Serialize};
@@ -137,8 +142,8 @@ impl Person {
             .map_err(|e| IdentityError::Save(e.to_string()))
     }
 
-    /// The log to sign in with: this computer's, in no account yet.
-    fn unlinked(&self) -> Result<Log, EmailError> {
+    /// The log to sign in with: this computer's, linked to no wallet.
+    fn own_log(&self) -> Result<Log, EmailError> {
         self.finish_stopped()?;
         let log = self
             .read()?
@@ -146,10 +151,14 @@ impl Person {
         if id_eth::bound_address(log.state()).is_some() {
             return Err(EmailError::Wallet);
         }
-        if self.email_login()?.is_some() {
-            return Err(EmailError::SignedIn);
-        }
         Ok(log)
+    }
+
+    fn in_no_account(&self) -> Result<(), EmailError> {
+        match self.email_login()? {
+            Some(_) => Err(EmailError::SignedIn),
+            None => Ok(()),
+        }
     }
 
     /// Make the person's ID the account of the address `challenge` was
@@ -161,8 +170,21 @@ impl Person {
     ) -> Result<PrincipalId, EmailError> {
         let (_, device) = self.signer()?;
         let _kit = self.kit_lock();
-        let mut log = self.unlinked()?;
-        let client = Client::new(&device, Reach::default());
+        let log = self.own_log()?;
+        self.in_no_account()?;
+        self.create(service, challenge, &device, log)
+    }
+
+    /// Commit the service's managed key in `log`, this computer's own, and
+    /// keep it once the service has it. The kit's lock is held.
+    fn create(
+        &self,
+        service: &mut dyn Service,
+        challenge: &Challenge,
+        device: &dyn Signer,
+        mut log: Log,
+    ) -> Result<PrincipalId, EmailError> {
+        let client = Client::new(device, Reach::default());
         let backend = self.backend()?;
         let rotation = self.rotation_key(&backend, &log).map_err(|e| match e {
             LinkError::Identity(e) => EmailError::Identity(e),
@@ -207,24 +229,13 @@ impl Person {
     ) -> Result<PrincipalId, EmailError> {
         let (_, device) = self.signer()?;
         let _kit = self.kit_lock();
-        let own = self.unlinked()?;
-        let inside = held.log.state().keys.contains_key(&device.public_key());
+        let own = self.own_log()?;
         if held.log.id() == own.id() {
-            // This computer made the account, and the answer that said so
-            // was lost: the service's copy goes on from the log here.
-            if !inside || !held.log.entries().starts_with(own.entries()) {
-                return Err(EmailError::Apart);
-            }
-            self.write(&held.log)?;
-            self.keep_managed(&held.log, &held.managed)?;
-            let _ = self.logs.accept(held.log.entries());
-            return Ok(own.id().clone());
+            return self.sign_in_again(service, challenge, &device, own, held);
         }
-        match app_data(&self.root) {
-            AppData::None => {}
-            AppData::Some => return Err(EmailError::InUse),
-            AppData::Unknown => return Err(EmailError::Unchecked),
-        }
+        self.in_no_account()?;
+        self.unused()?;
+        let inside = held.log.state().keys.contains_key(&device.public_key());
         let (log, managed) = if inside {
             // Let in before, and the answer was lost or not kept.
             (held.log.clone(), held.managed)
@@ -234,10 +245,60 @@ impl Person {
             let first = rotation.public_key().fingerprint();
             let client = Client::new(&device, Reach::default());
             let joined = client.join(service, challenge, held, first, None, self.now())?;
+            // An app may have been approved while the service answered.
+            self.unused()?;
             (joined.log, joined.managed)
         };
         self.become_account(&own, &log, &managed)?;
         Ok(log.id().clone())
+    }
+
+    /// No app has data under this computer's ID.
+    fn unused(&self) -> Result<(), EmailError> {
+        match app_data(&self.root) {
+            AppData::None => Ok(()),
+            AppData::Some => Err(EmailError::InUse),
+            AppData::Unknown => Err(EmailError::Unchecked),
+        }
+    }
+
+    /// The account is this computer's own ID already.
+    fn sign_in_again(
+        &self,
+        service: &mut dyn Service,
+        challenge: &Challenge,
+        device: &dyn Signer,
+        own: Log,
+        held: &Held,
+    ) -> Result<PrincipalId, EmailError> {
+        let (here, there) = (own.entries(), held.log.entries());
+        let inside = held.log.state().keys.contains_key(&device.public_key());
+        if inside && there.starts_with(here) {
+            // The answer that said so was lost, or the account's record
+            // here was: the service's copy goes on from the log here.
+            self.write(&held.log)?;
+            self.keep_managed(&held.log, &held.managed)?;
+            let _ = self.logs.accept(there);
+            return Ok(own.id().clone());
+        }
+        if !here.starts_with(there) {
+            return Err(EmailError::Apart);
+        }
+        // The log went on here: the recovery kit brought the ID back.
+        let client = Client::new(device, Reach::default());
+        match client.update(service, &own, &own, self.now()) {
+            Ok(true) if has_managed(own.state(), &held.managed) => {
+                self.keep_managed(&own, &held.managed)?;
+                Ok(own.id().clone())
+            }
+            Ok(true) => Err(EmailError::Apart),
+            // The kit took the managed key out, now or in a call whose
+            // answer was lost: the address is free for this ID again.
+            Ok(false) | Err(LoginError::Refused(Refusal::NoAccount)) => {
+                self.create(service, challenge, device, own)
+            }
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Set this computer's unused ID aside and keep the account's log as

@@ -11,7 +11,7 @@ The engine serves `account.get`, `account.methods`, `account.email_begin`, `emai
 1. In the identity library's checkout: `cargo run --release -p email-login-test -- <folder>`. It listens on 127.0.0.1:47620, takes only addresses that end in `.test` and `example.com` ones, and writes each code to `mailbox.txt` in the folder.
 2. Here: `cargo build --release -p isonomic-capsule --features test-sign-in`. `ISONOMIC_TEST_SIGN_IN_PORT` names another port.
 
-**A new address** (`email_create`). The person's ID and address stay as they are. One entry in the key log commits the service's managed key and a fresh rotation key. The service has the log before it is written here, so an answer lost on the way is made good by signing in again.
+**A new address** (`email_create`). The person's ID and address stay as they are. One entry in the key log commits the service's managed key and a fresh rotation key. The service has the log before it is written here, so an answer lost on the way is made good by signing in again. So is a lost `account.json`. After a recovery kit brings the ID to a new computer, signing in tells the service, which forgets the account (the kit takes its managed key out) and has it anew.
 
 **An address with an account** (`email_join`). The account's ID becomes the person's, and this computer's device key is added to it. This computer's own unused ID is set aside whole, as a kit restore does, and is put back if the join stops halfway. A computer with an approved app, a chat or a blob is refused, because what it holds belongs to its own ID: sign in before approving an app.
 
@@ -27,6 +27,7 @@ While "Only this device" is on, the email calls answer `remote_disabled`.
 
 - Signing out, the list of computers, changing or removing the email address, and the notice that a new computer joined.
 - A computer does not fetch the account's log again after signing in, so it does not learn of one that joined later.
+- A recovery kit saved before the sign-in still restores the ID, but on another computer that ID can't sign in to its email account: its log and the service's part ways. A kit saved after the sign-in works.
 - A recovery kit can't be exported on a computer that joined: the kit belongs to the computer that made the account.
 
 ## 2026-12-23 · Sign-in through the browser, against a stand-in page

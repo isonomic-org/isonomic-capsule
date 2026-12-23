@@ -64,17 +64,21 @@ impl Inner {
             Some(account) if account.way == Way::Email => (account.address, AccountKind::Email),
             Some(account) => (account.address, AccountKind::Wallet),
         };
+        Ok(self.account(address, kind, made))
+    }
+
+    fn account(&self, address: String, kind: AccountKind, made: Option<u64>) -> Shown {
         let anchor = match (self.network)() {
             true => Anchor::NotAnchored,
             false => Anchor::Paused,
         };
-        Ok(Shown {
+        Shown {
             address,
             kind,
             deployed: false,
             anchor,
             created: made.unwrap_or_default(),
-        })
+        }
     }
 
     fn methods(&self) -> Result<SignInMethods, WireError> {
@@ -104,26 +108,28 @@ impl Inner {
                 .verify(&verify.challenge, verify.code.reveal())
                 .map(Reply::EmailVerified),
             Call::AccountEmailCreate(finish) => {
-                emails.create(&finish.challenge)?;
-                self.signed_in()
+                let kept = emails.create(&finish.challenge)?;
+                Ok(self.signed_in(kept.address))
             }
             Call::AccountEmailJoin(finish) => {
-                emails.join(&finish.challenge)?;
-                self.signed_in()
+                let kept = emails.join(&finish.challenge)?;
+                Ok(self.signed_in(kept.address))
             }
             other => Err(not_served(&other)),
         }
     }
 
-    /// A sign-in was kept: tell the window, then answer.
-    fn signed_in(&self) -> Result<Reply, WireError> {
-        let account = self.shown()?;
+    /// A sign-in was kept: tell the window, then answer. Nothing here can
+    /// fail, since the sign-in has not.
+    fn signed_in(&self, address: String) -> Reply {
+        let made = self.accounts.identity.made_at().ok().flatten();
+        let account = self.account(address, AccountKind::Email, made);
         let _ = self.changes.send(AccountChange {
             what: ChangeKind::SignedIn,
             device: None,
             account: account.clone(),
         });
-        Ok(Reply::Account(account))
+        Reply::Account(account)
     }
 
     fn served(&self, call: &Call) -> bool {

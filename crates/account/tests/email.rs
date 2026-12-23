@@ -370,6 +370,59 @@ async fn a_lost_last_answer_is_made_good_by_signing_in_again() {
 }
 
 #[tokio::test]
+async fn an_account_whose_record_was_lost_is_signed_in_to_again() {
+    let login = Login::new();
+    let (first, second) = (Computer::new(1), Computer::new(2));
+    let mut made = None;
+    for computer in [first, second] {
+        let engine = computer.engine(&login);
+        let account = engine.sign_in(&login).await.unwrap();
+        assert_eq!(*made.get_or_insert(account.clone()), account);
+        let entries = computer.entries();
+        std::fs::remove_file(computer.file("account.json")).unwrap();
+        let engine = computer.engine(&login);
+        assert_eq!(engine.get().await.kind, AccountKind::Local);
+        assert_eq!(engine.sign_in(&login).await.unwrap(), account);
+        assert_eq!(computer.entries(), entries, "nothing is added to the log");
+    }
+}
+
+#[tokio::test]
+async fn an_id_the_kit_brought_back_signs_in_with_its_address_again() {
+    let login = Login::new();
+    let (first, second) = (Computer::new(1), Computer::new(2));
+    let engine = first.engine(&login);
+    let account = engine.sign_in(&login).await.unwrap();
+    let kit = engine.identity.kit_export(true).unwrap();
+
+    let engine = second.engine(&login);
+    let words = kit.words.to_vec();
+    let restored = engine.identity.kit_restore(&kit.document, &words, true);
+    assert_eq!(restored.unwrap().id, account.address);
+    assert_eq!(engine.get().await.kind, AccountKind::Local);
+    let again = engine.sign_in(&login).await.unwrap();
+    assert_eq!(
+        (again.kind, &again.address),
+        (account.kind, &account.address)
+    );
+    assert_eq!(second.engine(&login).get().await, again);
+}
+
+#[tokio::test]
+async fn a_locked_key_store_is_not_taken_for_a_kit_kept_elsewhere() {
+    let (login, computer) = (Login::new(), Computer::new(1));
+    computer.engine(&login).sign_in(&login).await.unwrap();
+    let person = Person::new(
+        computer.dir.path(),
+        &computer.capsule,
+        Box::new(|| Err("locked".into())),
+        Arc::new(ManualClock::at(NOW)),
+    );
+    let kit = computer.engine_of(person, None).identity.kit_export(true);
+    assert!(matches!(kit, Err(RecoveryError::Identity(_))));
+}
+
+#[tokio::test]
 async fn an_engine_stopped_while_joining_has_its_own_id_back() {
     let login = Login::new();
     let (first, second) = (Computer::new(1), Computer::new(2));

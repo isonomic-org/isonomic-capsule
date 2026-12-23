@@ -337,11 +337,10 @@ impl crate::IdentityService {
         };
         // An account this computer joined has its kit on the computer that
         // made it: the seed kept here, if any, is not that kit's.
-        let seed = match person.recovery_seed() {
-            Ok(seed) if commits(&log, &seed) => seed,
-            Err(e) if person.email_login()?.is_none() => return Err(e.into()),
-            _ => return Err(KitError::Elsewhere.into()),
-        };
+        let seed = person.recovery_seed()?;
+        if !commits(&log, &seed) {
+            return Err(KitError::Elsewhere.into());
+        }
         person.at(KitStep::ExportRead);
         let now = person.now();
         let words = Words::new(words::encode(&seed));
