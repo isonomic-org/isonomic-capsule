@@ -223,10 +223,14 @@ impl Person {
         // hold a log that goes on from this one, and no wallet may take
         // the ID the other way (`email_claimed`).
         let before = std::fs::read(self.email_file()).ok();
+        let known = self.email_login()?.is_some();
         self.keep_managed(&log, &managed)?;
         let registered = client.register(service, challenge, &log, managed, self.now());
         if let Err(e) = registered {
-            if matches!(e, LoginError::Refused(_)) {
+            // Only an answer that never came, or can't be read, leaves the
+            // service holding it, maybe. An account known before stays so.
+            let maybe = matches!(e, LoginError::Unreachable | LoginError::BadAnswer);
+            if known || !maybe {
                 self.unclaim(before);
             }
             return Err(e.into());
@@ -242,7 +246,7 @@ impl Person {
         Ok(log.id().clone())
     }
 
-    /// The service said no: what the file said before stands again.
+    /// The service does not have it: what the file said before stands.
     fn unclaim(&self, before: Option<Vec<u8>>) {
         let undone = match before {
             Some(before) => crate::files::write_whole(&self.email_file(), &before),
@@ -250,7 +254,7 @@ impl Person {
         };
         if let Err(e) = undone {
             capsule_core::log::line(&format!(
-                "identity: a refused email sign-in was not forgotten ({e})"
+                "identity: an email sign-in that failed was not forgotten ({e})"
             ));
         }
     }

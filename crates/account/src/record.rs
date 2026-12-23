@@ -62,8 +62,12 @@ pub(crate) fn forget(root: &Path) -> Result<(), String> {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
         _ => {}
     }
-    // Gone after a power cut too.
-    capsule_core::durable::sync_folder(&root.join("identity")).map_err(|e| e.to_string())
+    // Gone after a power cut too. It is gone now either way, so a failure
+    // here doesn't undo the sign-out.
+    if let Err(e) = capsule_core::durable::sync_folder(&root.join("identity")) {
+        capsule_core::log::line(&format!("account: a sign-out was not synced ({e})"));
+    }
+    Ok(())
 }
 
 /// Keep `record`, written whole.

@@ -17,7 +17,7 @@ Built with `test-sign-in`, the engine also serves `account.sign_in_begin`, `sign
 
 **Waiting.** `sign_in_finish` waits on its own, so the window's connection answers other calls meanwhile. One page answers one finish. If the wait is dropped or cancelled before the wallet is linked, or "Only this device" is turned on meanwhile, the sign-in is stopped and nothing is kept.
 
-**An ID that may be an email account takes no wallet.** `identity/email-login.json` is now written before the sign-in service is asked to take the ID, so a sign-in whose answer got lost can only be finished by email. A refusal undoes it.
+**An ID that may be an email account takes no wallet.** `identity/email-login.json` is now written before the sign-in service is asked to take the ID, so a sign-in whose answer got lost can only be finished by email. A refusal, or a failure before anything is sent, undoes it.
 
 **Signing out** forgets `identity/account.json` and nothing else. The ID, its key log and its keys stay, so apps and chats keep working, no recovery kit is asked for, and the same email or wallet signs in again. What this means:
 
