@@ -23,7 +23,8 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use crate::http::{refusal, unreachable, with_token, Bearer, Refusal, MAX_BODY};
-use crate::rpc::{answer_server, id_of, is_response, BoxFuture, Failure, Transport};
+use crate::inbox::{route, Inbox};
+use crate::rpc::{id_of, is_response, BoxFuture, Failure, Transport};
 
 /// How long the stream may take to name its endpoint.
 const ENDPOINT_WAIT: Duration = Duration::from_secs(30);
@@ -122,6 +123,8 @@ struct Shared {
     endpoint: Url,
     bearer: Option<Arc<dyn Bearer>>,
     waiting: Mutex<Waiting>,
+    /// Where the server's own messages go ([`Transport::attach`]).
+    inbox: Mutex<Option<Inbox>>,
 }
 
 #[derive(Default)]
@@ -215,9 +218,10 @@ impl Shared {
                 if let Some(answer) = lock(&self.waiting).answers.remove(&id) {
                     let _ = answer.send(Ok(message));
                 }
-            } else if let Some(answer) = answer_server(&message) {
+            } else if let Some(answer) = route(lock(&self.inbox).as_ref(), &message) {
                 let shared = Arc::clone(self);
                 tokio::spawn(async move {
+                    let answer = answer.await;
                     let _ = shared.post(&answer).await;
                 });
             }
@@ -314,6 +318,7 @@ impl Sse {
             url,
             bearer,
             waiting: Mutex::default(),
+            inbox: Mutex::default(),
         });
         let reader = tokio::spawn(read(Arc::clone(&shared), events));
         Ok(Self { shared, reader })
@@ -355,6 +360,10 @@ impl Transport for Sse {
             }
             self.shared.post(&message).await
         })
+    }
+
+    fn attach(&self, inbox: Inbox) {
+        *lock(&self.shared.inbox) = Some(inbox);
     }
 
     fn close(&self) -> BoxFuture<'_, ()> {

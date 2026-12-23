@@ -136,17 +136,17 @@ impl broker::Connections for Wire {
 pub const LOCAL_SERVER_PATH: &str =
     "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
-/// The engine's connections: the list in `root`, secrets in the login
-/// keychain on a Mac (in memory elsewhere, and for a scratch Capsule, so
-/// they last one run), local servers started with `child_env` and
-/// nothing else, and `sign_in_port` for a sign-in page at a fixed port.
+/// The engine's connections: the list in `root`, secrets in `vault` (the
+/// engine's one secret store, see `vault::engine`: the computer's key
+/// store, or memory for a scratch Capsule and where there is none), local
+/// servers started with `child_env` and nothing else, and `sign_in_port`
+/// for a sign-in page at a fixed port.
 pub fn open_for_engine(
     root: &std::path::Path,
     child_env: Vec<(String, String)>,
-    scratch: bool,
+    vault: Arc<dyn vault::Vault>,
     sign_in_port: Option<u16>,
 ) -> Result<Arc<Connections>, String> {
-    let vault = vault::engine(scratch);
     let options = crate::Options {
         child_env,
         sign_in_port,

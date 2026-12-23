@@ -371,6 +371,7 @@ dependencies = [
  "harness-toolkit",
  "isonomic-proto",
  "libc",
+ "registry",
  "reqwest",
  "ring",
  "serde",
@@ -3016,7 +3017,9 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 name = "vault"
 version = "0.9.0"
 dependencies = [
+ "libc",
  "security-framework 3.7.0",
+ "tempfile",
  "zeroize",
 ]
 
