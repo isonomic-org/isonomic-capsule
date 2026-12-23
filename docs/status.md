@@ -20,9 +20,14 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Account](status/account.md): signing in with an email code or through the browser, and the account this computer keeps.
 - [Automations](status/automations.md): local automations, their schedules and runs.
 - [Settings](status/settings.md): what the window and each app keep by key, and which of the window's settings the engine can serve.
+- [Key, microphone and typing](status/senses.md): the helper's three jobs for dictation, and what still needs a real Mac.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
 - [13 Dec](status/later-2026-12-13.md), [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
+
+## 2026-12-23 · Key, microphone and typing for dictation
+
+- **Senses (new crate `senses`):** a key that works in every app with its press and release, the microphone as 20 ms frames of 16 kHz sound, and text put at the cursor of the app in front through the clipboard, which is given back. A library only: the engine does not use it yet. The rules are tested with stand-ins; **nothing has run on a real Mac yet**. See [Key, microphone and typing](status/senses.md).
 
 ## 2026-12-23 · Built on SDK 654392c, harness beefcda and identity baf8e07
 
