@@ -22,7 +22,7 @@ mod discovered;
 mod granted;
 pub mod http;
 mod kept;
-mod loopback;
+pub mod loopback;
 pub mod oauth;
 mod options;
 mod record;

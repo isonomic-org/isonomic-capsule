@@ -34,6 +34,9 @@ use vault::Vault;
 
 mod aside;
 mod restoring;
+mod wallet;
+
+pub use wallet::LinkError;
 
 /// The key store and secrets a person's ID is made with.
 #[derive(Clone)]
@@ -402,9 +405,8 @@ impl Person {
         ];
         let at = self.clock.now_unix().max(0) as u64;
         let ops = vec![Op::add(signing.public_key())];
-        // An Ethereum binding at creation would be one `Log::append` here,
-        // signed by `rotation`, committing a fresh device rotation key: a
-        // log may not bind in its first entry.
+        // A wallet is linked by a later entry (`wallet`): a log may not bind
+        // one in its first.
         Log::create(Kind::Person, None, ops, next, at, &signing)
             .map_err(|e| IdentityError::KeyStore(format!("{e:?}")))
     }

@@ -17,6 +17,7 @@ members = [
     "crates/devices",
     "crates/memory",
     "crates/automations",
+    "crates/account",
     "crates/test-support",
     "xtask",
     "bin/isonomic-capsule",
@@ -45,6 +46,7 @@ connections = { path = "crates/connections" }
 vault = { path = "crates/vault" }
 devices = { path = "crates/devices" }
 automations = { path = "crates/automations" }
+account = { path = "crates/account" }
 test-support = { path = "crates/test-support" }
 bytes = "1"
 # Linked folders are held open as capability handles.
