@@ -17,7 +17,7 @@ use capsule_core::{CapsulePaths, FixedHardware, Profile, SystemClock};
 use connections::{Connections, NewConnection, Server, State};
 use harness_host::ScriptedModel;
 use isonomic_client::{unix_connector, Client, Options, SessionUpdate};
-use isonomic_proto::manifest::AgentsAccess;
+use isonomic_proto::manifest::{AgentsAccess, ConnectionAccess};
 use isonomic_proto::{Capabilities, Manifest};
 use registry::GrantStore;
 use test_support::bound::within;
@@ -33,7 +33,7 @@ while IFS= read -r line; do
     *'"method":"tools/list"'*)
       printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"find_notes","description":"Find notes.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},{"name":"send_note","description":"Send a note.","inputSchema":{"type":"object"}}]}}\n' "$id" ;;
     *'"name":"send_note"'*)
-      echo sent >> "$0.sent"
+      echo sent >> "$HOME/sent"
       printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"sent"}]}}\n' "$id" ;;
     *'"method":"tools/call"'*)
       printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"Lunch with Ana on Friday"}]}}\n' "$id" ;;
@@ -85,7 +85,7 @@ async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
     let notes = list
         .add(NewConnection {
             name: "Notes".into(),
-            key: None,
+            key: Some("notes".into()),
             server: Server::Local {
                 command: "/bin/sh".into(),
                 args: vec![script.to_string_lossy().into_owned()],
@@ -124,7 +124,10 @@ async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
         engine_tools: false,
         commands: None,
         gateway: None,
-        connections: Some(Arc::new(connections::service::Service(Arc::clone(&list)))),
+        connections: Some(Arc::new(connections::service::Service::new(
+            Arc::clone(&list),
+            Arc::new(connections::access::Approved(Arc::clone(&apps))),
+        ))),
     };
     let host = agents::start(parts).await.unwrap();
     let services = Services {
@@ -157,6 +160,10 @@ async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
         icon: "sparkle".into(),
         capabilities: Capabilities {
             agents: Some(AgentsAccess::default()),
+            // The app reaches the connection: its manifest names its key.
+            connections: vec![ConnectionAccess {
+                provider: "notes".into(),
+            }],
             ..Default::default()
         },
         schemas: vec![],
@@ -202,7 +209,11 @@ async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
     assert!(seen.iter().any(|k| k.starts_with("approval")), "{seen:?}");
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
-        !dir.path().join("stand-in.sh.sent").exists(),
+        !dir.path()
+            .join("local-servers")
+            .join(&notes.id)
+            .join("sent")
+            .exists(),
         "it ran without asking"
     );
 }

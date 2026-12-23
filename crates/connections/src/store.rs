@@ -28,6 +28,11 @@ impl Store {
         }
     }
 
+    /// The folder the file is in: the engine's own.
+    pub(crate) fn dir(&self) -> &Path {
+        self.path.parent().unwrap_or(Path::new("."))
+    }
+
     pub(crate) fn load(&self) -> Result<Vec<Record>, String> {
         match std::fs::read(&self.path) {
             Ok(bytes) => serde_json::from_slice::<File>(&bytes)
