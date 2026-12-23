@@ -22,7 +22,7 @@ use cap_std::fs::Dir;
 use harness_core::kits::files_errors as code;
 use harness_toolkit::files::{ChangeId, FsError, FsResult, Place};
 
-use super::change::{changed, failed, protected, sha};
+use super::change::{changed, failed, not_as_read, protected, sha};
 use super::guard;
 use super::journal::{Before, Change, Did};
 use super::sys::{self, id_at, Id};
@@ -248,7 +248,7 @@ impl EngineFiles {
         // that, or nothing is kept and nothing changes.
         if let Some(expect) = expect {
             if !holds(old.as_ref(), expect.as_bytes()).map_err(|e| failed(at, &e))? {
-                return Err(changed(at));
+                return Err(not_as_read(at));
             }
         }
         // Persist, then change: what was there is kept before anything

@@ -4,7 +4,7 @@ What the window's apps need from the engine, filed by the SDK session. Newest fi
 
 ## R8 · The components text on `sessions.create`
 
-**Status:** open, waiting for the version move of the SDK and the harness. **Spec:** isonomic-sdk `docs/interfaces/agents-components.md`.
+**Status:** open. The version move is done (23 Dec); item 3 is what is left. **Spec:** isonomic-sdk `docs/interfaces/agents-components.md`.
 
 An app sends the text that tells the model which components it draws (`components`, at most 4,096 bytes). The engine adds it to the session's system text, where display tools are offered; it is recorded in the session's log, so it holds after a restart and for a fork.
 

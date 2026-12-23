@@ -8,9 +8,15 @@
 use harness_host::user_actions::Target;
 use harness_host::{AppKind, Caller, UserActionToken};
 use isonomic_proto::agents::{CallTarget, UserActionToken as Sent};
+use isonomic_proto::usage::check_project;
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 
 use crate::scopes::EngineScopes;
+
+/// Refuse a project `sessions.create` may not carry. It is not counted yet.
+pub(crate) fn check_create(project: Option<&str>) -> Result<(), WireError> {
+    project.map_or(Ok(()), check_project)
+}
 
 /// The token a call carries, as the host takes it.
 pub(crate) fn token(sent: Option<Sent>) -> Option<UserActionToken> {

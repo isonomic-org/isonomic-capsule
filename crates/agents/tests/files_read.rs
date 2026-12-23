@@ -282,14 +282,14 @@ fn a_folder_swapped_for_a_link_is_not_reached() {
     assert_eq!(err(wait(fs.read(&key, 99))), code::NOT_FOUND);
 }
 
-/// The kit's seven tools are made over the service, and a path the
+/// The kit's eight tools are made over the service, and a path the
 /// harness's resolver resolves is read through it.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_kit_is_served_over_the_linked_folders() {
     let a = arranged();
     let fs: Arc<dyn FileSystem> = Arc::new(a.b.files.clone());
     let tools = harness_toolkit::files::files_kit(Arc::clone(&fs));
-    assert_eq!(tools.len(), 7);
+    assert_eq!(tools.len(), 8);
     let app = AppId::from(CHAT);
     let linked = fs.linked(&app);
     let place = harness_toolkit::files::resolve(&app, &linked, "design/icons/home.svg").unwrap();

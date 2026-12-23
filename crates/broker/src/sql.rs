@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use appdb::{sql_error, Database, Runner, Written};
-use isonomic_proto::auth::authorize_schema;
+use isonomic_proto::auth::{authorize_read, authorize_schema};
 use isonomic_proto::{
     Call, ErrorCode, Event, Manifest, Reply, Rows, ServerMessage, SqlValue, WireError,
     MAX_FRAME_BYTES,
@@ -130,7 +130,8 @@ impl Sql {
                 params,
                 schema,
             } => {
-                let schema = authorize_schema(manifest, schema.as_deref(), false)?;
+                // In a schema the app only lists, one plain read and no more.
+                let (schema, _) = authorize_read(manifest, schema.as_deref(), &sql)?;
                 let rows = self.db.query(who, &schema, &sql, &params).await?;
                 Ok(Answer::Reply(Reply::Rows(fits(rows)?)))
             }
@@ -153,7 +154,7 @@ impl Sql {
                 params,
                 schema,
             } => {
-                let schema = authorize_schema(manifest, schema.as_deref(), false)?;
+                let (schema, _) = authorize_read(manifest, schema.as_deref(), &sql)?;
                 // Listen before the first run, so no write falls between.
                 let written = self.db.written();
                 let rows = fits(self.db.read(who, &schema, &sql, &params).await?)?;

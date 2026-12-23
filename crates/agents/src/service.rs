@@ -228,6 +228,7 @@ impl EngineAgents {
         let reply = match call {
             Call::SessionsCreate(c) => {
                 // The check and the creation see the same preset version.
+                crate::actions::check_create(c.project.as_deref())?;
                 let _turn = self.presets.hold(manifest).await;
                 let overridden = c.model.is_some();
                 self.check_preset_model(manifest, who, &c.preset, overridden)

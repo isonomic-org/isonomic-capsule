@@ -15,7 +15,7 @@ The model settings built with it are in [Remote model providers](providers.md) a
 
 ### Which settings the engine serves
 
-The engine builds on the SDK at `SDK_REF`, which has none of the calls marked "needs the pin". The SDK's main has them; the engine serves them once `SDK_REF` moves.
+The calls marked "needs the pin" are in the SDK at `SDK_REF` since it moved on 23 Dec; the engine does not serve them yet.
 
 - **Served:** works on the wire today.
 - **Needs the pin:** the engine's side is built. Moving `SDK_REF` and passing the call through is what is left.
