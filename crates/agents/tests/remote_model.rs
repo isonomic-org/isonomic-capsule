@@ -261,6 +261,7 @@ fn create(model: &str) -> CreateSession {
         title: None,
         location_opt_in: false,
         model: Some(model.to_string()),
+        ..CreateSession::new("chat")
     }
 }
 

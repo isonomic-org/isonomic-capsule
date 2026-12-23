@@ -56,6 +56,23 @@ impl Old {
     }
 }
 
+/// Whether the file before a write holds exactly `expect`.
+fn holds(old: Option<&Old>, expect: &[u8]) -> std::io::Result<bool> {
+    Ok(match old {
+        None => false,
+        Some(Old::Kept { bytes, .. }) => bytes == expect,
+        Some(Old::Large { file, .. }) => {
+            let mut file = file;
+            let mut bytes = Vec::new();
+            file.rewind()?;
+            let limit = (expect.len() as u64).saturating_add(1);
+            file.take(limit).read_to_end(&mut bytes)?;
+            file.rewind()?;
+            bytes == expect
+        }
+    })
+}
+
 /// What a write did, for its record.
 enum Wrote {
     /// What it replaced was kept (none: it made the file), and the digest
@@ -70,7 +87,7 @@ impl EngineFiles {
         &self,
         at: &Place,
         text: &str,
-        append: bool,
+        (append, expect): (bool, Option<&str>),
         by: &ChangeId,
         keep: bool,
     ) -> FsResult<()> {
@@ -81,7 +98,7 @@ impl EngineFiles {
         let watch = self.watch(&journal, end, &f, (&at.folder, std::slice::from_ref(&real)));
         let mut made = Vec::new();
         let (dir, name) = self.parent(&f, at, &real, Some(&mut made))?;
-        match self.write_in(at, (&dir, &name), (text, append), by, keep) {
+        match self.write_in(at, (&dir, &name), (text, append, expect), by, keep) {
             Ok(wrote) => {
                 self.watched(&mut journal, &f, watch);
                 let did = match wrote {
@@ -222,11 +239,18 @@ impl EngineFiles {
         &self,
         at: &Place,
         (dir, name): (&Dir, &str),
-        (text, append): (&str, bool),
+        (text, append, expect): (&str, bool, Option<&str>),
         by: &ChangeId,
         keep: bool,
     ) -> FsResult<Wrote> {
         let old = self.before(at, dir, name, keep)?;
+        // A write of what the caller read: the file must still hold exactly
+        // that, or nothing is kept and nothing changes.
+        if let Some(expect) = expect {
+            if !holds(old.as_ref(), expect.as_bytes()).map_err(|e| failed(at, &e))? {
+                return Err(changed(at));
+            }
+        }
         // Persist, then change: what was there is kept before anything
         // in the folder changes.
         let before = match &old {

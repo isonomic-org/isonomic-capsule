@@ -9,7 +9,7 @@ use harness_core::Profile;
 use harness_host::{
     memory_config, BlobStore, Deps, Host, InProcessExecutor, MemoryBlobs, ModelClient, Spawner,
 };
-use harness_log::SessionStore;
+use harness_log::all_meta;
 use harness_toolkit::toolkit;
 
 use crate::deps::{EngineLocale, TokioSpawner, WallClock};
@@ -112,7 +112,9 @@ pub async fn start_with_files(
         clock: Arc::new(WallClock),
         executor: Arc::new(InProcessExecutor::new(spawner)),
         locale: Arc::new(parts.locale.clone()),
-        // Skills are not served yet.
+        // Skills and the tool kits added since are not served yet.
+        kits: Vec::new(),
+        presets: parts.store.clone(),
         grants,
         files,
         skills: None,
@@ -139,7 +141,7 @@ pub async fn start_with_files(
     // Workspaces whose sessions a purge took while no engine was there to
     // remove them, before any command runs.
     if let Some(commands) = &parts.commands {
-        let live = parts.store.list_meta(None).await?;
+        let live = all_meta(&*parts.store, None).await?;
         commands
             .prune_workspaces(live.into_iter().map(|m| m.id).collect())
             .await;

@@ -71,7 +71,7 @@ fn a_step_swapped_for_a_link_between_the_look_and_the_use_leads_nowhere() {
     };
     let fs = b.another().at_each_step(once_at(Step::Looked("sub"), swap));
     let place = at(CHAT, &id, "Design", "sub/secret.txt");
-    let refused = wait(fs.write(&place, "changed", false, &call(1)));
+    let refused = wait(fs.write(&place, "changed", false, None, &call(1)));
     assert!(refused.is_err(), "{refused:?}");
     assert_eq!(secret(&b), SECRET.as_bytes());
     assert!(!outside.join("inner.md").exists());
@@ -93,7 +93,7 @@ fn a_file_swapped_for_a_link_before_the_rename_is_not_written_through() {
     };
     let fs = b.another().at_each_step(once_at(Step::Written, swap));
     let notes = at(CHAT, &id, "Design", "notes.md");
-    let refused = wait(fs.write(&notes, "changed", false, &call(1)));
+    let refused = wait(fs.write(&notes, "changed", false, None, &call(1)));
     assert_eq!(refused.unwrap_err().code, code::NOT_FOUND);
     assert_eq!(secret(&b), SECRET.as_bytes());
     // Nothing was left beside it, and nothing kept for an undo.
@@ -120,7 +120,7 @@ fn a_folder_moved_away_while_held_keeps_the_write_inside() {
     };
     let fs = b.another().at_each_step(once_at(Step::Kept, swap));
     let place = at(CHAT, &id, "Design", "sub/inner.md");
-    wait(fs.write(&place, "new", false, &call(1))).unwrap();
+    wait(fs.write(&place, "new", false, None, &call(1))).unwrap();
     assert_eq!(
         std::fs::read(root.join("sub.away/inner.md")).unwrap(),
         b"new"
@@ -155,7 +155,7 @@ fn a_destination_that_appears_after_the_check_is_never_replaced() {
     };
     let fs = b.another().at_each_step(once_at(Step::Written, appear));
     let new = at(CHAT, &id, "Design", "new.md");
-    let refused = wait(fs.write(&new, "mine", false, &call(2)));
+    let refused = wait(fs.write(&new, "mine", false, None, &call(2)));
     assert_eq!(refused.unwrap_err().code, code::EXISTS);
     assert_eq!(std::fs::read(root.join("new.md")).unwrap(), b"appeared");
     // Nor is one in folders the move made on the way.
@@ -190,7 +190,7 @@ fn an_undo_removes_only_the_file_it_checked() {
     };
     let fs = b.another().at_each_step(once_at(Step::Removing, swap));
     let new = at(CHAT, &id, "Design", "new.md");
-    wait(fs.write(&new, "mine", false, &call(1))).unwrap();
+    wait(fs.write(&new, "mine", false, None, &call(1))).unwrap();
     let refused = wait(fs.undo(&AppId::from(CHAT), &call(1)));
     assert_eq!(refused.unwrap_err().code, code::UNDO_CONFLICT);
     assert_eq!(std::fs::read(root.join("new.md")).unwrap(), b"theirs");
@@ -199,7 +199,7 @@ fn an_undo_removes_only_the_file_it_checked() {
     // Without a swap, the file it made goes.
     let fs = b.another();
     let other = at(CHAT, &id, "Design", "other.md");
-    wait(fs.write(&other, "mine", false, &call(2))).unwrap();
+    wait(fs.write(&other, "mine", false, None, &call(2))).unwrap();
     wait(fs.undo(&AppId::from(CHAT), &call(2))).unwrap();
     assert!(!root.join("other.md").exists());
 }
@@ -286,7 +286,7 @@ fn a_write_that_is_stopped() {
     };
     let fs = b.another().at_each_step(once_at(point(&name), stop));
     let notes = at(CHAT, &id, "Design", "notes.md");
-    let _ = wait(fs.write(&notes, "new content", false, &call(1)));
+    let _ = wait(fs.write(&notes, "new content", false, None, &call(1)));
     // Not reached when stopped; the folders stay for the parent either way.
     std::mem::forget(b);
 }
@@ -315,7 +315,7 @@ fn an_append_by_another_program_during_a_write_is_never_lost() {
             .with_pre_image_max(max)
             .at_each_step(once_at(Step::Half, theirs));
         let big = at(CHAT, &id, "Design", "big.md");
-        let refused = wait(fs.write_with(&big, "mine", true, &call(1), keep));
+        let refused = wait(fs.write_with(&big, "mine", true, None, &call(1), keep));
         assert_eq!(refused.unwrap_err().code, code::NOT_FOUND, "keep: {keep}");
         assert_eq!(std::fs::read(&path).unwrap(), b"0123456789theirs");
         let names: Vec<String> = b.snapshot("Design").into_iter().map(|e| e.0).collect();

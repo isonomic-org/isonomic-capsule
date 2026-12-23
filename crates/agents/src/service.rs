@@ -19,7 +19,7 @@ use harness_core::SessionId;
 use harness_host::{
     AnswerInput, AppKind, Caller, ClientOutcome, CreateOptions, Host, HostError, Input,
 };
-use harness_log::SessionStore;
+use harness_log::{all_meta, SessionStore};
 use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 
 use gateway::Gateway;
@@ -237,6 +237,8 @@ impl EngineAgents {
                     location_opt_in: c.location_opt_in,
                     limits: None,
                     model: self.session_model(manifest, c.model)?,
+                    // Passing the component catalog through is its own change.
+                    components: None,
                 };
                 let session = host
                     .create_session(who, &c.preset, opts)
@@ -279,6 +281,7 @@ impl EngineAgents {
                 let input = Input {
                     content: s.content,
                     client_ref: s.client_ref,
+                    user_action: crate::actions::token(s.user_action),
                 };
                 let blobs = self.blobs.as_ref();
                 let accepted = crate::blobs::send(host, blobs, who, &s.session, input).await?;
@@ -311,7 +314,7 @@ impl EngineAgents {
                 // The sessions whose workspaces go with them, read first:
                 // unread, nothing is purged, so nothing is left behind.
                 let doomed = match &self.commands {
-                    Some(_) => self.store.list_meta(Some(&app)).await.map_err(|e| {
+                    Some(_) => all_meta(&*self.store, Some(&app)).await.map_err(|e| {
                         let message = format!("the sessions could not be read: {e}");
                         WireError::new(ErrorCode::Internal, message)
                     })?,
@@ -343,29 +346,18 @@ impl EngineAgents {
             Call::ApprovalsDecide(d) => {
                 crate::once::decide(host, self.approvals.as_ref(), who, d).await?
             }
-            // `proto::auth` lets only the shell mint one.
-            Call::ApprovalsUserAction(m) => {
-                let Some(scopes) = &self.scopes else {
-                    let message = "user actions are not minted here";
-                    return Err(WireError::new(ErrorCode::Unsupported, message));
-                };
-                let decider = match &m.app {
-                    None => Caller::shell(),
-                    Some(app) => Caller::app(app.as_str(), AppKind::FirstParty),
-                };
-                let token = scopes
-                    .mint(&decider, &m.session, &m.approval)
-                    .map_err(|e| WireError::new(ErrorCode::Internal, e.to_string()))?;
-                Reply::UserAction { token: token.0 }
-            }
+            call @ (Call::ApprovalsUserAction(_)
+            | Call::QuestionsUserAction(_)
+            | Call::CallsUserAction(_)) => crate::actions::mint(self.scopes.as_deref(), call)?,
             Call::QuestionsAnswer(q) => {
                 let answer = AnswerInput {
                     selected: q.selected,
                     text: q.text,
                     skipped: q.skipped,
                 };
+                let token = crate::actions::token(q.user_action);
                 done(
-                    host.answer_question(who, &q.session, &q.question, answer)
+                    host.answer_question(who, &q.session, &q.question, answer, token)
                         .await,
                 )?
             }
@@ -380,12 +372,13 @@ impl EngineAgents {
                     return Err(convert::error(HostError::NotFound));
                 }
                 self.clients.handed(&r.session, &r.call, &log).await;
+                let token = crate::actions::token(r.user_action);
                 let outcome = match r.error {
                     Some(error) => ClientOutcome::Error(error, r.content),
                     None => ClientOutcome::Ok(r.content),
                 };
                 done(
-                    host.client_tool_result(who, &r.session, &r.call, outcome)
+                    host.client_tool_result(who, &r.session, &r.call, outcome, token)
                         .await,
                 )?
             }

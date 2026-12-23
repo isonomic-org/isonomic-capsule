@@ -168,12 +168,10 @@ async fn carry_out(
     let Some(manifest) = owners.manifest(&order.app) else {
         return ended(Status::Failed, "its app is no longer set up");
     };
-    let create = Call::SessionsCreate(CreateSession {
-        preset: order.step.preset.as_str().into(),
-        title: Some(order.name.clone()),
-        location_opt_in: false,
-        model: order.step.model.clone(),
-    });
+    let mut session = CreateSession::new(order.step.preset.as_str());
+    session.title = Some(order.name.clone());
+    session.model = order.step.model.clone();
+    let create = Call::SessionsCreate(session);
     let made = agents.answer(Some(&manifest), create).await;
     let session = match made {
         Ok(AgentsAnswer::Reply(Reply::SessionCreated { session })) => session,
@@ -203,6 +201,7 @@ async fn carry_out(
             text: order.step.instructions.clone(),
         }],
         client_ref: Some(format!("automation:{}:{}", order.automation, order.run)),
+        user_action: None,
     });
     if let Err(e) = run.reply(send).await {
         return refused("its instructions", e);

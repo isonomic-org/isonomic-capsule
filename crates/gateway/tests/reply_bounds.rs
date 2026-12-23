@@ -65,6 +65,7 @@ async fn remote(dir: &Path, provider: &ScriptedProvider, reply: String) -> Gatew
 
 fn hello(model: Option<&str>) -> StreamRequest {
     StreamRequest {
+        project: None,
         model: model.map(str::to_string),
         messages: vec![Message::user("hi")],
         ..Default::default()

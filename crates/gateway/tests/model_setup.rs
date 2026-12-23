@@ -194,6 +194,7 @@ fn read_file() -> ToolSpec {
 async fn a_stream_that_offers_tools_carries_the_calls_and_stops_for_them() {
     let rig = rig(16 * GIB).await;
     let request = StreamRequest {
+        project: None,
         messages: vec![
             Message::user("Read a.txt"),
             Message {
@@ -252,6 +253,7 @@ async fn removing_a_loaded_model_unloads_it_first() {
     let rig = rig(16 * GIB).await;
     let models = rig.shell.models();
     let hello = StreamRequest {
+        project: None,
         model: Some("qwen-small".into()),
         messages: vec![Message::user("hi")],
         ..Default::default()

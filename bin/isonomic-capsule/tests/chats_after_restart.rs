@@ -34,6 +34,7 @@ async fn chat(agents: &Agents, title: &str, model: Option<&str>, prompt: &str) -
         title: Some(title.into()),
         location_opt_in: false,
         model: model.map(str::to_string),
+        ..CreateSession::new("chat")
     });
     let session = created.await.unwrap();
     turn(agents, &session, prompt).await;

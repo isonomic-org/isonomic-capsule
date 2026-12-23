@@ -102,6 +102,7 @@ async fn the_file_keeps_the_handle_and_each_request_reads_the_key_by_it() {
         .chat(
             isonomic_proto::auth::Caller::Shell,
             isonomic_proto::models::StreamRequest {
+                project: None,
                 model: Some("example/small".into()),
                 messages: vec![isonomic_proto::models::Message::user("Hi.")],
                 ..Default::default()

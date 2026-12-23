@@ -93,6 +93,7 @@ async fn rig(free: u64, script: &str) -> Rig {
 
 fn hello(model: &str) -> StreamRequest {
     StreamRequest {
+        project: None,
         model: Some(model.into()),
         messages: vec![Message::user("hello")],
         ..Default::default()

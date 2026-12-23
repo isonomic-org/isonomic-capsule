@@ -20,12 +20,12 @@ pub struct SqliteSessionStore {
     store: Store,
 }
 
-fn backend(error: impl std::fmt::Display) -> StoreError {
+pub(crate) fn backend(error: impl std::fmt::Display) -> StoreError {
     StoreError::Backend(error.to_string())
 }
 
 /// An id's text, as it is written in the log.
-fn text<T: serde::Serialize>(id: &T) -> Result<String, StoreError> {
+pub(crate) fn text<T: serde::Serialize>(id: &T) -> Result<String, StoreError> {
     match serde_json::to_value(id).map_err(backend)? {
         serde_json::Value::String(text) => Ok(text),
         other => Err(backend(format!("an id is not text: {other}"))),
@@ -58,7 +58,7 @@ impl SqliteSessionStore {
     }
 
     /// Run `work` on the registry's writer thread.
-    async fn on_writer<T: Send + 'static>(
+    pub(crate) async fn on_writer<T: Send + 'static>(
         &self,
         work: impl FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreError> {
@@ -67,7 +67,7 @@ impl SqliteSessionStore {
     }
 
     /// Run `work` on one of the registry's reader threads.
-    async fn on_reader<T: Send + 'static>(
+    pub(crate) async fn on_reader<T: Send + 'static>(
         &self,
         work: impl FnOnce(&Connection) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreError> {
@@ -173,8 +173,32 @@ impl SqliteSessionStore {
         .await
     }
 
-    async fn list_meta_now(&self, owner: Option<&AppId>) -> Result<Vec<SessionMeta>, StoreError> {
+    async fn get_meta_now(&self, session: &SessionId) -> Result<Option<SessionMeta>, StoreError> {
+        let id = text(session)?;
+        let meta = self
+            .on_reader(move |conn| {
+                conn.prepare_cached("SELECT meta FROM sessions WHERE id = ?1")
+                    .map_err(backend)?
+                    .query_row(params![id], |row| row.get::<_, String>(0))
+                    .optional()
+                    .map_err(backend)
+            })
+            .await?;
+        meta.map(|meta| serde_json::from_str(&meta).map_err(backend))
+            .transpose()
+    }
+
+    /// One page of rows in ascending order of id, after `after`.
+    async fn list_meta_now(
+        &self,
+        owner: Option<&AppId>,
+        after: Option<&SessionId>,
+        limit: usize,
+    ) -> Result<Vec<SessionMeta>, StoreError> {
         let owner = owner.map(text).transpose()?;
+        // No id is empty, so every id comes after "".
+        let after = after.map(text).transpose()?.unwrap_or_default();
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let metas = self
             .on_reader(move |conn| {
                 // Two statements, so one app's sessions are found by the
@@ -182,15 +206,20 @@ impl SqliteSessionStore {
                 let row = |row: &rusqlite::Row<'_>| row.get::<_, String>(0);
                 let rows: Result<Vec<String>, _> = match &owner {
                     Some(app) => conn
-                        .prepare_cached("SELECT meta FROM sessions WHERE app = ?1 ORDER BY id")
+                        .prepare_cached(
+                            "SELECT meta FROM sessions WHERE app = ?1 AND id > ?2
+                             ORDER BY id LIMIT ?3",
+                        )
                         .map_err(backend)?
-                        .query_map(params![app], row)
+                        .query_map(params![app, after, limit], row)
                         .map_err(backend)?
                         .collect(),
                     None => conn
-                        .prepare_cached("SELECT meta FROM sessions ORDER BY id")
+                        .prepare_cached(
+                            "SELECT meta FROM sessions WHERE id > ?1 ORDER BY id LIMIT ?2",
+                        )
                         .map_err(backend)?
-                        .query_map([], row)
+                        .query_map(params![after, limit], row)
                         .map_err(backend)?
                         .collect(),
                 };
@@ -246,11 +275,20 @@ impl SessionStore for SqliteSessionStore {
         Box::pin(self.put_meta_now(meta))
     }
 
+    fn get_meta<'a>(
+        &'a self,
+        session: &'a SessionId,
+    ) -> BoxFuture<'a, Result<Option<SessionMeta>, StoreError>> {
+        Box::pin(self.get_meta_now(session))
+    }
+
     fn list_meta<'a>(
         &'a self,
         owner: Option<&'a AppId>,
+        after: Option<&'a SessionId>,
+        limit: usize,
     ) -> BoxFuture<'a, Result<Vec<SessionMeta>, StoreError>> {
-        Box::pin(self.list_meta_now(owner))
+        Box::pin(self.list_meta_now(owner, after, limit))
     }
 
     fn purge<'a>(&'a self, sessions: &'a [SessionId]) -> BoxFuture<'a, Result<u64, StoreError>> {

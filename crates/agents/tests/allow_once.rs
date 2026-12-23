@@ -16,6 +16,7 @@ use broker::{Agents, Apps, TokenKey};
 use capsule_core::ManualClock;
 use harness_core::access::{GrantAnswer, Scope};
 use harness_core::{AppId, Block, Effect, PresetId, Remember, ScopeKind, SessionId};
+use harness_host::user_actions::Target;
 use harness_host::{
     memory_config, AppKind, Caller, CreateOptions, Deps, FixedLocale, Host, InProcessExecutor,
     Input, MemoryBlobs, MemoryClients, MemorySpawner, PendingApproval, ScriptedModel,
@@ -73,6 +74,7 @@ impl World {
         let input = format!("{{\"path\":\"Design/{name}\",\"text\":\"x\"}}");
         self.model.calls(&[("write_file", input.as_str())]);
         let say = Input {
+            user_action: None,
             content: vec![Block::text("Write.")],
             client_ref: None,
         };
@@ -97,7 +99,7 @@ impl World {
             session: self.session.clone(),
             approval: pending.request.approval.clone(),
             decision: DecisionInput::Allow,
-            user_action: token,
+            user_action: token.map(isonomic_proto::agents::UserActionToken::new),
             remember,
         });
         let m = manifest();
@@ -113,7 +115,11 @@ impl World {
     fn token(&self, pending: &PendingApproval) -> String {
         let approval = &pending.request.approval;
         self.scopes
-            .mint(&self.chat, &self.session, approval)
+            .mint(
+                &self.chat,
+                &self.session,
+                Target::Approval(approval.clone()),
+            )
             .unwrap()
             .0
     }
@@ -159,6 +165,8 @@ fn world() -> World {
         clock: host_clock,
         executor: Arc::new(InProcessExecutor::new(spawner.clone())),
         locale: Arc::new(FixedLocale),
+        kits: Vec::new(),
+        presets: Arc::new(harness_host::MemoryPresets::default()),
         grants: Some(Arc::new(EngineGrants(permissions.clone()))),
         files: Some(fs),
         skills: None,
@@ -212,7 +220,10 @@ fn a_decision_the_host_refuses_leaves_no_approval() {
     assert_eq!(w.act(&pending), GrantAnswer::Ask);
     // A token for another approval does not verify either.
     let other = harness_core::ApprovalId::from("elsewhere");
-    let token = w.scopes.mint(&w.chat, &w.session, &other).unwrap();
+    let token = w
+        .scopes
+        .mint(&w.chat, &w.session, Target::Approval(other.clone()))
+        .unwrap();
     assert!(!w.decide(&pending, Some(token.0)));
     assert_eq!(w.act(&pending), GrantAnswer::Ask);
 }

@@ -9,7 +9,7 @@ use rusqlite::{params, Connection};
 use super::schema::{BUSY_TIMEOUT, SCHEMA_VERSION, STEPS};
 use super::*;
 
-const TABLES: [&str; 20] = [
+const TABLES: [&str; 21] = [
     "automation_runs",
     "automations",
     "blobs",
@@ -27,6 +27,7 @@ const TABLES: [&str; 20] = [
     "session_blob_sends",
     "session_blobs",
     "session_events",
+    "session_presets",
     "sessions",
     "settings",
     // SQLite's own, for the tables whose row numbers are never used twice.

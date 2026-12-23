@@ -250,6 +250,7 @@ async fn a_tool_result_for_a_call_never_issued_is_not_found() {
     let chat = app(&engine, "chat").await;
     let session = chat.agents().create("chat").await.unwrap();
     let result = isonomic_proto::agents::ClientToolResult {
+        user_action: None,
         session: session.clone(),
         call: serde_json::from_value(serde_json::json!("cal_9999")).unwrap(),
         content: vec![],
@@ -275,7 +276,7 @@ async fn the_shell_mints_a_user_action_the_host_accepts_and_apps_cannot() {
         .await
         .unwrap();
     let decider = Caller::app("com.isonomic.chat", AppKind::FirstParty);
-    let token = UserActionToken(token);
+    let token = UserActionToken(token.into_string());
     assert!(engine
         .scopes
         .verify_user_action(&decider, &token, &session, &approval));

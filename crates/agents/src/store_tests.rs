@@ -76,8 +76,16 @@ impl Both {
 
     async fn list(&self, owner: Option<&str>) -> Vec<SessionMeta> {
         let owner = owner.map(app);
-        let theirs = self.memory.list_meta(owner.as_ref()).await.unwrap();
-        let ours = self.sqlite.list_meta(owner.as_ref()).await.unwrap();
+        let theirs = self
+            .memory
+            .list_meta(owner.as_ref(), None, usize::MAX)
+            .await
+            .unwrap();
+        let ours = self
+            .sqlite
+            .list_meta(owner.as_ref(), None, usize::MAX)
+            .await
+            .unwrap();
         assert_eq!(ours, theirs);
         ours
     }
@@ -179,7 +187,10 @@ async fn the_log_survives_reopening_the_database() {
     let store = SqliteSessionStore::open(&path).unwrap();
     assert_eq!(store.read(&s, 0, 10).await.unwrap(), events("ses_1", 1..=2));
     store.append(&s, &events("ses_1", 3..=3)).await.unwrap();
-    assert_eq!(store.list_meta(None).await.unwrap().len(), 1);
+    assert_eq!(
+        store.list_meta(None, None, usize::MAX).await.unwrap().len(),
+        1
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -224,9 +235,16 @@ async fn the_session_tables_share_the_registry_with_its_other_tables() {
     // Another opener of the same file is on the same store, and sees it.
     assert!(shared.same_as(&registry::Store::open(&path).unwrap()));
     let again = SqliteSessionStore::open(&path).unwrap();
-    assert_eq!(again.list_meta(Some(&app("chat"))).await.unwrap().len(), 1);
+    assert_eq!(
+        again
+            .list_meta(Some(&app("chat")), None, usize::MAX)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     assert!(again
-        .list_meta(Some(&app("notes")))
+        .list_meta(Some(&app("notes")), None, usize::MAX)
         .await
         .unwrap()
         .is_empty());

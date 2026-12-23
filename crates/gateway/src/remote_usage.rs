@@ -44,11 +44,13 @@ impl UsageKey {
         }
     }
 
-    /// The caller's app: its id, or [`SHELL_APP`] for the window.
+    /// The caller's app: its id, or [`SHELL_APP`] for the window. Another of
+    /// the person's devices is counted under its own name, never the window's.
     pub fn of(caller: Caller<'_>) -> Self {
         match caller {
             Caller::Shell => Self::app(SHELL_APP),
             Caller::App { id, .. } => Self::app(id),
+            Caller::Remote { device, .. } => Self::app(format!("device:{device}")),
         }
     }
 

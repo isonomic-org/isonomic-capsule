@@ -153,7 +153,7 @@ fn without_a_blob_store_every_folder_reads_only() {
     let notes = at(CHAT, &a.design, "Design", "notes.md");
     let to = at(CHAT, &a.design, "Design", "moved.md");
     assert_eq!(
-        err(wait(fs.write(&notes, "x", false, &call(1)))),
+        err(wait(fs.write(&notes, "x", false, None, &call(1)))),
         code::READ_ONLY
     );
     assert_eq!(err(wait(fs.rename(&notes, &to, &call(2)))), code::READ_ONLY);

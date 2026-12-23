@@ -330,7 +330,7 @@ fn what_is_not_built_is_refused_in_plain_words() {
     for user_action in [None, Some("ua:made-up".to_string())] {
         let request = RequestPermission {
             ask: Asked::Kit("web".into()),
-            user_action,
+            user_action: user_action.map(isonomic_proto::agents::UserActionToken::new),
         };
         let refused = p.answer(Some(&own), Call::PermissionsRequest(request));
         assert_eq!(refused.unwrap_err().code, ErrorCode::MissingUserAction);

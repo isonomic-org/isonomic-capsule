@@ -77,6 +77,7 @@ fn a_plain_http_provider_is_not_called_through_the_proxy() {
         let added = gateway.answer(None, call).await.unwrap();
         assert!(matches!(added, ModelsAnswer::Reply(Reply::Provider(_))));
         let request = StreamRequest {
+            project: None,
             model: Some("example/small".into()),
             messages: vec![Message::user("Say hello.")],
             tools: Vec::new(),

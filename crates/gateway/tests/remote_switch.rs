@@ -55,6 +55,7 @@ async fn gateway(root: &std::path::Path, port: u16, provider: &ScriptedProvider)
 
 fn hello(model: Option<&str>) -> StreamRequest {
     StreamRequest {
+        project: None,
         model: model.map(str::to_string),
         messages: vec![Message::user("Say hello.")],
         ..Default::default()

@@ -53,10 +53,10 @@ impl FileSystem for EngineFiles {
         at: &'a Place,
         text: &'a str,
         append: bool,
+        expect: Option<&'a str>,
         by: &'a ChangeId,
     ) -> BoxFuture<'a, FsResult<()>> {
-        let (me, at, text, by) = (self.clone(), at.clone(), text.to_owned(), by.clone());
-        blocking(move || me.write_now(&at, &text, append, &by, true))
+        self.write_with(at, text, append, expect, by, true)
     }
 
     /// A write told its call's answer: with `keep` false, a file over
@@ -67,11 +67,13 @@ impl FileSystem for EngineFiles {
         at: &'a Place,
         text: &'a str,
         append: bool,
+        expect: Option<&'a str>,
         by: &'a ChangeId,
         keep: bool,
     ) -> BoxFuture<'a, FsResult<()>> {
         let (me, at, text, by) = (self.clone(), at.clone(), text.to_owned(), by.clone());
-        blocking(move || me.write_now(&at, &text, append, &by, keep))
+        let expect = expect.map(str::to_owned);
+        blocking(move || me.write_now(&at, &text, (append, expect.as_deref()), &by, keep))
     }
 
     /// A move keeps no content: made and undone the same whatever the

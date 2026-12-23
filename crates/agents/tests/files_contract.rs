@@ -132,10 +132,11 @@ impl FileSystem for Contract {
         at: &'a Place,
         text: &'a str,
         append: bool,
+        expect: Option<&'a str>,
         by: &'a ChangeId,
     ) -> BoxFuture<'a, FsResult<()>> {
         let at = self.real(at);
-        Box::pin(async move { self.fs().write(&at, text, append, by).await })
+        Box::pin(async move { self.fs().write(&at, text, append, expect, by).await })
     }
 
     fn rename<'a>(
