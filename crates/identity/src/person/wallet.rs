@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Linking a wallet to the person's ID: one entry in the key log that binds
-//! the wallet's address, proved from both sides. The wallet signed the ID
-//! (the identity library's version 1 binding message), and this computer's
+//! the wallet's address as the ID's owner, proved from both sides. The
+//! wallet signed the ID (the identity library's owner message, which lets
+//! the wallet bring in a new computer later), and this computer's
 //! rotation key signs the entry. Anyone can check both offline.
 //!
 //! This links a wallet to the ID made **on this computer**. Letting a second
@@ -35,6 +36,12 @@ pub enum LinkError {
          that one. Nothing was changed."
     )]
     OtherWallet(String),
+    /// An email account takes no owner wallet.
+    #[error(
+        "This computer's Isonomic ID belongs to an account you sign in to with your email. Sign \
+         in with that email. Nothing was changed."
+    )]
+    Email,
     /// The log's next entry needs a key this computer does not have.
     #[error(
         "Your computer's key store doesn't have the key that changes your Isonomic ID, so the \
@@ -45,6 +52,9 @@ pub enum LinkError {
         "The wallet couldn't be added to your Isonomic ID's record ({0}). Nothing was changed."
     )]
     Refused(String),
+    /// The caller stopped it before anything was kept.
+    #[error("{0}")]
+    Stopped(String),
     #[error(transparent)]
     Identity(#[from] IdentityError),
 }
@@ -59,10 +69,18 @@ impl Person {
     }
 
     /// Bind the wallet at `address` to the person's ID, making the ID first
-    /// if there is none. `proof` is the wallet's signature over the ID. Bound
-    /// already, it is left as it is; with another one bound, it is refused.
+    /// if there is none. `proof` is the wallet's signature over the ID's owner
+    /// message. The owner already, it is left as it is; with another one bound, it is refused.
     /// Gives the ID.
-    pub fn link_wallet(&self, address: &Address, proof: &[u8]) -> Result<PrincipalId, LinkError> {
+    ///
+    /// `go` is asked last, once the key store has answered and before
+    /// anything is written; its refusal is [`LinkError::Stopped`].
+    pub fn link_wallet(
+        &self,
+        address: &Address,
+        proof: &[u8],
+        go: &dyn Fn() -> Result<(), String>,
+    ) -> Result<PrincipalId, LinkError> {
         self.get()?;
         // No restore changes the log between its read here and its write.
         let _kit = self.kit_lock();
@@ -75,11 +93,21 @@ impl Person {
             subject: address.to_vec(),
             proof: proof.to_vec(),
         };
-        if !id_eth::EthBinding.verify(log.id(), &binding) {
+        if !id_eth::EthBinding.owns(log.id(), &binding) {
             return Err(LinkError::Proof);
         }
+        if self.email_claimed(&log)? {
+            return Err(LinkError::Email);
+        }
         match id_eth::bound_address(log.state()) {
-            Some(bound) if bound == *address => return Ok(log.id().clone()),
+            Some(bound) if bound == *address => {
+                // A recovery kit's entry ends the wallet's say until it is
+                // bound again.
+                if id_eth::owner_address(log.state()).is_some() {
+                    go().map_err(LinkError::Stopped)?;
+                    return Ok(log.id().clone());
+                }
+            }
             Some(bound) => {
                 let bound = format!("0x{}", crate::files::hex(&bound));
                 return Err(LinkError::OtherWallet(bound));
@@ -106,6 +134,7 @@ impl Person {
             &crate::directory::checks(),
         )
         .map_err(|e| LinkError::Refused(format!("{e:?}")))?;
+        go().map_err(LinkError::Stopped)?;
         self.write(&log)?;
         let _ = self.logs.accept(log.entries());
         if let Err(e) = rotation.destroy() {

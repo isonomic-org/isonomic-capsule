@@ -56,6 +56,20 @@ pub(crate) fn read(root: &Path) -> Result<Option<Record>, String> {
     Ok(Some(record))
 }
 
+/// Forget the record: the person signed out.
+pub(crate) fn forget(root: &Path) -> Result<(), String> {
+    match std::fs::remove_file(file(root)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+        _ => {}
+    }
+    // Gone after a power cut too. It is gone now either way, so a failure
+    // here doesn't undo the sign-out.
+    if let Err(e) = capsule_core::durable::sync_folder(&root.join("identity")) {
+        capsule_core::log::line(&format!("account: a sign-out was not synced ({e})"));
+    }
+    Ok(())
+}
+
 /// Keep `record`, written whole.
 pub(crate) fn write(root: &Path, record: &Record) -> Result<(), String> {
     let text = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;

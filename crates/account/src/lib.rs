@@ -3,16 +3,20 @@
 
 //! Signing in to an Isonomic Account, and the account this computer keeps.
 //!
-//! The person signs in on a web page, by an email code or with a wallet of
+//! **With a wallet.** The person signs in on a web page with a wallet of
 //! their own. The engine gives the page's address ([`Accounts::begin`]) for
 //! the window to open, takes the browser's return on a loopback page
 //! ([`connections::loopback`]), checks the wallet's signature against this
 //! computer's Isonomic ID, links the wallet in the ID's key log, keeps the
-//! account, and only then tells the browser and the subscribers.
+//! account, and only then tells the browser and the window.
 //!
-//! Signing in with an email code, without the page, is [`Emails`]: it
-//! asks the sign-in service through the identity library's client. The
-//! calls the window makes for it are in `wire`.
+//! **With an email code**, without the page, is [`Emails`]: it asks the
+//! sign-in service through the identity library's client. The calls the
+//! window makes for both are in `wire`.
+//!
+//! **Signing out** ([`Accounts::sign_out`]) forgets the account's record on
+//! this computer and nothing else: the ID, its log and its keys stay, so
+//! the same email or wallet signs in again, and nothing asks for a kit.
 //!
 //! An account is a person's, not a workspace's: nothing here names or
 //! counts workspaces, so an account can hold any number of them.
@@ -25,13 +29,16 @@ mod email;
 mod page;
 mod record;
 pub mod service;
+#[cfg(feature = "test-sign-in")]
+mod test_page;
+mod waiting;
 mod wire;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use capsule_core::Clock;
-use connections::loopback::{Loopback, SIGN_IN_WAIT};
+use connections::loopback::{Loopback, SIGN_IN_WAIT, TURNED_DOWN};
 use identity::{IdentityError, IdentityService, LinkError};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
@@ -40,6 +47,7 @@ pub use email::Emails;
 use page::Answer;
 pub use page::{Page, Way};
 use record::Record;
+pub use waiting::Ended;
 pub use wire::Wire;
 
 /// The account the person is signed in to on this computer.
@@ -51,7 +59,7 @@ pub struct Account {
     /// email code.
     pub wallet: Option<String>,
     pub way: Way,
-    /// The email address, for [`Way::Email`]; as the sign-in page gave it.
+    /// The email address, for [`Way::Email`].
     pub email: Option<String>,
     /// When the person signed in on this computer, in Unix seconds.
     pub signed_in: u64,
@@ -74,6 +82,10 @@ pub enum Progress {
 /// A sign-in under way: the page to open, and until when it waits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Started {
+    /// Names this sign-in ([`Accounts::finished`]).
+    pub session: String,
+    /// A code the page shows too, so the person can see it is this one's.
+    pub code: String,
     pub url: String,
     /// In Unix seconds.
     pub expires_at: u64,
@@ -99,7 +111,21 @@ pub enum AccountError {
 struct Current {
     /// Which sign-in is current: one replaced or cancelled changes nothing.
     number: u64,
+    /// The current one's name, until its end was told.
+    session: Option<String>,
+    /// Someone waits for its end already.
+    awaited: bool,
+    /// Cancelled while it was finishing.
+    stopped: bool,
     task: Option<AbortHandle>,
+}
+
+/// What the calls the window makes add to a sign-in on the page.
+struct Window {
+    /// Told once each is kept.
+    signed_in: Box<dyn Fn() + Send + Sync>,
+    /// False while "Only this device" is on.
+    network: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 /// The person's account on this computer.
@@ -110,6 +136,7 @@ pub struct Accounts {
     clock: Arc<dyn Clock>,
     current: Mutex<Current>,
     progress: watch::Sender<Progress>,
+    window: OnceLock<Window>,
 }
 
 impl Accounts {
@@ -128,6 +155,7 @@ impl Accounts {
             clock,
             current: Mutex::default(),
             progress: watch::Sender::default(),
+            window: OnceLock::new(),
         })
     }
 
@@ -183,8 +211,12 @@ impl Accounts {
         .unwrap_or_else(|| Err(AccountError::NotStarted(STOPPED.into())))?;
         let back = Loopback::bind(0).await.map_err(AccountError::NotStarted)?;
         let state = connections::oauth::random(32).map_err(AccountError::NotStarted)?;
+        let session = connections::oauth::random(16).map_err(AccountError::NotStarted)?;
+        let code = waiting::code().map_err(AccountError::NotStarted)?;
         let started = Started {
-            url: page.address(&id, &back.redirect(), &state),
+            url: page.address(&id, &back.redirect(), &state, &code),
+            session,
+            code,
             expires_at: self.now() + SIGN_IN_WAIT.as_secs(),
         };
 
@@ -196,6 +228,9 @@ impl Accounts {
             task.abort();
         }
         current.number += 1;
+        current.session = Some(started.session.clone());
+        current.awaited = false;
+        current.stopped = false;
         let number = current.number;
         let task = tokio::spawn(wait(Arc::downgrade(self), number, back, state));
         current.task = Some(task.abort_handle());
@@ -203,12 +238,21 @@ impl Accounts {
         Ok(started)
     }
 
-    /// Stop the sign-in waiting for the browser. True if there was one; one
-    /// already finishing is not stopped.
+    /// Stop the sign-in under way. True if there was one. One already
+    /// finishing stops unless its wallet is linked by then.
     pub fn cancel(&self) -> bool {
-        let mut current = self.lock();
-        if *self.progress.borrow() != Progress::Waiting {
-            return false;
+        self.stop(&mut self.lock())
+    }
+
+    fn stop(&self, current: &mut Current) -> bool {
+        let now = self.progress.borrow().clone();
+        match now {
+            Progress::Waiting => {}
+            Progress::Finishing => {
+                current.stopped = true;
+                return true;
+            }
+            _ => return false,
         }
         if let Some(task) = current.task.take() {
             task.abort();
@@ -228,6 +272,17 @@ impl Accounts {
         ours
     }
 
+    /// Whether a sign-in that is finishing may still be kept.
+    fn may_keep(&self) -> Result<(), String> {
+        if self.lock().stopped {
+            return Err(TURNED_DOWN.to_string());
+        }
+        match self.window.get() {
+            Some(window) if !(window.network)() => Err(waiting::REMOTE_OFF.to_string()),
+            _ => Ok(()),
+        }
+    }
+
     /// Check the page's answer, link the wallet and keep the account.
     fn finish(&self, text: &str) -> Result<(), String> {
         let answer = Answer::read(text)
@@ -238,7 +293,7 @@ impl Accounts {
         }
         let id = self
             .identity
-            .link_wallet(&answer.wallet, &answer.proof)
+            .link_wallet(&answer.wallet, &answer.proof, &|| self.may_keep())
             .map_err(|e: LinkError| e.to_string())?;
         let wallet = page::show(&answer.wallet);
         let kept = Record {
@@ -246,8 +301,8 @@ impl Accounts {
             id,
             address: wallet.clone(),
             wallet: Some(wallet),
-            way: answer.way,
-            email: answer.email,
+            way: Way::Wallet,
+            email: None,
             signed_in: self.now(),
         };
         // The wallet stays linked if this fails; signing in again finds it
@@ -261,6 +316,12 @@ impl Accounts {
             Ok(None) => Err(STOPPED.to_string()),
             Err(e) => Err(e.to_string()),
         }
+    }
+
+    /// Forget on this computer that the person is signed in. The ID stays
+    /// the account's, so only the same email or wallet signs in again.
+    pub fn sign_out(&self) -> Result<(), String> {
+        record::forget(&self.root)
     }
 
     fn now(&self) -> u64 {
@@ -311,7 +372,10 @@ async fn wait(accounts: Weak<Accounts>, number: u64, back: Loopback, state: Stri
         .await
         .unwrap_or_else(|| Err(STOPPED.to_string()));
     let signed_in = done.is_ok();
-    // Kept first, then told: the subscribers, then the browser.
+    // Kept first, then told: the window, then the browser.
+    if let Some(window) = accounts.window.get().filter(|_| signed_in) {
+        (window.signed_in)();
+    }
     accounts.advance(
         number,
         match done {

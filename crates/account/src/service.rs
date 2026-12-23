@@ -20,6 +20,16 @@ pub const ENV_TEST_PORT: &str = "ISONOMIC_TEST_SIGN_IN_PORT";
 /// Opens the way to the service, once for each call.
 pub type Connect = Arc<dyn Fn() -> Box<dyn Service> + Send + Sync>;
 
+/// The page to sign in on with a wallet: in a test build, one this engine
+/// serves on 127.0.0.1; in an ordinary build none, since the real one does
+/// not exist yet. Call it on the runtime.
+pub fn page() -> Result<Option<crate::Page>, String> {
+    #[cfg(feature = "test-sign-in")]
+    return crate::test_page::serve().map(Some);
+    #[cfg(not(feature = "test-sign-in"))]
+    Ok(None)
+}
+
 /// The service for this build, given [`ENV_TEST_PORT`]'s value, and the
 /// line to log, if any.
 pub fn choose(port: Option<&str>) -> (Option<Connect>, Option<String>) {

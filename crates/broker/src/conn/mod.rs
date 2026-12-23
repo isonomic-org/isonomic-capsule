@@ -54,6 +54,8 @@ pub(crate) async fn handle<S>(
     let mut subscriptions = Subscriptions::new();
     // Model streams end themselves on cancel, with a `stop: cancelled` chunk.
     let mut cancels: HashMap<u64, oneshot::Sender<()>> = HashMap::new();
+    // Sign-ins waiting for the person; the connection's end drops them.
+    let mut waiting = tokio::task::JoinSet::new();
     let mut next_subscription: u64 = 1;
     let mut greeted = false;
     let mut apps = AppsHere::new(Arc::clone(&shared));
@@ -312,6 +314,17 @@ pub(crate) async fn handle<S>(
                     Err(error) => Outcome::Error(error),
                 }
             }
+            // It waits for the person, so the connection goes on meanwhile.
+            call @ Call::AccountSignInFinish(_) => {
+                while waiting.try_join_next().is_some() {}
+                let (services, outbox) = (Arc::clone(&services), outbox.clone());
+                waiting.spawn(async move {
+                    let answered = services.account.call(call).await;
+                    let outcome = answered.map_or_else(Outcome::Error, Outcome::Result);
+                    let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
+                });
+                continue;
+            }
             call if call.interface() == Interface::Account => {
                 let answered = services.account.call(call).await;
                 answered.map_or_else(Outcome::Error, Outcome::Result)
@@ -399,6 +412,7 @@ pub(crate) async fn handle<S>(
     for open in subscriptions.into_values() {
         open.task.abort();
     }
+    waiting.shutdown().await;
     drop(outbox);
     let _ = writer_task.await;
     apps.release();
