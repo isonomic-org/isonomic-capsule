@@ -77,6 +77,9 @@ pub trait MicStream: Send {
     /// The next frame, waiting for it. `None` when the microphone has
     /// stopped; [`MicStream::error`] says why.
     fn next(&mut self) -> Option<Frame>;
+    /// A frame that is already here, without waiting: for the last of the
+    /// sound once the person has let go.
+    fn ready(&mut self) -> Option<Frame>;
     /// How loud the newest sound is, from 0 to 100.
     fn level(&self) -> u8;
     /// Why the microphone stopped, once [`MicStream::next`] gave `None`.

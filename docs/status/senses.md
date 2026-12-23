@@ -2,6 +2,18 @@
 
 Newest first. The dictation helper's three jobs on the person's computer (`crates/senses`).
 
+## 2026-12-23 · The dictation program, waiting for speech
+
+**Built:** `examples/dictate`, one dictation from the key going down to text at the cursor. The sound goes to the speech part while the person speaks, on a thread of its own; the place of the cursor is read as soon as the key comes up. Under 300 ms types nothing. A press made before the last dictation is done is told and dropped; recording it meanwhile is the capture loop's work. Text that cannot be typed is copied, except after a password field, a protected app or a clipboard that cannot be read. Its loop has tests with stand-ins.
+
+**It cannot hear yet.** `cargo run -p senses --example dictate -- --words "some text"` types the words it is given, with the real key, microphone and typing. It waits for:
+
+1. The speech runner (isonomic-inference, `crates/speech`): loading the model and turning sound into text, behind this program's `Ears`.
+2. Cutting speech into segments (the same crate), so a long dictation is mostly done when the key comes up. The first version can do without it.
+3. The text rules (isonomic-harness, `crates/harness-senses`): `Assembler` and `polish`, in place of the program's `tidy`, with the style for the app in front.
+
+Then the first real numbers, from letting go to text, can be taken on a Mac. Escape does not cancel yet.
+
 ## 2026-12-23 · The library, and a program to try it with
 
 **Built:**
@@ -28,7 +40,7 @@ Newest first. The dictation helper's three jobs on the person's computer (`crate
 1. Letting go is reported, and no space is typed.
 2. "hello" arrives in a text editor, a mail app, a browser, a chat app and a terminal, and the clipboard comes back: text, a picture, files.
 3. A password field and the system's settings are refused.
-4. Changing the field or the app between letting go and pasting is refused, and staying put never is.
+4. A floating search panel over another app: the text goes to the panel or is refused, never to the app behind it. Changing the field or the app between letting go and pasting is refused, and staying put never is.
 5. On a keyboard layout where "v" is another key, and on an Arabic one.
 6. A wireless headset's microphone, and one unplugged while speaking.
 7. The first frame within 100 ms of pressing.
