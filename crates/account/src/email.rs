@@ -193,7 +193,7 @@ impl Emails {
 
     fn wire(&self, e: EmailError) -> WireError {
         match e {
-            EmailError::Login(e) => login(e, self.accounts.now()),
+            EmailError::Login(e) => login(e),
             EmailError::Identity(e) => error(ErrorCode::IdentityUnavailable, e.to_string()),
             e @ EmailError::NotPutBack { .. } => {
                 error(ErrorCode::IdentityUnavailable, e.to_string())
@@ -208,7 +208,7 @@ fn refused(why: impl std::fmt::Display) -> WireError {
 }
 
 /// What the person reads when the service said no or did not answer.
-fn login(e: LoginError, now: u64) -> WireError {
+fn login(e: LoginError) -> WireError {
     let why = match e {
         LoginError::Refused(why) => why,
         LoginError::Unreachable => {
@@ -221,6 +221,12 @@ fn login(e: LoginError, now: u64) -> WireError {
             return error(
                 ErrorCode::RemoteDisabled,
                 "Turn off Only this device first.",
+            )
+        }
+        LoginError::DatedAhead => {
+            return refused(
+                "Your account's record is dated in the future. Check this computer's clock, then \
+                 ask for a new code.",
             )
         }
         LoginError::BadCode => return error(ErrorCode::BadRequest, "a code is six digits"),
@@ -243,11 +249,11 @@ fn login(e: LoginError, now: u64) -> WireError {
                 left => format!("That code isn't right. {left} tries are left."),
             },
         ),
-        Refusal::TooSoon(at) => error(
+        Refusal::TooSoon(seconds) => error(
             ErrorCode::RateLimited,
             format!(
                 "A code was just sent. Ask for another in {} seconds.",
-                at.saturating_sub(now).max(1)
+                seconds.max(1)
             ),
         ),
         Refusal::TooManyCodes => error(
