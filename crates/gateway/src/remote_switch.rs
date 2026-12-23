@@ -1,18 +1,21 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The one switch for remote models. While it is off no chat is opened on
-//! a provider's model, remote models are left out of the list, and a
-//! remote model's details or a session on one are refused. Turning it off
-//! ends every remote reply still being written, at once: each one's stream
-//! watches the switch and drops its request, so the provider is cut off.
+//! The one switch for remote models. While it is off, no chat is opened on
+//! a provider's model and no session is made on one (`remote_disabled`).
+//! Remote models stay listed, and providers can still be tested and
+//! changed, so the window can show them as off. Turning it off ends every
+//! remote reply still being written, at once: each one's stream watches the
+//! switch and drops its request, so the provider is cut off. On the wire
+//! such a reply ends as cancelled.
 //!
-//! The engine reads [`REMOTE_MODELS_ENV`] once at start
-//! ([`remote_models_from`]); after that the switch moves only through
-//! [`Gateway::set_remote_models`].
+//! The person's choice ([`Gateway::choose_remote_models`]) is kept with the
+//! providers and holds after a restart; until they choose, it is on. The
+//! engine also reads [`REMOTE_MODELS_ENV`] once at start
+//! ([`remote_models_from`]), which turns it off for that run.
 
 use futures_util::StreamExt;
-use isonomic_proto::WireError;
+use isonomic_proto::{ErrorCode, WireError};
 use isonomic_provider::{ChatStream, GatewayError};
 use tokio::sync::watch;
 
@@ -40,6 +43,16 @@ pub fn remote_models_from(value: Option<&str>) -> bool {
         value.trim().to_ascii_lowercase().as_str(),
         "" | "on" | "1" | "true" | "yes"
     )
+}
+
+/// The refusal of a remote model while the switch is off.
+fn off() -> WireError {
+    WireError::new(ErrorCode::RemoteDisabled, REMOTE_OFF)
+}
+
+/// Whether `error` is the switch ending a reply.
+pub(crate) fn ended_by_switch(error: &GatewayError) -> bool {
+    matches!(error, GatewayError::Unavailable(why) if why == REMOTE_ENDED)
 }
 
 /// The switch: `true` while remote models may be used.
@@ -81,8 +94,32 @@ impl Gateway {
         self
     }
 
-    /// Turn remote models on or off. Off ends every remote reply still
-    /// being written.
+    /// The person's choice, from Settings: kept first, then followed, so
+    /// it holds after a restart. A choice that could not be kept is an
+    /// error and changes nothing, except that turning remote models off
+    /// always holds for this run.
+    pub fn choose_remote_models(&self, on: bool) -> Result<(), WireError> {
+        let kept = match self.providers() {
+            Some(providers) => providers.keep_remote(on, || self.set_remote_models(on)),
+            None => Err("the list of providers could not be read".to_string()),
+        };
+        kept.map_err(|why| {
+            let mut message = format!("the choice could not be saved: {why}");
+            if !on {
+                self.set_remote_models(false);
+                message.push_str("; remote models are off until the engine restarts");
+            }
+            WireError::new(ErrorCode::Internal, message)
+        })
+    }
+
+    /// The switch, and each later turn of it.
+    pub fn remote_models_state(&self) -> watch::Receiver<bool> {
+        self.remote_on.subscribe()
+    }
+
+    /// Turn remote models on or off for this run. Off ends every remote
+    /// reply still being written.
     pub fn set_remote_models(&self, on: bool) {
         let was = self.remote_on.send_replace(on);
         if was != on {
@@ -100,7 +137,7 @@ impl Gateway {
     pub(crate) fn remote_switch_on(&self) -> Result<(), WireError> {
         match self.remote_models_on() {
             true => Ok(()),
-            false => Err(crate::unavailable(REMOTE_OFF)),
+            false => Err(off()),
         }
     }
 
@@ -112,11 +149,11 @@ impl Gateway {
     {
         let mut on = self.remote_on.subscribe();
         if !*on.borrow_and_update() {
-            return Err(crate::unavailable(REMOTE_OFF));
+            return Err(off());
         }
         let stream = tokio::select! {
             biased;
-            Ok(()) = turned_off(&mut on) => return Err(crate::unavailable(REMOTE_OFF)),
+            Ok(()) = turned_off(&mut on) => return Err(off()),
             stream = open => stream.map_err(crate::failure)?,
         };
         Ok(until_off(stream, on))

@@ -2464,6 +2464,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "settings"
+version = "0.9.0"
+dependencies = [
+ "isonomic-proto",
+ "registry",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "sha2"
 version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

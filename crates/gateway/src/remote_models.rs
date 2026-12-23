@@ -22,8 +22,12 @@ use crate::Gateway;
 pub const REMOTE_CONTEXT: u32 = 128_000;
 
 impl Gateway {
-    /// Serve the person's remote model providers.
+    /// Serve the person's remote model providers, with remote models off
+    /// if the person turned them off.
     pub fn with_providers(mut self, providers: Arc<Providers>) -> Self {
+        if providers.kept_remote() == Some(false) {
+            self.remote_on.send_replace(false);
+        }
         self.providers = Some(providers);
         self
     }
@@ -76,9 +80,6 @@ impl Gateway {
         let Some(providers) = &self.providers else {
             return Vec::new();
         };
-        if !self.remote_models_on() {
-            return Vec::new();
-        }
         let mut models = providers.models();
         models.retain(|m| allowed(&m.id));
         models
@@ -99,7 +100,6 @@ impl Gateway {
         info: ModelInfo,
     ) -> Result<ModelDetail, WireError> {
         self.remote_allowed(caller, &info.id)?;
-        self.remote_switch_on()?;
         Ok(ModelDetail {
             info,
             size_bytes: None,

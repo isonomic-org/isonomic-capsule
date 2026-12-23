@@ -30,6 +30,7 @@ Section 1 describes the engine at commit `2b992bc`, with `SDK_REF` acacbbb, `INF
 | `appdb` | App databases over the bundled database's socket (`sql` interface). |
 | `memory` | The memory store in `registry.db`, with the calls and rules of the harness's memory store, and the engine's side of the memory interface (who reaches which memory, the change feed). |
 | `automations` | Local automations: schedules and their ledger in `registry.db`, the look at each schedule, and the one step type, an agent run made through the `Agents` seam as the automation's app. |
+| `settings` | What the window and each app keep by key, in `registry.db`: the limits, and each scope's live changes. |
 | `reports`, `packaging` | Problem reports and the log ring; bundled services and the app bundle. |
 
 No dependency cycles: `agents → gateway → broker`; `identity`, `connections`, `gateway` and `agents` depend on `broker` to implement its traits. Leaks:

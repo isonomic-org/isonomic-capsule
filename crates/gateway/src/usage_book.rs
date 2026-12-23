@@ -151,7 +151,9 @@ impl UsageBook {
     }
 }
 
-fn save(path: &Path, file: &File) -> std::io::Result<()> {
+/// Write `file` whole to `path`: a temporary file only the person can read,
+/// flushed, renamed into place, and the folder flushed.
+pub(crate) fn save<T: Serialize>(path: &Path, file: &T) -> std::io::Result<()> {
     let bytes = serde_json::to_vec_pretty(file).map_err(std::io::Error::other)?;
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
