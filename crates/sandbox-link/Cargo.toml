@@ -1,0 +1,33 @@
+[package]
+name = "sandbox-link"
+description = "The Isonomic Capsule engine's side of the agent sandbox: the contract it runs commands through, the supervisor that starts and restarts sandboxes, and the run log"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[features]
+# Link the sandbox library (`sandbox-host`, pinned to a commit) behind the
+# contract. The library is not published yet, so the feature adds no
+# dependency today and `platform()` says so; once it is, this becomes
+# `sandbox-host = ["dep:sandbox-host"]` with the dependency below.
+#
+#   sandbox-host = { git = "<the sandbox repository>", rev = "<commit>", optional = true }
+sandbox-host = []
+# Stand-ins for tests: a plain-process runner that isolates nothing, and a
+# scripted sandbox host. Never linked into the engine.
+testkit = []
+
+[dependencies]
+capsule-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+supervisor.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

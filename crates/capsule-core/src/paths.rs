@@ -88,6 +88,25 @@ impl CapsulePaths {
         self.run.join("engine.sock")
     }
 
+    /// Where sandboxed agent commands work, one directory per session. The
+    /// only place such a command may write.
+    pub fn agent_workspaces_dir(&self) -> PathBuf {
+        self.root.join("agents").join("workspaces")
+    }
+
+    /// Where commands other devices' engines ask for work: one directory
+    /// per device, one per session beneath it. Apart from this engine's own
+    /// workspaces, so the sessions here never decide what is kept there.
+    pub fn agent_remote_workspaces_dir(&self) -> PathBuf {
+        self.root.join("agents").join("remote-workspaces")
+    }
+
+    /// The run log: what agents' commands ran, where, and how they ended,
+    /// and the changes of supervised sandboxes (`sandbox_link::RunLog`).
+    pub fn agent_run_log(&self) -> PathBuf {
+        self.root.join("agents").join("runs.jsonl")
+    }
+
     pub fn logs_dir(&self) -> PathBuf {
         self.root.join("logs")
     }
