@@ -193,6 +193,43 @@ pub const STEPS: &[Step] = &[
             PRIMARY KEY (memory, revision)
         );",
     },
+    // Local automations: each automation's description (`spec`, JSON),
+    // whether it is on, and how far its schedule has been looked at; and
+    // the ledger of its runs and skipped fires. `fire` names the fire a
+    // run is for (`at:<unix>`, or `manual:<n>` for one the person asked
+    // for), so a fire is never started twice.
+    Step {
+        format: 1,
+        sql: "CREATE TABLE IF NOT EXISTS automations (
+            id TEXT PRIMARY KEY,
+            app TEXT NOT NULL,
+            spec TEXT NOT NULL,
+            enabled INTEGER NOT NULL,
+            paused_until INTEGER,
+            checked_until INTEGER NOT NULL,
+            created INTEGER NOT NULL,
+            updated INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS automations_by_app ON automations (app);
+        CREATE TABLE IF NOT EXISTS automation_runs (
+            n INTEGER PRIMARY KEY AUTOINCREMENT,
+            automation TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+            fire TEXT NOT NULL,
+            cause TEXT NOT NULL,
+            scheduled_for INTEGER NOT NULL,
+            missed INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL,
+            reason TEXT,
+            session TEXT,
+            started INTEGER,
+            ended INTEGER,
+            result TEXT,
+            input_tokens INTEGER,
+            output_tokens INTEGER,
+            UNIQUE (automation, fire)
+        );
+        CREATE INDEX IF NOT EXISTS automation_runs_by_status ON automation_runs (status);",
+    },
 ];
 
 /// The `user_version` of a database with every step applied.
