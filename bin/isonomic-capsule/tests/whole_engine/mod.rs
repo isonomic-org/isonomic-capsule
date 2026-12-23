@@ -189,6 +189,14 @@ pub fn capsule(root: &Path) -> PathBuf {
     root.join("capsule")
 }
 
+/// Make `root`'s Capsule a scratch one, so that its keys may be in memory.
+#[allow(dead_code)]
+pub fn scratch(root: &Path) {
+    std::fs::create_dir(capsule(root)).unwrap();
+    let marker = r#"{"format":1,"capsule_id":"0123456789abcdef0123456789abcdef","scratch":true}"#;
+    std::fs::write(capsule(root).join("capsule.json"), marker).unwrap();
+}
+
 /// The window's connection to the engine on `root`'s Capsule.
 fn shell(root: &Path) -> Client {
     Client::start(

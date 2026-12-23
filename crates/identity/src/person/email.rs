@@ -47,8 +47,12 @@ const VERSION: u32 = 1;
 pub enum EmailError {
     #[error("{0}")]
     Login(LoginError),
-    #[error("You are already signed in on this computer.")]
-    SignedIn,
+    /// Signed out here, its ID is still that account's.
+    #[error(
+        "This computer belongs to an account you sign in to with another email. Sign in with \
+         that one. Nothing was changed."
+    )]
+    OtherAccount,
     #[error("This computer's Isonomic ID is linked to a wallet. Sign in with that wallet.")]
     Wallet,
     #[error(
@@ -156,7 +160,7 @@ impl Person {
 
     fn in_no_account(&self) -> Result<(), EmailError> {
         match self.email_login()? {
-            Some(_) => Err(EmailError::SignedIn),
+            Some(_) => Err(EmailError::OtherAccount),
             None => Ok(()),
         }
     }

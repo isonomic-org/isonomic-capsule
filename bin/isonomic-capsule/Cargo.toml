@@ -37,6 +37,9 @@ supervisor.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+id-core.workspace = true
+id-eth.workspace = true
+reqwest.workspace = true
 email-login-test.workspace = true
 harness-core.workspace = true
 isonomic-client.workspace = true
@@ -58,5 +61,10 @@ harness = false
 
 [[test]]
 name = "email_sign_in"
+harness = false
+required-features = ["test-sign-in"]
+
+[[test]]
+name = "wallet_sign_in"
 harness = false
 required-features = ["test-sign-in"]

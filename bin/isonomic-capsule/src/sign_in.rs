@@ -3,10 +3,10 @@
 
 //! The person's Isonomic Account as the engine serves it (`account.*`).
 //!
-//! No sign-in page is set and no email sign-in service exists yet, so an
-//! ordinary build only reads the account. A build with the `test-sign-in`
-//! feature signs in against the stand-in service on this computer
-//! (`account::service`).
+//! No sign-in page and no email sign-in service exist yet, so an ordinary
+//! build only reads the account. A build with the `test-sign-in` feature
+//! signs in by email against the stand-in service on this computer, and with
+//! a wallet on a page it serves itself (`account::service`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -19,7 +19,11 @@ use identity::IdentityService;
 /// "Only this device" is the gateway's switch for remote models.
 pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> Arc<Wire> {
     let clock = Arc::new(capsule_core::SystemClock);
-    let accounts = Accounts::open(root, None, identity, clock);
+    let page = service::page().unwrap_or_else(|e| {
+        crate::log(format!("sign-in: no page to sign in with a wallet ({e})"));
+        None
+    });
+    let accounts = Accounts::open(root, page, identity, clock);
     let port = std::env::var(service::ENV_TEST_PORT).ok();
     let (service, note) = service::choose(port.as_deref());
     if let Some(note) = note {

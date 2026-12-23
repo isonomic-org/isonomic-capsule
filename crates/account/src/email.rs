@@ -71,6 +71,11 @@ impl Emails {
         }
     }
 
+    /// Forget the sign-in under way.
+    pub(crate) fn clear(&self) {
+        *self.pending() = None;
+    }
+
     pub(crate) fn begin(&self, email: &str) -> Result<wire::Challenge, WireError> {
         self.not_signed_in()?;
         let email = Email::parse(email)

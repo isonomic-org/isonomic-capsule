@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The `account.*` calls the engine serves: reading the account and its
-//! sign-in methods, and signing in with an email code. The rest answer
-//! `unknown_method`, as an engine without them does; so do the email calls
-//! while the engine has no sign-in service.
+//! sign-in methods, signing in with an email code or a wallet, and signing
+//! out. The rest answer `unknown_method`, as an engine without them does; so
+//! do the calls of a way to sign in that this engine has not.
 
 use std::sync::Arc;
 
@@ -12,13 +12,13 @@ use broker::account::not_served;
 use broker::agents::BoxFuture;
 use isonomic_proto::account::{
     check, needs_network, Account as Shown, AccountChange, AccountKind, Anchor, ChangeKind,
-    SignInMethods,
+    SignInMethod, SignInMethods, SignInPage, SignedIn,
 };
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 use tokio::sync::broadcast;
 
 use crate::service::Connect;
-use crate::{Accounts, Emails, Way};
+use crate::{AccountError, Accounts, Emails, Ended, Way};
 
 /// The account service as the broker asks it.
 pub struct Wire(Arc<Inner>);
@@ -40,12 +40,25 @@ impl Wire {
         network: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Self {
         let emails = service.map(|connect| Emails::new(Arc::clone(&accounts), connect));
-        Self(Arc::new(Inner {
+        let inner = Arc::new(Inner {
             accounts,
             emails,
             network: Box::new(network),
             changes: broadcast::Sender::new(16),
-        }))
+        });
+        let tell = Arc::downgrade(&inner);
+        inner.accounts.when_signed_in(move || {
+            if let Some(inner) = tell.upgrade() {
+                match inner.shown() {
+                    Ok(account) => inner.tell(ChangeKind::SignedIn, account),
+                    Err(e) => capsule_core::log::line(&format!(
+                        "account: signed in, but the window was not told ({})",
+                        e.message
+                    )),
+                }
+            }
+        });
+        Self(inner)
     }
 }
 
@@ -97,6 +110,7 @@ impl Inner {
         match &call {
             Call::AccountGet(_) => return self.shown().map(Reply::Account),
             Call::AccountMethods(_) => return self.methods().map(Reply::SignInMethods),
+            Call::AccountSignOut(out) => return self.sign_out(out.keep_data),
             _ => {}
         }
         let Some(emails) = &self.emails else {
@@ -124,12 +138,79 @@ impl Inner {
     fn signed_in(&self, address: String) -> Reply {
         let made = self.accounts.identity.made_at().ok().flatten();
         let account = self.account(address, AccountKind::Email, made);
-        let _ = self.changes.send(AccountChange {
-            what: ChangeKind::SignedIn,
-            device: None,
-            account: account.clone(),
-        });
+        self.tell(ChangeKind::SignedIn, account.clone());
         Reply::Account(account)
+    }
+
+    fn tell(&self, what: ChangeKind, account: Shown) {
+        let _ = self.changes.send(AccountChange {
+            what,
+            device: None,
+            account,
+        });
+    }
+
+    fn sign_out(&self, keep_data: bool) -> Result<Reply, WireError> {
+        let refused = |why: &str| Err(WireError::new(ErrorCode::AccountRefused, why));
+        if self.accounts.account().map_err(unavailable)?.is_none() {
+            return refused("You aren't signed in on this computer.");
+        }
+        if !keep_data {
+            return refused(
+                "This version can't delete your data here when you sign out yet. Sign out and \
+                 keep it. Nothing was changed.",
+            );
+        }
+        self.accounts.sign_out().map_err(unavailable)?;
+        if let Some(emails) = &self.emails {
+            emails.clear();
+        }
+        let account = self.shown()?;
+        self.tell(ChangeKind::SignedOut, account.clone());
+        Ok(Reply::Account(account))
+    }
+
+    /// Give the page to sign in on with a wallet.
+    async fn begin(&self, method: SignInMethod) -> Result<Reply, WireError> {
+        if method != SignInMethod::Wallet {
+            return Err(WireError::new(
+                ErrorCode::BadRequest,
+                "the page is for wallets: an email code is typed in the app",
+            ));
+        }
+        let page = self.accounts.begin().await.map_err(|e| match e {
+            AccountError::Identity(e) => unavailable(e),
+            e => WireError::new(ErrorCode::AccountRefused, e.to_string()),
+        })?;
+        Ok(Reply::SignInPage(SignInPage {
+            session: page.session,
+            url: page.url,
+            code: page.code,
+            expires_at: page.expires_at,
+        }))
+    }
+
+    /// Wait until the person ends the sign-in on the page.
+    async fn finish(&self, session: &str) -> Result<Reply, WireError> {
+        let ended = self.accounts.finished(session).await;
+        let kept = ended.map_err(|ended| match ended {
+            Ended::Declined => WireError::new(
+                ErrorCode::SignInDeclined,
+                "The sign-in was stopped. Nothing was changed.",
+            ),
+            Ended::Expired => WireError::new(
+                ErrorCode::CodeExpired,
+                "That sign-in page can't be used any more. Start again.",
+            ),
+            Ended::Refused(why) => WireError::new(ErrorCode::AccountRefused, why),
+        })?;
+        let made = self.accounts.identity.made_at().ok().flatten();
+        Ok(Reply::SignedIn(SignedIn {
+            account: self.account(kept.address, AccountKind::Wallet, made),
+            method: SignInMethod::Wallet,
+            wallet: kept.wallet.unwrap_or_default(),
+            email: None,
+        }))
     }
 
     fn served(&self, call: &Call) -> bool {
@@ -139,6 +220,10 @@ impl Inner {
             | Call::AccountEmailVerify(_)
             | Call::AccountEmailCreate(_)
             | Call::AccountEmailJoin(_) => self.emails.is_some(),
+            Call::AccountSignInBegin(_)
+            | Call::AccountSignInFinish(_)
+            | Call::AccountSignInCancel(_) => self.accounts.has_page(),
+            Call::AccountSignOut(_) => self.emails.is_some() || self.accounts.has_page(),
             _ => false,
         }
     }
@@ -157,6 +242,15 @@ impl broker::Account for Wire {
                     ErrorCode::RemoteDisabled,
                     "\"Only this device\" is on. Turn it off to sign in.",
                 ));
+            }
+            match &call {
+                Call::AccountSignInBegin(begin) => return inner.begin(begin.method).await,
+                Call::AccountSignInFinish(page) => return inner.finish(&page.session).await,
+                Call::AccountSignInCancel(page) => {
+                    inner.accounts.cancel_page(&page.session);
+                    return Ok(Reply::Done {});
+                }
+                _ => {}
             }
             // The key store and the service may block: off the runtime. A
             // sign-in finishes even if the window stops waiting for it.

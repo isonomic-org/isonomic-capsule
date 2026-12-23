@@ -15,7 +15,7 @@ use account::{AccountError, Accounts, Page, Progress, Started, Way};
 use capsule_core::ManualClock;
 use id_core::log::{replay, Role};
 use id_core::PrincipalId;
-use id_eth::{binding_message, bound_address, EthBinding, EthKey};
+use id_eth::{owner_address, owner_message, EthBinding, EthKey};
 use id_keys::{KeyStore, MemoryKeyStore};
 use identity::{Backend, IdentityService, OpenBackend, Person};
 use reqwest::Url;
@@ -101,7 +101,7 @@ fn open(started: &Started) -> Opened {
         let mut found = url.query_pairs().filter(|(name, _)| name == k);
         found.next().unwrap().1.into_owned()
     };
-    assert_eq!(get("v"), "1");
+    assert_eq!(get("v"), "2");
     assert!(get("return").starts_with("http://127.0.0.1:"));
     Opened {
         id: get("id"),
@@ -111,18 +111,13 @@ fn open(started: &Started) -> Opened {
 }
 
 /// The page's answer, with `wallet`'s signature over `id`.
-fn answer(id: &str, wallet: &EthKey, email: Option<&str>) -> String {
-    let message = binding_message(&PrincipalId::new(id).unwrap());
-    let way = if email.is_some() { "email" } else { "wallet" };
-    let mut out = format!(
-        r#"{{"v":1,"way":"{way}","wallet":"{}","proof":"{}""#,
+fn answer(id: &str, wallet: &EthKey) -> String {
+    let message = owner_message(&PrincipalId::new(id).unwrap());
+    format!(
+        r#"{{"v":2,"way":"wallet","wallet":"{}","proof":"{}"}}"#,
         hex(&wallet.address()),
         hex(&wallet.sign_message(&message))
-    );
-    if let Some(email) = email {
-        out.push_str(&format!(r#","email":"{email}""#));
-    }
-    out + "}"
+    )
 }
 
 /// The browser sent back to the engine; what the person then sees.
@@ -134,50 +129,45 @@ async fn back(page: &Opened, params: &[(&str, &str)]) -> String {
     shown.text().await.unwrap()
 }
 
-async fn sign_in(engine: &Arc<Accounts>, wallet: &EthKey, email: Option<&str>) -> String {
+async fn sign_in(engine: &Arc<Accounts>, wallet: &EthKey) -> String {
     let page = open(&engine.begin().await.unwrap());
-    let code = answer(&page.id, wallet, email);
+    let code = answer(&page.id, wallet);
     back(&page, &[("state", &page.state), ("code", &code)]).await
 }
 
 #[tokio::test]
-async fn both_ways_sign_in_and_a_restart_keeps_the_account() {
-    for email in [Some("name@example.com"), None] {
-        let computer = Computer::new();
-        let wallet = EthKey::from_seed(&[7; 32]);
-        let engine = computer.engine();
-        assert_eq!(engine.account(), Ok(None));
+async fn a_wallet_signs_in_and_a_restart_keeps_the_account() {
+    let computer = Computer::new();
+    let wallet = EthKey::from_seed(&[7; 32]);
+    let engine = computer.engine();
+    assert_eq!(engine.account(), Ok(None));
 
-        let shown = sign_in(&engine, &wallet, email).await;
-        assert!(shown.contains("You're signed in"), "{shown}");
-        let account = engine.account().unwrap().unwrap();
-        assert_eq!(account.wallet, Some(hex(&wallet.address())));
-        assert_eq!(Some(&account.address), account.wallet.as_ref());
-        assert_eq!(account.email.as_deref(), email);
-        let way = if email.is_some() {
-            Way::Email
-        } else {
-            Way::Wallet
-        };
-        assert_eq!((account.way, account.signed_in), (way, NOW as u64));
-        assert_eq!(*engine.progress().borrow(), Progress::Idle);
-        assert_eq!(engine.begin().await, Err(AccountError::SignedIn));
+    let shown = sign_in(&engine, &wallet).await;
+    assert!(shown.contains("You're signed in"), "{shown}");
+    let account = engine.account().unwrap().unwrap();
+    assert_eq!(account.wallet, Some(hex(&wallet.address())));
+    assert_eq!(Some(&account.address), account.wallet.as_ref());
+    assert_eq!(
+        (account.way, account.signed_in, &account.email),
+        (Way::Wallet, NOW as u64, &None)
+    );
+    assert_eq!(*engine.progress().borrow(), Progress::Idle);
+    assert_eq!(engine.begin().await, Err(AccountError::SignedIn));
 
-        // Anyone can check the link from the log alone. The kit's key still
-        // stands, and exactly one device key may sign next.
-        let state = replay(&computer.log(), &[&EthBinding]).unwrap();
-        assert_eq!(
-            (state.seq, bound_address(&state)),
-            (1, Some(wallet.address()))
-        );
-        let roles: Vec<Role> = state.next.iter().map(|c| c.role).collect();
-        assert_eq!(roles, [Role::Recovery, Role::Device]);
+    // Anyone can check the link from the log alone. The wallet owns the ID,
+    // the kit's key still stands, and exactly one device key may sign next.
+    let state = replay(&computer.log(), &[&EthBinding]).unwrap();
+    assert_eq!(
+        (state.seq, owner_address(&state)),
+        (1, Some(wallet.address()))
+    );
+    let roles: Vec<Role> = state.next.iter().map(|c| c.role).collect();
+    assert_eq!(roles, [Role::Recovery, Role::Device]);
 
-        // An engine started again reads it back without the key store.
-        drop(engine);
-        let again = computer.engine_with(Box::new(|| Err("not asked".into())));
-        assert_eq!(again.account(), Ok(Some(account)));
-    }
+    // An engine started again reads it back without the key store.
+    drop(engine);
+    let again = computer.engine_with(Box::new(|| Err("not asked".into())));
+    assert_eq!(again.account(), Ok(Some(account)));
 }
 
 #[tokio::test]
@@ -189,9 +179,9 @@ async fn a_signature_for_another_id_or_by_another_wallet_changes_nothing() {
 
     let page = open(&engine.begin().await.unwrap());
     let before = std::fs::read(computer.file("person.log")).unwrap();
-    let not_ours = answer(&elsewhere, &wallet, None);
+    let not_ours = answer(&elsewhere, &wallet);
     let not_its =
-        answer(&page.id, &wallet, None).replace(&hex(&wallet.address()), &hex(&other.address()));
+        answer(&page.id, &wallet).replace(&hex(&wallet.address()), &hex(&other.address()));
     for code in [not_ours.as_str(), not_its.as_str(), "good"] {
         let page = open(&engine.begin().await.unwrap());
         let shown = back(&page, &[("state", &page.state), ("code", code)]).await;
@@ -202,7 +192,7 @@ async fn a_signature_for_another_id_or_by_another_wallet_changes_nothing() {
     assert_eq!(std::fs::read(computer.file("person.log")).unwrap(), before);
 
     // The person can try again.
-    sign_in(&engine, &wallet, None).await;
+    sign_in(&engine, &wallet).await;
     assert!(engine.account().unwrap().is_some());
 }
 
@@ -214,7 +204,7 @@ async fn only_the_current_sign_ins_own_return_counts() {
 
     // Another page on this computer guesses at the return.
     let page = open(&engine.begin().await.unwrap());
-    let code = answer(&page.id, &wallet, None);
+    let code = answer(&page.id, &wallet);
     let shown = back(&page, &[("state", "guess"), ("code", &code)]).await;
     assert!(shown.contains("did not finish"));
     assert_eq!(*engine.progress().borrow(), Progress::Waiting);
@@ -243,7 +233,7 @@ async fn an_account_counts_only_with_its_wallet_in_the_log() {
     let computer = Computer::new();
     let engine = computer.engine();
     let wallet = EthKey::from_seed(&[7; 32]);
-    sign_in(&engine, &wallet, None).await;
+    sign_in(&engine, &wallet).await;
     let kept = std::fs::read_to_string(computer.file("account.json")).unwrap();
 
     // The file names a wallet the log does not bind.
@@ -256,9 +246,9 @@ async fn an_account_counts_only_with_its_wallet_in_the_log() {
     assert_eq!(engine.account(), Ok(None));
     // Another wallet is refused: the ID would change accounts unasked.
     let other = EthKey::from_seed(&[8; 32]);
-    let shown = sign_in(&engine, &other, Some("name@example.com")).await;
+    let shown = sign_in(&engine, &other).await;
     assert!(shown.contains("did not finish"), "{shown}");
-    sign_in(&engine, &wallet, None).await;
+    sign_in(&engine, &wallet).await;
     assert!(engine.account().unwrap().is_some());
     assert_eq!(computer.log().len(), 2);
 }
@@ -270,11 +260,11 @@ async fn an_account_that_cannot_be_kept_is_not_shown_as_signed_in() {
     let wallet = EthKey::from_seed(&[7; 32]);
     // A folder where the file goes.
     std::fs::create_dir_all(computer.file("account.json").join("x")).unwrap();
-    let shown = sign_in(&engine, &wallet, None).await;
+    let shown = sign_in(&engine, &wallet).await;
     assert!(shown.contains("did not finish"), "{shown}");
     assert!(matches!(&*engine.progress().borrow(), Progress::Failed(_)));
     std::fs::remove_dir_all(computer.file("account.json")).unwrap();
-    sign_in(&engine, &wallet, None).await;
+    sign_in(&engine, &wallet).await;
     assert!(engine.account().unwrap().is_some());
 }
 

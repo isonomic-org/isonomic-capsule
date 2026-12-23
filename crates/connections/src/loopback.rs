@@ -20,6 +20,12 @@ use tokio::net::TcpListener;
 /// How long a sign-in may take in the browser.
 pub const SIGN_IN_WAIT: Duration = Duration::from_secs(600);
 
+/// What a return says when the person turned the sign-in down.
+pub const TURNED_DOWN: &str = "The sign-in was turned down.";
+
+/// What a sign-in says once [`SIGN_IN_WAIT`] has passed.
+pub const TOO_LONG: &str = "The sign-in took longer than ten minutes.";
+
 /// How long one connection to the page may take to send its request.
 const READ_WAIT: Duration = Duration::from_secs(5);
 
@@ -208,7 +214,7 @@ impl Loopback {
                         respond(&mut stream, REFUSED).await;
                         continue;
                     }
-                    (_, _, Some(_)) => "The sign-in was turned down.",
+                    (_, _, Some(_)) => TURNED_DOWN,
                     _ => "The sign-in came back without a code.",
                 };
                 respond(&mut stream, REFUSED).await;
@@ -217,7 +223,7 @@ impl Loopback {
         };
         tokio::time::timeout(SIGN_IN_WAIT, wait)
             .await
-            .map_err(|_| "The sign-in took longer than ten minutes.".to_string())?
+            .map_err(|_| TOO_LONG.to_string())?
     }
 }
 

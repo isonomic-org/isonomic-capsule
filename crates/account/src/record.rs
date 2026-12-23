@@ -56,6 +56,14 @@ pub(crate) fn read(root: &Path) -> Result<Option<Record>, String> {
     Ok(Some(record))
 }
 
+/// Forget the record: the person signed out.
+pub(crate) fn forget(root: &Path) -> Result<(), String> {
+    match std::fs::remove_file(file(root)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
 /// Keep `record`, written whole.
 pub(crate) fn write(root: &Path, record: &Record) -> Result<(), String> {
     let text = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;

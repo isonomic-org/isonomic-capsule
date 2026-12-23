@@ -10,7 +10,7 @@ use std::sync::Arc;
 use capsule_core::ManualClock;
 use id_core::log::Role;
 use id_core::{KeyAlg, PrincipalId, Signer};
-use id_eth::{binding_message, EthKey};
+use id_eth::{owner_message, EthKey};
 use id_keys::{KeyHandle, KeyStore, MemoryKeyStore, StoredKey};
 use identity::kit::{KitError, RecoveryError};
 use identity::{Backend, IdentityService, LinkError, OpenBackend, Person};
@@ -58,7 +58,7 @@ fn start(root: &Path, keys: &Arc<dyn KeyStore>, secrets: &Arc<dyn Vault>) -> Per
 impl Mac {
     fn link(&self, wallet: &EthKey) -> Result<PrincipalId, LinkError> {
         let (id, _) = self.person.get().unwrap();
-        let proof = wallet.sign_message(&binding_message(&id));
+        let proof = wallet.sign_message(&owner_message(&id));
         self.person.link_wallet(&wallet.address(), &proof)
     }
 

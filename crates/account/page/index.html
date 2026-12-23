@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- Copyright 2026 Anud Inc. -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Sign in to Isonomic</title>
+<style>
+body{font:16px/1.5 system-ui;max-width:28rem;margin:12vh auto;padding:0 1rem;color-scheme:light dark}
+button{font:inherit;display:block;width:100%;padding:.7rem;margin:.5rem 0}
+code{overflow-wrap:anywhere;font-size:.85em}
+</style>
+<h1>Connect your wallet</h1>
+<p>Test version. Use a wallet you don't mind testing with.</p>
+<div id="ask" hidden>
+<p>Go on only if you just pressed Connect wallet in Isonomic on this computer.</p>
+<p id="match" hidden>Isonomic shows this code too: <strong id="code"></strong></p>
+<p>This computer: <code id="id"></code></p>
+<div id="wallets"></div>
+<p id="none" hidden>No wallet found in this browser. Open this page in the browser that has your wallet.</p>
+<button id="cancel">Cancel</button>
+</div>
+<p id="say" role="status"></p>
+<script type="module" src="main.mjs"></script>
+</html>

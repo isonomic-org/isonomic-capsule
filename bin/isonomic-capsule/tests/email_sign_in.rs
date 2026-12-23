@@ -54,13 +54,7 @@ async fn an_email_code_signs_in_and_a_restart_keeps_it() {
     let (root, mailbox) = (dir.path(), dir.path().join("sign-in"));
     whole_engine::bundle(root);
     whole_engine::write_catalogue(root).await;
-    let capsule = whole_engine::capsule(root);
-    std::fs::create_dir(&capsule).unwrap();
-    std::fs::write(
-        capsule.join("capsule.json"),
-        r#"{"format":1,"capsule_id":"0123456789abcdef0123456789abcdef","scratch":true}"#,
-    )
-    .unwrap();
+    whole_engine::scratch(root);
     let port = sign_in_service(&mailbox);
     let env = [
         ("ISONOMIC_KEY_STORE", "memory"),
