@@ -117,13 +117,20 @@ impl Person {
         Ok(log.id().clone())
     }
 
-    /// This computer's key that may sign the log's next entry.
-    fn rotation_key(&self, backend: &Backend, log: &Log) -> Result<StoredKey, LinkError> {
+    /// This computer's key that may sign the log's next entry. Another
+    /// computer may have written the latest entries, so it is looked for
+    /// from the newest entry back.
+    pub(super) fn rotation_key(
+        &self,
+        backend: &Backend,
+        log: &Log,
+    ) -> Result<StoredKey, LinkError> {
         let state = log.state();
-        for what in [
-            format!("device-rotation-{}", state.seq),
-            "device-rotation".to_string(),
-        ] {
+        let numbered = (1..=state.seq)
+            .rev()
+            .map(|n| format!("device-rotation-{n}"));
+        let first = [super::email::JOINED_ROTATION, "device-rotation"].map(String::from);
+        for what in numbered.chain(first) {
             let handle = KeyHandle(self.label(&what));
             let key = match StoredKey::open(backend.keys.clone(), handle) {
                 Ok(key) => key,

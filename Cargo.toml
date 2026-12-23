@@ -94,6 +94,11 @@ isonomic-provider = { path = "../isonomic-inference/crates/provider" }
 isonomic-model-protocol = { path = "../isonomic-inference/crates/protocol" }
 # The Isonomic ID, from the isonomic-id sibling checkout at ID_REF (frozen
 # at version 1; never changed from here).
+iam-account = { path = "../isonomic-id/crates/iam-account" }
+iam-email-login = { path = "../isonomic-id/crates/iam-email-login" }
+# The stand-in sign-in service for tests: in the engine only with the
+# `test-sign-in` feature, never in a build people download.
+email-login-test = { path = "../isonomic-id/crates/email-login-test" }
 id-check = { path = "../isonomic-id/crates/id-check" }
 id-core = { path = "../isonomic-id/crates/id-core" }
 id-eth = { path = "../isonomic-id/crates/id-eth" }

@@ -12,6 +12,7 @@
 //! the device network hands it from another of the person's devices; such
 //! a stream is never the shell (see [`Origin`]).
 
+pub mod account;
 pub mod agents;
 pub mod apps;
 pub mod blobs;
@@ -38,6 +39,7 @@ use isonomic_proto::{HardwareProfile, ServiceStatus, SystemStatus};
 use tokio::net::UnixListener;
 use tokio::sync::broadcast;
 
+pub use account::{Account, NoAccount};
 pub use agents::{Agents, AgentsAnswer, NoAgents};
 pub use apps::{Apps, TokenKey};
 pub use blobs::Blobs;
@@ -148,6 +150,8 @@ pub struct Services {
     pub identity: Arc<dyn identity::Identity>,
     /// The person's tool server connections (`connections.*`, shell only).
     pub connections: Arc<dyn connections::Connections>,
+    /// The person's Isonomic Account (`account.*`, shell only).
+    pub account: Arc<dyn account::Account>,
 }
 
 /// Accept connections until the task is dropped.

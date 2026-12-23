@@ -1,8 +1,8 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! `system.subscribe`'s feed: service status changes and each connection's
-//! changes, forwarded to one subscriber.
+//! `system.subscribe`'s feed: service status changes, each connection's
+//! changes and the account's, forwarded to one subscriber.
 //!
 //! Listening and forwarding are two steps. The feed listens before the
 //! snapshot is taken, so no change falls between the two, and forwards
@@ -11,32 +11,40 @@
 
 use std::sync::Arc;
 
+use isonomic_proto::account::AccountChange;
 use isonomic_proto::connections::Connection;
 use isonomic_proto::{Event, ServerMessage, ServiceStatus};
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinHandle;
 
-use crate::System;
+use crate::{Services, System};
 
 /// A feed that is listening and not yet forwarding.
 pub(crate) struct StatusFeed {
     system: Arc<dyn System>,
     changes: broadcast::Receiver<ServiceStatus>,
     connections: Option<broadcast::Receiver<Connection>>,
+    account: Option<broadcast::Receiver<AccountChange>>,
+}
+
+/// The next change `from` hears; none ever once its sender is gone.
+async fn heard<T: Clone>(from: &mut Option<broadcast::Receiver<T>>) -> Result<T, RecvError> {
+    match from.as_mut() {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
+    }
 }
 
 impl StatusFeed {
     /// Start listening: every change from now on is kept for the subscriber.
-    pub(crate) fn listen(
-        system: Arc<dyn System>,
-        connections: Option<broadcast::Receiver<Connection>>,
-    ) -> Self {
+    pub(crate) fn listen(system: Arc<dyn System>, services: &Services) -> Self {
         let changes = system.changes();
         Self {
             system,
             changes,
-            connections,
+            connections: services.connections.changes(),
+            account: services.account.changes(),
         }
     }
 
@@ -47,15 +55,10 @@ impl StatusFeed {
             system,
             mut changes,
             mut connections,
+            mut account,
         } = self;
         tokio::spawn(async move {
             loop {
-                let next = async {
-                    match connections.as_mut() {
-                        Some(rx) => Some(rx.recv().await),
-                        None => std::future::pending().await,
-                    }
-                };
                 let events = tokio::select! {
                     status = changes.recv() => match status {
                         Ok(status) => vec![Event::ServiceStatus(status)],
@@ -68,11 +71,19 @@ impl StatusFeed {
                             .collect(),
                         Err(RecvError::Closed) => return,
                     },
-                    Some(change) = next => match change {
+                    change = heard(&mut connections) => match change {
                         Ok(connection) => vec![Event::Connection(connection)],
                         Err(RecvError::Lagged(_)) => continue,
                         Err(RecvError::Closed) => {
                             connections = None;
+                            continue;
+                        }
+                    },
+                    change = heard(&mut account) => match change {
+                        Ok(change) => vec![Event::AccountChange(Box::new(change))],
+                        Err(RecvError::Lagged(_)) => continue,
+                        Err(RecvError::Closed) => {
+                            account = None;
                             continue;
                         }
                     },

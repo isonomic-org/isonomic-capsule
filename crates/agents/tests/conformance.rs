@@ -70,6 +70,10 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
         .await
         .unwrap();
     let gateway = conformance_models::gateway(paths.root()).await;
+    // No sign-in service: an ordinary build's account calls.
+    let accounts =
+        account::Accounts::open(paths.root(), None, identity.clone(), Arc::new(SystemClock));
+    let account = Arc::new(account::Wire::new(accounts, None, || true));
     let services = Services {
         apps,
         blobs: Blobs::open(&paths.blobs_dir(), &paths.registry_db()).unwrap(),
@@ -88,15 +92,17 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
             )
             .unwrap(),
         )),
+        account,
     };
     let socket = paths.engine_socket();
     let bound = broker::bind(&socket).unwrap();
     let server = tokio::spawn(broker::serve(bound, system.clone(), Arc::new(services)));
 
     // Not served yet; each comes with the change that serves it. Of the
-    // agents checks, `agents.components` needs the catalog passed on.
+    // agents checks, `agents.components` needs the catalog passed on;
+    // `account.local` asks for the account's computers too.
     const NOT_SERVED: [&str; 8] = [
-        "account.",
+        "account.local",
         "agent.",
         "agents.components",
         "files.scoped",
