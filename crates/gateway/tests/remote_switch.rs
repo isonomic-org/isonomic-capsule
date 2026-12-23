@@ -256,3 +256,30 @@ async fn a_choice_that_cannot_be_kept_says_so_and_off_still_holds() {
     gateway.choose_remote_models(true).unwrap();
     assert!(gateway.remote_models_on());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn providers_are_listed_again_only_once_remote_models_are_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = ScriptedProvider::start();
+    let first = gateway(dir.path(), 9, &provider).await;
+    first.choose_remote_models(false).unwrap();
+
+    // The new engine's key store is empty, which a listing finds out.
+    let second = Arc::new(reopened(dir.path()));
+    let error = || second.providers().unwrap().list()[0].error.clone();
+    let listing = tokio::spawn(second.keep_providers_listed());
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(error(), None, "nothing is listed while off");
+
+    second.choose_remote_models(true).unwrap();
+    let found = async {
+        while error().is_none() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    let limit = std::time::Duration::from_secs(10);
+    tokio::time::timeout(limit, found).await.unwrap();
+
+    drop(second);
+    tokio::time::timeout(limit, listing).await.unwrap().unwrap();
+}

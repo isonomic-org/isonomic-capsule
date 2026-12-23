@@ -14,6 +14,7 @@ use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 use isonomic_provider::ChatStream;
 
 use crate::providers::Providers;
+use crate::remote_switch::turned_off;
 use crate::remote_usage::{metered, UsageBook, UsageKey, UsageTap};
 use crate::Gateway;
 
@@ -191,6 +192,33 @@ impl Gateway {
     pub async fn refresh_providers(&self) {
         if let Some(providers) = &self.providers {
             providers.refresh().await;
+        }
+    }
+
+    /// List every provider's models again now, and each time remote models
+    /// are turned back on. While they are off nothing is listed, and a
+    /// listing under way is dropped. Ends with the gateway.
+    pub fn keep_providers_listed(
+        self: &Arc<Self>,
+    ) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let gateway = Arc::downgrade(self);
+        let mut on = self.remote_models_state();
+        async move {
+            loop {
+                if *on.borrow_and_update() {
+                    let Some(gateway) = gateway.upgrade() else {
+                        return;
+                    };
+                    tokio::select! {
+                        biased;
+                        Ok(()) = turned_off(&mut on) => {}
+                        () = gateway.refresh_providers() => {}
+                    }
+                }
+                if on.changed().await.is_err() {
+                    return;
+                }
+            }
         }
     }
 }

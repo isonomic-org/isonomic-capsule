@@ -230,10 +230,7 @@ async fn run() -> Result<(), AnyError> {
             );
             // List each provider's models again, off the start path; not
             // while remote models are off, so nothing reaches a provider.
-            if gateway.remote_models_on() {
-                let listing = Arc::clone(&gateway);
-                tokio::spawn(async move { listing.refresh_providers().await });
-            }
+            tokio::spawn(gateway.keep_providers_listed());
             gateway
         }
         Err(e) => {

@@ -61,7 +61,7 @@ pub(crate) fn new_switch() -> watch::Sender<bool> {
 }
 
 /// Resolves once the switch is off; never, should the gateway be gone.
-async fn turned_off(on: &mut watch::Receiver<bool>) -> Result<(), ()> {
+pub(crate) async fn turned_off(on: &mut watch::Receiver<bool>) -> Result<(), ()> {
     let off = on.wait_for(|on| !*on).await.is_ok();
     match off {
         true => Ok(()),
