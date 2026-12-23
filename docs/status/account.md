@@ -1,0 +1,38 @@
+# Account: status
+
+Newest first. Signing in to an Isonomic Account, and the account this computer keeps.
+
+## 2026-12-23 · Sign-in through the browser, against a stand-in page
+
+A new crate, `crates/account`, and one entry kind more in the person's key log (`crates/identity/src/person/wallet.rs`).
+
+**The calls** (`account::Accounts`), for the wire to serve once it has them:
+
+- `begin`: starts a sign-in and gives the page to open in the browser and when it stops waiting (ten minutes). The window opens it. A sign-in still waiting is replaced. Refused when already signed in, or with no page set.
+- `cancel`: stops the one waiting for the browser.
+- `progress`: idle, waiting, finishing, or failed with words to show.
+- `account`: the account's address, the wallet's address, the way in, the email address if any, and when. The two addresses are separate fields: they are the same today and need not stay so.
+
+An account is the person's. Nothing here names or counts workspaces, so an account can hold several.
+
+**The exchange with the page, version 1.** This is the engine's side; the page is built elsewhere and has to match it.
+
+1. The engine opens its loopback page on 127.0.0.1 at a port the system picks and gives the page's address with four parameters: `v` (`1`), `id` (this computer's Isonomic ID, `did:iso:…`), `return` (`http://127.0.0.1:<port>/callback`) and `state` (32 random bytes).
+2. The page signs the person in and has the wallet sign, as a personal message, the identity library's version 1 binding message: `Isonomic ID binding v1`, a newline, and `id`. It should refuse a `return` that is not `http://127.0.0.1:<port>/callback`, and show the person that they are signing in a computer: a link sent by someone else carries that person's ID.
+3. The page sends the browser to `return` with `state` as given and `code`, this JSON as text, percent-encoded: `{"v":1,"way":"email","wallet":"0x…","proof":"0x…","email":"name@example.com"}`. `way` is `email` or `wallet`; `wallet` is 20 bytes and `proof` the 65-byte signature, both in hexadecimal; `email` is required for `email`. The whole request must stay under 8 KB. If the person turns it down, `state` and `error` instead.
+4. The engine checks the signature against its own ID, links the wallet, writes `identity/account.json`, and only then answers the browser with "You're signed in" or "The sign-in did not finish".
+
+A return with another `state` is answered and ignored. The signature must be the wallet key's own (65 bytes, recovered to the address); one that only a contract can check is refused. The email address and the way in are the page's word: they are shown, and decide nothing.
+
+**The key log.** Linking adds one entry that binds the wallet, signed by this computer's rotation key, which is then spent and deleted. The entry commits a fresh one and leaves the recovery kit's commitment as it was, so a saved kit still restores the ID. An ID linked to one wallet refuses another, and a kit's restore no longer sets such an ID aside as unused (`KitError::Linked`). Restoring an older kit where the Capsule still keeps the longer log goes on from that log instead of forking it. A kit saved before the sign-in holds the log without the wallet: after restoring from it on a new computer the person signs in again. A stop between the log and `account.json` leaves the wallet linked and the person signed out; signing in again adds nothing to the log.
+
+**Tests.** `crates/account/tests/sign_in.rs`: both ways in, over HTTP on 127.0.0.1, then an engine started again on the same Capsule without its key store; a signature for another ID or by another wallet; a guessed state, a refusal, a replaced and a cancelled sign-in; a damaged or false `account.json`; an account that can't be written. `crates/identity/tests/wallet.rs`: the keys each entry spends and commits, a stopped attempt, a missing key.
+
+**Not tested:** the real page and the real sign-in service, which do not exist yet; a browser; the Mac key store, since every test uses the in-memory one.
+
+**Not done yet:**
+
+- The wire: the SDK at `SDK_REF` has no account calls, so the window cannot reach this. It comes with the move to the SDK that has them, along with the page's address in the engine's configuration and the refusal while "Only this device" is on.
+- A second computer. A wallet that already has an account on another computer is linked to this computer's own ID, and the engine cannot tell. Bringing it into the same account needs the identity library's join rule for a wallet's signature, which has not landed at `ID_REF` or on its main branch.
+- Asking for a new recovery kit after a sign-in. The saved kit still restores the ID, without the wallet, and its status still says it is saved.
+- Signing out, and recording the account on the chain.

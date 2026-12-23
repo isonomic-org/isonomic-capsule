@@ -107,7 +107,8 @@ pub fn base64url(bytes: &[u8]) -> String {
     out
 }
 
-fn random(bytes: usize) -> Result<String, String> {
+/// `bytes` random bytes, as text for a sign-in's `state` or verifier.
+pub fn random(bytes: usize) -> Result<String, String> {
     let mut buf = vec![0u8; bytes];
     SystemRandom::new()
         .fill(&mut buf)

@@ -25,6 +25,7 @@ pub mod recovery;
 pub mod resources;
 pub mod secret;
 pub mod store_choice;
+mod wallet;
 pub mod words;
 pub mod world;
 
@@ -35,7 +36,8 @@ use broker::agents::BoxFuture;
 use isonomic_proto::identity::Identity;
 use isonomic_proto::{ErrorCode, WireError};
 
-pub use person::{Backend, IdentityError, OpenBackend, Person};
+pub use person::{Backend, IdentityError, LinkError, OpenBackend, Person};
+pub use wallet::WalletAddress;
 
 /// What a person reads when this computer cannot make an ID.
 pub const NO_KEY_STORE: &str =

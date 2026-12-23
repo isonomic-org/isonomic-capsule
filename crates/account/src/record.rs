@@ -1,0 +1,61 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The account this computer is signed in to, kept in the Capsule as
+//! `identity/account.json`. It holds no secret.
+//!
+//! The proof is the key log, not this file: the file only says how the
+//! person signed in, and counts only while the log of the ID it names binds
+//! the wallet it names. A recovery kit's restore sets it aside with the
+//! rest of the ID's records.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::page::Way;
+
+/// The version this build writes and reads.
+pub(crate) const VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Record {
+    pub version: u32,
+    /// The Isonomic ID the wallet is linked to.
+    pub id: String,
+    /// The account's address. Its own field, apart from the wallet's: they
+    /// are the same today and need not stay so.
+    pub address: String,
+    pub wallet: String,
+    pub way: Way,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// When the person signed in on this computer, in Unix seconds.
+    pub signed_in: u64,
+}
+
+fn file(root: &Path) -> PathBuf {
+    root.join("identity").join("account.json")
+}
+
+/// The record in the Capsule at `root`, if there is one.
+pub(crate) fn read(root: &Path) -> Result<Option<Record>, String> {
+    let text = match std::fs::read_to_string(file(root)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    // Where it breaks, never what it holds: it has the email address.
+    let record: Record = serde_json::from_str(&text)
+        .map_err(|e| format!("not a record, at line {} column {}", e.line(), e.column()))?;
+    if record.version != VERSION {
+        return Err(format!("version {} is not known", record.version));
+    }
+    Ok(Some(record))
+}
+
+/// Keep `record`, written whole.
+pub(crate) fn write(root: &Path, record: &Record) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;
+    capsule_core::durable::write(&file(root), text.as_bytes()).map_err(|e| e.to_string())
+}

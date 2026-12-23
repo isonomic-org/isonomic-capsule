@@ -6,7 +6,8 @@
 //! configured with, or one handed to it already bound), owned by the
 //! engine for one sign-in at a time. It takes one return to `/callback`
 //! whose `state` matches, answers with a short page, and hands back the
-//! code.
+//! code. A caller that checks the code before the person is told they are
+//! signed in takes the return itself ([`Loopback::returned`]).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -80,6 +81,21 @@ const REFUSED: &str = "<!doctype html><meta charset=utf-8><title>Not signed in</
     <body style=\"font-family:system-ui,sans-serif;padding:48px\">\
     <h2>The sign-in did not finish.</h2><p>Go back to Isonomic and try again.</p>";
 
+/// A sign-in's matching return: its code, and the browser still waiting
+/// for the page that says how it went. Dropped unanswered, the browser
+/// sees the connection close.
+pub struct Return {
+    pub code: String,
+    stream: tokio::net::TcpStream,
+}
+
+impl Return {
+    /// Tell the browser whether the person is signed in.
+    pub async fn answer(mut self, signed_in: bool) {
+        respond(&mut self.stream, if signed_in { DONE } else { REFUSED }).await;
+    }
+}
+
 impl Loopback {
     /// Listen at `port`; 0 lets the system pick one.
     pub async fn bind(port: u16) -> Result<Self, String> {
@@ -121,8 +137,18 @@ impl Loopback {
         format!("http://127.0.0.1:{}/callback", self.port)
     }
 
-    /// Wait for the browser's return with `state`, and give its code.
+    /// Wait for the browser's return with `state`, tell it the person is
+    /// signed in, and give its code.
     pub async fn code(self, state: &str) -> Result<String, String> {
+        let returned = self.returned(state).await?;
+        let code = returned.code.clone();
+        returned.answer(true).await;
+        Ok(code)
+    }
+
+    /// Wait for the browser's return with `state`, and give it unanswered.
+    /// A return that says the sign-in failed is answered here.
+    pub async fn returned(self, state: &str) -> Result<Return, String> {
         let wait = async {
             // Each connection's request is read on its own, so a client
             // that connects and says nothing holds only itself, never the
@@ -171,8 +197,10 @@ impl Loopback {
                         .find(|(name, _)| name == k)
                         .map(|(_, v)| v.into_owned())
                 };
-                let outcome = match (get("state"), get("code"), get("error")) {
-                    (Some(s), Some(code), None) if s == state => Ok(code),
+                let refused = match (get("state"), get("code"), get("error")) {
+                    (Some(s), Some(code), None) if s == state => {
+                        return Ok(Return { code, stream });
+                    }
                     (s, _, _) if s.as_deref() != Some(state) => {
                         // Not this sign-in's return, or no state at all:
                         // anything on this machine can reach the page, so
@@ -180,11 +208,11 @@ impl Loopback {
                         respond(&mut stream, REFUSED).await;
                         continue;
                     }
-                    (_, _, Some(_)) => Err("The sign-in was turned down.".to_string()),
-                    _ => Err("The sign-in came back without a code.".to_string()),
+                    (_, _, Some(_)) => "The sign-in was turned down.",
+                    _ => "The sign-in came back without a code.",
                 };
-                respond(&mut stream, if outcome.is_ok() { DONE } else { REFUSED }).await;
-                return outcome;
+                respond(&mut stream, REFUSED).await;
+                return Err(refused.to_string());
             }
         };
         tokio::time::timeout(SIGN_IN_WAIT, wait)

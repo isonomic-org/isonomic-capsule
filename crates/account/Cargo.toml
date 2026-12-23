@@ -1,0 +1,24 @@
+[package]
+name = "account"
+description = "Signing in to an Isonomic Account through the browser, and the account this computer keeps"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[dependencies]
+capsule-core.workspace = true
+connections.workspace = true
+identity.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+id-core.workspace = true
+id-eth.workspace = true
+id-keys.workspace = true
+tempfile.workspace = true
+vault.workspace = true
