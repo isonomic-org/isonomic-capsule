@@ -12,6 +12,8 @@ mod blob_links;
 mod blobs;
 mod cancel;
 mod clients;
+mod command;
+mod command_tool;
 mod convert;
 pub mod deps;
 pub mod files;
@@ -23,8 +25,10 @@ mod once;
 mod presence;
 mod preset_order;
 mod privacy;
+mod remote_runs;
 mod scopes;
 mod service;
+mod session_stream;
 pub mod settle;
 mod start;
 mod stop_gate;
@@ -32,13 +36,21 @@ mod store;
 mod title_text;
 mod tool_calls;
 mod turn_model;
+mod workspace;
 
 pub use blobs::EngineBlobs;
 pub use clients::ConnectedApps;
+pub use command::{
+    AgentCommands, RunCommand, Usage, COMMAND_DEADLINE, OUTPUT_CAP, RUN_COMMAND, WORKSPACE_CAP,
+    WORKSPACE_CHECK, WORKSPACE_FULL,
+};
 pub use files::EngineFiles;
 pub use grants::EngineGrants;
 pub use model::{is_title, GatewayModel, TITLE_QUIET, YIELDED};
 pub use privacy::{MEMORY_REFUSAL, MEMORY_STAYS_LOCAL};
+pub use remote_runs::{
+    Admit, PeerCapsule, Place, RemoteRuns, RunRequest, REMOTE_REFUSED, REMOTE_UNREACHABLE,
+};
 pub use scopes::{EngineScopes, USER_ACTION_TTL_SECS};
 pub use service::{EngineAgents, MAX_MODEL_NAME};
 pub use start::{start, start_with_blobs, start_with_files, start_with_grants, Parts};

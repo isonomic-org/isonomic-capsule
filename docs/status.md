@@ -14,6 +14,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Connections](status/connections.md): the person's tool servers, their sign-ins and tools; older entries in [its earlier file](status/connections-earlier.md).
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
 - [Identity, earlier 9 Dec](status/identity-2026-12-09.md), [17 to 29 Nov](status/identity-2026-11.md) and [16 Nov and earlier](status/identity-earlier.md): its older entries.
+- [Sandbox](status/sandbox.md): local agent sandboxes and `run_command`.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Memory](status/memory.md): the memory store in `registry.db` and the engine's side of the memory interface.
 - [Account](status/account.md): signing in through the browser, and the account this computer keeps.
@@ -25,6 +26,15 @@ Newest first. This file is the engine's status from now on. The history of each 
 ## 2026-12-23 · Account sign-in: the browser flow, the wallet in the key log, the account kept
 
 - **Account (new crate `account`):** the person signs in on a web page, by an email code or a wallet of their own; the engine gives the page to open, takes the browser's return on its loopback page, checks the wallet's signature against this computer's Isonomic ID, links the wallet in the ID's key log and keeps the account across restarts. **Identity:** `Person::link_wallet` adds the entry with the identity library's version 1 binding, spending one rotation key and committing a fresh one. **Connections:** a sign-in's return can be held unanswered until it is checked (`Loopback::returned`); tool servers' sign-ins are as before. Tested against a stand-in page only. No wire interface yet, no page address set, and joining a second computer to one account waits for the identity library's join rule. See [Account](status/account.md).
+
+## 2026-12-13 · Agent sandboxes: the engine's side, apart from the sandbox library
+
+`run_command` and the per-session workspaces, behind `ISONOMIC_AGENT_SANDBOX=on`, now run through one contract, `crates/sandbox-link`; the OS backends live in the sandbox library, which the engine links as a pinned crate once it is published. Design: [sandbox.md](sandbox.md). Detail: [Sandbox](status/sandbox.md).
+
+- **The engine owns** sessions, approvals, grants, each session's workspace and its cap (1 GiB or 100,000 entries), where commands run, and the run log (`<capsule>/agents/runs.jsonl`, written before anyone is told, no output kept).
+- **A supervisor** starts and restarts long-lived sandboxes, one per owner, on the services' backoff and breaker, and stops a session's with it (issue #131, the engine's part).
+- **Commands on another device** go to that device's engine, which checks the asking device and runs them in its own sandbox and workspace; the person approves here.
+- **Not yet:** the sandbox library is not published, so no build links it and no command runs (`sandbox_link::platform()` says why); no device network carries a run to another device; the built-in chat preset does not list `run_command`.
 
 ## 2026-12-13 · Local connectors: sandboxed local servers, connections per app, secrets kept on Linux, servers' own notices and resources
 

@@ -101,6 +101,7 @@ async fn engine(root: &std::path::Path, quota: u64) -> Engine {
         engine_tools: false,
         gateway: None,
         connections: None,
+        commands: None,
     };
     let attachments = Arc::new(EngineBlobs::new(blobs.clone(), store));
     let host = agents::start_with_blobs(parts, None, Some(attachments))
