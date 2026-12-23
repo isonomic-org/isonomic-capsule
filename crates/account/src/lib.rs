@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use capsule_core::Clock;
-use connections::loopback::{Loopback, SIGN_IN_WAIT};
+use connections::loopback::{Loopback, SIGN_IN_WAIT, TURNED_DOWN};
 use identity::{IdentityError, IdentityService, LinkError};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
@@ -115,7 +115,17 @@ struct Current {
     session: Option<String>,
     /// Someone waits for its end already.
     awaited: bool,
+    /// Cancelled while it was finishing.
+    stopped: bool,
     task: Option<AbortHandle>,
+}
+
+/// What the calls the window makes add to a sign-in on the page.
+struct Window {
+    /// Told once each is kept.
+    signed_in: Box<dyn Fn() + Send + Sync>,
+    /// False while "Only this device" is on.
+    network: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 /// The person's account on this computer.
@@ -126,8 +136,7 @@ pub struct Accounts {
     clock: Arc<dyn Clock>,
     current: Mutex<Current>,
     progress: watch::Sender<Progress>,
-    /// Told once each sign-in on the page is kept.
-    signed_in: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    window: OnceLock<Window>,
 }
 
 impl Accounts {
@@ -146,7 +155,7 @@ impl Accounts {
             clock,
             current: Mutex::default(),
             progress: watch::Sender::default(),
-            signed_in: OnceLock::new(),
+            window: OnceLock::new(),
         })
     }
 
@@ -221,6 +230,7 @@ impl Accounts {
         current.number += 1;
         current.session = Some(started.session.clone());
         current.awaited = false;
+        current.stopped = false;
         let number = current.number;
         let task = tokio::spawn(wait(Arc::downgrade(self), number, back, state));
         current.task = Some(task.abort_handle());
@@ -228,12 +238,21 @@ impl Accounts {
         Ok(started)
     }
 
-    /// Stop the sign-in waiting for the browser. True if there was one; one
-    /// already finishing is not stopped.
+    /// Stop the sign-in under way. True if there was one. One already
+    /// finishing stops unless its wallet is linked by then.
     pub fn cancel(&self) -> bool {
-        let mut current = self.lock();
-        if *self.progress.borrow() != Progress::Waiting {
-            return false;
+        self.stop(&mut self.lock())
+    }
+
+    fn stop(&self, current: &mut Current) -> bool {
+        let now = self.progress.borrow().clone();
+        match now {
+            Progress::Waiting => {}
+            Progress::Finishing => {
+                current.stopped = true;
+                return true;
+            }
+            _ => return false,
         }
         if let Some(task) = current.task.take() {
             task.abort();
@@ -253,6 +272,17 @@ impl Accounts {
         ours
     }
 
+    /// Whether a sign-in that is finishing may still be kept.
+    fn may_keep(&self) -> Result<(), String> {
+        if self.lock().stopped {
+            return Err(TURNED_DOWN.to_string());
+        }
+        match self.window.get() {
+            Some(window) if !(window.network)() => Err(waiting::REMOTE_OFF.to_string()),
+            _ => Ok(()),
+        }
+    }
+
     /// Check the page's answer, link the wallet and keep the account.
     fn finish(&self, text: &str) -> Result<(), String> {
         let answer = Answer::read(text)
@@ -263,7 +293,7 @@ impl Accounts {
         }
         let id = self
             .identity
-            .link_wallet(&answer.wallet, &answer.proof)
+            .link_wallet(&answer.wallet, &answer.proof, &|| self.may_keep())
             .map_err(|e: LinkError| e.to_string())?;
         let wallet = page::show(&answer.wallet);
         let kept = Record {
@@ -343,8 +373,8 @@ async fn wait(accounts: Weak<Accounts>, number: u64, back: Loopback, state: Stri
         .unwrap_or_else(|| Err(STOPPED.to_string()));
     let signed_in = done.is_ok();
     // Kept first, then told: the window, then the browser.
-    if let Some(tell) = accounts.signed_in.get().filter(|_| signed_in) {
-        tell();
+    if let Some(window) = accounts.window.get().filter(|_| signed_in) {
+        (window.signed_in)();
     }
     accounts.advance(
         number,

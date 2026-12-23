@@ -59,9 +59,11 @@ pub(crate) fn read(root: &Path) -> Result<Option<Record>, String> {
 /// Forget the record: the person signed out.
 pub(crate) fn forget(root: &Path) -> Result<(), String> {
     match std::fs::remove_file(file(root)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-        _ => Ok(()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+        _ => {}
     }
+    // Gone after a power cut too.
+    capsule_core::durable::sync_folder(&root.join("identity")).map_err(|e| e.to_string())
 }
 
 /// Keep `record`, written whole.

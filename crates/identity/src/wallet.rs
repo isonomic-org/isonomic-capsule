@@ -29,10 +29,16 @@ impl IdentityService {
     }
 
     /// Link the wallet at `address`, whose signature over the person's ID
-    /// is `proof`, and give that ID. May block on the key store.
-    pub fn link_wallet(&self, address: &WalletAddress, proof: &[u8]) -> Result<String, LinkError> {
+    /// is `proof`, and give that ID. May block on the key store. `go` is
+    /// asked last, before anything is written.
+    pub fn link_wallet(
+        &self,
+        address: &WalletAddress,
+        proof: &[u8],
+        go: &dyn Fn() -> Result<(), String>,
+    ) -> Result<String, LinkError> {
         self.person_id()?;
-        let id = self.0.person.link_wallet(address, proof)?;
+        let id = self.0.person.link_wallet(address, proof, go)?;
         Ok(id.as_str().to_string())
     }
 }

@@ -46,8 +46,8 @@ impl Wire {
             network: Box::new(network),
             changes: broadcast::Sender::new(16),
         });
-        let tell = Arc::downgrade(&inner);
-        inner.accounts.when_signed_in(move || {
+        let (tell, asked) = (Arc::downgrade(&inner), Arc::downgrade(&inner));
+        let tell = move || {
             if let Some(inner) = tell.upgrade() {
                 match inner.shown() {
                     Ok(account) => inner.tell(ChangeKind::SignedIn, account),
@@ -57,7 +57,9 @@ impl Wire {
                     )),
                 }
             }
-        });
+        };
+        let network = move || asked.upgrade().is_some_and(|inner| (inner.network)());
+        inner.accounts.serve_window(tell, network);
         Self(inner)
     }
 }
@@ -202,6 +204,9 @@ impl Inner {
                 ErrorCode::CodeExpired,
                 "That sign-in page can't be used any more. Start again.",
             ),
+            Ended::RemoteOff => {
+                WireError::new(ErrorCode::RemoteDisabled, crate::waiting::REMOTE_OFF)
+            }
             Ended::Refused(why) => WireError::new(ErrorCode::AccountRefused, why),
         })?;
         let made = self.accounts.identity.made_at().ok().flatten();
@@ -240,7 +245,7 @@ impl broker::Account for Wire {
             if needs_network(&call) && !(inner.network)() {
                 return Err(WireError::new(
                     ErrorCode::RemoteDisabled,
-                    "\"Only this device\" is on. Turn it off to sign in.",
+                    crate::waiting::REMOTE_OFF,
                 ));
             }
             match &call {

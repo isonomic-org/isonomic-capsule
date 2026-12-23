@@ -52,6 +52,9 @@ pub enum LinkError {
         "The wallet couldn't be added to your Isonomic ID's record ({0}). Nothing was changed."
     )]
     Refused(String),
+    /// The caller stopped it before anything was kept.
+    #[error("{0}")]
+    Stopped(String),
     #[error(transparent)]
     Identity(#[from] IdentityError),
 }
@@ -69,7 +72,15 @@ impl Person {
     /// if there is none. `proof` is the wallet's signature over the ID's owner
     /// message. The owner already, it is left as it is; with another one bound, it is refused.
     /// Gives the ID.
-    pub fn link_wallet(&self, address: &Address, proof: &[u8]) -> Result<PrincipalId, LinkError> {
+    ///
+    /// `go` is asked last, once the key store has answered and before
+    /// anything is written; its refusal is [`LinkError::Stopped`].
+    pub fn link_wallet(
+        &self,
+        address: &Address,
+        proof: &[u8],
+        go: &dyn Fn() -> Result<(), String>,
+    ) -> Result<PrincipalId, LinkError> {
         self.get()?;
         // No restore changes the log between its read here and its write.
         let _kit = self.kit_lock();
@@ -85,7 +96,7 @@ impl Person {
         if !id_eth::EthBinding.owns(log.id(), &binding) {
             return Err(LinkError::Proof);
         }
-        if self.email_login()?.is_some() {
+        if self.email_claimed(&log)? {
             return Err(LinkError::Email);
         }
         match id_eth::bound_address(log.state()) {
@@ -93,6 +104,7 @@ impl Person {
                 // A recovery kit's entry ends the wallet's say until it is
                 // bound again.
                 if id_eth::owner_address(log.state()).is_some() {
+                    go().map_err(LinkError::Stopped)?;
                     return Ok(log.id().clone());
                 }
             }
@@ -122,6 +134,7 @@ impl Person {
             &crate::directory::checks(),
         )
         .map_err(|e| LinkError::Refused(format!("{e:?}")))?;
+        go().map_err(LinkError::Stopped)?;
         self.write(&log)?;
         let _ = self.logs.accept(log.entries());
         if let Err(e) = rotation.destroy() {

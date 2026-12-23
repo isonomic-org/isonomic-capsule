@@ -115,16 +115,7 @@ impl Person {
     /// The person's ID, if its log commits the sign-in service's key: the
     /// ID is an email account. Reads files only.
     pub fn email_login(&self) -> Result<Option<PrincipalId>, IdentityError> {
-        let text = match std::fs::read_to_string(self.email_file()) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(IdentityError::Unreadable(e.to_string())),
-        };
-        // A damaged file says nothing; signing in again writes it anew.
-        let Some(kept) = serde_json::from_str::<Kept>(&text)
-            .ok()
-            .filter(|k| k.version == VERSION)
-        else {
+        let Some(kept) = self.kept_managed()? else {
             return Ok(None);
         };
         Ok(self.read()?.and_then(|log| {
@@ -133,6 +124,25 @@ impl Person {
             let ours = log.id().as_str() == kept.id && log.state().next.iter().any(committed);
             ours.then(|| log.id().clone())
         }))
+    }
+
+    /// `email-login.json`, whether or not the log commits its key.
+    fn kept_managed(&self) -> Result<Option<Kept>, IdentityError> {
+        let text = match std::fs::read_to_string(self.email_file()) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(IdentityError::Unreadable(e.to_string())),
+        };
+        // A damaged file says nothing; signing in again writes it anew.
+        let kept = serde_json::from_str::<Kept>(&text).ok();
+        Ok(kept.filter(|k| k.version == VERSION))
+    }
+
+    /// Whether the ID of `log` is an email account, or may be one: the
+    /// service was asked to take it, and its answer never came.
+    pub(super) fn email_claimed(&self, log: &Log) -> Result<bool, IdentityError> {
+        let kept = self.kept_managed()?;
+        Ok(kept.is_some_and(|k| k.id == log.id().as_str()))
     }
 
     fn keep_managed(&self, log: &Log, managed: &Digest) -> Result<(), IdentityError> {
@@ -209,9 +219,19 @@ impl Person {
         let checks = crate::directory::checks();
         commit_managed_entry(&mut log, managed, next, at, &rotation, &checks)
             .map_err(|e| EmailError::Entry(e.to_string()))?;
-        client.register(service, challenge, &log, managed, self.now())?;
-        self.write(&log)?;
+        // Kept before the service is asked: if its answer is lost, it may
+        // hold a log that goes on from this one, and no wallet may take
+        // the ID the other way (`email_claimed`).
+        let before = std::fs::read(self.email_file()).ok();
         self.keep_managed(&log, &managed)?;
+        let registered = client.register(service, challenge, &log, managed, self.now());
+        if let Err(e) = registered {
+            if matches!(e, LoginError::Refused(_)) {
+                self.unclaim(before);
+            }
+            return Err(e.into());
+        }
+        self.write(&log)?;
         let _ = self.logs.accept(log.entries());
         if let Err(e) = rotation.destroy() {
             // Spent: the log never takes it again. Only untidy.
@@ -220,6 +240,19 @@ impl Person {
             ));
         }
         Ok(log.id().clone())
+    }
+
+    /// The service said no: what the file said before stands again.
+    fn unclaim(&self, before: Option<Vec<u8>>) {
+        let undone = match before {
+            Some(before) => crate::files::write_whole(&self.email_file(), &before),
+            None => std::fs::remove_file(self.email_file()),
+        };
+        if let Err(e) = undone {
+            capsule_core::log::line(&format!(
+                "identity: a refused email sign-in was not forgotten ({e})"
+            ));
+        }
     }
 
     /// Put this computer in the account `held`, which the address

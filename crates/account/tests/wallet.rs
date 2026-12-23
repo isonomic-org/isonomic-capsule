@@ -6,6 +6,7 @@
 //! HTTP on 127.0.0.1. The email sign-in service is the identity library's
 //! in-memory stand-in. No key store, no clock but one set by hand.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use account::{service::Connect, Accounts, Page, Wire};
@@ -31,11 +32,18 @@ const NOW: i64 = 1_800_000_000;
 const ANA: &str = "ana@home.test";
 const BEN: &str = "ben@home.test";
 
-struct Line(Arc<Mutex<MockService>>);
+/// The service, and whether its answer to the last step gets lost.
+struct Line(Arc<Mutex<MockService>>, Arc<AtomicBool>);
 
 impl Service for Line {
     fn call(&mut self, request: &[u8]) -> Result<Vec<u8>, Unreachable> {
-        self.0.lock().unwrap().call(request)
+        let answer = self.0.lock().unwrap().call(request)?;
+        let (asked, _) = iam_email_login::Request::open(request).unwrap();
+        let last = matches!(asked.call, iam_email_login::Call::Register { .. });
+        if last && self.1.load(Ordering::SeqCst) {
+            return Err(Unreachable);
+        }
+        Ok(answer)
     }
 }
 
@@ -45,6 +53,8 @@ struct Computer {
     login: Arc<Mutex<MockService>>,
     wire: Arc<Wire>,
     identity: IdentityService,
+    network: Arc<AtomicBool>,
+    lose: Arc<AtomicBool>,
 }
 
 impl Computer {
@@ -65,14 +75,22 @@ impl Computer {
         let identity = IdentityService::new(person);
         let page = Page::parse("http://127.0.0.1:4000/");
         let accounts = Accounts::open(dir.path(), page, identity.clone(), clock);
-        let line = Arc::clone(&login);
-        let connect: Connect = Arc::new(move || Box::new(Line(Arc::clone(&line))));
-        let wire = Arc::new(Wire::new(accounts, Some(connect), || true));
+        let (network, lose) = (
+            Arc::new(AtomicBool::new(true)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let line = (Arc::clone(&login), Arc::clone(&lose));
+        let connect: Connect = Arc::new(move || Box::new(Line(line.0.clone(), line.1.clone())));
+        let on = Arc::clone(&network);
+        let wire = Wire::new(accounts, Some(connect), move || on.load(Ordering::SeqCst));
+        let wire = Arc::new(wire);
         Self {
             dir,
             login,
             wire,
             identity,
+            network,
+            lose,
         }
     }
 
@@ -271,6 +289,19 @@ async fn an_email_account_signs_out_and_in_again_with_no_kit() {
 }
 
 #[tokio::test]
+async fn a_wallet_does_not_take_an_id_the_email_service_may_hold() {
+    let computer = Computer::new();
+    let wallet = EthKey::from_seed(&[7; 32]);
+    computer.lose.store(true, Ordering::SeqCst);
+    let lost = computer.email(ANA).await.unwrap_err();
+    assert_eq!(lost.code, ErrorCode::ServiceUnreachable);
+    computer.lose.store(false, Ordering::SeqCst);
+    let refused = computer.wallet(&wallet).await.unwrap_err();
+    assert!(refused.message.contains("email"), "{}", refused.message);
+    assert_eq!(computer.email(ANA).await.unwrap().kind, AccountKind::Email);
+}
+
+#[tokio::test]
 async fn a_page_ends_once_and_only_for_who_waits() {
     let computer = Computer::new();
     let wallet = EthKey::from_seed(&[7; 32]);
@@ -321,6 +352,18 @@ async fn a_page_ends_once_and_only_for_who_waits() {
     let browser = reqwest::Client::builder().no_proxy().build().unwrap();
     let _ = browser.get(url).send().await;
     assert_eq!(computer.get().await.kind, AccountKind::Local);
+
+    // "Only this device" turned on while the page was open: nothing is
+    // linked or kept.
+    let log = computer.log();
+    let page = computer.page().await;
+    let waiting = computer.finish(&page);
+    tokio::task::yield_now().await;
+    computer.network.store(false, Ordering::SeqCst);
+    back(&page, &[("code", &signed(&page, &wallet))]).await;
+    assert_eq!(code(waiting.await), ErrorCode::RemoteDisabled);
+    computer.network.store(true, Ordering::SeqCst);
+    assert_eq!(computer.log(), log);
 
     // The page is for wallets.
     let method = SignInMethod::Email;
