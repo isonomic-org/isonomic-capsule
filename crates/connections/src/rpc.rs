@@ -2,15 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The tool server protocol's client side, over any [`Transport`]: JSON-RPC
-//! 2.0 requests for `initialize`, `tools/list` and `tools/call`, and the
-//! `notifications/initialized` notification.
+//! 2.0 requests for `initialize`, `tools/list` and `tools/call` (and the
+//! resources, [`crate::resources`]), and the `notifications/initialized`
+//! notification. What the server sends on its own goes to the session's
+//! [`Inbox`].
 
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 use serde_json::{json, Value};
+use tokio::sync::mpsc;
 
+use crate::inbox::{Inbox, Peer, ServerEvent};
 use crate::record::ToolInfo;
 
 /// The protocol revision the engine speaks; a server may answer with an
@@ -56,6 +61,14 @@ pub trait Transport: Send + Sync {
     /// Learn the protocol revision the server agreed to, for the headers
     /// that need it.
     fn agreed(&self, _version: &str) {}
+    /// Hand every message the server sends that is not a response to
+    /// `inbox`, and send back the answers it gives. Called before
+    /// `initialize`.
+    fn attach(&self, _inbox: Inbox) {}
+    /// The session is open. `listen`: the server said it may send notices
+    /// of its own (lists that change, subscriptions), so a transport that
+    /// must ask for them separately does now.
+    fn opened(&self, _listen: bool) {}
     /// Let go of the server: end its process, or its session.
     fn close(&self) -> BoxFuture<'_, ()>;
 }
@@ -75,19 +88,34 @@ pub struct CallOutcome {
 pub struct Session {
     transport: Box<dyn Transport>,
     next: AtomicU64,
+    /// What the server said it offers (`capabilities` in its answer to
+    /// `initialize`).
+    offers: Value,
+    /// The server's own notices, until the connection takes them.
+    events: Mutex<Option<mpsc::UnboundedReceiver<ServerEvent>>>,
 }
 
 impl Session {
-    /// Open a session over `transport`: `initialize`, then
-    /// `notifications/initialized`.
+    /// Open a session over `transport` for no connection in particular.
     pub async fn open(transport: Box<dyn Transport>) -> Result<Self, Failure> {
-        let session = Self {
+        Self::open_with(transport, Peer::default()).await
+    }
+
+    /// Open a session over `transport` for `peer`: `initialize`, declaring
+    /// what `peer` can answer, then `notifications/initialized`.
+    pub async fn open_with(transport: Box<dyn Transport>, peer: Peer) -> Result<Self, Failure> {
+        let capabilities = peer.capabilities();
+        let (inbox, events) = Inbox::new(peer);
+        transport.attach(inbox);
+        let mut session = Self {
             transport,
             next: AtomicU64::new(1),
+            offers: Value::Null,
+            events: Mutex::new(Some(events)),
         };
         let params = json!({
             "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": {},
+            "capabilities": capabilities,
             "clientInfo": {"name": "isonomic-capsule", "version": env!("CARGO_PKG_VERSION")},
         });
         let result = session.request("initialize", params).await?;
@@ -96,13 +124,37 @@ impl Session {
             .and_then(Value::as_str)
             .unwrap_or(PROTOCOL_VERSION)
             .to_string();
+        session.offers = result.get("capabilities").cloned().unwrap_or(Value::Null);
         session.transport.agreed(&version);
         let note = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
         session.transport.notify(note).await?;
+        let listen = [
+            "/tools/listChanged",
+            "/resources/listChanged",
+            "/resources/subscribe",
+        ]
+        .iter()
+        .any(|flag| session.offers(flag));
+        session.transport.opened(listen);
         Ok(session)
     }
 
-    async fn request(&self, method: &str, params: Value) -> Result<Value, Failure> {
+    /// Whether the server's capabilities hold `pointer` and it is not
+    /// `false` (`/resources` for resources at all, `/resources/subscribe`
+    /// for subscriptions).
+    pub fn offers(&self, pointer: &str) -> bool {
+        self.offers
+            .pointer(pointer)
+            .is_some_and(|v| !v.is_null() && v != &Value::Bool(false))
+    }
+
+    /// The server's own notices, once: the connection that owns the
+    /// session takes them.
+    pub fn take_events(&self) -> Option<mpsc::UnboundedReceiver<ServerEvent>> {
+        self.events.lock().unwrap_or_else(|p| p.into_inner()).take()
+    }
+
+    pub(crate) async fn request(&self, method: &str, params: Value) -> Result<Value, Failure> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         let response = self.transport.request(message).await?;
