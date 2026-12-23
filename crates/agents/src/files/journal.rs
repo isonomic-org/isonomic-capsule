@@ -142,7 +142,7 @@ fn under(path: &str, root: &str) -> bool {
     root.is_empty() || path == root || path.starts_with(&format!("{root}/"))
 }
 
-fn overlap(a: &str, b: &str) -> bool {
+pub(super) fn overlap(a: &str, b: &str) -> bool {
     under(a, b) || under(b, a)
 }
 
@@ -160,7 +160,7 @@ pub(super) fn conflict(at: &Place) -> FsError {
 
 /// The place of change `i`, or of a later change on its places, that kept
 /// nothing: change `i` can no longer be undone.
-fn unkept(changes: &[Change], i: usize) -> Option<&str> {
+pub(super) fn unkept(changes: &[Change], i: usize) -> Option<&str> {
     let change = &changes[i];
     changes[i..].iter().find_map(|c| match &c.did {
         Did::Unkept { path }

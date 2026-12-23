@@ -6,7 +6,9 @@ Newest first. The host for agent sessions (`crates/agents`), over the harness ho
 
 - **Pins:** `SDK_REF` `654392c`, the harness crates at `beefcda` (the SDK's), `ID_REF` `baf8e07`.
 - **For the window and apps:** `questions.answer`, a `tools.result` that answers an ask card with values, and a `sessions.send` that carries a component action are now refused (`missing_user_action`) without a token. The window mints it with `questions.user_action` or `calls.user_action`, which the engine serves, as it serves `approvals.user_action`.
-- **Presets** an app stores are now kept in `registry.db` (`session_presets`), because a chat no longer loads on any preset but its own. A chat made before this on an app's own preset loads once the app has stored that preset again.
+- **Presets** an app stores are now kept in `registry.db` (`session_presets`), because a chat no longer loads on any preset but its own. Storing the same text again is the same version; changed text needs a higher `version`. A chat made before this on an app's own preset loads once the app has stored the version it was made from, and not if the app has moved past it.
+- **Not yet:** removing an app does not delete its stored presets, and a user-action token is minted even for a target that is not open (the host still accepts it for nothing else).
+- **Undo from the chat:** the files service lists a session's changes, so `undo_change` has what it needs.
 - **Files:** a write can name the text it was made from, and is refused (`files.changed`) if the file no longer holds it.
 - **Apps' database:** in a schema an app lists but does not own, `sql.query` and `sql.subscribe` take one plain read only, as the SDK now states.
 - **Not served yet**, so the calls answer `unknown_method` and the conformance run leaves their checks out: `account.*`, `agent.*`, `memory.*`, `settings.*`, `skills.*`, `files.changes`, and editing or testing a model provider.

@@ -178,9 +178,11 @@ impl EngineAgents {
         if manifest.is_none() {
             return Ok(());
         }
-        let Ok(stored) = self.host.get_preset(who, preset).await else {
+        let stored = match self.host.get_preset(who, preset).await {
+            Ok(stored) => stored,
             // The host answers an unknown preset itself.
-            return Ok(());
+            Err(HostError::NotFound) => return Ok(()),
+            Err(e) => return Err(convert::error(e)),
         };
         let (Some(_), Some(parsed)) = (&stored.owner, &stored.preset) else {
             return Ok(());
@@ -372,16 +374,20 @@ impl EngineAgents {
                 if !log.made {
                     return Err(convert::error(HostError::NotFound));
                 }
-                self.clients.handed(&r.session, &r.call, &log).await;
+                let app = self.clients.handed(&r.session, &r.call, &log).await;
                 let token = crate::actions::token(r.user_action);
                 let outcome = match r.error {
                     Some(error) => ClientOutcome::Error(error, r.content),
                     None => ClientOutcome::Ok(r.content),
                 };
-                done(
-                    host.client_tool_result(who, &r.session, &r.call, outcome, token)
-                        .await,
-                )?
+                let taken = host.client_tool_result(who, &r.session, &r.call, outcome, token);
+                let taken = taken.await;
+                // A refusal (no token for an ask's answer, say) leaves the
+                // call open for another result.
+                if let (Err(_), Some(app)) = (&taken, app) {
+                    self.clients.keep(&r.session, &r.call, app);
+                }
+                done(taken)?
             }
             Call::PresetsList(_) => {
                 let presets = host.list_presets(who).await.map_err(err)?;
@@ -393,7 +399,8 @@ impl EngineAgents {
             }
             Call::PresetsPut(p) => {
                 let _turn = self.presets.hold(manifest).await;
-                let reference = host.put_preset(who, p.text).await.map_err(err)?;
+                let reference = crate::preset_order::put(host, who, p.text).await;
+                let reference = reference.map_err(err)?;
                 Reply::PresetSaved { reference }
             }
             Call::ArtifactsGet(g) => {

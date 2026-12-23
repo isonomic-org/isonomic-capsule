@@ -22,7 +22,7 @@ use files_bench::{Bench, CHAT, NOTES};
 use harness_core::future::BoxFuture;
 use harness_core::{AppId, SessionId};
 use harness_toolkit::files::contract;
-use harness_toolkit::files::{ChangeId, Entry, FileSystem, FsResult, Hit, Linked, Place};
+use harness_toolkit::files::{Change, ChangeId, Entry, FileSystem, FsResult, Hit, Linked, Place};
 use isonomic_proto::permissions::FolderAccess;
 
 struct Contract {
@@ -152,6 +152,25 @@ impl FileSystem for Contract {
     fn trash<'a>(&'a self, at: &'a Place, by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {
         let at = self.real(at);
         Box::pin(async move { self.fs().trash(&at, by).await })
+    }
+
+    fn changes<'a>(
+        &'a self,
+        of: &'a AppId,
+        session: &'a SessionId,
+        max: usize,
+    ) -> BoxFuture<'a, Vec<Change>> {
+        let of = AppId::from(app(of.as_str()));
+        let ids = self.folders.lock().unwrap().clone();
+        Box::pin(async move {
+            let listed = FileSystem::changes(self.fs(), &of, session, max).await;
+            let back = |mut c: Change| {
+                let id = ids.iter().find(|(_, (real, _))| *real == c.folder);
+                c.folder = id.map_or(c.folder.clone(), |(id, _)| id.clone());
+                c
+            };
+            listed.into_iter().map(back).collect()
+        })
     }
 
     fn undo<'a>(&'a self, of: &'a AppId, by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {

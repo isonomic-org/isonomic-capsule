@@ -6,7 +6,7 @@
 
 use harness_core::future::BoxFuture;
 use harness_core::{AppId, SessionId};
-use harness_toolkit::files::{ChangeId, Entry, FileSystem, FsResult, Hit, Linked, Place};
+use harness_toolkit::files::{Change, ChangeId, Entry, FileSystem, FsResult, Hit, Linked, Place};
 
 use super::{blocking, EngineFiles};
 
@@ -111,6 +111,18 @@ impl FileSystem for EngineFiles {
         _keep: bool,
     ) -> BoxFuture<'a, FsResult<()>> {
         self.trash(at, by)
+    }
+
+    fn changes<'a>(
+        &'a self,
+        app: &'a AppId,
+        session: &'a SessionId,
+        max: usize,
+    ) -> BoxFuture<'a, Vec<Change>> {
+        let (me, app, session) = (self.clone(), app.clone(), session.clone());
+        let listed = blocking(move || Ok(me.listed_now(&app, &session, max)));
+        // A list that could not be made offers nothing to undo.
+        Box::pin(async move { listed.await.unwrap_or_default() })
     }
 
     fn undo<'a>(&'a self, app: &'a AppId, by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {

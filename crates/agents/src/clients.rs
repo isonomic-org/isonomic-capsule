@@ -117,21 +117,40 @@ impl ConnectedApps {
     /// over. It goes straight on when the log shows the host holding the
     /// call for an app that was away (it then never hands it over), or the
     /// call already closed.
-    pub(crate) async fn handed(&self, session: &SessionId, call: &CallId, log: &InLog) {
+    ///
+    /// The answer is the app the call was handed to, taken off the record;
+    /// give it to [`Self::keep`] if the host then refuses the result.
+    pub(crate) async fn handed(
+        &self,
+        session: &SessionId,
+        call: &CallId,
+        log: &InLog,
+    ) -> Option<AppId> {
         let key = (session.clone(), call.clone());
         let mut ticks = self.ticks.subscribe();
-        let taken = || self.lock_handed().remove(&key).is_some();
-        if taken() || log.held || log.closed {
-            return;
+        let taken = || self.lock_handed().remove(&key);
+        let now = taken();
+        if now.is_some() || log.held || log.closed {
+            return now;
         }
-        let _ = tokio::time::timeout(HANDOVER, async {
-            while !taken() {
+        let later = tokio::time::timeout(HANDOVER, async {
+            loop {
+                if let Some(app) = taken() {
+                    return Some(app);
+                }
                 if ticks.changed().await.is_err() {
-                    return;
+                    return None;
                 }
             }
-        })
-        .await;
+        });
+        later.await.ok().flatten()
+    }
+
+    /// The call is still open and the app's to answer: the host refused its
+    /// result, so another one goes straight on.
+    pub(crate) fn keep(&self, session: &SessionId, call: &CallId, app: AppId) {
+        let key = (session.clone(), call.clone());
+        self.lock_handed().insert(key, app);
     }
 
     /// Forget the handed-over calls of `app`'s sessions, once they are
@@ -278,7 +297,9 @@ mod tests {
         let early = call("cal_1");
         let waiter = {
             let (apps, session, id) = (apps.clone(), session.clone(), early.call.clone());
-            tokio::spawn(async move { apps.handed(&session, &id, &made()).await })
+            tokio::spawn(async move {
+                apps.handed(&session, &id, &made()).await;
+            })
         };
         tokio::task::yield_now().await;
         assert!(!waiter.is_finished(), "went ahead before the handover");
@@ -312,6 +333,20 @@ mod tests {
         // One never handed over waits out the bound, then goes on.
         apps.handed(&session, &CallId::from("cal_4"), &made()).await;
         assert_eq!(start.elapsed(), HANDOVER);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_result_leaves_the_call_with_the_app() {
+        let apps = ConnectedApps::default();
+        let (app, session) = (AppId::from("com.isonomic.rooms"), SessionId::from("ses_1"));
+        apps.connect(&app);
+        let asked = call("cal_1");
+        apps.invoke(&app, &session, &asked).await.unwrap();
+        let taken = apps.handed(&session, &asked.call, &made()).await;
+        apps.keep(&session, &asked.call, taken.expect("it was handed over"));
+        let start = tokio::time::Instant::now();
+        assert!(apps.handed(&session, &asked.call, &made()).await.is_some());
+        assert_eq!(start.elapsed(), Duration::ZERO, "the retry waited");
     }
 
     #[tokio::test]

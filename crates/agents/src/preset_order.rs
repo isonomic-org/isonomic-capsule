@@ -11,6 +11,8 @@
 //! version. Other apps, and the shell (whose presets are the engine's own
 //! and checked by nobody), are not held up.
 
+use harness_core::PresetRef;
+use harness_host::{Caller, Host, HostError};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -34,6 +36,21 @@ impl PresetOrder {
         };
         Some(turn.lock_owned().await)
     }
+}
+
+/// Store `text` as a preset of `who`'s app. Text the app's latest version
+/// of that preset already holds is that version: presets are kept over
+/// restarts, so an app that stores its own at each start is not refused
+/// for a version that is not higher.
+pub(crate) async fn put(host: &Host, who: &Caller, text: String) -> Result<PresetRef, HostError> {
+    if let Some(preset) = harness_preset::parse(&text).preset {
+        if let Ok(stored) = host.get_preset(who, &preset.reference.id).await {
+            if stored.owner.is_some() && stored.preset.is_some() && stored.text == text {
+                return Ok(stored.reference);
+            }
+        }
+    }
+    host.put_preset(who, text).await
 }
 
 #[cfg(test)]
