@@ -4,14 +4,14 @@ Newest first. The dictation helper's three jobs on the person's computer (`crate
 
 ## 2026-12-23 · The dictation program can hear
 
-**Built:** `examples/dictate` now joins all the parts: the key, the microphone, the speech runner (isonomic-inference, `isonomic-speech`), the text rules (isonomic-harness, `harness-senses`) and typing. Speech is cut into pieces while the person speaks and each piece becomes words at once, so only the last one is left when the key comes up. If a piece fails, the dictation fails and says so; it never types part of what was said as if it were all.
+**Built:** `examples/dictate` now joins all the parts: the key, the microphone, the speech runner (isonomic-inference, `isonomic-speech`), the text rules (isonomic-harness, `harness-senses`) and typing. Speech is cut into pieces while the person speaks and each piece becomes words at once, so only the last one is left when the key comes up. If a piece fails, the dictation fails and says so. If the model stops early in a piece, or the text rules leave a piece out (a short "Thank you." is taken for noise, the same words twice for an echo), the rest is typed and the terminal says what was left out.
 
 ```
 cargo run --release -p senses --example dictate -- \
   --model <text.gguf> --detection <speech-or-silence.gguf>
 ```
 
-The two model files are named in isonomic-inference's docs and are not fetched by this program. `--language ar` and so on for another language than English. `--words "some text"` in place of the models still types that text whatever is said.
+The two model files are not in the model catalogue yet and are not fetched by this program: one that turns speech into text and one that tells speech from silence, both in the format `isonomic-speech` reads. `--language ar` and so on for another language than English. `--words "some text"` in place of the models still types that text whatever is said.
 
 **Decided here:**
 

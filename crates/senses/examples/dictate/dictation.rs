@@ -129,7 +129,8 @@ fn run(parts: Parts<'_>, down_ms: u64, keys: &mut Receiver<KeyEvent>) -> State {
         Err(error) => return State::SpeechFailed(error),
     };
     let text = tidy(&words);
-    if text.trim().is_empty() {
+    // A line break alone was asked for, and is typed.
+    if text.is_empty() {
         return State::NothingHeard;
     }
     let typed = at.and_then(|at| out.insert(&text, &at).map(|_| at.app_name));

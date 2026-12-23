@@ -5,7 +5,7 @@
 //! turned into words at once, so little is left to do when the key comes up.
 
 use harness_senses::dictate::join;
-use harness_senses::transcript::{Assembler, HeardSegment, Segment, Source};
+use harness_senses::transcript::{Assembler, Dropped, HeardSegment, Segment, Source};
 use isonomic_speech::{Listener, SegmentRules, Speech, SpeechError, SpeechModels};
 
 use crate::dictation::Ears;
@@ -76,8 +76,13 @@ impl<R: Runner> Ears for Hearing<R> {
         let pieces = self.runner.end();
         let taken = self.take(pieces);
         let text = join(&self.said);
+        let dropped = self.assembler.dropped();
         self.forget();
-        taken.map(|()| text)
+        taken?;
+        if dropped != Dropped::default() {
+            println!("  left out as noise or an echo, or cut: {dropped:?}");
+        }
+        Ok(text)
     }
 
     fn forget(&mut self) {
