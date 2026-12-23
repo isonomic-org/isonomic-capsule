@@ -334,6 +334,10 @@ impl Person {
     ) -> Result<(Log, Seed), IdentityError> {
         let mut known = self.known.lock().unwrap_or_else(|p| p.into_inner());
         let backend = self.backend()?;
+        // The Capsule may keep the log further on than an older kit does.
+        if let Some(longer) = self.logs.continuation(&kept, seed) {
+            kept = longer;
+        }
         // The first generation past this one with no kept seed: an attempt
         // that failed after storing its seed, or an ID set aside after a
         // restore, holds labels the key store will not overwrite.

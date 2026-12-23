@@ -29,6 +29,12 @@ use super::{key, Backend, IdentityError, Person};
 pub enum LinkError {
     #[error("The wallet's signature is not for this computer's Isonomic ID. Nothing was changed.")]
     Proof,
+    /// Replacing it would move the ID to another account unasked.
+    #[error(
+        "This computer's Isonomic ID is already linked to another wallet ({0}). Sign in with \
+         that one. Nothing was changed."
+    )]
+    OtherWallet(String),
     /// The log's next entry needs a key this computer does not have.
     #[error(
         "Your computer's key store doesn't have the key that changes your Isonomic ID, so the \
@@ -53,9 +59,10 @@ impl Person {
     }
 
     /// Bind the wallet at `address` to the person's ID, making the ID first
-    /// if there is none. `proof` is the wallet's signature over the ID. A
-    /// wallet already bound is left as it is; another one is replaced.
-    pub fn link_wallet(&self, address: &Address, proof: &[u8]) -> Result<(), LinkError> {
+    /// if there is none. `proof` is the wallet's signature over the ID. Bound
+    /// already, it is left as it is; with another one bound, it is refused.
+    /// Gives the ID.
+    pub fn link_wallet(&self, address: &Address, proof: &[u8]) -> Result<PrincipalId, LinkError> {
         self.get()?;
         // No restore changes the log between its read here and its write.
         let _kit = self.kit_lock();
@@ -71,8 +78,13 @@ impl Person {
         if !id_eth::EthBinding.verify(log.id(), &binding) {
             return Err(LinkError::Proof);
         }
-        if id_eth::bound_address(log.state()) == Some(*address) {
-            return Ok(());
+        match id_eth::bound_address(log.state()) {
+            Some(bound) if bound == *address => return Ok(log.id().clone()),
+            Some(bound) => {
+                let bound = format!("0x{}", crate::files::hex(&bound));
+                return Err(LinkError::OtherWallet(bound));
+            }
+            None => {}
         }
         let backend = self.backend()?;
         let rotation = self.rotation_key(&backend, &log)?;
@@ -102,7 +114,7 @@ impl Person {
                 "identity: a spent rotation key was left in the key store ({e})"
             ));
         }
-        Ok(())
+        Ok(log.id().clone())
     }
 
     /// This computer's key that may sign the log's next entry.

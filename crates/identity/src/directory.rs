@@ -20,10 +20,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use id_core::log::{BindingCheck, Directory, LogError, State};
+use id_core::log::{BindingCheck, Commitment, Directory, Log, LogError, State};
 use id_core::{KeyResolver, PrincipalId, PublicKey, Signed, Timestamp};
 
 use crate::files::{read_log, write_log};
+use crate::recovery::{recovery_public_key, SEED_BYTES};
 
 /// The binding checkers every log is verified with: a log with a binding
 /// verifies only when its scheme's checker is present.
@@ -180,6 +181,17 @@ impl Logs {
             }
             Err(e) => Err(Refused::Invalid(e)),
         }
+    }
+
+    /// The log kept here for `log`'s identity, if it goes on from `log` and
+    /// the recovery key of `seed` may still sign its next entry.
+    pub(crate) fn continuation(&self, log: &Log, seed: &[u8; SEED_BYTES]) -> Option<Log> {
+        let file = self.root.join("logs").join(file_name(log.id()));
+        let entries = read_log(&file).ok()??;
+        let goes_on = entries.len() > log.entries().len() && entries.starts_with(log.entries());
+        let longer = goes_on.then(|| Log::open(entries, &checks()).ok())??;
+        let ours = Commitment::recovery(&recovery_public_key(seed));
+        longer.state().next.contains(&ours).then_some(longer)
     }
 
     /// The forks refused since start, for the person to decide.

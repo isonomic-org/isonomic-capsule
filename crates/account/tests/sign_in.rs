@@ -254,6 +254,10 @@ async fn an_account_counts_only_with_its_wallet_in_the_log() {
     // linked keeps the account again and adds nothing to the log.
     std::fs::write(computer.file("account.json"), "{").unwrap();
     assert_eq!(engine.account(), Ok(None));
+    // Another wallet is refused: the ID would change accounts unasked.
+    let other = EthKey::from_seed(&[8; 32]);
+    let shown = sign_in(&engine, &other, Some("name@example.com")).await;
+    assert!(shown.contains("did not finish"), "{shown}");
     sign_in(&engine, &wallet, None).await;
     assert!(engine.account().unwrap().is_some());
     assert_eq!(computer.log().len(), 2);

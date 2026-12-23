@@ -223,10 +223,10 @@ impl Accounts {
         if self.account().map_err(|e| e.to_string())?.is_some() {
             return Err(AccountError::SignedIn.to_string());
         }
-        self.identity
+        let id = self
+            .identity
             .link_wallet(&answer.wallet, &answer.proof)
             .map_err(|e: LinkError| e.to_string())?;
-        let id = self.identity.person_id().map_err(|e| e.to_string())?;
         let wallet = page::show(&answer.wallet);
         let kept = Record {
             version: record::VERSION,
@@ -241,7 +241,13 @@ impl Accounts {
         // linked and only keeps the account.
         record::write(&self.root, &kept).map_err(|e| {
             format!("Isonomic couldn't save your account in its data folder ({e}). Try again.")
-        })
+        })?;
+        // Said to have worked only once it reads back.
+        match self.account() {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err(STOPPED.to_string()),
+            Err(e) => Err(e.to_string()),
+        }
     }
 
     fn now(&self) -> u64 {

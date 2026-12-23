@@ -98,6 +98,9 @@ pub enum KitError {
     Spent,
     #[error("This Mac already has an Isonomic ID with apps or chats. Nothing was changed.")]
     InUse,
+    /// The ID is the one the person signs in to their account with.
+    #[error("You are signed in to an account with this Mac's Isonomic ID. Nothing was changed.")]
+    Linked,
     /// This Capsule's registry could not be read, so whether its ID holds
     /// app data is not known.
     #[error(
@@ -368,6 +371,9 @@ impl crate::IdentityService {
         if let Some(existing) = person.peek()? {
             if existing.to_string() == kit.id || !replace_unused {
                 return Err(KitError::HasId.into());
+            }
+            if person.wallet()?.is_some() {
+                return Err(KitError::Linked.into());
             }
             match app_data(person.root()) {
                 AppData::None => {}
