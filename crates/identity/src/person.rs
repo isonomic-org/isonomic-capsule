@@ -33,9 +33,11 @@ use crate::secret::Seed;
 use vault::Vault;
 
 mod aside;
+mod email;
 mod restoring;
 mod wallet;
 
+pub use email::EmailError;
 pub use wallet::LinkError;
 
 /// The key store and secrets a person's ID is made with.

@@ -202,7 +202,7 @@ pub(crate) async fn handle<S>(
                 // Listen first, snapshot second: no change can fall between.
                 let subscription = next_subscription;
                 next_subscription += 1;
-                let feed = StatusFeed::listen(Arc::clone(&system), services.connections.changes());
+                let feed = StatusFeed::listen(Arc::clone(&system), &services);
                 then_forward = Some((subscription, feed));
                 Outcome::Result(Reply::Subscribed {
                     subscription,
@@ -311,6 +311,10 @@ pub(crate) async fn handle<S>(
                     Ok(reply) => Outcome::Result(reply),
                     Err(error) => Outcome::Error(error),
                 }
+            }
+            call if call.interface() == Interface::Account => {
+                let answered = services.account.call(call).await;
+                answered.map_or_else(Outcome::Error, Outcome::Result)
             }
             call if call.interface() == Interface::Agents => {
                 match services.agents.answer(manifest.as_deref(), call).await {

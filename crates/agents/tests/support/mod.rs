@@ -169,6 +169,7 @@ pub async fn engine_and_gateway(
         models: Arc::clone(&gateway) as _,
         identity: Arc::new(identity),
         connections: Arc::new(broker::NoConnections),
+        account: Arc::new(broker::NoAccount),
     };
     let system = StackSystem::new(
         Arc::new(supervisor::Stack::new(None)),

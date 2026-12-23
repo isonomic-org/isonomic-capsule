@@ -12,7 +12,12 @@ publish.workspace = true
 # offers no commands.
 sandbox-host = ["sandbox-link/sandbox-host"]
 
+# Sign in against the stand-in sign-in service on this computer, with test
+# accounts only. Never on in a build people download.
+test-sign-in = ["account/test-sign-in"]
+
 [dependencies]
+account.workspace = true
 gateway.workspace = true
 isonomic-model-library.workspace = true
 agents.workspace = true
@@ -32,6 +37,7 @@ supervisor.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+email-login-test.workspace = true
 harness-core.workspace = true
 isonomic-client.workspace = true
 isonomic-proto.workspace = true
@@ -49,3 +55,8 @@ harness = false
 [[test]]
 name = "chats_after_restart"
 harness = false
+
+[[test]]
+name = "email_sign_in"
+harness = false
+required-features = ["test-sign-in"]

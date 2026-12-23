@@ -17,7 +17,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Sandbox](status/sandbox.md): local agent sandboxes and `run_command`.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Memory](status/memory.md): the memory store in `registry.db` and the engine's side of the memory interface.
-- [Account](status/account.md): signing in through the browser, and the account this computer keeps.
+- [Account](status/account.md): signing in with an email code or through the browser, and the account this computer keeps.
 - [Automations](status/automations.md): local automations, their schedules and runs.
 - [Settings](status/settings.md): what the window and each app keep by key, and which of the window's settings the engine can serve.
 - [Key, microphone and typing](status/senses.md): the helper's three jobs for dictation, and what still needs a real Mac.
@@ -32,6 +32,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 ## 2026-12-23 · Built on SDK 654392c, harness beefcda and identity baf8e07
 
 - Answering a question, an ask card or a component action now needs the person's token from the window. See [Agents](status/agents.md) for what the window and apps must send, and what is not served yet.
+
+## 2026-12-23 · Account: signing in with an email code, in test builds
+
+- The window can sign the person in with an email code, against a stand-in service on the same computer. Only a build with the `test-sign-in` feature can; an ordinary build has no such service and refuses one. See [Account](status/account.md).
 
 ## 2026-12-23 · The components text an app sends reaches the model
 

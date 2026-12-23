@@ -41,7 +41,7 @@
 
 use std::path::Path;
 
-use id_core::log::{Log, Role};
+use id_core::log::{Commitment, Log, Role};
 use id_core::Signed;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -109,6 +109,11 @@ pub enum KitError {
     Unchecked,
     #[error("This Mac already has an Isonomic ID. Nothing was changed.")]
     HasId,
+    /// The ID is an account this computer joined.
+    #[error(
+        "Your account's recovery kit is on the computer you made the account with. Show it there."
+    )]
+    Elsewhere,
 }
 
 fn body(kit: &Kit) -> Value {
@@ -224,6 +229,12 @@ pub fn seed_for(kit: &Kit, log: &Log, words: &[String]) -> Result<Seed, KitError
     Ok(seed)
 }
 
+/// Whether the recovery key of `seed` may sign `log`'s next entry.
+fn commits(log: &Log, seed: &Seed) -> bool {
+    let ours = Commitment::recovery(&recovery_public_key(seed));
+    log.state().next.contains(&ours)
+}
+
 fn capitalise(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
@@ -324,7 +335,12 @@ impl crate::IdentityService {
         let Some(log) = person.read()? else {
             return Err(RecoveryError::NoId);
         };
+        // An account this computer joined has its kit on the computer that
+        // made it: the seed kept here, if any, is not that kit's.
         let seed = person.recovery_seed()?;
+        if !commits(&log, &seed) {
+            return Err(KitError::Elsewhere.into());
+        }
         person.at(KitStep::ExportRead);
         let now = person.now();
         let words = Words::new(words::encode(&seed));
@@ -377,7 +393,7 @@ impl crate::IdentityService {
             if existing.to_string() == kit.id || !replace_unused {
                 return Err(KitError::HasId.into());
             }
-            if person.wallet()?.is_some() {
+            if person.wallet()?.is_some() || person.email_login()?.is_some() {
                 return Err(KitError::Linked.into());
             }
             match app_data(person.root()) {

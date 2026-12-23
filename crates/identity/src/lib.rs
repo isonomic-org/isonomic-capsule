@@ -13,6 +13,7 @@ pub mod approvals;
 pub mod apps;
 pub mod check;
 pub mod directory;
+mod email;
 mod files;
 pub mod kit;
 mod kit_calls;
@@ -36,7 +37,7 @@ use broker::agents::BoxFuture;
 use isonomic_proto::identity::Identity;
 use isonomic_proto::{ErrorCode, WireError};
 
-pub use person::{Backend, IdentityError, LinkError, OpenBackend, Person};
+pub use person::{Backend, EmailError, IdentityError, LinkError, OpenBackend, Person};
 pub use wallet::WalletAddress;
 
 /// What a person reads when this computer cannot make an ID.

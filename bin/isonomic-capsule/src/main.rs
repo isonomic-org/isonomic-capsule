@@ -28,6 +28,7 @@ mod lifecycle;
 mod memory;
 mod problems;
 mod scheduled;
+mod sign_in;
 mod start;
 #[cfg(test)]
 mod test_log;
@@ -369,7 +370,9 @@ async fn run() -> Result<(), AnyError> {
     // app runs; a store that cannot be read places nothing yet, and each
     // app is placed as it is set up.
     let approved = apps.manifests().unwrap_or_default();
+    let account = sign_in::serve(paths.root(), identity.clone(), gateway.clone());
     let services = broker::Services {
+        account,
         apps,
         blobs,
         events: broker::Events::default(),

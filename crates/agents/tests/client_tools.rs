@@ -83,6 +83,7 @@ async fn engine(root: &Path) -> (Client, Arc<ScriptedModel>) {
         models: Arc::new(broker::NoModels),
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
+        account: Arc::new(broker::NoAccount),
     };
     let stack = Arc::new(supervisor::Stack::new(None));
     let hardware = Arc::new(FixedHardware::with_total(16 << 30));

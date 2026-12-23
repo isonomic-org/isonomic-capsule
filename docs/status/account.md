@@ -2,6 +2,34 @@
 
 Newest first. Signing in to an Isonomic Account, and the account this computer keeps.
 
+## 2026-12-23 · Signing in with an email code, in test builds
+
+The engine serves `account.get`, `account.methods`, `account.email_begin`, `email_verify`, `email_create` and `email_join`, and sends `account_change` on `system.subscribe`. The other account calls answer `unknown_method`. The sign-in goes through the identity library's email login client. The browser sign-in below is unchanged and not offered: no page is set.
+
+**Builds.** The real service does not exist yet, so an ordinary build has none: the email calls answer `unknown_method`, and it refuses `ISONOMIC_TEST_SIGN_IN_PORT` and logs that. The stand-in's client is only in a build with the `test-sign-in` feature, which must never be on in a build people download. To try it:
+
+1. In the identity library's checkout: `cargo run --release -p email-login-test -- <folder>`. It listens on 127.0.0.1:47620, takes only addresses that end in `.test` and `example.com` ones, and writes each code to `mailbox.txt` in the folder.
+2. Here: `cargo build --release -p isonomic-capsule --features test-sign-in`. `ISONOMIC_TEST_SIGN_IN_PORT` names another port.
+
+**A new address** (`email_create`). The person's ID and address stay as they are. One entry in the key log commits the service's managed key and a fresh rotation key. The service has the log before it is written here, so an answer lost on the way is made good by signing in again. So is a lost `account.json`. After a recovery kit brings the ID to a new computer, signing in tells the service, which forgets the account (the kit takes its managed key out) and has it anew.
+
+**An address with an account** (`email_join`). The account's ID becomes the person's, and this computer's device key is added to it. This computer's own unused ID is set aside whole, as a kit restore does, and is put back if the join stops halfway. A computer with an approved app, a chat or a blob is refused, because what it holds belongs to its own ID: sign in before approving an app.
+
+**Staying signed in.** `identity/account.json` counts only while the key log commits the managed key that `identity/email-login.json` names. No path, table key or key store name is made from the account's address or the email address. A sign-in under way is kept in memory only, and an engine that restarts starts it over. No address or code is logged.
+
+While "Only this device" is on, the email calls answer `remote_disabled`.
+
+**Tests.** `crates/account/tests/email.rs`: both ways in, a restart, lost answers, a stopped join, the refusals. `bin/isonomic-capsule/tests/email_sign_in.rs`: the engine's own program, the stand-in and the window's client over their sockets, then a second engine that is still signed in.
+
+**Not tested:** a real sign-in service, the Mac key store, the window.
+
+**Not done yet:**
+
+- Signing out, the list of computers, changing or removing the email address, and the notice that a new computer joined.
+- A computer does not fetch the account's log again after signing in, so it does not learn of one that joined later.
+- A recovery kit saved before the sign-in still restores the ID, but on another computer that ID can't sign in to its email account: its log and the service's part ways. A kit saved after the sign-in works.
+- A recovery kit can't be exported on a computer that joined: the kit belongs to the computer that made the account.
+
 ## 2026-12-23 · Sign-in through the browser, against a stand-in page
 
 A new crate, `crates/account`, and one entry kind more in the person's key log (`crates/identity/src/person/wallet.rs`).
@@ -32,7 +60,7 @@ A return with another `state` is answered and ignored. The signature must be the
 
 **Not done yet:**
 
-- The wire: the SDK at `SDK_REF` has no account calls, so the window cannot reach this. It comes with the move to the SDK that has them, along with the page's address in the engine's configuration and the refusal while "Only this device" is on.
+- The wire: the window cannot reach this sign-in. It needs the page's address in the engine's configuration.
 - A second computer. A wallet that already has an account on another computer is linked to this computer's own ID, and the engine cannot tell. Bringing it into the same account needs the identity library's join rule for a wallet's signature, which has not landed at `ID_REF` or on its main branch.
 - Asking for a new recovery kit after a sign-in. The saved kit still restores the ID, without the wallet, and its status still says it is saved.
 - Signing out, and recording the account on the chain.

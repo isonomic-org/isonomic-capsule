@@ -6,7 +6,8 @@
 //!
 //! The proof is the key log, not this file: the file only says how the
 //! person signed in, and counts only while the log of the ID it names binds
-//! the wallet it names. A recovery kit's restore sets it aside with the
+//! the wallet it names, or, for an email
+//! code, its sign-in service's key. A recovery kit's restore sets it aside with the
 //! rest of the ID's records.
 
 use std::path::{Path, PathBuf};
@@ -23,10 +24,11 @@ pub(crate) struct Record {
     pub version: u32,
     /// The Isonomic ID the wallet is linked to.
     pub id: String,
-    /// The account's address. Its own field, apart from the wallet's: they
-    /// are the same today and need not stay so.
+    /// The account's address: the wallet's, or, for an email code, the
+    /// Isonomic ID.
     pub address: String,
-    pub wallet: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wallet: Option<String>,
     pub way: Way,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,

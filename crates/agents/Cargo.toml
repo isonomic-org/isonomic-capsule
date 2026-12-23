@@ -33,6 +33,7 @@ sha2.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+account.workspace = true
 sandbox-link = { workspace = true, features = ["testkit"] }
 automations.workspace = true
 vault.workspace = true

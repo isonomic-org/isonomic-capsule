@@ -19,7 +19,7 @@ Section 1 describes the engine at commit `2b992bc`, with `SDK_REF` acacbbb, `INF
 | `capsule-core` | Paths, config, clock, data format marker, hardware probe, profiles, memory reading, the RAM gate, the engine log. |
 | `registry` | `registry.db`: service state, grants and tokens; the start-up check and salvage. |
 | `supervisor` | Child processes (`ChildEnv`), tiers, readiness probes, restarts, guardians, orphans, the database and cache services. Ported: by project rule a behaviour change needs the owner's approval. |
-| `broker` | The Unix-socket server and wire dispatch; traits `System`, `Agents`, `Models`, `Identity`, `Connections`; concrete `Apps`, `Blobs`, `Events`, `Sql`; and `StackSystem`. |
+| `broker` | The Unix-socket server and wire dispatch; traits `System`, `Agents`, `Models`, `Identity`, `Connections`, `Account`; concrete `Apps`, `Blobs`, `Events`, `Sql`; and `StackSystem`. |
 | `agents` | The harness host's adapters: SQLite `SessionStore`, scopes, the model client over the gateway. |
 | `gateway` | Local models: catalogue, fit, downloads, chat workers, slot settle. |
 | `identity` | The person's ID, apps' IDs and grants, the check on every call, the recovery kit. |
@@ -31,7 +31,7 @@ Section 1 describes the engine at commit `2b992bc`, with `SDK_REF` acacbbb, `INF
 | `memory` | The memory store in `registry.db`, with the calls and rules of the harness's memory store, and the engine's side of the memory interface (who reaches which memory, the change feed). |
 | `automations` | Local automations: schedules and their ledger in `registry.db`, the look at each schedule, and the one step type, an agent run made through the `Agents` seam as the automation's app. |
 | `settings` | What the window and each app keep by key, in `registry.db`: the limits, and each scope's live changes. |
-| `account` | Signing in to an Isonomic Account through the person's browser: the page's address, the return on the loopback page, the wallet linked through `identity`, and the account kept in the Capsule. |
+| `account` | Signing in to an Isonomic Account with an email code (`account.*`, served in builds with `test-sign-in`), or through the person's browser: the page's address, the return on the loopback page and the wallet linked through `identity`. Keeps the account in the Capsule. |
 | `senses` | The dictation helper's three jobs: the key that works in every app, the microphone, and typing into the app in front. The rules know nothing of the system; `mac` joins them to macOS. A library, not used by the engine yet. |
 | `reports`, `packaging` | Problem reports and the log ring; bundled services and the app bundle. |
 
