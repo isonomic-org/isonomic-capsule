@@ -3,9 +3,11 @@
 
 //! A local tool server over standard input and output: a stand-in script
 //! that answers `initialize`, `tools/list` and `tools/call` line by line.
-//! It starts with the allow-listed environment only, its tools are listed
+//! It starts with the allow-listed environment only and a private home
+//! folder of its own (the one place it may write), its tools are listed
 //! with their read-only hints, a call's text comes back, a reopened list
-//! reconnects, and a removed connection is forgotten. Hermetic: no network.
+//! reconnects, and a removed connection is forgotten, its home folder
+//! with it. Hermetic: no network.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -15,7 +17,7 @@ use connections::{Connections, NewConnection, Options, Server, State};
 use vault::MemoryVault;
 
 const SERVER: &str = r#"#!/bin/sh
-env > "$0.env"
+env > "$HOME/env"
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
   case "$line" in
@@ -110,10 +112,23 @@ async fn a_local_server_starts_lists_calls_and_comes_back_after_a_restart() {
         .await;
     assert!(refused.unwrap_err().contains("no tool no_such_tool"));
 
-    // The child saw the allow-listed environment and nothing else.
-    let env = std::fs::read_to_string(format!("{command}.env")).unwrap();
+    // The child saw the allow-listed environment and nothing else: its
+    // home is its own private folder, not the person's, and nothing of
+    // this process's environment (the build tool's, the person's) is in
+    // it.
+    let home = dir.path().canonicalize().unwrap();
+    let home = home.join("local-servers").join(&added.id);
+    let env = std::fs::read_to_string(home.join("env")).unwrap();
     assert!(env.contains("ISONOMIC_STAND_IN=yes"), "{env}");
-    assert!(!env.lines().any(|l| l.starts_with("HOME=")), "{env}");
+    let homes: Vec<&str> = env.lines().filter(|l| l.starts_with("HOME=")).collect();
+    assert_eq!(homes, [format!("HOME={}", home.display())], "{env}");
+    let own = ["PATH=", "ISONOMIC_STAND_IN=", "HOME=", "TMPDIR="];
+    let shells = ["PWD=", "OLDPWD=", "SHLVL=", "_="];
+    let other: Vec<&str> = env
+        .lines()
+        .filter(|l| !own.iter().chain(&shells).any(|name| l.starts_with(name)))
+        .collect();
+    assert!(other.is_empty(), "{other:?}");
 
     // A new engine on the same folder reconnects it.
     drop(list);
@@ -121,6 +136,7 @@ async fn a_local_server_starts_lists_calls_and_comes_back_after_a_restart() {
     until(&again, &added.id, State::Ready).await;
     again.remove(&added.id).await.unwrap();
     assert!(again.get(&added.id).is_none());
+    assert!(!home.exists(), "the removed server's home is still there");
     assert!(again.remove(&added.id).await.is_err());
     let file = std::fs::read_to_string(dir.path().join("connections.json")).unwrap();
     assert!(!file.contains(&added.id));
