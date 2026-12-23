@@ -66,6 +66,17 @@ impl MicStream for MacMicStream {
         None
     }
 
+    fn ready(&mut self) -> Option<Frame> {
+        match self.queue.pop(Duration::ZERO) {
+            Popped::Frame(frame) => Some(frame),
+            Popped::End(End::Failed(error)) => {
+                self.error = Some(error);
+                None
+            }
+            Popped::End(End::Reopen) | Popped::Nothing => None,
+        }
+    }
+
     fn level(&self) -> u8 {
         self.queue.level()
     }

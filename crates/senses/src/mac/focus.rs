@@ -61,6 +61,8 @@ impl Places {
         let element = unsafe { AXUIElement::new_application(pid) };
         let window = child(&element, "AXFocusedWindow");
         let field = child(&element, "AXFocusedUIElement");
+        let unanswered = window.is_err() || field.is_err();
+        let (window, field) = (window.ok().flatten(), field.ok().flatten());
 
         let ask = |name| field.as_deref().map(|field| text(field, name));
         let role = ask("AXRole").and_then(Result::ok).flatten();
@@ -79,9 +81,9 @@ impl Places {
             || (!answered && unsafe { IsSecureEventInputEnabled() != 0 });
 
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
-        // 0 where the app does not say. With neither, no two places could be
-        // told apart, so there is no place.
-        let id = if window.is_none() && field.is_none() {
+        // 0 where the app has none. With neither, or when it did not answer,
+        // two places could not be told apart, so there is no place.
+        let id = if unanswered || (window.is_none() && field.is_none()) {
             String::new()
         } else {
             let window = window.map_or(0, |window| seen.number(window));
@@ -136,6 +138,8 @@ fn app_in_front() -> Option<Retained<NSRunningApplication>> {
     // SAFETY: takes nothing.
     let system = unsafe { AXUIElement::new_system_wide() };
     child(&system, "AXFocusedApplication")
+        .ok()
+        .flatten()
         .and_then(|app| {
             let mut pid = 0;
             // SAFETY: `pid` lives until the call returns.
@@ -146,8 +150,11 @@ fn app_in_front() -> Option<Retained<NSRunningApplication>> {
         .or_else(|| NSWorkspace::sharedWorkspace().frontmostApplication())
 }
 
-fn child(element: &AXUIElement, name: &'static str) -> Option<CFRetained<AXUIElement>> {
-    attribute(element, name).ok()??.downcast().ok()
+fn child(
+    element: &AXUIElement,
+    name: &'static str,
+) -> Result<Option<CFRetained<AXUIElement>>, AXError> {
+    Ok(attribute(element, name)?.and_then(|value| value.downcast().ok()))
 }
 
 fn text(element: &AXUIElement, name: &'static str) -> Result<Option<String>, AXError> {
@@ -173,7 +180,7 @@ fn attribute(
             AXError::Success => {
                 Ok(NonNull::new(value.cast_mut()).map(|value| CFRetained::from_raw(value)))
             }
-            AXError::NoValue | AXError::AttributeUnsupported => Ok(None),
+            AXError::NoValue | AXError::AttributeUnsupported | AXError::NotImplemented => Ok(None),
             error => Err(error),
         }
     }

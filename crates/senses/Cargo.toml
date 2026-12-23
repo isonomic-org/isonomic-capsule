@@ -69,3 +69,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 
 [dev-dependencies]
 proptest.workspace = true
+
+[[example]]
+name = "dictate"
+path = "examples/dictate/main.rs"
+# Its loop has tests of its own.
+test = true
