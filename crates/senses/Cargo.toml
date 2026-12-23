@@ -69,6 +69,12 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 
 [dev-dependencies]
 proptest.workspace = true
+# For the dictation program only; the engine has neither. By commit, because
+# they are newer than the ones the engine is pinned to.
+harness-senses = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "fbc476c8a289d0ab60ea3489b2492a3344330752" }
+# Builds C++ with CMake. Never link it with another copy of the same tensor
+# library in one process: the engine keeps its models in other processes.
+isonomic-speech = { git = "https://github.com/isonomic-org/isonomic-inference.git", rev = "d0232e41bf9dd3311ff9217924815a95b0ab078d" }
 
 [[example]]
 name = "dictate"
