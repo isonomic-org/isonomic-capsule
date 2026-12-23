@@ -34,4 +34,5 @@ A return with another `state` is answered and ignored. The signature must be the
 
 - The wire: the SDK at `SDK_REF` has no account calls, so the window cannot reach this. It comes with the move to the SDK that has them, along with the page's address in the engine's configuration and the refusal while "Only this device" is on.
 - A second computer. A wallet that already has an account on another computer is linked to this computer's own ID, and the engine cannot tell. Bringing it into the same account needs the identity library's join rule for a wallet's signature, which has not landed at `ID_REF` or on its main branch.
+- Asking for a new recovery kit after a sign-in. The saved kit still restores the ID, without the wallet, and its status still says it is saved.
 - Signing out, and recording the account on the chain.

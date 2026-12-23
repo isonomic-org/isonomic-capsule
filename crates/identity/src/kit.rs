@@ -356,7 +356,7 @@ impl crate::IdentityService {
     ) -> Result<Restored, RecoveryError> {
         let person = &self.0.person;
         let kit = Kit::from_document(document)?;
-        let log = kit.open()?;
+        let mut log = kit.open()?;
         let seed = seed_for(&kit, &log, words)?;
         // One restore at a time, with every check on this Capsule made
         // inside the lock: a second restore waits, then finds the ID the
@@ -367,6 +367,11 @@ impl crate::IdentityService {
         // mark names where that ID's records are.
         person.finish_stopped()?;
         person.at(KitStep::RestoreLocked);
+        // The Capsule may keep the log further on than an older kit does:
+        // read before the records move.
+        if let Some(longer) = person.logs().continuation(&log, &seed) {
+            log = longer;
+        }
         let mut aside = None;
         if let Some(existing) = person.peek()? {
             if existing.to_string() == kit.id || !replace_unused {

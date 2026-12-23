@@ -147,28 +147,34 @@ fn mac_with_id() -> Mac {
 }
 
 /// The kit was saved before the wallet was linked, and only the ID's own
-/// file is lost: the restore goes on from the log the Capsule still keeps.
+/// file is lost: the restore goes on from the log the Capsule still keeps,
+/// also when a new, unused ID was made in between.
 #[test]
 fn an_older_kit_goes_on_from_the_longer_log_still_kept() {
-    let mac = mac_with_id();
-    let kit = mac.service().kit_export(true).unwrap();
-    let wallet = EthKey::from_seed(&[1; 32]);
-    let id = mac.link(&wallet).unwrap();
-    std::fs::remove_file(mac.dir.path().join("identity/person.log")).unwrap();
+    for replaces in [false, true] {
+        let mac = mac_with_id();
+        let kit = mac.service().kit_export(true).unwrap();
+        let wallet = EthKey::from_seed(&[1; 32]);
+        let id = mac.link(&wallet).unwrap();
+        std::fs::remove_file(mac.dir.path().join("identity/person.log")).unwrap();
 
-    let service = mac.service();
-    service
-        .kit_restore(&kit.document, &kit.words, false)
-        .unwrap();
-    assert_eq!(
-        service.wallet(),
-        Ok(Some((id.to_string(), wallet.address())))
-    );
-    // The directory took the restored log: it knows the key that signs now.
-    let now = start(mac.dir.path(), &mac.keys, &mac.secrets);
-    let (_, signing) = now.signer().unwrap();
-    let state = now.logs().state(&id).unwrap();
-    assert_eq!(state.seq, 2);
-    assert!(state.keys.contains_key(&signing.public_key()));
-    assert!(!mac.dir.path().join("identity/forks").exists());
+        let service = mac.service();
+        if replaces {
+            assert_ne!(service.person_id().unwrap(), id.to_string());
+        }
+        service
+            .kit_restore(&kit.document, &kit.words, replaces)
+            .unwrap();
+        assert_eq!(
+            service.wallet(),
+            Ok(Some((id.to_string(), wallet.address())))
+        );
+        // The directory took the restored log: it knows the key that signs.
+        let now = start(mac.dir.path(), &mac.keys, &mac.secrets);
+        let (_, signing) = now.signer().unwrap();
+        let state = now.logs().state(&id).unwrap();
+        assert_eq!(state.seq, 2);
+        assert!(state.keys.contains_key(&signing.public_key()));
+        assert!(!mac.dir.path().join("identity/forks").exists());
+    }
 }
