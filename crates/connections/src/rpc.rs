@@ -37,6 +37,9 @@ pub enum Failure {
     /// The server refused the access token the person pasted: a sign-in
     /// would not help, a new token would.
     TokenRefused,
+    /// The server cannot be reached or cannot answer now, in plain words:
+    /// another try later may do.
+    Away(String),
     /// Anything else, in plain words to show the person.
     Failed(String),
 }
@@ -47,6 +50,10 @@ pub const TOKEN_REFUSED: &str = "The server did not accept this access token. Pa
 impl Failure {
     pub fn failed(message: impl Into<String>) -> Self {
         Failure::Failed(message.into())
+    }
+
+    pub fn away(message: impl Into<String>) -> Self {
+        Failure::Away(message.into())
     }
 }
 

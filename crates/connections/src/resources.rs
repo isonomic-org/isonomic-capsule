@@ -135,14 +135,14 @@ impl Connections {
     pub async fn resources(&self, id: &str) -> Result<Vec<ResourceInfo>, String> {
         let session = self.resource_session(id, "/resources")?;
         let found = session.resources().await;
-        found.map_err(|e| self.failed(id, e))
+        self.outcome(id, found)
     }
 
     /// The resource at `uri` on a ready connection, as text.
     pub async fn read_resource(&self, id: &str, uri: &str) -> Result<String, String> {
         let session = self.resource_session(id, "/resources")?;
         let read = session.read_resource(uri).await;
-        read.map_err(|e| self.failed(id, e))
+        self.outcome(id, read)
     }
 
     /// Be told on [`Connections::resource_updates`] when the resource at
@@ -156,7 +156,7 @@ impl Connections {
     ) -> Result<(), String> {
         let session = self.resource_session(id, "/resources/subscribe")?;
         let done = session.subscription(uri, subscribe).await;
-        done.map_err(|e| self.failed(id, e))
+        self.outcome(id, done)
     }
 
     /// The session of a ready connection whose server offers `pointer`.

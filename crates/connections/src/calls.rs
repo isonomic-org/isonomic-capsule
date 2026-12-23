@@ -40,15 +40,17 @@ impl Connections {
                 .iter()
                 .find(|l| l.record.id == id)
                 .ok_or_else(|| format!("There is no connection {id}."))?;
+            let session = l
+                .session
+                .clone()
+                .ok_or_else(|| format!("{} is not connected.", l.record.name))?;
             if !l.tools.iter().any(|t| t.name == tool) {
                 return Err(format!("{} has no tool {tool}.", l.record.name));
             }
-            l.session
-                .clone()
-                .ok_or_else(|| format!("{} is not connected.", l.record.name))?
+            session
         };
         let called = session.call(tool, arguments).await;
-        called.map_err(|e| self.failed(id, e))
+        self.outcome(id, called)
     }
 
     /// A ready connection's name and session.
@@ -66,9 +68,17 @@ impl Connections {
         Ok((l.record.name.clone(), session))
     }
 
+    /// What a request on connection `id` gives its caller.
+    pub(crate) fn outcome<T>(&self, id: &str, outcome: Result<T, Failure>) -> Result<T, String> {
+        if outcome.is_ok() {
+            self.answered(id);
+        }
+        outcome.map_err(|e| self.failed(id, e))
+    }
+
     /// What a request that failed on connection `id` tells the caller,
     /// with the connection's state changed when the failure says to.
-    pub(crate) fn failed(&self, id: &str, failure: Failure) -> String {
+    fn failed(&self, id: &str, failure: Failure) -> String {
         match failure {
             Failure::SignIn(hint) => {
                 self.set_state(id, State::NeedsSignIn, None, hint);
@@ -78,7 +88,7 @@ impl Connections {
                 self.token_refused(id);
                 rpc::TOKEN_REFUSED.into()
             }
-            Failure::Failed(message) => message,
+            Failure::Failed(message) | Failure::Away(message) => message,
         }
     }
 

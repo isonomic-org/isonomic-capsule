@@ -4,11 +4,16 @@
 //! How the engine starts and reaches servers.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use capsule_core::clock::{Clock, SystemClock};
 
 use crate::inbox::Elicitation;
+use crate::rpc::BoxFuture;
 use crate::{catalogue, http, SignInListener};
+
+/// A wait of the length it is given.
+pub type Pause = Arc<dyn Fn(Duration) -> BoxFuture<'static, ()> + Send + Sync>;
 
 /// How the engine starts and reaches servers.
 #[derive(Clone)]
@@ -32,6 +37,9 @@ pub struct Options {
     /// `None`: the engine does not say it can, and a server that asks
     /// anyway is told the method is not there.
     pub elicitation: Option<Arc<dyn Elicitation>>,
+    /// The wait before a server that went away is tried again
+    /// ([`crate::recover`]).
+    pub pause: Pause,
 }
 
 impl Default for Options {
@@ -44,6 +52,7 @@ impl Default for Options {
             sign_in_port: None,
             sign_in_listener: None,
             elicitation: None,
+            pause: Arc::new(|wait| Box::pin(tokio::time::sleep(wait))),
         }
     }
 }

@@ -30,6 +30,8 @@ pub enum ServerEvent {
     ResourcesChanged,
     /// `notifications/resources/updated` for a subscribed resource.
     ResourceUpdated { uri: String },
+    /// Not said by the server: its session ended, for the reason given.
+    Ended(String),
 }
 
 /// A server's request for input from the person (`elicitation/create`,
@@ -125,6 +127,12 @@ impl Inbox {
     /// its own wait is not counted against it meanwhile.
     pub fn asking(&self) -> bool {
         self.asking.load(Ordering::SeqCst) > 0
+    }
+
+    /// The session ended without the engine closing it: `why`, in plain
+    /// words.
+    pub fn ended(&self, why: &str) {
+        let _ = self.events.send(ServerEvent::Ended(why.into()));
     }
 
     /// Take `message`, a notification or a request from the server. For

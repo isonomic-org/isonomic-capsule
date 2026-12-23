@@ -80,10 +80,12 @@ async fn helper_gone(reader: tokio::task::JoinHandle<()>, pipe: &Path) {
     panic!("the server's helper is still running");
 }
 
-fn read_to_end(pipe: PathBuf) -> tokio::task::JoinHandle<()> {
+/// Read `pipe` in the background, once the helper has opened its end: one
+/// stopped before that would leave nothing to end the read.
+async fn read_to_end(pipe: PathBuf) -> tokio::task::JoinHandle<()> {
+    let open = tokio::task::spawn_blocking(|| std::fs::File::open(pipe));
+    let mut file = open.await.unwrap().unwrap();
     tokio::task::spawn_blocking(move || {
-        // Opening waits for the helper to open its end.
-        let mut file = std::fs::File::open(pipe).unwrap();
         let _ = file.read_to_end(&mut Vec::new());
     })
 }
@@ -98,7 +100,7 @@ async fn closing_a_server_stops_what_it_started() {
     let dir = tempfile::tempdir().unwrap();
     let pipe = pipe(dir.path());
     let server = start(dir.path(), FORKS, &pipe);
-    let reader = read_to_end(pipe.clone());
+    let reader = read_to_end(pipe.clone()).await;
     answers(&server).await;
     server.close().await;
     helper_gone(reader, &pipe).await;
@@ -109,7 +111,7 @@ async fn dropping_a_server_stops_what_it_started() {
     let dir = tempfile::tempdir().unwrap();
     let pipe = pipe(dir.path());
     let server = start(dir.path(), FORKS, &pipe);
-    let reader = read_to_end(pipe.clone());
+    let reader = read_to_end(pipe.clone()).await;
     answers(&server).await;
     drop(server);
     helper_gone(reader, &pipe).await;

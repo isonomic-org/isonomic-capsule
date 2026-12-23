@@ -30,6 +30,7 @@ use crate::rpc::{id_of, BoxFuture, Failure, Transport};
 const SESSION: &str = "mcp-session-id";
 /// How long the listening stream may stay open.
 const LISTEN_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
+const SESSION_ENDED: &str = "The tool server ended the session.";
 const VERSION: &str = "mcp-protocol-version";
 /// The largest answer the engine reads from a server.
 pub(crate) const MAX_BODY: usize = 8 << 20;
@@ -194,6 +195,17 @@ pub(crate) fn refusal(
     })
 }
 
+/// What an answer of `status`, neither a success nor a refused token, is:
+/// a server that is busy or down may answer later.
+pub(crate) fn answered(status: StatusCode) -> Failure {
+    let message = format!("The tool server answered {}.", status.as_u16());
+    match status {
+        StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS => Failure::Away(message),
+        status if status.is_server_error() => Failure::Away(message),
+        _ => Failure::Failed(message),
+    }
+}
+
 pub(crate) fn unreachable(url: &str, e: reqwest::Error) -> Failure {
     let host = reqwest::Url::parse(url)
         .ok()
@@ -204,7 +216,7 @@ pub(crate) fn unreachable(url: &str, e: reqwest::Error) -> Failure {
     } else {
         "it could not be reached".to_string()
     };
-    Failure::failed(format!("The tool server at {host} is unavailable: {why}."))
+    Failure::Away(format!("The tool server at {host} is unavailable: {why}."))
 }
 
 impl Http {
@@ -296,13 +308,13 @@ impl Inner {
                 StatusCode::NOT_FOUND if lock(&self.session).is_some() => {
                     // The server forgot the session: start over next time.
                     *lock(&self.session) = None;
-                    return Err(Failure::failed("The tool server ended the session."));
+                    if let Some(inbox) = lock(&self.inbox).as_ref() {
+                        inbox.ended(SESSION_ENDED);
+                    }
+                    return Err(Failure::failed(SESSION_ENDED));
                 }
                 status if !status.is_success() => {
-                    return Err(Failure::failed(format!(
-                        "The tool server answered {}.",
-                        status.as_u16()
-                    )));
+                    return Err(answered(status));
                 }
                 _ => {}
             }
@@ -337,7 +349,7 @@ impl Transport for Http {
                     return Err(Failure::failed("The tool server's answer is too large."))
                 }
                 Err(Capped::Broken) => {
-                    return Err(Failure::failed("The tool server's answer broke off."))
+                    return Err(Failure::away("The tool server's answer broke off."))
                 }
             };
             from_json(&body, &id)

@@ -33,6 +33,7 @@ pub mod loopback;
 pub mod oauth;
 mod options;
 mod record;
+pub mod recover;
 pub mod resources;
 pub mod rpc;
 pub mod sandbox;
@@ -59,6 +60,7 @@ use vault::Vault;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use record::Record;
 use rpc::{Failure, Session};
@@ -74,6 +76,10 @@ struct Live {
     /// Bumped on each (re)connect, so a stale attempt never overwrites a
     /// newer one.
     attempt: u64,
+    /// Tries since its server last answered a call ([`recover`]).
+    tries: usize,
+    /// When it last became ready, on the engine's monotonic clock.
+    ready_at: Duration,
     /// The metadata address the server named when it asked for a sign-in.
     hint: Option<String>,
 }
@@ -142,6 +148,8 @@ impl Connections {
                 tools: Vec::new(),
                 session: None,
                 attempt: 0,
+                tries: 0,
+                ready_at: Duration::ZERO,
                 hint: None,
             })
             .collect();
@@ -243,6 +251,8 @@ impl Connections {
                 tools: Vec::new(),
                 session: None,
                 attempt: 0,
+                tries: 0,
+                ready_at: Duration::ZERO,
                 hint: None,
             });
             live.last().map(Live::view).expect("just pushed")
@@ -324,7 +334,7 @@ impl Connections {
             };
             match kept {
                 Ok(()) => this.connect(id),
-                Err(e) => this.set_state(&id, State::Failed, Some(e), None),
+                Err(e) => this.not_signed_in(&id, e),
             }
         });
         Ok(browser)
@@ -475,7 +485,8 @@ impl Connections {
             };
             if self.settle(&id, attempt, result) {
                 if let Some(notices) = notices {
-                    tokio::spawn(watch::notices(self, id, attempt, notices));
+                    let list = Arc::downgrade(&self);
+                    tokio::spawn(watch::notices(list, id, attempt, notices));
                 }
             }
         });
@@ -484,13 +495,14 @@ impl Connections {
     /// Keep what an attempt to connect found; true if it made the
     /// connection ready.
     fn settle(
-        &self,
+        self: &Arc<Self>,
         id: &str,
         attempt: u64,
         result: Result<(Session, Vec<ToolInfo>), Failure>,
     ) -> bool {
         let ready = result.is_ok();
         let refused = matches!(result, Err(Failure::TokenRefused));
+        let mut again = matches!(result, Err(Failure::Away(_)));
         let view = {
             let mut live = lock(&self.live);
             let Some(l) = live.iter_mut().find(|l| l.record.id == id) else {
@@ -499,9 +511,12 @@ impl Connections {
             if l.attempt != attempt {
                 return false;
             }
+            // One already being tried again is, whatever way this try failed.
+            again |= l.tries > 0 && matches!(result, Err(Failure::Failed(_)));
             match result {
                 Ok((session, tools)) => {
                     l.state = State::Ready;
+                    l.ready_at = self.options.clock.monotonic();
                     l.error = None;
                     l.tools = tools;
                     l.session = Some(Arc::new(session));
@@ -515,7 +530,7 @@ impl Connections {
                     l.state = State::Failed;
                     l.error = Some(rpc::TOKEN_REFUSED.into());
                 }
-                Err(Failure::Failed(e)) => {
+                Err(Failure::Failed(e) | Failure::Away(e)) => {
                     l.state = State::Failed;
                     l.error = Some(e);
                 }
@@ -527,6 +542,9 @@ impl Connections {
             let _ = self.vault.delete(&vault::names::connection_token(id));
         }
         let _ = self.events.send(view);
+        if again {
+            self.try_later(id, attempt);
+        }
         ready
     }
 }
