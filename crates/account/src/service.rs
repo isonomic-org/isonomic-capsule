@@ -42,24 +42,27 @@ fn pick(port: Option<&str>) -> (Option<Connect>, Option<String>) {
     (Some(connect), Some(note))
 }
 
-#[cfg(not(feature = "test-sign-in"))]
-fn pick(port: Option<&str>) -> (Option<Connect>, Option<String>) {
+/// What a build without `test-sign-in` answers. Tested in every build.
+#[cfg(any(test, not(feature = "test-sign-in")))]
+fn refuse(port: Option<&str>) -> (Option<Connect>, Option<String>) {
     let refused = |_| {
         format!("sign-in: {ENV_TEST_PORT} refused: this build takes no stand-in sign-in service")
     };
     (None, port.map(refused))
 }
 
+#[cfg(not(feature = "test-sign-in"))]
+use refuse as pick;
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[cfg(not(feature = "test-sign-in"))]
     #[test]
     fn an_ordinary_build_refuses_the_stand_in() {
-        let (service, note) = choose(None);
+        let (service, note) = refuse(None);
         assert!(service.is_none() && note.is_none());
-        let (service, note) = choose(Some("47620"));
+        let (service, note) = refuse(Some("47620"));
         assert!(service.is_none());
         assert!(note.unwrap().contains("refused"));
     }

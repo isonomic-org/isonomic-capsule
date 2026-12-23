@@ -143,6 +143,11 @@ impl Engine {
     /// Start the engine on `root`'s Capsule and wait until it answers. It
     /// does before its core services have settled, which chats don't need.
     pub async fn start(root: &Path) -> (Self, Client) {
+        Self::start_with(root, &[]).await
+    }
+
+    /// [`Engine::start`], with `more` in the engine's environment.
+    pub async fn start_with(root: &Path, more: &[(&str, &str)]) -> (Self, Client) {
         let capsule = capsule(root);
         let child = Command::new(env!("CARGO_BIN_EXE_isonomic-capsule"))
             .env_clear()
@@ -151,6 +156,7 @@ impl Engine {
             .env("HOME", &capsule)
             .env("ISONOMIC_MODEL_MANIFEST", root.join("models.json"))
             .env("ISONOMIC_MODEL_MEMORY_FLOOR", "0")
+            .envs(more.iter().copied())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()

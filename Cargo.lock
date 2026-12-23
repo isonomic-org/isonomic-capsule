@@ -1455,6 +1455,7 @@ dependencies = [
  "broker",
  "capsule-core",
  "connections",
+ "email-login-test",
  "gateway",
  "harness-core",
  "identity",

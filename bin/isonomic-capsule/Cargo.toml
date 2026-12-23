@@ -37,6 +37,7 @@ supervisor.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+email-login-test.workspace = true
 harness-core.workspace = true
 isonomic-client.workspace = true
 isonomic-proto.workspace = true
@@ -54,3 +55,8 @@ harness = false
 [[test]]
 name = "chats_after_restart"
 harness = false
+
+[[test]]
+name = "email_sign_in"
+harness = false
+required-features = ["test-sign-in"]

@@ -82,7 +82,10 @@ pub enum EmailError {
 
 impl From<LoginError> for EmailError {
     fn from(e: LoginError) -> Self {
-        Self::Login(e)
+        match e {
+            LoginError::OwnerWallet => Self::Wallet,
+            e => Self::Login(e),
+        }
     }
 }
 
@@ -165,7 +168,7 @@ impl Person {
             LinkError::Identity(e) => EmailError::Identity(e),
             _ => EmailError::NoRotationKey,
         })?;
-        let managed = client.new_account(service, challenge, log.id(), self.now())?;
+        let managed = client.new_account(service, challenge, &log, self.now())?;
         let spent = rotation.public_key().fingerprint();
         let fresh = key(
             &backend.keys,
