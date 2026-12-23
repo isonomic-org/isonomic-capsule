@@ -27,7 +27,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 ## 2026-12-23 · Key, microphone and typing for dictation
 
-- **Senses (new crate `senses`):** a key that works in every app with its press and release, the microphone as 20 ms frames of 16 kHz sound, and text put at the cursor of the app in front through the clipboard, which is given back. A library only: the engine does not use it yet. The rules are tested with stand-ins; **nothing has run on a real Mac yet**. See [Key, microphone and typing](status/senses.md).
+- **Senses (new crate `senses`):** a key that works in every app with its press and release, the microphone as 20 ms frames of 16 kHz sound, and text put at the cursor of the app in front through the clipboard, which is given back. `examples/dictate` joins it to the speech runner and the text rules into one whole dictation; the engine does not use it yet. Tested with stand-ins only; **nothing has run on a real Mac or with a real speech model yet**. See [Key, microphone and typing](status/senses.md).
 
 ## 2026-12-23 · Built on SDK 654392c, harness beefcda and identity baf8e07
 

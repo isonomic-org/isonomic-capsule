@@ -2,24 +2,35 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Dictation in one process, on a Mac: hold Option and Space in any app,
-//! speak, let go, and the text appears at the cursor. States are printed.
+//! speak, let go, and the text appears at the cursor. States are printed,
+//! with the time from letting go to the text being on its way.
 //!
-//! The speech runner and the rules that clean the text are not joined yet.
-//! Until they are, `--words "some text"` types that text in place of what was
-//! said, with the real key, microphone and typing:
+//! `cargo run --release -p senses --example dictate -- --model <text.gguf>
+//! --detection <speech-or-silence.gguf>`
 //!
-//! `cargo run -p senses --example dictate -- --words "some text"`
+//! `--words "some text"` in place of the models types that text whatever is
+//! said, with the real key, microphone and typing.
 
+#[cfg(any(target_os = "macos", test))]
+mod asked;
 #[cfg(any(target_os = "macos", test))]
 mod dictation;
 #[cfg(test)]
 mod dictation_tests;
+#[cfg(any(target_os = "macos", test))]
+mod hearing;
+#[cfg(test)]
+mod hearing_tests;
 
 #[cfg(target_os = "macos")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::Arc;
 
+    use asked::{Asked, Ear};
     use dictation::{dictate, Ears, Parts};
+    use harness_senses::dictate::polish;
+    use hearing::{Hearing, Models};
+    use isonomic_speech::SpeechModels;
     use senses::mac::{now_ms, permission, run_app, text_out, MacKey, MacMic};
     use senses::{Key, KeyEvent};
 
@@ -44,16 +55,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let mut args = std::env::args().skip(1);
-    let words = match (args.next().as_deref(), args.next()) {
-        (Some("--words"), Some(words)) => words,
-        _ => {
-            return Err(
-                "no speech model is joined yet; try --words \"some text\" to type that".into(),
-            )
+    let Asked {
+        ear,
+        language,
+        style,
+    } = Asked::read(std::env::args().skip(1))?;
+    let mut ears: Box<dyn Ears> = match ear {
+        Ear::Told(words) => Box::new(Told { words, samples: 0 }),
+        Ear::Models { text, detection } => {
+            println!("Loading the models.");
+            let files = SpeechModels::new(text).with_detection(detection);
+            Box::new(Hearing::new(Models::load(&files, &language)?, &language))
         }
     };
-    let mut ears = Told { words, samples: 0 };
 
     permission::ask_microphone(|_| {});
     if !permission::typing() {
@@ -81,8 +95,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let parts = Parts {
                 mic: &MacMic,
                 out: &*out,
-                ears: &mut ears,
-                tidy: &|words| format!("{} ", words.trim()),
+                ears: &mut *ears,
+                tidy: &|words| polish(words, style, &language),
                 show: &|state| println!("{state:?}"),
                 now_ms: &now_ms,
             };

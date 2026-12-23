@@ -2,17 +2,27 @@
 
 Newest first. The dictation helper's three jobs on the person's computer (`crates/senses`).
 
-## 2026-12-23 · The dictation program, waiting for speech
+## 2026-12-23 · The dictation program can hear
+
+**Built:** `examples/dictate` now joins all the parts: the key, the microphone, the speech runner (isonomic-inference, `isonomic-speech`), the text rules (isonomic-harness, `harness-senses`) and typing. Speech is cut into pieces while the person speaks and each piece becomes words at once, so only the last one is left when the key comes up. If a piece fails, the dictation fails and says so; it never types part of what was said as if it were all.
+
+```
+cargo run --release -p senses --example dictate -- \
+  --model <text.gguf> --detection <speech-or-silence.gguf>
+```
+
+The two model files are named in isonomic-inference's docs and are not fetched by this program. `--language ar` and so on for another language than English. `--words "some text"` in place of the models still types that text whatever is said.
+
+**Decided here:**
+
+- Both libraries are used by this program only, pinned by commit in `crates/senses/Cargo.toml`. The engine does not link them, and its own pins did not move. The speech library builds C++ with CMake, which adds about a minute and a half to a first build.
+- The style of the text is asked for with `--style`, not chosen by the app in front. **In a terminal use `--style literal`:** in the other styles "new paragraph" types a line break, which a terminal may take as Return.
+
+**How it was checked:** on Linux, the joining runs against a stand-in for the models and the real text rules. The real speech library is built and linked there, but no model file was at hand, so **no real speech has been turned into text by this program yet**. The Mac code was compiled and linted for both kinds of Mac, not linked. The first run on a Mac gives the first real times from letting go to text. Escape does not cancel yet.
+
+## 2026-12-23 · The dictation program's loop
 
 **Built:** `examples/dictate`, one dictation from the key going down to text at the cursor. The sound goes to the speech part while the person speaks, on a thread of its own; the place of the cursor is read as soon as the key comes up. Under 300 ms types nothing. A press made before the last dictation is done is told and dropped; recording it meanwhile is the capture loop's work. Text that cannot be typed is copied, except after a password field, a protected app or a clipboard that cannot be read. Its loop has tests with stand-ins.
-
-**It cannot hear yet.** `cargo run -p senses --example dictate -- --words "some text"` types the words it is given, with the real key, microphone and typing. It waits for:
-
-1. The speech runner (isonomic-inference, `crates/speech`): loading the model and turning sound into text, behind this program's `Ears`.
-2. Cutting speech into segments (the same crate), so a long dictation is mostly done when the key comes up. The first version can do without it.
-3. The text rules (isonomic-harness, `crates/harness-senses`): `Assembler` and `polish`, in place of the program's `tidy`, with the style for the app in front.
-
-Then the first real numbers, from letting go to text, can be taken on a Mac. Escape does not cancel yet.
 
 ## 2026-12-23 · The library, and a program to try it with
 
