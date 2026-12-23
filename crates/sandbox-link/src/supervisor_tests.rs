@@ -225,8 +225,8 @@ async fn a_stop_during_a_start_stops_what_the_start_made() {
     })
     .await;
     assert!(rig.host.live().is_empty());
-    let through = || rig.supervisor.start(spec("task_1")).is_ok();
-    until("the owner to be started again", through).await;
+    rig.supervisor.settled("task_1").await;
+    rig.supervisor.start(spec("task_1")).unwrap();
     assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
     assert_eq!(next(&mut rx).await, running("sbx-2"));
 }
@@ -242,10 +242,8 @@ async fn a_stop_during_a_start_that_fails_leaves_nothing_and_it_can_start_again(
     assert!(rig.supervisor.stop("task_1").await);
     assert_eq!(next(&mut rx).await, SandboxState::Stopped);
     rig.host.release_starts();
-    until("the start to be refused", || rig.host.started().len() == 1).await;
-    for _ in 0..100 {
-        tokio::task::yield_now().await;
-    }
+    rig.supervisor.settled("task_1").await;
+    assert_eq!(rig.host.started().len(), 1);
     assert!(rig.host.stopped().is_empty());
     assert!(rig.host.live().is_empty());
     assert_eq!(rig.supervisor.state("task_1"), Some(SandboxState::Stopped));
@@ -290,8 +288,8 @@ async fn a_start_that_takes_too_long_leaves_it_degraded() {
     assert!(rig.host.live().is_empty());
     rig.supervisor
         .set_start_deadline(Arc::new(|_| Box::pin(std::future::pending())));
-    let through = || rig.supervisor.start(spec("task_1")).is_ok();
-    until("the owner to be started again", through).await;
+    rig.supervisor.settled("task_1").await;
+    rig.supervisor.start(spec("task_1")).unwrap();
     assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
     assert_eq!(next(&mut rx).await, running("sbx-2"));
 }
@@ -328,6 +326,51 @@ async fn stop_all_stops_every_owner() {
     assert_eq!(rig.host.stopped().len(), 2);
     assert_eq!(rig.supervisor.state("a"), Some(SandboxState::Stopped));
     assert_eq!(rig.supervisor.state("b"), Some(SandboxState::Stopped));
+}
+
+/// A deadline the test ends by sending `true`.
+fn deadline() -> (tokio::sync::watch::Sender<bool>, Sleep) {
+    let (fire, fired) = tokio::sync::watch::channel(false);
+    let wait: Sleep = Arc::new(move |_| {
+        let mut fired = fired.clone();
+        Box::pin(async move {
+            let _ = fired.wait_for(|f| *f).await;
+        })
+    });
+    (fire, wait)
+}
+
+#[tokio::test]
+async fn stop_all_waits_for_a_start_still_being_seen_through() {
+    let rig = rig();
+    rig.host.hold_starts();
+    let mut rx = rig.supervisor.subscribe();
+    rig.supervisor.start(spec("task_1")).unwrap();
+    assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
+    let supervisor = rig.supervisor.clone();
+    let all = tokio::spawn(async move { supervisor.stop_all().await });
+    assert_eq!(next(&mut rx).await, SandboxState::Stopped);
+    assert!(!all.is_finished());
+    rig.host.release_starts();
+    all.await.unwrap();
+    // What the start made is stopped by then, not left to the host.
+    assert_eq!(rig.host.stopped(), [SandboxId("sbx-1".into())]);
+    assert!(rig.host.live().is_empty());
+}
+
+#[tokio::test]
+async fn stop_all_leaves_a_start_that_never_ends_at_its_limit() {
+    let rig = rig();
+    rig.host.hold_starts();
+    let mut rx = rig.supervisor.subscribe();
+    rig.supervisor.start(spec("task_1")).unwrap();
+    assert_eq!(next(&mut rx).await, SandboxState::Starting { attempt: 0 });
+    let (fire, wait) = deadline();
+    assert!(rig.supervisor.stop("task_1").await);
+    rig.supervisor.set_start_deadline(wait);
+    fire.send(true).unwrap();
+    rig.supervisor.stop_all().await;
+    assert!(rig.supervisor.is_starting("task_1"));
 }
 
 #[tokio::test]

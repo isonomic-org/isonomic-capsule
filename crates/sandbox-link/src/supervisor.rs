@@ -14,7 +14,9 @@
 //! sandbox `degraded` at once (a host that hangs is not asked again and
 //! again), and a stop asked for during a start does not wait for it: the
 //! start is still seen through, on its own, and what it made is stopped
-//! at once. Until it is through, the owner is not started again.
+//! at once. Until it is through, the owner is not started again, and
+//! whoever clears up after the owner waits for [`SandboxSupervisor::settled`].
+//! Shutting down waits for such starts too, at most [`STOP_LIMIT`].
 //!
 //! Every change of state is written to the run log first, then noted and
 //! told to subscribers. Time comes from the injected clock and every wait
@@ -39,6 +41,10 @@ pub const RESTART_WINDOW: Duration = Duration::from_secs(600);
 pub const HEALTHY_RUN: Duration = Duration::from_secs(60);
 /// The longest a start may take before it counts as failed.
 pub const START_LIMIT: Duration = Duration::from_secs(120);
+
+/// The longest [`SandboxSupervisor::stop_all`] waits for starts still
+/// being seen through.
+pub const STOP_LIMIT: Duration = Duration::from_secs(10);
 
 /// Makes the future that waits out a restart's backoff.
 pub type Sleep = Arc<dyn Fn(Duration) -> BoxFuture<'static, ()> + Send + Sync>;
@@ -70,7 +76,9 @@ pub enum SandboxState {
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum SupervisorError {
-    #[error("a sandbox for {0} is already supervised")]
+    /// It is kept, or an earlier start of it is still being seen through:
+    /// [`SandboxSupervisor::settled`] tells when that one is.
+    #[error("a sandbox for {0} is already supervised, or still being started")]
     Already(String),
 }
 
@@ -85,15 +93,18 @@ struct Inner {
     log: Arc<RunLog>,
     clock: Arc<dyn Clock>,
     sleep: Sleep,
-    /// Waits out [`START_LIMIT`].
+    /// Waits out [`START_LIMIT`] and [`STOP_LIMIT`].
     deadline: Mutex<Sleep>,
     owners: Mutex<HashMap<String, Kept>>,
     /// The starts still being seen through, by owner.
-    starting: Arc<Mutex<HashMap<String, usize>>>,
+    starting: Starts,
     next: AtomicU64,
     states: Mutex<HashMap<String, SandboxState>>,
     events: broadcast::Sender<SandboxChange>,
 }
+
+/// How many starts are being seen through, by owner; none is not listed.
+type Starts = Arc<watch::Sender<HashMap<String, usize>>>;
 
 /// An owner's supervision: how to stop it, and whether the task that
 /// keeps it has ended. It stays listed until a stop has seen it end, so a
@@ -135,7 +146,7 @@ impl SandboxSupervisor {
                 sleep,
                 deadline: Mutex::new(Arc::new(|wait| Box::pin(tokio::time::sleep(wait)))),
                 owners: Mutex::new(HashMap::new()),
-                starting: Arc::default(),
+                starting: Arc::new(watch::channel(HashMap::new()).0),
                 next: AtomicU64::new(0),
                 states: Mutex::new(HashMap::new()),
                 events,
@@ -143,8 +154,8 @@ impl SandboxSupervisor {
         }
     }
 
-    /// Wait out [`START_LIMIT`] with `deadline` instead of the runtime's
-    /// timer, from the next start on.
+    /// Wait out [`START_LIMIT`] and [`STOP_LIMIT`] with `deadline` instead of the runtime's
+    /// timer, from the next one on.
     pub fn set_start_deadline(&self, deadline: Sleep) {
         *lock(&self.inner.deadline) = deadline;
     }
@@ -160,13 +171,13 @@ impl SandboxSupervisor {
     }
 
     /// Start keeping a sandbox for `spec.owner`. An owner whose sandbox is
-    /// still kept is refused; one left degraded or stopped is started
-    /// again.
+    /// still kept is refused, and so is one with an earlier start still
+    /// being seen through ([`SandboxSupervisor::settled`]); any other left
+    /// degraded or stopped is started again.
     pub fn start(&self, spec: SandboxSpec) -> Result<(), SupervisorError> {
         let mut owners = lock(&self.inner.owners);
         let kept = owners.get(&spec.owner).is_some_and(|k| !over(&k.ended));
-        let starting = lock(&self.inner.starting).contains_key(&spec.owner);
-        if kept || starting {
+        if kept || self.is_starting(&spec.owner) {
             return Err(SupervisorError::Already(spec.owner));
         }
         let (stop, stopped) = watch::channel(false);
@@ -187,8 +198,23 @@ impl SandboxSupervisor {
         Ok(())
     }
 
+    /// Whether a start for `owner` is still being seen through: the host
+    /// may yet make a sandbox for it, or be stopping the one it made.
+    pub fn is_starting(&self, owner: &str) -> bool {
+        self.inner.starting.borrow().contains_key(owner)
+    }
+
+    /// Wait until no start for `owner` is being seen through, however long
+    /// the host takes. After a [`SandboxSupervisor::stop`], nothing of the
+    /// owner's is left with the host then.
+    pub async fn settled(&self, owner: &str) {
+        let mut starting = self.inner.starting.subscribe();
+        let _ = starting.wait_for(|s| !s.contains_key(owner)).await;
+    }
+
     /// Stop `owner`'s sandbox and wait until it is stopped. False when
-    /// nothing was kept for it.
+    /// nothing was kept for it. A start under way is not waited for: it is
+    /// seen through on its own ([`SandboxSupervisor::settled`]).
     pub async fn stop(&self, owner: &str) -> bool {
         let (generation, mut ended) = {
             let owners = lock(&self.inner.owners);
@@ -209,11 +235,23 @@ impl SandboxSupervisor {
         true
     }
 
-    /// Stop every sandbox, as the engine shuts down.
+    /// Stop every sandbox, as the engine shuts down, and wait for the
+    /// starts still being seen through, at most [`STOP_LIMIT`]. A host that
+    /// takes longer is logged as a warning and left.
     pub async fn stop_all(&self) {
         let owners: Vec<String> = lock(&self.inner.owners).keys().cloned().collect();
         for owner in owners {
             self.stop(&owner).await;
+        }
+        let limit = (lock(&self.inner.deadline).clone())(STOP_LIMIT);
+        let mut starting = self.inner.starting.subscribe();
+        tokio::select! {
+            biased;
+            _ = starting.wait_for(HashMap::is_empty) => {}
+            () = limit => capsule_core::log::line(&format!(
+                "warn: a sandbox was still being started {} s after the engine asked to stop",
+                STOP_LIMIT.as_secs()
+            )),
         }
     }
 }
@@ -316,13 +354,13 @@ enum Started {
 
 /// One start being seen through, counted for its owner until it is.
 struct InFlight {
-    starting: Arc<Mutex<HashMap<String, usize>>>,
+    starting: Starts,
     owner: String,
 }
 
 impl InFlight {
-    fn new(starting: &Arc<Mutex<HashMap<String, usize>>>, owner: &str) -> Self {
-        *lock(starting).entry(owner.to_string()).or_default() += 1;
+    fn new(starting: &Starts, owner: &str) -> Self {
+        starting.send_modify(|s| *s.entry(owner.to_string()).or_default() += 1);
         Self {
             starting: Arc::clone(starting),
             owner: owner.to_string(),
@@ -332,13 +370,14 @@ impl InFlight {
 
 impl Drop for InFlight {
     fn drop(&mut self) {
-        let mut starting = lock(&self.starting);
-        if let Some(n) = starting.get_mut(&self.owner) {
-            *n -= 1;
-            if *n == 0 {
-                starting.remove(&self.owner);
+        self.starting.send_modify(|starting| {
+            if let Some(n) = starting.get_mut(&self.owner) {
+                *n -= 1;
+                if *n == 0 {
+                    starting.remove(&self.owner);
+                }
             }
-        }
+        });
     }
 }
 

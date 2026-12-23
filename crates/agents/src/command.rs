@@ -244,13 +244,31 @@ impl AgentCommands {
     }
 
     /// Stop the sandboxes of `sessions`, which were just purged, and
-    /// remove their workspaces.
+    /// remove their workspaces. A sandbox still being started may be
+    /// mounting its workspace: that one is removed on its own once the
+    /// start is through, so a host that hangs holds up no purge. One the
+    /// engine ends before is removed at its next start
+    /// ([`AgentCommands::prune_workspaces`]).
     pub async fn remove_workspaces(&self, sessions: Vec<SessionId>) {
-        if let Some(supervisor) = &self.supervisor {
-            for session in &sessions {
+        let mut now = Vec::new();
+        for session in sessions {
+            if let Some(supervisor) = &self.supervisor {
                 supervisor.stop(session.as_str()).await;
+                if supervisor.is_starting(session.as_str()) {
+                    let (me, supervisor) = (self.clone(), supervisor.clone());
+                    tokio::spawn(async move {
+                        supervisor.settled(session.as_str()).await;
+                        me.remove_now(vec![session]).await;
+                    });
+                    continue;
+                }
             }
+            now.push(session);
         }
+        self.remove_now(now).await;
+    }
+
+    async fn remove_now(&self, sessions: Vec<SessionId>) {
         let root = self.workspaces.clone();
         let failed = tokio::task::spawn_blocking(move || workspace::remove(&root, &sessions)).await;
         note_failures(failed);

@@ -320,3 +320,48 @@ async fn a_purged_session_s_sandbox_is_stopped() {
     assert_eq!(supervisor.state("ses_1"), Some(SandboxState::Stopped));
     assert!(!workspace.exists());
 }
+
+/// A purge does not wait for a sandbox still being started, and leaves
+/// its workspace until that start is through and what it made is stopped.
+#[tokio::test]
+async fn a_purge_during_a_start_removes_the_workspace_once_the_start_is_through() {
+    use sandbox_link::testkit::ScriptedHost;
+    use sandbox_link::{ChildEnv, Limits, SandboxSpec, SandboxState, SandboxSupervisor};
+    let dir = tempfile::tempdir().unwrap();
+    let host = Arc::new(ScriptedHost::default());
+    host.hold_starts();
+    let log = log(dir.path(), "runs.jsonl");
+    let clock = Arc::new(ManualClock::at(1));
+    let sleep: sandbox_link::Sleep = Arc::new(|_| Box::pin(std::future::ready(())));
+    let supervisor = SandboxSupervisor::new(host.clone(), log, clock, sleep);
+    supervisor.set_start_deadline(Arc::new(|_| Box::pin(std::future::pending())));
+    let commands = AgentCommands::new(Arc::new(Noting::default()), dir.path().join("w"))
+        .with_supervisor(supervisor.clone());
+    let (held, idle) = (SessionId::new("ses_1"), SessionId::new("ses_2"));
+    let workspace = commands.workspace(&held).unwrap();
+    let other = commands.workspace(&idle).unwrap();
+    let mut changes = supervisor.subscribe();
+    let spec = SandboxSpec {
+        owner: "ses_1".into(),
+        image: "sha256:00".into(),
+        env: ChildEnv::minimal(),
+        limits: Limits::default(),
+        workspace: Some(workspace.clone()),
+    };
+    supervisor.start(spec).unwrap();
+    let starting = changes.recv().await.unwrap().state;
+    assert_eq!(starting, SandboxState::Starting { attempt: 0 });
+    commands.remove_workspaces(vec![held, idle]).await;
+    assert!(workspace.exists(), "removed while it may be mounted");
+    assert!(!other.exists());
+    host.release_starts();
+    // A bound for a stuck test only; the removal is on a blocking thread.
+    let gone = tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        while workspace.exists() {
+            tokio::task::yield_now().await;
+        }
+    });
+    gone.await.expect("the workspace is removed");
+    assert_eq!(host.stopped().len(), 1);
+    assert!(host.live().is_empty());
+}
