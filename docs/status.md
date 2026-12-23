@@ -24,6 +24,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
 - [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-23 · Connections: a server that goes away shows as failed, and is tried again
+
+- A tool server that stops, or a remote one that is away, is failed with the reason and tried again by itself, less and less often. See [Connections](status/connections.md).
+
 ## 2026-12-23 · Settings: values kept by key, model settings, and what the window can count on
 
 - **Settings (new crate `settings`):** the engine's side of the SDK's `settings` interface: one JSON value per key for the window and for each app, in `registry.db` (schema step 9, no format change), with a live feed per scope. Not on the wire until `SDK_REF` moves. [Settings](status/settings.md) lists every setting the window shows and whether the engine serves it.

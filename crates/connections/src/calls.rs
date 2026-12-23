@@ -40,14 +40,19 @@ impl Connections {
                 .iter()
                 .find(|l| l.record.id == id)
                 .ok_or_else(|| format!("There is no connection {id}."))?;
+            let session = l
+                .session
+                .clone()
+                .ok_or_else(|| format!("{} is not connected.", l.record.name))?;
             if !l.tools.iter().any(|t| t.name == tool) {
                 return Err(format!("{} has no tool {tool}.", l.record.name));
             }
-            l.session
-                .clone()
-                .ok_or_else(|| format!("{} is not connected.", l.record.name))?
+            session
         };
         let called = session.call(tool, arguments).await;
+        if called.is_ok() {
+            self.answered(id);
+        }
         called.map_err(|e| self.failed(id, e))
     }
 
@@ -78,7 +83,7 @@ impl Connections {
                 self.token_refused(id);
                 rpc::TOKEN_REFUSED.into()
             }
-            Failure::Failed(message) => message,
+            Failure::Failed(message) | Failure::Away(message) => message,
         }
     }
 

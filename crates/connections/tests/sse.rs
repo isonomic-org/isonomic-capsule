@@ -223,6 +223,8 @@ fn open(fake: &Fake) -> (tempfile::TempDir, Arc<Connections>) {
     let dir = tempfile::tempdir().unwrap();
     let options = Options {
         catalogue: catalogue(fake),
+        // A connection that lost its stream stays so.
+        pause: Arc::new(|_| Box::pin(std::future::pending())),
         ..Options::default()
     };
     let list = Connections::open(dir.path(), Arc::new(MemoryVault::default()), options).unwrap();
@@ -290,12 +292,15 @@ async fn a_dropped_stream_fails_the_waiting_call_and_the_later_ones() {
         .await
         .unwrap_err();
     assert!(error.contains("stream ended"), "{error}");
+    until(&list, &added.id, State::Failed).await;
+    let shown = list.get(&added.id).unwrap().error.unwrap();
+    assert!(shown.contains("stream ended"), "{shown}");
     let posts = fake.seen().posts.len();
     let again = list
         .call(&added.id, "search", json!({"q": "y"}))
         .await
         .unwrap_err();
-    assert!(again.contains("stream ended"), "{again}");
+    assert!(again.contains("not connected"), "{again}");
     assert_eq!(
         fake.seen().posts.len(),
         posts,

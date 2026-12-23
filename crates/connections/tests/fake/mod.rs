@@ -68,6 +68,10 @@ pub struct State {
     /// later request said.
     pub asked_version: Option<String>,
     pub versions_seen: Vec<String>,
+    /// The tool server answers 503 to everything.
+    pub down: bool,
+    /// The tool server answers 404 to a request of a session.
+    pub forgotten: bool,
 }
 
 pub struct Fake {
@@ -307,6 +311,16 @@ async fn tool_server(socket: &mut TcpStream, base: &str, req: Request, state: &M
         )
         .await;
         return;
+    }
+    let (down, forgotten) = {
+        let s = state.lock().unwrap();
+        (s.down, s.forgotten)
+    };
+    if down {
+        return reply(socket, "503 Service Unavailable", &[], "").await;
+    }
+    if forgotten && req.headers.contains_key("mcp-session-id") {
+        return reply(socket, "404 Not Found", &[], "").await;
     }
     let message: Value = serde_json::from_slice(&req.body).unwrap();
     let method = message["method"].as_str().unwrap_or_default().to_string();

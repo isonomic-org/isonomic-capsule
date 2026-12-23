@@ -44,8 +44,10 @@ struct Input {
     closed: watch::Sender<bool>,
 }
 
+const STOPPED: &str = "The tool server stopped.";
+
 fn stopped() -> Failure {
-    Failure::failed("The tool server stopped.")
+    Failure::failed(STOPPED)
 }
 
 /// The server's process group: it and whatever it started, as one.
@@ -194,8 +196,12 @@ impl StdioServer {
                     });
                 }
             }
-            // The server is gone: every waiter learns so.
+            // The server is gone: every waiter learns so, then the
+            // connection.
             lock(&reader_pending).take();
+            if let Some(inbox) = lock(&reader_inbox).as_ref() {
+                inbox.ended(STOPPED);
+            }
         });
         Ok(Self {
             child: tokio::sync::Mutex::new(Some(child)),
@@ -273,7 +279,7 @@ impl Transport for StdioServer {
             let (tx, rx) = oneshot::channel();
             match lock(&self.pending).as_mut() {
                 Some(pending) => pending.insert(id.clone(), tx),
-                None => return Err(Failure::failed("The tool server stopped.")),
+                None => return Err(stopped()),
             };
             if let Err(e) = write_line(&self.stdin, &message).await {
                 lock(&self.pending).as_mut().map(|p| p.remove(&id));
@@ -283,7 +289,7 @@ impl Transport for StdioServer {
             loop {
                 return match tokio::time::timeout(ANSWER_TIMEOUT, &mut rx).await {
                     Ok(Ok(response)) => Ok(response),
-                    Ok(Err(_)) => Err(Failure::failed("The tool server stopped.")),
+                    Ok(Err(_)) => Err(stopped()),
                     // The server asked the person something, and the
                     // answer it waits on is not given yet: wait on.
                     Err(_) if lock(&self.inbox).as_ref().is_some_and(Inbox::asking) => continue,

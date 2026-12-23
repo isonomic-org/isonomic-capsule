@@ -37,6 +37,9 @@ pub enum Failure {
     /// The server refused the access token the person pasted: a sign-in
     /// would not help, a new token would.
     TokenRefused,
+    /// The server cannot be reached or cannot answer now, in plain words:
+    /// another try later may do.
+    Away(String),
     /// Anything else, in plain words to show the person.
     Failed(String),
 }

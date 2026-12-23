@@ -22,7 +22,7 @@ use reqwest::Url;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use crate::http::{refusal, unreachable, with_token, Bearer, Refusal, MAX_BODY};
+use crate::http::{answered, refusal, unreachable, with_token, Bearer, Refusal, MAX_BODY};
 use crate::inbox::{route, Inbox};
 use crate::rpc::{id_of, is_response, BoxFuture, Failure, Transport};
 
@@ -167,8 +167,7 @@ async fn send(
         }
         let status = response.status();
         if !status.is_success() {
-            let code = status.as_u16();
-            return Err(Failure::failed(format!("The tool server answered {code}.")));
+            return Err(answered(status));
         }
         return Ok(response);
     }
@@ -251,7 +250,10 @@ where
             Err(failure) => break failure,
         }
     };
-    shared.end(why);
+    shared.end(why.clone());
+    if let (Failure::Failed(why), Some(inbox)) = (why, lock(&shared.inbox).as_ref()) {
+        inbox.ended(&why);
+    }
 }
 
 /// A request's place among those waiting, given up when it is done.

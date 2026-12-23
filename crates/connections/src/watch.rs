@@ -6,9 +6,10 @@
 //! subscribed resource is published on [`Connections::resource_updates`].
 //! A changed resource list needs nothing kept: resources are listed when
 //! asked. Each notice is taken only while the session that sent it is the
-//! connection's current one.
+//! connection's current one. A session that ended is handed to
+//! [`crate::recover`].
 
-use std::sync::Arc;
+use std::sync::Weak;
 
 use tokio::sync::{broadcast, mpsc};
 
@@ -68,18 +69,22 @@ impl Connections {
 /// Act on connection `id`'s notices while attempt `attempt` stands. Ends
 /// when its session is gone.
 pub(crate) async fn notices(
-    list: Arc<Connections>,
+    list: Weak<Connections>,
     id: String,
     attempt: u64,
     mut notices: mpsc::UnboundedReceiver<ServerEvent>,
 ) {
     while let Some(event) = notices.recv().await {
+        let Some(list) = list.upgrade() else {
+            return;
+        };
         if !list.current(&id, attempt) {
             return;
         }
         match event {
             ServerEvent::ToolsChanged => list.relist(&id, attempt).await,
             ServerEvent::ResourcesChanged => {}
+            ServerEvent::Ended(why) => return list.lost(&id, attempt, why),
             ServerEvent::ResourceUpdated { uri } => {
                 let _ = list.updates.send(ResourceUpdate {
                     connection: id.clone(),

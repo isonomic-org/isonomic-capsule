@@ -36,8 +36,8 @@ The engine builds on the SDK at `SDK_REF`, which has none of the calls marked "n
 | Models | Unload idle models after | not yet | The computer's profile decides. No SDK call |
 | Models | Where models are stored | not yet | The folder is fixed inside the Capsule. No SDK call to read or move it |
 | Models | Pause a download; a model's state as it changes | not yet | No SDK call or event. A cancelled download continues where it stopped |
-| Connectors | List, add, sign in, remove, tools, state as it changes | served | `connections.*` |
-| Connectors | Allow, ask or off per tool; sign out; recent calls; try again | not yet | No SDK call. A tool that acts asks first |
+| Connectors | List, add, sign in, remove, tools, state as it changes; a server that went away tried again by itself | served | `connections.*` |
+| Connectors | Allow, ask or off per tool; sign out; recent calls; try again now | not yet | No SDK call. A tool that acts asks first |
 | Connectors | The catalogue from the engine | not yet | No SDK call; the window keeps its own copy |
 | Memory | List, search, add, edit, forget, reset | needs the pin | `memory.*` over `crates/memory` |
 | Memory | The switches, export | not yet | `memory.settings`, `memory.configure` and `memory.export` have no engine side |
@@ -53,8 +53,3 @@ The engine builds on the SDK at `SDK_REF`, which has none of the calls marked "n
 | Devices & sync | Other devices, sync | not yet | The access list is built (`crates/devices`); no transport and no SDK call |
 | Engine | Services, their logs, try again, stop | served | `system.*` |
 | Appearance, Shortcuts, Notifications, Compute, Advanced, About | Their switches and choices | needs the pin | `settings.*`; the window acts on them |
-
-**Known gaps in what is served,** to be closed next:
-
-- A local tool server that dies while ready stays shown as ready; only its calls fail.
-- A remote tool server that could not be reached stays failed until the engine restarts, or the person removes and adds it again.
