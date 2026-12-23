@@ -18,8 +18,9 @@ use isonomic_proto::agents::components::{check, check_sections};
 use isonomic_proto::WireError;
 
 /// The set a session of `preset` is created with, for the `text` sent. A
-/// blank text is none. A preset the host cannot use is refused by the host
-/// as it creates the session.
+/// blank text is none. A preset that cannot be read is an error here, since an
+/// empty set would leave the session no display or ask tool for good; one
+/// with no valid form is refused by the host as it creates the session.
 pub(crate) async fn set(
     host: &Host,
     who: &Caller,
@@ -31,16 +32,16 @@ pub(crate) async fn set(
     if text.trim().is_empty() {
         return Ok(None);
     }
-    let stored = host.get_preset(who, preset).await.ok();
-    let mut set = Components {
+    let stored = host.get_preset(who, preset).await;
+    let Some(preset) = stored.map_err(crate::convert::error)?.preset else {
+        return Ok(None);
+    };
+    Ok(Some(Components {
+        show: [preset.display.tools, preset.display.found].concat(),
+        ask: [preset.ask.tools, preset.ask.found].concat(),
         catalog: Some(text),
         ..Default::default()
-    };
-    if let Some(preset) = stored.and_then(|s| s.preset) {
-        set.show = [preset.display.tools, preset.display.found].concat();
-        set.ask = [preset.ask.tools, preset.ask.found].concat();
-    }
-    Ok(Some(set))
+    }))
 }
 
 /// Refuse a preset with a prompt section of the id the engine keeps for
