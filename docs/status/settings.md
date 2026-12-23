@@ -48,7 +48,8 @@ The engine builds on the SDK at `SDK_REF`, which has none of the calls marked "n
 | Privacy & permissions | What an app may reach, granting and ending it | served | `permissions.*` |
 | Apps | Space used, install date | not yet | No SDK call |
 | Account | This computer's identity, the recovery kit | served | `identity.*` |
-| Account | Sign-in, computers, sign-in methods, closing the account | not yet | `account.*` has no engine side here |
+| Account | Sign-in and the signed-in account | needs the pin | Built against a stand-in page (`crates/account`) |
+| Account | Computers, sign-in methods, closing the account | not yet | `account.*` has no engine side for these |
 | Devices & sync | Other devices, sync | not yet | The access list is built (`crates/devices`); no transport and no SDK call |
 | Engine | Services, their logs, try again, stop | served | `system.*` |
 | Appearance, Shortcuts, Notifications, Compute, Advanced, About | Their switches and choices | needs the pin | `settings.*`; the window acts on them |

@@ -17,6 +17,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Sandbox](status/sandbox.md): local agent sandboxes and `run_command`.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Memory](status/memory.md): the memory store in `registry.db` and the engine's side of the memory interface.
+- [Account](status/account.md): signing in through the browser, and the account this computer keeps.
 - [Automations](status/automations.md): local automations, their schedules and runs.
 - [Settings](status/settings.md): what the window and each app keep by key, and which of the window's settings the engine can serve.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
@@ -27,6 +28,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - **Settings (new crate `settings`):** the engine's side of the SDK's `settings` interface: one JSON value per key for the window and for each app, in `registry.db` (schema step 9, no format change), with a live feed per scope. Not on the wire until `SDK_REF` moves. [Settings](status/settings.md) lists every setting the window shows and whether the engine serves it.
 - **Gateway:** a provider can be changed in place; the person's switch for remote models is kept over a restart and follows the SDK's rules (`remote_disabled`, models stay listed, a cut reply ends as cancelled); a download that fills the disk gives the space back. See [Remote model providers](status/providers.md) and [Gateway](status/gateway.md).
+
+## 2026-12-23 · Account sign-in: the browser flow, the wallet in the key log, the account kept
+
+- **Account (new crate `account`):** the person signs in on a web page, by an email code or a wallet of their own; the engine gives the page to open, takes the browser's return on its loopback page, checks the wallet's signature against this computer's Isonomic ID, links the wallet in the ID's key log and keeps the account across restarts. **Identity:** `Person::link_wallet` adds the entry with the identity library's version 1 binding, spending one rotation key and committing a fresh one. **Connections:** a sign-in's return can be held unanswered until it is checked (`Loopback::returned`); tool servers' sign-ins are as before. Tested against a stand-in page only. No wire interface yet, no page address set, and joining a second computer to one account waits for the identity library's join rule. See [Account](status/account.md).
 
 ## 2026-12-13 · Agent sandboxes: the engine's side, apart from the sandbox library
 

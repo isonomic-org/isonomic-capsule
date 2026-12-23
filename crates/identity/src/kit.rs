@@ -98,6 +98,9 @@ pub enum KitError {
     Spent,
     #[error("This Mac already has an Isonomic ID with apps or chats. Nothing was changed.")]
     InUse,
+    /// The ID is the one the person signs in to their account with.
+    #[error("You are signed in to an account with this Mac's Isonomic ID. Nothing was changed.")]
+    Linked,
     /// This Capsule's registry could not be read, so whether its ID holds
     /// app data is not known.
     #[error(
@@ -353,7 +356,7 @@ impl crate::IdentityService {
     ) -> Result<Restored, RecoveryError> {
         let person = &self.0.person;
         let kit = Kit::from_document(document)?;
-        let log = kit.open()?;
+        let mut log = kit.open()?;
         let seed = seed_for(&kit, &log, words)?;
         // One restore at a time, with every check on this Capsule made
         // inside the lock: a second restore waits, then finds the ID the
@@ -364,10 +367,18 @@ impl crate::IdentityService {
         // mark names where that ID's records are.
         person.finish_stopped()?;
         person.at(KitStep::RestoreLocked);
+        // The Capsule may keep the log further on than an older kit does:
+        // read before the records move.
+        if let Some(longer) = person.logs().continuation(&log, &seed) {
+            log = longer;
+        }
         let mut aside = None;
         if let Some(existing) = person.peek()? {
             if existing.to_string() == kit.id || !replace_unused {
                 return Err(KitError::HasId.into());
+            }
+            if person.wallet()?.is_some() {
+                return Err(KitError::Linked.into());
             }
             match app_data(person.root()) {
                 AppData::None => {}

@@ -29,7 +29,7 @@ pub mod inbox;
 mod kept;
 pub mod listing;
 mod local;
-mod loopback;
+pub mod loopback;
 pub mod oauth;
 mod options;
 mod record;
