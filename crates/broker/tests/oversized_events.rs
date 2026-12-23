@@ -156,6 +156,7 @@ async fn engine(dir: &std::path::Path) -> (Client, Sent) {
         models: fake,
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
+        account: Arc::new(broker::NoAccount),
     };
     let stack = Arc::new(supervisor::Stack::new(None));
     let hardware = Arc::new(FixedHardware::with_total(16 << 30));

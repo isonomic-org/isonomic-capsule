@@ -88,6 +88,7 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
             )
             .unwrap(),
         )),
+        account: Arc::new(broker::NoAccount),
     };
     let socket = paths.engine_socket();
     let bound = broker::bind(&socket).unwrap();

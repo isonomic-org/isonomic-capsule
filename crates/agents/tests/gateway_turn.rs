@@ -88,6 +88,7 @@ async fn a_chat_turn_streams_from_the_gateway_into_the_log() {
         models: gateway,
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
+        account: Arc::new(broker::NoAccount),
     };
     let stack = Arc::new(supervisor::Stack::new(None));
     let system = StackSystem::new(
@@ -203,6 +204,7 @@ async fn a_stopped_reply_continues_from_its_partial_text() {
         models: gateway,
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
+        account: Arc::new(broker::NoAccount),
     };
     let stack = Arc::new(supervisor::Stack::new(None));
     let system = StackSystem::new(

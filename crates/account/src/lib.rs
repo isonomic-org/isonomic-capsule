@@ -10,6 +10,10 @@
 //! computer's Isonomic ID, links the wallet in the ID's key log, keeps the
 //! account, and only then tells the browser and the subscribers.
 //!
+//! Signing in with an email code, without the page, is [`Emails`]: it
+//! asks the sign-in service through the identity library's client. The
+//! calls the window makes for it are in `wire`.
+//!
 //! An account is a person's, not a workspace's: nothing here names or
 //! counts workspaces, so an account can hold any number of them.
 //!
@@ -17,8 +21,11 @@
 //! computer is linked here to this computer's own ID. Joining the two needs
 //! the identity library's join rule, which is not used here yet.
 
+mod email;
 mod page;
 mod record;
+pub mod service;
+mod wire;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -29,17 +36,20 @@ use identity::{IdentityError, IdentityService, LinkError};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
+pub use email::Emails;
 use page::Answer;
 pub use page::{Page, Way};
 use record::Record;
+pub use wire::Wire;
 
 /// The account the person is signed in to on this computer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     /// The account's address. Opaque: show it as given.
     pub address: String,
-    /// The address of the wallet that signed the person in.
-    pub wallet: String,
+    /// The address of the wallet that signed the person in; none for an
+    /// email code.
+    pub wallet: Option<String>,
     pub way: Way,
     /// The email address, for [`Way::Email`]; as the sign-in page gave it.
     pub email: Option<String>,
@@ -133,11 +143,14 @@ impl Accounts {
         let Some(kept) = kept else {
             return Ok(None);
         };
-        // The key log is what says the wallet is linked to this ID.
-        let linked = self
-            .identity
-            .wallet()?
-            .is_some_and(|(id, wallet)| id == kept.id && page::show(&wallet) == kept.wallet);
+        // The key log is what says how this ID is linked.
+        let linked = match &kept.wallet {
+            Some(kept_wallet) => self
+                .identity
+                .wallet()?
+                .is_some_and(|(id, wallet)| id == kept.id && page::show(&wallet) == *kept_wallet),
+            None => self.identity.email_login()?.is_some_and(|id| id == kept.id),
+        };
         Ok(linked.then_some(Account {
             address: kept.address,
             wallet: kept.wallet,
@@ -232,7 +245,7 @@ impl Accounts {
             version: record::VERSION,
             id,
             address: wallet.clone(),
-            wallet,
+            wallet: Some(wallet),
             way: answer.way,
             email: answer.email,
             signed_in: self.now(),

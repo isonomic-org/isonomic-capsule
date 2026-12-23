@@ -78,6 +78,7 @@ fn engine(limits: Limits) -> Engine {
         models: Arc::new(broker::NoModels),
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
+        account: Arc::new(broker::NoAccount),
     });
     let system = Arc::new(Quiet::default());
     let door = DeviceDoor::new(system.clone(), services, limits);

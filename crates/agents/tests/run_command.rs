@@ -144,6 +144,7 @@ async fn a_command_waits_for_the_person_and_spawns_only_once_allowed() {
         models: Arc::new(broker::NoModels),
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
+        account: Arc::new(broker::NoAccount),
     };
     let system = StackSystem::new(
         Arc::new(supervisor::Stack::new(None)),

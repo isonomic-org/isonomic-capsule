@@ -76,6 +76,7 @@ mod tests {
             models: Arc::new(crate::NoModels),
             identity: Arc::new(crate::NoIdentity),
             connections: Arc::new(crate::NoConnections),
+            account: Arc::new(crate::NoAccount),
         })
     }
 

@@ -6,12 +6,18 @@ version = 4
 name = "account"
 version = "0.9.0"
 dependencies = [
+ "broker",
  "capsule-core",
  "connections",
+ "email-login-test",
+ "iam-account",
+ "iam-email-login",
  "id-core",
  "id-eth",
  "id-keys",
  "identity",
+ "isonomic-proto",
+ "registry",
  "reqwest",
  "serde",
  "serde_json",
@@ -624,6 +630,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "email-login-test"
+version = "0.0.0"
+dependencies = [
+ "iam-email-login",
+ "id-core",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1160,6 +1174,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "iam-account"
+version = "0.0.0"
+dependencies = [
+ "ciborium",
+ "id-core",
+ "id-eth",
+ "serde",
+ "serde_bytes",
+]
+
+[[package]]
+name = "iam-email-login"
+version = "0.0.0"
+dependencies = [
+ "iam-account",
+ "id-core",
+ "id-eth",
+ "id-keys",
+ "ring",
+ "serde",
+ "serde_bytes",
+]
+
+[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1320,6 +1358,8 @@ dependencies = [
  "broker",
  "cap-std",
  "capsule-core",
+ "iam-account",
+ "iam-email-login",
  "id-check",
  "id-core",
  "id-eth",
@@ -1408,6 +1448,7 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 name = "isonomic-capsule"
 version = "0.9.0"
 dependencies = [
+ "account",
  "agents",
  "appdb",
  "automations",

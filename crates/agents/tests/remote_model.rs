@@ -228,6 +228,7 @@ async fn rig() -> Rig {
         models: gateway.clone(),
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
+        account: Arc::new(broker::NoAccount),
     };
     let system = StackSystem::new(
         Arc::new(supervisor::Stack::new(None)),

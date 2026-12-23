@@ -173,6 +173,7 @@ async fn engine_with(
         models: Arc::new(broker::NoModels),
         identity: Arc::new(identity),
         connections: Arc::new(broker::NoConnections),
+        account: Arc::new(broker::NoAccount),
     };
     let hardware = Arc::new(FixedHardware::with_total(16 << 30));
     let system = StackSystem::new(

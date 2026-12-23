@@ -151,8 +151,8 @@ async fn both_ways_sign_in_and_a_restart_keeps_the_account() {
         let shown = sign_in(&engine, &wallet, email).await;
         assert!(shown.contains("You're signed in"), "{shown}");
         let account = engine.account().unwrap().unwrap();
-        assert_eq!(account.wallet, hex(&wallet.address()));
-        assert_eq!(account.address, account.wallet);
+        assert_eq!(account.wallet, Some(hex(&wallet.address())));
+        assert_eq!(Some(&account.address), account.wallet.as_ref());
         assert_eq!(account.email.as_deref(), email);
         let way = if email.is_some() {
             Way::Email
