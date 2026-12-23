@@ -14,6 +14,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Connections](status/connections.md): the person's tool servers, their sign-ins and tools; older entries in [its earlier file](status/connections-earlier.md).
 - [Identity](status/identity.md): the person's Isonomic ID, apps' IDs and grants, the check on every call.
 - [Identity, earlier 9 Dec](status/identity-2026-12-09.md), [17 to 29 Nov](status/identity-2026-11.md) and [16 Nov and earlier](status/identity-earlier.md): its older entries.
+- [Sandbox](status/sandbox.md): local agent sandboxes and `run_command`.
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Memory](status/memory.md): the memory store in `registry.db` and the engine's side of the memory interface.
 - [Automations](status/automations.md): local automations, their schedules and runs.
@@ -24,6 +25,15 @@ Newest first. This file is the engine's status from now on. The history of each 
 ## 2026-12-23 · Chats across restarts, checked on the engine's own program
 
 - **Agents:** a test runs the engine's program three times on one Capsule, stopped once and killed once in the middle of a reply: chats, titles, history and the conversation the model reads are all kept. No engine change was needed. The components text an app sends for the model still waits for the SDK and harness version move (`docs/requests.md` R8). See [Agents](status/agents.md).
+
+## 2026-12-13 · Agent sandboxes: the engine's side, apart from the sandbox library
+
+`run_command` and the per-session workspaces, behind `ISONOMIC_AGENT_SANDBOX=on`, now run through one contract, `crates/sandbox-link`; the OS backends live in the sandbox library, which the engine links as a pinned crate once it is published. Design: [sandbox.md](sandbox.md). Detail: [Sandbox](status/sandbox.md).
+
+- **The engine owns** sessions, approvals, grants, each session's workspace and its cap (1 GiB or 100,000 entries), where commands run, and the run log (`<capsule>/agents/runs.jsonl`, written before anyone is told, no output kept).
+- **A supervisor** starts and restarts long-lived sandboxes, one per owner, on the services' backoff and breaker, and stops a session's with it (issue #131, the engine's part).
+- **Commands on another device** go to that device's engine, which checks the asking device and runs them in its own sandbox and workspace; the person approves here.
+- **Not yet:** the sandbox library is not published, so no build links it and no command runs (`sandbox_link::platform()` says why); no device network carries a run to another device; the built-in chat preset does not list `run_command`.
 
 ## 2026-12-13 · Local connectors: sandboxed local servers, connections per app, secrets kept on Linux, servers' own notices and resources
 

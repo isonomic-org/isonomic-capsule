@@ -89,6 +89,7 @@ async fn rig(check: bool) -> Rig {
         },
         profile: Profile::Standard,
         engine_tools: false,
+        commands: None,
         gateway: check.then(|| Arc::clone(&gateway)),
         connections: None,
     })
