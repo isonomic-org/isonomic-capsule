@@ -18,6 +18,7 @@ members = [
     "crates/devices",
     "crates/memory",
     "crates/automations",
+    "crates/settings",
     "crates/account",
     "crates/test-support",
     "xtask",
@@ -48,6 +49,7 @@ sandbox-link = { path = "crates/sandbox-link" }
 vault = { path = "crates/vault" }
 devices = { path = "crates/devices" }
 automations = { path = "crates/automations" }
+settings = { path = "crates/settings" }
 account = { path = "crates/account" }
 test-support = { path = "crates/test-support" }
 bytes = "1"

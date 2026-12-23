@@ -17,6 +17,7 @@ use isonomic_provider::ChatStream;
 use tokio::sync::oneshot;
 
 use crate::catalogue::{detail, info};
+use crate::remote_switch::ended_by_switch;
 use crate::{failure, Gateway, UsageKey, UsageTap};
 
 pub(crate) fn caller(manifest: Option<&Manifest>) -> Caller<'_> {
@@ -95,6 +96,10 @@ fn forward(mut stream: ChatStream, tap: UsageTap) -> StreamStarter {
                         // The stream ended before the server gave a finish
                         // reason: the reply is cut short, never complete.
                         None => break last(StopReason::Error, Some(cut_short())),
+                        // The person turned remote models off.
+                        Some(Err(error)) if ended_by_switch(&error) => {
+                            break last(StopReason::Cancelled, None)
+                        }
                         Some(Err(error)) => break last(StopReason::Error, Some(failure(error))),
                         Some(Ok(chunk)) => chunk,
                     };

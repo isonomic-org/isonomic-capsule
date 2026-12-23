@@ -151,7 +151,11 @@ impl UsageBook {
     }
 }
 
-fn save(path: &Path, file: &File) -> std::io::Result<()> {
+/// Write `file` whole to `path`: a temporary file only the person can read,
+/// flushed, renamed into place, and the folder flushed. Once renamed it is
+/// saved: a folder that cannot be flushed is only logged, so an error
+/// always means that `path` holds what it held before.
+pub(crate) fn save<T: Serialize>(path: &Path, file: &T) -> std::io::Result<()> {
     let bytes = serde_json::to_vec_pretty(file).map_err(std::io::Error::other)?;
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
@@ -166,7 +170,9 @@ fn save(path: &Path, file: &File) -> std::io::Result<()> {
     drop(out);
     std::fs::rename(&tmp, path)?;
     #[cfg(unix)]
-    std::fs::File::open(dir)?.sync_all()?;
+    if let Err(e) = std::fs::File::open(dir).and_then(|dir| dir.sync_all()) {
+        log(&format!("{}: folder not flushed: {e}", path.display()));
+    }
     Ok(())
 }
 
@@ -196,6 +202,24 @@ fn entries(totals: &Totals) -> Vec<UsageEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As root the folder can be read all the same, and this shows less.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_flushed_is_not_a_failed_save() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.path(), mode).unwrap();
+        };
+        let path = dir.path().join("kept.json");
+        mode(0o300);
+        let saved = save(&path, &"new");
+        mode(0o700);
+        saved.unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "\"new\"");
+    }
 
     #[test]
     fn the_book_adds_up_per_app_project_and_model_and_reads_back() {

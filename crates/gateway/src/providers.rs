@@ -5,7 +5,8 @@
 //!
 //! - **The list** is `providers.json` in the engine's own folder: each
 //!   provider's id, name, format and address, and the models it listed
-//!   last. Written whole to a temporary file and renamed into place.
+//!   last, and whether the person turned remote models on or off. Written
+//!   whole to a temporary file, flushed and renamed into place.
 //! - **The keys** are in a [`Vault`] (the computer's key store). The
 //!   file keeps each provider's [`KeyHandle`] (`provider:<id>`), and the
 //!   key is read by that handle for every request ([`crate::provider_keys`]).
@@ -16,7 +17,10 @@
 //! - **What they used** is in `remote-usage.json` beside the list
 //!   ([`crate::remote_usage`]).
 
+mod edit;
+
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use isonomic_proto::providers::{AddProvider, ModelProvider, ProviderFormat, ProviderState};
@@ -29,6 +33,8 @@ use crate::remote::{Listed, Refusal, Remote};
 use crate::remote_usage::UsageBook;
 
 use vault::Vault;
+
+pub use edit::ProviderEdit;
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Record {
@@ -61,14 +67,27 @@ struct File {
     /// Handles whose key could not be deleted yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     orphaned: Vec<KeyHandle>,
+    /// The person's choice for every remote model; none until they choose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    remote: Option<bool>,
 }
 
 struct Held {
     record: Record,
+    /// This address and key, by a number no other has had: what a listing
+    /// brings is dropped when the provider was edited, or removed and
+    /// connected again, meanwhile.
+    serial: u64,
     /// Why its models could not be listed when last tried.
     error: Option<String>,
     /// The one HTTP client every call to it goes through.
     http: reqwest::Client,
+}
+
+/// The next [`Held::serial`].
+fn serial() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl Held {
@@ -104,6 +123,11 @@ pub struct Providers {
     path: PathBuf,
     keys: Keys,
     held: Mutex<Vec<Held>>,
+    /// The person's choice for every remote model, as kept. Changed with
+    /// `held` locked.
+    remote: Mutex<Option<bool>>,
+    /// Held by an edit from its start to its end: one at a time.
+    editing: tokio::sync::Mutex<()>,
     /// How long a provider may go quiet before a call to it ends.
     quiet: std::time::Duration,
     /// How long a finish waits for the usage after it ([`crate::remote_hold`]).
@@ -112,8 +136,17 @@ pub struct Providers {
     usage: Arc<UsageBook>,
 }
 
+const NO_MODELS: &str = "The provider lists no models for this key.";
+const KEY_GONE: &str = "Its key is not in this computer's key store. Connect it again.";
+const KEY_NOT_KEPT: &str = "The key could not be kept in this computer's key store.";
+
 fn refused(message: impl Into<String>) -> WireError {
     WireError::new(ErrorCode::ProviderRefused, message)
+}
+
+/// The answer for a provider that is not connected.
+fn not_found(id: &str) -> WireError {
+    WireError::new(ErrorCode::ProviderNotFound, format!("no provider {id}"))
 }
 
 fn info(provider: &str, model: &Listed) -> ModelInfo {
@@ -139,7 +172,7 @@ impl Providers {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => File::default(),
             Err(e) => return Err(unreadable(e.to_string())),
         };
-        let (records, orphaned) = (file.providers, file.orphaned);
+        let (records, orphaned, remote) = (file.providers, file.orphaned, file.remote);
         // The file is not trusted: a record whose address the rule would
         // refuse today is left out, so an edited file cannot send a key
         // anywhere a person could not have typed.
@@ -163,6 +196,7 @@ impl Providers {
                 Held {
                     http: Remote::client(&record.url, crate::remote::QUIET),
                     record,
+                    serial: serial(),
                     error: None,
                 }
             })
@@ -175,6 +209,8 @@ impl Providers {
             path,
             keys: Keys::new(keys, orphaned),
             held: Mutex::new(held),
+            remote: Mutex::new(remote),
+            editing: tokio::sync::Mutex::default(),
             quiet: crate::remote::QUIET,
             hold: crate::remote_hold::HOLD,
             usage: Arc::new(UsageBook::open(dir)),
@@ -212,14 +248,33 @@ impl Providers {
             version: 1,
             providers: held.iter().map(|h| h.record.clone()).collect(),
             orphaned: self.keys.orphaned(),
+            remote: self.kept_remote(),
         };
-        let bytes = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
-        if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        crate::usage_book::save(&self.path, &file).map_err(|e| e.to_string())
+    }
+
+    /// Whether the person turned remote models on or off; `None` while
+    /// they never have.
+    pub fn kept_remote(&self) -> Option<bool> {
+        *self.remote.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Keep the person's choice for every remote model, then `follow` it.
+    /// One that could not be saved is not followed.
+    pub(crate) fn keep_remote(&self, on: bool, follow: impl FnOnce()) -> Result<(), String> {
+        // Held to the end, so what is kept and what is followed agree.
+        let held = self.held();
+        let set = |choice| {
+            let mut remote = self.remote.lock().unwrap_or_else(|p| p.into_inner());
+            std::mem::replace(&mut *remote, choice)
+        };
+        let before = set(Some(on));
+        if let Err(e) = self.save(&held) {
+            set(before);
+            return Err(e);
         }
-        let tmp = self.path.with_extension("json.tmp");
-        std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
+        follow();
+        Ok(())
     }
 
     pub fn list(&self) -> Vec<ModelProvider> {
@@ -241,7 +296,9 @@ impl Providers {
     /// gone from the key store.
     pub(crate) fn find(&self, model: &str) -> Option<Found> {
         let (provider, upstream) = model.split_once('/')?;
-        let (record, listed, http) = {
+        // The key is read by its handle now, for this request alone, with
+        // the list held: an edit changes the address and the key together.
+        let (record, listed, http, key) = {
             let held = self.held();
             let found = held.iter().find(|h| h.record.id == provider)?;
             let listed = found
@@ -250,10 +307,9 @@ impl Providers {
                 .iter()
                 .find(|m| m.id == upstream)?
                 .clone();
-            (found.record.clone(), listed, found.http.clone())
+            let key = self.keys.resolve(&found.record.handle())?;
+            (found.record.clone(), listed, found.http.clone(), key)
         };
-        // The key is read by its handle now, for this request alone.
-        let key = self.keys.resolve(&record.handle())?;
         let remote = Remote::on(record.format, &record.url, key, http);
         Some(Found {
             info: info(provider, &listed),
@@ -294,7 +350,7 @@ impl Providers {
         let remote = Remote::on(request.format, &url, key.clone(), http);
         let models = remote.models().await.map_err(|Refusal(why)| refused(why))?;
         if models.is_empty() {
-            return Err(refused("The provider lists no models for this key."));
+            return Err(refused(NO_MODELS));
         }
         let mut held = self.held();
         let base = slug(request.key.as_deref().unwrap_or(&request.name));
@@ -309,7 +365,7 @@ impl Providers {
         let handle = KeyHandle::of(&id);
         self.keys
             .keep(&handle, &key)
-            .map_err(|_| refused("The key could not be kept in this computer's key store."))?;
+            .map_err(|_| refused(KEY_NOT_KEPT))?;
         held.push(Held {
             record: Record {
                 id: id.clone(),
@@ -320,6 +376,7 @@ impl Providers {
                 secret: Some(handle.clone()),
                 models,
             },
+            serial: serial(),
             error: None,
             http: remote.http().clone(),
         });
@@ -337,8 +394,7 @@ impl Providers {
     pub fn remove(&self, id: &str) -> Result<(), WireError> {
         let mut held = self.held();
         let Some(at) = held.iter().position(|h| h.record.id == id) else {
-            let message = format!("no provider {id}");
-            return Err(WireError::new(ErrorCode::ProviderNotFound, message));
+            return Err(not_found(id));
         };
         let removed = held.remove(at);
         if let Err(e) = self.save(&held) {
@@ -380,13 +436,11 @@ impl Providers {
     pub async fn test(&self, id: &str) -> Result<ModelProvider, WireError> {
         self.retry_orphans();
         if !self.relist(id).await {
-            let message = format!("no provider {id}");
-            return Err(WireError::new(ErrorCode::ProviderNotFound, message));
+            return Err(not_found(id));
         }
         let held = self.held();
         let shown = held.iter().find(|h| h.record.id == id).map(Held::shown);
-        shown
-            .ok_or_else(|| WireError::new(ErrorCode::ProviderNotFound, format!("no provider {id}")))
+        shown.ok_or_else(|| not_found(id))
     }
 
     /// List every provider's models again (at engine start), after
@@ -402,24 +456,28 @@ impl Providers {
 
     /// List the provider `id`'s models again; `false` when there is none.
     async fn relist(&self, id: &str) -> bool {
-        let remote = {
+        let (remote, serial) = {
             let held = self.held();
             let Some(h) = held.iter().find(|h| h.record.id == id) else {
                 return false;
             };
             let key = self.keys.resolve(&h.record.handle());
-            key.map(|key| Remote::on(h.record.format, &h.record.url, key, h.http.clone()))
+            let remote =
+                key.map(|key| Remote::on(h.record.format, &h.record.url, key, h.http.clone()));
+            (remote, h.serial)
         };
         let outcome = match remote {
             Some(remote) => remote.models().await,
-            None => Err(Refusal(
-                "Its key is not in this computer's key store. Connect it again.".into(),
-            )),
+            None => Err(Refusal(KEY_GONE.into())),
         };
         let mut held = self.held();
         let Some(h) = held.iter_mut().find(|h| h.record.id == id) else {
             return false;
         };
+        if h.serial != serial {
+            // Edited meanwhile, and listed anew by the edit.
+            return true;
+        }
         match outcome {
             Ok(models) if !models.is_empty() => {
                 h.record.models = models;
@@ -428,7 +486,7 @@ impl Providers {
                     capsule_core::log::line(&format!("providers: not saved: {e}"));
                 }
             }
-            Ok(_) => h.error = Some("The provider lists no models for this key.".into()),
+            Ok(_) => h.error = Some(NO_MODELS.into()),
             Err(Refusal(why)) => h.error = Some(why),
         }
         true

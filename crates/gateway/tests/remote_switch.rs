@@ -4,9 +4,11 @@
 //! The one switch for remote models, against a scripted provider on
 //! loopback and a local model on a scripted model server:
 //!
-//! - off, a remote chat is refused and nothing reaches the provider, and
-//!   remote models are not listed;
+//! - off, a remote chat or session is refused as `remote_disabled` and
+//!   nothing reaches the provider, while remote models stay listed;
 //! - turning it off ends a remote reply part way, at once;
+//! - the person's choice holds after a restart, and one that could not be
+//!   kept says so;
 //! - local models are not touched by it;
 //! - on again, remote chats work as before.
 
@@ -15,15 +17,15 @@ mod support;
 use std::sync::Arc;
 
 use broker::models::ModelsAnswer;
-use broker::Models;
+use broker::{Models, Outbox};
 use futures_util::StreamExt;
 use gateway::providers::Providers;
 use gateway::{Gateway, REMOTE_ENDED, REMOTE_OFF};
 use isonomic_proto::auth::Caller;
 use isonomic_proto::connections::ConnectionSecret;
-use isonomic_proto::models::{Message, StreamRequest};
+use isonomic_proto::models::{Message, StopReason, StreamRequest};
 use isonomic_proto::providers::{AddProvider, ProviderFormat};
-use isonomic_proto::{Call, ErrorCode, Reply};
+use isonomic_proto::{Call, ErrorCode, Event, Reply, ServerMessage};
 use test_support::model_server::{ScriptedModelServer, HELLO, WORLD_AND_FINISH};
 use test_support::provider::{Answer, ScriptedProvider, CHAT_END, CHAT_MODELS, CHAT_START};
 use vault::MemoryVault;
@@ -80,7 +82,7 @@ async fn listed(gateway: &Gateway) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn off_refuses_remote_chats_and_hides_remote_models_until_on_again() {
+async fn off_refuses_remote_chats_and_keeps_remote_models_listed() {
     let dir = tempfile::tempdir().unwrap();
     let server = ScriptedModelServer::start(&[HELLO]);
     let provider = ScriptedProvider::start();
@@ -100,26 +102,20 @@ async fn off_refuses_remote_chats_and_hides_remote_models_until_on_again() {
     else {
         panic!("a remote chat opened while remote models were off");
     };
-    assert_eq!(refused.code, ErrorCode::ModelUnavailable);
+    assert_eq!(refused.code, ErrorCode::RemoteDisabled);
     assert_eq!(refused.message, REMOTE_OFF);
     assert!(provider.seen(CHAT).is_empty(), "the provider was called");
     let models = listed(&gateway).await;
-    assert!(
-        models.iter().all(|id| !id.starts_with("example/")),
-        "{models:?}"
-    );
+    assert!(models.contains(&"example/small".to_string()));
     assert!(models.contains(&"chat-small".to_string()));
     let info = Call::ModelsInfo {
         model: "example/small".into(),
     };
-    let Err(refused) = gateway.answer(None, info).await else {
-        panic!("a remote model's details while remote models were off");
-    };
-    assert_eq!(refused.code, ErrorCode::ModelUnavailable);
+    assert!(gateway.answer(None, info).await.is_ok());
     let session = gateway
         .check_session_model(None, "example/small")
         .unwrap_err();
-    assert_eq!(session.code, ErrorCode::ModelUnavailable);
+    assert_eq!(session.code, ErrorCode::RemoteDisabled);
     // Still known as a provider's model: a turn on it fails with the
     // switch's reason, not as an unknown model.
     assert!(gateway.remote_info("example/small").is_some());
@@ -170,4 +166,120 @@ async fn local_models_do_not_feel_the_switch() {
     assert_eq!((text.as_str(), error), ("Hello world", None));
     assert!(provider.seen(CHAT).is_empty());
     gateway.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn on_the_wire_a_reply_the_switch_ends_is_cancelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = ScriptedProvider::start();
+    let quiet = [Answer::Quiet(CHAT_START.to_string())];
+    provider.script("/v1/chat/completions", &quiet);
+    let gateway = gateway(dir.path(), 9, &provider).await;
+
+    let call = Call::ModelsStream(hello(Some("example/small")));
+    let ModelsAnswer::Stream { start, .. } = gateway.answer(None, call).await.unwrap() else {
+        panic!("expected a stream");
+    };
+    let (outbox, mut rx) = Outbox::new(1 << 20);
+    let (_cancel, cancelled) = tokio::sync::oneshot::channel();
+    let task = start(7, outbox, cancelled);
+    let mut chunks = Vec::new();
+    while let Some(message) = test_support::bound::within("a chunk", rx.recv()).await {
+        let ServerMessage::Event {
+            event: Event::ModelChunk(chunk),
+            ..
+        } = message
+        else {
+            panic!("expected a chunk: {message:?}");
+        };
+        if chunks.is_empty() {
+            gateway.set_remote_models(false);
+        }
+        chunks.push(chunk);
+    }
+    test_support::bound::within("the stream's end", task)
+        .await
+        .unwrap();
+    assert_eq!(chunks[0].text, "Hel");
+    let last = chunks.last().unwrap();
+    assert_eq!(last.stop, Some(StopReason::Cancelled));
+    assert!(last.error.is_none(), "{last:?}");
+}
+
+/// The gateway over what an earlier one kept in `root`.
+fn reopened(root: &std::path::Path) -> Gateway {
+    let providers = Providers::open(root, Arc::new(MemoryVault::default())).unwrap();
+    support::local_gateway(root, 9).with_providers(Arc::new(providers))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_persons_choice_holds_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = ScriptedProvider::start();
+    // Never chosen: on.
+    assert!(reopened(dir.path()).remote_models_on());
+
+    let first = gateway(dir.path(), 9, &provider).await;
+    let mut state = first.remote_models_state();
+    first.choose_remote_models(false).unwrap();
+    assert!(!*state.borrow_and_update());
+    let second = reopened(dir.path());
+    assert!(!second.remote_models_on());
+    assert_eq!(second.providers().unwrap().list().len(), 1);
+
+    second.choose_remote_models(true).unwrap();
+    assert!(second.remote_models_on());
+    assert!(reopened(dir.path()).remote_models_on());
+    // Off for one run only, whatever the person chose.
+    second.set_remote_models(false);
+    assert!(reopened(dir.path()).remote_models_on());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_choice_that_cannot_be_kept_says_so_and_off_still_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let gateway = reopened(dir.path());
+    // The file is written beside itself first; a folder in the way of
+    // that stops every save.
+    let blocked = dir.path().join("providers.json.tmp");
+    std::fs::create_dir(&blocked).unwrap();
+
+    let error = gateway.choose_remote_models(false).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Internal);
+    assert!(!gateway.remote_models_on(), "off holds for this run");
+    assert_eq!(gateway.providers().unwrap().kept_remote(), None);
+    // On is followed only once it is kept.
+    assert!(gateway.choose_remote_models(true).is_err());
+    assert!(!gateway.remote_models_on());
+
+    std::fs::remove_dir(&blocked).unwrap();
+    gateway.choose_remote_models(true).unwrap();
+    assert!(gateway.remote_models_on());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn providers_are_listed_again_only_once_remote_models_are_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = ScriptedProvider::start();
+    let first = gateway(dir.path(), 9, &provider).await;
+    first.choose_remote_models(false).unwrap();
+
+    // The new engine's key store is empty, which a listing finds out.
+    let second = Arc::new(reopened(dir.path()));
+    let error = || second.providers().unwrap().list()[0].error.clone();
+    let listing = tokio::spawn(second.keep_providers_listed());
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(error(), None, "nothing is listed while off");
+
+    second.choose_remote_models(true).unwrap();
+    let found = async {
+        while error().is_none() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    let limit = std::time::Duration::from_secs(10);
+    tokio::time::timeout(limit, found).await.unwrap();
+
+    drop(second);
+    tokio::time::timeout(limit, listing).await.unwrap().unwrap();
 }

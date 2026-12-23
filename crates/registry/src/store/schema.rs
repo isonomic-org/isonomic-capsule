@@ -230,6 +230,17 @@ pub const STEPS: &[Step] = &[
         );
         CREATE INDEX IF NOT EXISTS automation_runs_by_status ON automation_runs (status);",
     },
+    // What the window and each app keep under a key of their own: one JSON
+    // value per key. `app` is empty for the window's own.
+    Step {
+        format: 1,
+        sql: "CREATE TABLE IF NOT EXISTS settings (
+            app TEXT NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            PRIMARY KEY (app, key)
+        ) WITHOUT ROWID;",
+    },
 ];
 
 /// The `user_version` of a database with every step applied.

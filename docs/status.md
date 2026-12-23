@@ -19,9 +19,15 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Memory](status/memory.md): the memory store in `registry.db` and the engine's side of the memory interface.
 - [Account](status/account.md): signing in through the browser, and the account this computer keeps.
 - [Automations](status/automations.md): local automations, their schedules and runs.
+- [Settings](status/settings.md): what the window and each app keep by key, and which of the window's settings the engine can serve.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
 - [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
+
+## 2026-12-23 · Settings: values kept by key, model settings, and what the window can count on
+
+- **Settings (new crate `settings`):** the engine's side of the SDK's `settings` interface: one JSON value per key for the window and for each app, in `registry.db` (schema step 9, no format change), with a live feed per scope. Not on the wire until `SDK_REF` moves. [Settings](status/settings.md) lists every setting the window shows and whether the engine serves it.
+- **Gateway:** a provider can be changed in place; the person's switch for remote models is kept over a restart and follows the SDK's rules (`remote_disabled`, models stay listed, a cut reply ends as cancelled); a download that fills the disk gives the space back. See [Remote model providers](status/providers.md) and [Gateway](status/gateway.md).
 
 ## 2026-12-23 · Account sign-in: the browser flow, the wallet in the key log, the account kept
 

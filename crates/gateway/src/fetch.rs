@@ -67,6 +67,10 @@ pub enum FetchError {
         "the server offers a file of {offered} bytes where {expected} were expected, so nothing was downloaded"
     )]
     Offered { offered: u64, expected: u64 },
+    #[error(
+        "the disk is full, so what was downloaded was deleted. Free up some space, then try again"
+    )]
+    DiskFull,
     #[error("could not write the model file: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -193,18 +197,35 @@ async fn attempt(
             }
         }
     };
-    // Whatever arrived stays on disk for the next attempt.
-    file.flush().await?;
-    file.sync_data().await?;
+    // A write's error may only show here, once the file is flushed.
+    let written = async {
+        file.flush().await?;
+        file.sync_data().await
+    };
+    let outcome = outcome.and(written.await.map_err(FetchError::from));
     drop(file);
     if let Err(error) = outcome {
-        if matches!(error, FetchError::Size { .. }) {
-            // More than the model: what arrived is not a prefix of it.
-            std::fs::remove_file(&part)?;
-        }
-        return Err(error);
+        return Err(ended(&part, error)?);
     }
     finish(&part, &dest, hasher, received, spec)
+}
+
+/// What a transfer that ended with `error` leaves: the part stays for the
+/// next attempt, unless it can never become the model or fills the disk.
+fn ended(part: &Path, error: FetchError) -> std::io::Result<FetchError> {
+    use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+    match error {
+        // More than the model: what arrived is not a prefix of it.
+        FetchError::Size { .. } => {
+            std::fs::remove_file(part)?;
+            Ok(error)
+        }
+        FetchError::Io(e) if matches!(e.kind(), StorageFull | QuotaExceeded) => {
+            std::fs::remove_file(part)?;
+            Ok(FetchError::DiskFull)
+        }
+        error => Ok(error),
+    }
 }
 
 /// Check the whole part and move it into place, or discard it.
@@ -264,4 +285,32 @@ async fn restart(part: &Path, hasher: &mut Sha256) -> std::io::Result<u64> {
     }
     *hasher = Sha256::new();
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn a_full_disk_gets_its_space_back_and_any_other_failure_keeps_the_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("model.part");
+        std::fs::write(&part, b"half").unwrap();
+
+        let denied = Error::from(ErrorKind::PermissionDenied);
+        let other = ended(&part, denied.into()).unwrap();
+        assert!(matches!(other, FetchError::Io(_)));
+        assert!(matches!(
+            ended(&part, FetchError::Stalled).unwrap(),
+            FetchError::Stalled
+        ));
+        assert!(part.exists());
+
+        let full = Error::from(ErrorKind::StorageFull);
+        let full = ended(&part, full.into()).unwrap();
+        assert!(matches!(full, FetchError::DiskFull));
+        assert!(full.to_string().starts_with("the disk is full"));
+        assert!(!part.exists());
+    }
 }

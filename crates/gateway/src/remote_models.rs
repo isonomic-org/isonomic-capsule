@@ -14,6 +14,7 @@ use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 use isonomic_provider::ChatStream;
 
 use crate::providers::Providers;
+use crate::remote_switch::turned_off;
 use crate::remote_usage::{metered, UsageBook, UsageKey, UsageTap};
 use crate::Gateway;
 
@@ -22,8 +23,12 @@ use crate::Gateway;
 pub const REMOTE_CONTEXT: u32 = 128_000;
 
 impl Gateway {
-    /// Serve the person's remote model providers.
+    /// Serve the person's remote model providers, with remote models off
+    /// if the person turned them off.
     pub fn with_providers(mut self, providers: Arc<Providers>) -> Self {
+        if providers.kept_remote() == Some(false) {
+            self.remote_on.send_replace(false);
+        }
         self.providers = Some(providers);
         self
     }
@@ -76,9 +81,6 @@ impl Gateway {
         let Some(providers) = &self.providers else {
             return Vec::new();
         };
-        if !self.remote_models_on() {
-            return Vec::new();
-        }
         let mut models = providers.models();
         models.retain(|m| allowed(&m.id));
         models
@@ -99,7 +101,6 @@ impl Gateway {
         info: ModelInfo,
     ) -> Result<ModelDetail, WireError> {
         self.remote_allowed(caller, &info.id)?;
-        self.remote_switch_on()?;
         Ok(ModelDetail {
             info,
             size_bytes: None,
@@ -191,6 +192,33 @@ impl Gateway {
     pub async fn refresh_providers(&self) {
         if let Some(providers) = &self.providers {
             providers.refresh().await;
+        }
+    }
+
+    /// List every provider's models again now, and each time remote models
+    /// are turned back on. While they are off nothing is listed, and a
+    /// listing under way is dropped. Ends with the gateway.
+    pub fn keep_providers_listed(
+        self: &Arc<Self>,
+    ) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let gateway = Arc::downgrade(self);
+        let mut on = self.remote_models_state();
+        async move {
+            loop {
+                if *on.borrow_and_update() {
+                    let Some(gateway) = gateway.upgrade() else {
+                        return;
+                    };
+                    tokio::select! {
+                        biased;
+                        Ok(()) = turned_off(&mut on) => {}
+                        () = gateway.refresh_providers() => {}
+                    }
+                }
+                if on.changed().await.is_err() {
+                    return;
+                }
+            }
         }
     }
 }
