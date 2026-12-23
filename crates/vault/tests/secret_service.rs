@@ -430,3 +430,27 @@ fn after_the_quiet_the_service_is_tried_again() {
         Some(b"one".to_vec())
     );
 }
+
+#[test]
+fn a_call_behind_a_slow_one_has_its_own_time() {
+    let fake = Fake::start();
+    let waits = Waits {
+        call: std::time::Duration::from_secs(3),
+        ..short()
+    };
+    let service = SecretService::open_with(&fake.address(), waits).unwrap();
+    service.set("connection-token/a", b"one").unwrap();
+    // Two of these one after the other take longer than one may.
+    fake.state().slow = Some(("SearchItems", std::time::Duration::from_millis(1700)));
+    std::thread::scope(|scope| {
+        let gets: Vec<_> = (0..2)
+            .map(|_| scope.spawn(|| service.get("connection-token/a")))
+            .collect();
+        for get in gets {
+            assert_eq!(get.join().unwrap(), Ok(Some(b"one".to_vec())));
+        }
+    });
+    // And the service is not left alone after it.
+    fake.state().slow = None;
+    assert!(service.get("connection-token/a").is_ok());
+}

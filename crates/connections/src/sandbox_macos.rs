@@ -6,8 +6,8 @@
 //! the shared temporary folders to reading, every file to writing, the
 //! Unix sockets in those folders (the engine's own socket and the
 //! person's agents among them) to connecting, the key store's, the
-//! pasteboard's and the services that open applications or send them
-//! events to looking up, and opening applications or sending them events;
+//! pasteboard's, the screen's, the privacy permissions' and the services
+//! that open applications or send them events to looking up, and opening applications or sending them events;
 //! then what the profile names is opened again: a later rule wins over an
 //! earlier one.
 //!
@@ -31,9 +31,11 @@ const CLOSED: [&str; 5] = [
     "/private/var/tmp",
 ];
 
-/// The services that reach the person's keychain, the pasteboard, or
-/// other applications (opening them, or sending them events).
-const SERVICES: [&str; 8] = [
+/// The services that reach the person's keychain, the pasteboard, other
+/// applications (opening them, or sending them events), the screen and
+/// its input, or what the person allowed the engine's application (the
+/// privacy permissions a program it starts would share).
+const SERVICES: [&str; 12] = [
     "com.apple.SecurityServer",
     "com.apple.securityd",
     "com.apple.secd",
@@ -42,6 +44,10 @@ const SERVICES: [&str; 8] = [
     "com.apple.lsd.mapdb",
     "com.apple.lsd.modifydb",
     "com.apple.coreservices.appleevents",
+    "com.apple.windowserver",
+    "com.apple.windowserver.active",
+    "com.apple.tccd",
+    "com.apple.tccd.system",
 ];
 
 /// The system's sandbox launcher.
@@ -128,7 +134,7 @@ mod tests {
 (deny file-read* file-write* (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/folders") (subpath "/private/tmp") (subpath "/private/var/tmp"))
 (deny file-write*)
 (deny network-outbound (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/folders") (subpath "/private/tmp") (subpath "/private/var/tmp"))
-(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") (global-name "com.apple.secd") (global-name "com.apple.pasteboard.1") (global-name "com.apple.coreservices.launchservicesd") (global-name "com.apple.lsd.mapdb") (global-name "com.apple.lsd.modifydb") (global-name "com.apple.coreservices.appleevents"))
+(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") (global-name "com.apple.secd") (global-name "com.apple.pasteboard.1") (global-name "com.apple.coreservices.launchservicesd") (global-name "com.apple.lsd.mapdb") (global-name "com.apple.lsd.modifydb") (global-name "com.apple.coreservices.appleevents") (global-name "com.apple.windowserver") (global-name "com.apple.windowserver.active") (global-name "com.apple.tccd") (global-name "com.apple.tccd.system"))
 (deny lsopen)
 (deny appleevent-send)
 (allow file-read* (subpath "/usr"))

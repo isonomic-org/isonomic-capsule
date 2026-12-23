@@ -9,12 +9,13 @@
 //! One connection, on a thread of its own, one call at a time. A lost
 //! connection is opened again once. A caller waits a bounded time in all
 //! ([`Waits`]), whatever the service does; a service that stops answering
-//! is left alone for a while, and calls meanwhile fail at once. A locked key store is refused in plain words: unlocking it is
-//! the person's to do, in the desktop, and no prompt is run from here.
-//! A secret's value is never part of an error.
+//! is left alone for a while, and calls meanwhile fail at once. A locked
+//! key store is refused in plain words: unlocking it is the person's to
+//! do, in the desktop, and no prompt is run from here. A secret's value is never part of an error.
 
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -47,14 +48,15 @@ pub const NOT_ANSWERING: &str =
 
 /// How long the secret service is waited for, in all: the time a call
 /// takes however many reads and writes it makes, and also each one's own
-/// limit. Calls are made on a thread of the service's own, so a service
-/// that hangs (even one that never takes the connection) costs a caller
-/// this long at most.
+/// limit. Calls are made on a thread of the service's own, one at a time,
+/// so a service that hangs (even one that never takes the connection)
+/// costs a caller at most `call` for its turn and `call` once it has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Waits {
     /// Opening it at the engine's start.
     pub open: Duration,
-    /// One call, with opening it again when that is needed.
+    /// One call, with opening it again when that is needed; and, apart
+    /// from that, the wait for the calls before it.
     pub call: Duration,
     /// How long it is left alone once it did not answer in time.
     pub quiet: Duration,
@@ -74,6 +76,17 @@ impl Default for Waits {
 
 /// What the service's thread is given to do.
 type Job = Box<dyn FnOnce(&mut Worker) + Send>;
+
+/// Where a call is: waiting its turn, started, or given up on before it.
+const WAITING: u8 = 0;
+const STARTED: u8 = 1;
+const GIVEN_UP: u8 = 2;
+
+/// What the service's thread tells a call's caller.
+enum Said<T> {
+    Started,
+    Answer(Result<T, Error>),
+}
 
 /// The service's thread: the one connection, one call at a time.
 struct Worker {
@@ -172,8 +185,8 @@ impl SecretService {
         match open.recv_timeout(waits.open) {
             Ok(Ok(())) => {}
             Ok(Err(e)) => return Err(words(e)),
-            Err(mpsc::RecvTimeoutError::Timeout) => return Err(words(no_answer())),
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(gone()),
+            Err(RecvTimeoutError::Timeout) => return Err(words(no_answer())),
+            Err(RecvTimeoutError::Disconnected) => return Err(gone()),
         }
         Ok(SecretService {
             address: address.to_owned(),
@@ -202,9 +215,11 @@ impl SecretService {
         *until = Instant::now().checked_add(self.waits.quiet);
     }
 
-    /// Run `op` on the service's thread and wait for it at most
-    /// [`Waits::call`]. A call given up on is not made later: its thread
-    /// passes it over when it gets to it.
+    /// Run `op` on the service's thread and wait for it: at most
+    /// [`Waits::call`] for its turn, and as long again for its answer. A
+    /// call given up on before its turn is never started, and says
+    /// nothing about the service; one given up on after it started may
+    /// still be carried out.
     fn with<T: Send + 'static>(
         &self,
         op: impl Fn(&mut Session) -> Result<T, Error> + Send + 'static,
@@ -212,14 +227,15 @@ impl SecretService {
         if self.quiet() {
             return Err(NOT_ANSWERING.into());
         }
-        let given_up = Arc::new(AtomicBool::new(false));
-        let (answer, answered) = mpsc::sync_channel(1);
-        let skip = Arc::clone(&given_up);
+        let turn = Arc::new(AtomicU8::new(WAITING));
+        // Room for both messages: the thread never waits for the caller.
+        let (say, said) = mpsc::sync_channel(2);
+        let mine = Arc::clone(&turn);
         let job: Job = Box::new(move |worker: &mut Worker| {
-            if skip.load(Ordering::SeqCst) {
-                return;
+            if move_on(&mine, STARTED) {
+                let _ = say.send(Said::Started);
+                let _ = say.send(Said::Answer(worker.with(&op)));
             }
-            let _ = answer.send(worker.with(&op));
         });
         let sent = self
             .jobs
@@ -227,13 +243,21 @@ impl SecretService {
             .unwrap_or_else(|p| p.into_inner())
             .send(job);
         sent.map_err(|_| gone())?;
-        let result = match answered.recv_timeout(self.waits.call) {
-            Ok(result) => result,
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                given_up.store(true, Ordering::SeqCst);
-                Err(no_answer())
+        let mut heard = said.recv_timeout(self.waits.call);
+        if matches!(heard, Err(RecvTimeoutError::Timeout)) {
+            if move_on(&turn, GIVEN_UP) {
+                return Err(NOT_ANSWERING.into());
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(gone()),
+            // It started just now, and has said so.
+            heard = said.recv().map_err(|_| RecvTimeoutError::Disconnected);
+        }
+        if let Ok(Said::Started) = heard {
+            heard = said.recv_timeout(self.waits.call);
+        }
+        let result = match heard {
+            Ok(Said::Answer(result)) => result,
+            Ok(Said::Started) | Err(RecvTimeoutError::Timeout) => Err(no_answer()),
+            Err(RecvTimeoutError::Disconnected) => return Err(gone()),
         };
         match result {
             Err(Error::Failed(e)) if e == NO_ANSWER => {
@@ -245,10 +269,18 @@ impl SecretService {
     }
 }
 
+/// Move a call that is waiting its turn on to `to`; whether it was.
+fn move_on(turn: &AtomicU8, to: u8) -> bool {
+    turn.compare_exchange(WAITING, to, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+}
+
 impl Vault for SecretService {
     fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
         let name = name.to_owned();
-        self.with(move |session| session.get(&name))
+        // Cleared when dropped: an answer nobody waits for any more is.
+        let value = self.with(move |session| session.get(&name))?;
+        Ok(value.map(|mut value| std::mem::take(&mut *value)))
     }
 
     fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
@@ -358,7 +390,7 @@ impl Session {
         Ok(unlocked)
     }
 
-    fn get(&mut self, name: &str) -> Result<Option<Vec<u8>>, Error> {
+    fn get(&mut self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
         let items = self.items(name)?;
         if items.is_empty() {
             return Ok(None);
@@ -379,7 +411,7 @@ impl Session {
                 }
                 if let Value::Struct(parts) = &mut **secret {
                     if let Some(Value::Bytes(value)) = parts.get_mut(2) {
-                        return Ok(Some(std::mem::take(&mut **value)));
+                        return Ok(Some(std::mem::take(value)));
                     }
                 }
                 return Err(odd("GetSecrets"));

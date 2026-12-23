@@ -58,10 +58,13 @@ fn the_home_folder_and_what_is_above_it_are_never_given() {
         assert!(!bounds.grantable(folder), "{folder:?}");
     }
     assert!(bounds.grantable(&root));
-    // A program right in the home folder gives none of it.
+    // A program right in the home folder gives itself alone.
     std::fs::write(home.join("server"), "").unwrap();
     let command = home.join("server").display().to_string();
-    assert!(programs(&command, &[], &[], &bounds).is_empty());
+    assert_eq!(
+        programs(&command, &[], &[], &bounds),
+        vec![home.join("server")]
+    );
     // Nor does naming it.
     let named = [home.display().to_string(), "/".to_string()];
     assert!(programs("/nowhere/at/all", &named, &[], &bounds).is_empty());
@@ -70,6 +73,56 @@ fn the_home_folder_and_what_is_above_it_are_never_given() {
     assert!(!unknown.grantable(Path::new("/home/ana")));
     assert!(!unknown.grantable(Path::new("/var/home")));
     assert!(unknown.grantable(Path::new("/home/ana/server")));
+    // A home that is the root or not a full path is no home at all.
+    for odd in ["/", "ana", ""] {
+        let bounds = Bounds::with_home(Some(PathBuf::from(odd)));
+        assert!(!bounds.grantable(Path::new("/home/ana")), "{odd:?}");
+        assert!(!bounds.grantable(Path::new("/srv/ana")), "{odd:?}");
+    }
+}
+
+#[test]
+fn other_peoples_homes_and_drives_are_never_given() {
+    let (_dir, _root, bounds) = tree();
+    for bounds in [bounds, Bounds::with_home(None)] {
+        for folder in [
+            "/home/bob",
+            "/home/users",
+            "/home/users/bob",
+            "/var/home/bob",
+            "/export/home/bob",
+            "/Users/bob",
+            "/media/bob",
+            "/run/media",
+            "/run/media/bob",
+            "/Volumes/disk",
+        ] {
+            assert!(!bounds.grantable(Path::new(folder)), "{folder}");
+        }
+        assert!(bounds.grantable(Path::new("/run/media/bob/disk")));
+        assert!(bounds.top_of_home(Path::new("/home/bob/.local")));
+    }
+}
+
+#[test]
+fn a_named_file_is_given_alone_where_its_folder_is_not() {
+    let (_dir, root, bounds) = tree();
+    let home = home(&root);
+    let read = |file: &Path| {
+        std::fs::write(file, "").unwrap();
+        programs("/none", &[file.display().to_string()], &[], &bounds)
+    };
+    // Right in the home folder, or in a hidden folder right in it.
+    let notes = home.join("notes.db");
+    assert_eq!(read(&notes), vec![notes.clone()]);
+    std::fs::create_dir(home.join(".keys")).unwrap();
+    let key = home.join(".keys/id");
+    assert_eq!(read(&key), vec![key.clone()]);
+    // A server's own hidden folder is its program's.
+    std::fs::write(home.join(".keys/package.json"), "{}").unwrap();
+    assert_eq!(read(&key), vec![home.join(".keys")]);
+    // Elsewhere its folder is, as before.
+    assert_eq!(read(&root.join("loose/a/x")), vec![root.join("loose/a")]);
 }
 
 #[test]
@@ -112,6 +165,14 @@ fn a_managed_interpreter_brings_its_installation() {
         programs(&tool, &[], &[], &bounds),
         vec![home.join(".local/bin")]
     );
+    // An interpreter installed right in the home folder brings all of it.
+    let base = home.join("conda");
+    std::fs::create_dir_all(base.join("bin")).unwrap();
+    std::fs::create_dir_all(base.join("conda-meta")).unwrap();
+    std::fs::write(base.join("bin/python3"), "").unwrap();
+    let python = base.join("bin/python3").display().to_string();
+    let read = programs(&python, &[], &[], &bounds);
+    assert_eq!(read, vec![base.join("bin"), base]);
 }
 
 #[cfg(unix)]

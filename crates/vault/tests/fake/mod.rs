@@ -56,6 +56,8 @@ pub struct State {
     pub no_alias: bool,
     /// Never answer this method: the service hangs on it.
     pub hang: Option<&'static str>,
+    /// Take this long over this method before answering it.
+    pub slow: Option<(&'static str, std::time::Duration)>,
     /// Connections accepted and sessions opened so far.
     pub connections: usize,
     pub sessions: usize,
@@ -192,6 +194,9 @@ fn serve(mut stream: UnixStream, state: Arc<Mutex<State>>) {
         }
         if state.hang == Some(member.as_str()) {
             continue;
+        }
+        if let Some((_, time)) = state.slow.filter(|(slow, _)| *slow == member) {
+            std::thread::sleep(time);
         }
         if state.oversize {
             state.oversize = false;

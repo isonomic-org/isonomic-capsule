@@ -24,6 +24,9 @@ const MARKERS: &[&str] = &[
     "composer.json",
 ];
 
+/// Folders that mark an interpreter's own installation.
+const INSTALLED: &[&str] = &["conda-meta"];
+
 /// How many folders up from where it starts a program's folder is looked
 /// for.
 const UP: usize = 4;
@@ -60,8 +63,22 @@ pub(crate) const PROC: &[&str] = &[
 #[cfg(not(target_os = "linux"))]
 pub(crate) const PROC: &[&str] = &[];
 
+/// Where people's home folders and their drives usually are. Neither one
+/// of these nor a folder directly in one is ever given whole, whoever's
+/// it is and whatever the engine's own `HOME` says.
+const PEOPLE: &[&str] = &[
+    "/home",
+    "/home/users",
+    "/var/home",
+    "/export/home",
+    "/Users",
+    "/media",
+    "/run/media",
+    "/Volumes",
+];
+
 /// What is never given whole: the root, a top folder such as `/home` or
-/// `/run`, and the person's home folder or a folder above it.
+/// `/run`, anyone's home folder, and a folder above the person's.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Bounds {
     home: Option<PathBuf>,
@@ -74,30 +91,55 @@ impl Bounds {
         Self::with_home(std::env::var_os("HOME").map(PathBuf::from))
     }
 
-    /// With `home` as the person's home folder; with none known, a
-    /// folder two levels down (`/home/<name>`) is not given either.
+    /// With `home` as the person's home folder. One that is not a full
+    /// path, or is the root, says nothing: none is known then, and no
+    /// folder two levels down is given either.
     pub(crate) fn with_home(home: Option<PathBuf>) -> Self {
         let home = home
             .filter(|h| h.is_absolute())
-            .map(|h| std::fs::canonicalize(&h).unwrap_or(h));
+            .map(|h| std::fs::canonicalize(&h).unwrap_or(h))
+            .filter(|h| h.parent().is_some());
         Self { home }
     }
 
     /// Whether `folder` may be given whole.
     pub(crate) fn grantable(&self, folder: &Path) -> bool {
         let depth = folder.components().count();
+        if PEOPLE.iter().any(|p| folder == Path::new(p)) || self.is_home(folder) {
+            return false;
+        }
         match &self.home {
             Some(home) => depth > 2 && !home.starts_with(folder),
             None => depth > 3,
         }
     }
 
-    /// Whether `folder` is directly in the person's home (`~/.local`).
-    fn top_of_home(&self, folder: &Path) -> bool {
-        self.home
-            .as_deref()
-            .is_some_and(|h| folder.parent() == Some(h))
+    /// Whether `folder` is the person's home folder, or looks like
+    /// someone's.
+    fn is_home(&self, folder: &Path) -> bool {
+        self.home.as_deref() == Some(folder)
+            || folder
+                .parent()
+                .is_some_and(|above| PEOPLE.iter().any(|p| above == Path::new(p)))
     }
+
+    /// Whether `folder` is directly in a home folder (`~/.local`).
+    fn top_of_home(&self, folder: &Path) -> bool {
+        folder.parent().is_some_and(|above| self.is_home(above))
+    }
+
+    /// Whether `folder` is a hidden one directly in a home folder
+    /// (`~/.ssh`, `~/.config`): where programs keep keys and settings.
+    fn hidden_in_home(&self, folder: &Path) -> bool {
+        self.top_of_home(folder)
+            && folder
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+    }
+}
+
+fn has_marker(folder: &Path) -> bool {
+    MARKERS.iter().any(|m| folder.join(m).is_file())
 }
 
 /// The folder `start` (a folder) belongs to: the nearest one at most
@@ -110,7 +152,7 @@ pub(crate) fn program_folder(start: &Path, bounds: &Bounds) -> PathBuf {
         if !bounds.grantable(folder) {
             break;
         }
-        if MARKERS.iter().any(|m| folder.join(m).is_file()) {
+        if has_marker(folder) {
             return folder.to_path_buf();
         }
         at = folder.parent();
@@ -144,11 +186,13 @@ pub(crate) fn found(command: &str, env: &[(String, String)]) -> Option<(PathBuf,
     Some((named, resolved))
 }
 
-/// The folders a server running `command` with `args` reads: the program
-/// folder of its command, as found and as linked to, and of every file
-/// or folder named by an absolute argument; and, when the command links
-/// into a `bin` folder, the installation that folder is in (a managed
-/// interpreter's own library beside it). Only folders `bounds` allows.
+/// What a server running `command` with `args` reads: the program folder
+/// of its command, as found and as linked to, and of every file or folder
+/// named by an absolute argument; and, when the command links into a
+/// `bin` folder, the installation that folder is in (a managed
+/// interpreter's own library beside it). Only folders `bounds` allows: of
+/// a file whose folder it does not, or whose folder is a hidden one in a
+/// home folder, the file alone.
 pub(crate) fn programs(
     command: &str,
     args: &[String],
@@ -161,19 +205,30 @@ pub(crate) fn programs(
             out.push(folder);
         }
     };
+    let mut files: Vec<PathBuf> = Vec::new();
     let add = |folder: &Path, push: &mut dyn FnMut(PathBuf)| {
         push(folder.to_path_buf());
         push(program_folder(folder, bounds));
     };
+    let mut add_file = |file: &Path, push: &mut dyn FnMut(PathBuf)| {
+        let Some(folder) = file.parent() else { return };
+        let settings = bounds.hidden_in_home(folder) && !has_marker(folder);
+        if bounds.grantable(folder) && !settings {
+            add(folder, push);
+        } else if file.is_file() {
+            files.push(file.to_path_buf());
+        }
+    };
     if let Some((named, resolved)) = found(command, env) {
         for file in [&named, &resolved] {
-            if let Some(folder) = file.parent() {
-                add(folder, &mut push);
-            }
+            add_file(file, &mut push);
         }
         let installed = resolved.parent().filter(|f| f.ends_with("bin"));
         if let Some(prefix) = installed.and_then(Path::parent) {
-            if !bounds.top_of_home(prefix) {
+            // One right in the home folder may be `~/.local`, with far
+            // more than a program in it: only when it says it is an
+            // interpreter's own.
+            if !bounds.top_of_home(prefix) || INSTALLED.iter().any(|m| prefix.join(m).is_dir()) {
                 push(prefix.to_path_buf());
             }
         }
@@ -184,11 +239,12 @@ pub(crate) fn programs(
         };
         match named.is_dir() {
             true => add(&named, &mut push),
-            false => {
-                if let Some(folder) = named.parent() {
-                    add(folder, &mut push);
-                }
-            }
+            false => add_file(&named, &mut push),
+        }
+    }
+    for file in files {
+        if !out.iter().any(|given| file.starts_with(given)) {
+            out.push(file);
         }
     }
     out

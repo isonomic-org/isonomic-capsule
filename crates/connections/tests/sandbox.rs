@@ -364,3 +364,16 @@ async fn a_kept_connection_runs_in_a_home_of_its_own_deleted_when_it_is_removed(
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(saved["connections"], json!([]));
 }
+
+#[tokio::test]
+async fn a_command_by_a_relative_path_is_refused_in_plain_words() {
+    let home = tempfile::tempdir().unwrap();
+    let profile = Profile::new(home.path(), "bin/server", &[], &[]);
+    let refused = StdioServer::start("bin/server", &[], &[], &profile).err();
+    assert_eq!(
+        refused,
+        Some(Failure::failed(
+            "The tool server bin/server did not start: give its full path"
+        ))
+    );
+}

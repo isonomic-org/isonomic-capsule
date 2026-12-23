@@ -5,9 +5,9 @@
 //! the folders its program belongs to (see [`crate::sandbox_reads`]) and
 //! those of the files named on its command line to read, a private home
 //! folder to write, and the network unless the connection says otherwise.
-//! Of `/proc` it reads only the system-wide entries and its own. The kernel enforces it: file-access rules
-//! and a system-call filter on Linux, the system's sandbox launcher on a
-//! Mac. Where neither can be applied the server is not started; nothing
+//! Of `/proc` it reads only the system-wide entries and its own. The
+//! kernel enforces it: file-access rules and a system-call filter on
+//! Linux, the system's sandbox launcher on a Mac. Where neither can be applied the server is not started; nothing
 //! in the engine turns this off.
 
 use std::path::{Path, PathBuf};
@@ -70,7 +70,8 @@ impl Profile {
         let linked = sandbox_reads::linked_out(sandbox_reads::LOOKUP, &read, &bounds);
         let proc = sandbox_reads::PROC.iter().map(PathBuf::from);
         // Its program's folders, and what the person named on the command
-        // line: a file's folder, or the folder itself.
+        // line: a file's folder (the file alone where its folder is not
+        // to be given), or the folder itself.
         let programs = sandbox_reads::programs(command, args, env, &bounds);
         for path in linked.into_iter().chain(proc).chain(programs) {
             if !read.contains(&path) {
@@ -129,6 +130,13 @@ pub(crate) fn command(
     args: &[String],
     env: &[(String, String)],
 ) -> Result<Command, Failure> {
+    // The server starts in its private home, where a relative path names
+    // nothing.
+    if command.contains('/') && !Path::new(command).is_absolute() {
+        return Err(Failure::failed(format!(
+            "The tool server {command} did not start: give its full path"
+        )));
+    }
     if !available() {
         return Err(refusal());
     }
