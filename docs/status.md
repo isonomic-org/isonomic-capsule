@@ -21,6 +21,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
 - [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-23 · Chats across restarts, checked on the engine's own program
+
+- **Agents:** a test runs the engine's program three times on one Capsule, stopped once and killed once in the middle of a reply: chats, titles, history and the conversation the model reads are all kept. No engine change was needed. The components text an app sends for the model still waits for the SDK and harness version move (`docs/requests.md` R8). See [Agents](status/agents.md).
+
 ## 2026-12-13 · Local automations: schedules on the registry, one step type
 
 - **Automations (new crate):** an app's agent runs started by the engine on a cron schedule in a named time zone, an interval, one time, or by "Run now". Automations and the ledger of their runs are two new tables in `registry.db` (schema step 8, no format change). A fire is started once; fires missed while the computer slept get one catch-up run for the newest (or none, by choice); never two runs of one automation, at most two at once. The one step type, an agent run, is a session of the automation's app made through the agents interface, so every check of the app's own call applies; an approval or a question nobody can answer stops the run as blocked. Runs cut off by a stop are marked interrupted. No wire interface yet. See [Automations](status/automations.md).
