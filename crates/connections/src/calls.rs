@@ -50,10 +50,7 @@ impl Connections {
             session
         };
         let called = session.call(tool, arguments).await;
-        if called.is_ok() {
-            self.answered(id);
-        }
-        called.map_err(|e| self.failed(id, e))
+        self.outcome(id, called)
     }
 
     /// A ready connection's name and session.
@@ -71,9 +68,17 @@ impl Connections {
         Ok((l.record.name.clone(), session))
     }
 
+    /// What a request on connection `id` gives its caller.
+    pub(crate) fn outcome<T>(&self, id: &str, outcome: Result<T, Failure>) -> Result<T, String> {
+        if outcome.is_ok() {
+            self.answered(id);
+        }
+        outcome.map_err(|e| self.failed(id, e))
+    }
+
     /// What a request that failed on connection `id` tells the caller,
     /// with the connection's state changed when the failure says to.
-    pub(crate) fn failed(&self, id: &str, failure: Failure) -> String {
+    fn failed(&self, id: &str, failure: Failure) -> String {
         match failure {
             Failure::SignIn(hint) => {
                 self.set_state(id, State::NeedsSignIn, None, hint);

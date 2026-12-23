@@ -14,7 +14,8 @@ mod fake;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use connections::recover::WAITS;
+use capsule_core::clock::ManualClock;
+use connections::recover::{STEADY, WAITS};
 use connections::{Connections, NewConnection, Options, Server, State};
 use serde_json::json;
 use test_support::bound::within;
@@ -47,6 +48,7 @@ struct Setup {
     waits: Arc<Mutex<Vec<Duration>>>,
     /// A permit ends one wait.
     over: Arc<Semaphore>,
+    clock: Arc<ManualClock>,
 }
 
 fn open() -> Setup {
@@ -54,7 +56,9 @@ fn open() -> Setup {
     let waits: Arc<Mutex<Vec<Duration>>> = Arc::default();
     let over = Arc::new(Semaphore::new(0));
     let (asked, ends) = (Arc::clone(&waits), Arc::clone(&over));
+    let clock = Arc::new(ManualClock::at(1_700_000_000));
     let options = Options {
+        clock: clock.clone(),
         child_env: vec![("PATH".into(), "/usr/bin:/bin".into())],
         pause: Arc::new(move |wait| {
             asked.lock().unwrap().push(wait);
@@ -69,6 +73,7 @@ fn open() -> Setup {
         list,
         waits,
         over,
+        clock,
     }
 }
 
@@ -173,6 +178,12 @@ async fn a_local_server_that_stops_is_failed_then_started_again() {
     assert_eq!(found.text, "found");
     s.then(&id, State::Failed, s.stop(&id)).await;
     assert_eq!(s.waits(3).await[2], WAITS[0]);
+
+    // Or once it has been ready for long.
+    s.then(&id, State::Ready, s.over()).await;
+    s.clock.advance(STEADY.as_secs() as i64);
+    s.then(&id, State::Failed, s.stop(&id)).await;
+    assert_eq!(s.waits(4).await[3], WAITS[0]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -256,4 +267,32 @@ async fn an_unreachable_server_is_tried_again_and_a_refused_token_is_not() {
     let refused = s.add(Server::Remote { url: fake.url() }, Some("wrong"));
     s.until(&refused, State::Failed).await;
     assert_eq!(s.waits.lock().unwrap().len(), 2);
+}
+
+/// Start a sign-in to `id` and refuse it on its page.
+async fn refuse_sign_in(s: &Setup, id: &str) {
+    let page = reqwest::Url::parse(&s.list.sign_in(id).await.unwrap()).unwrap();
+    let query: std::collections::HashMap<_, _> = page.query_pairs().into_owned().collect();
+    let back = format!(
+        "{}?error=access_denied&state={}",
+        query["redirect_uri"], query["state"]
+    );
+    reqwest::get(&back).await.unwrap();
+    within("the sign-in ending", s.list.sign_ins_done()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_that_comes_to_nothing_leaves_a_ready_connection_alone() {
+    let fake = fake::start().await;
+    fake.state().accepted.push("tok-1".into());
+    let s = open();
+    let ready = s.add(Server::Remote { url: fake.url() }, Some("tok-1"));
+    s.until(&ready, State::Ready).await;
+    refuse_sign_in(&s, &ready).await;
+    assert_eq!(s.list.get(&ready).unwrap().state, State::Ready);
+
+    let waiting = s.add(Server::Remote { url: fake.url() }, None);
+    s.until(&waiting, State::NeedsSignIn).await;
+    refuse_sign_in(&s, &waiting).await;
+    assert_eq!(s.list.get(&waiting).unwrap().state, State::Failed);
 }

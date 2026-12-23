@@ -60,6 +60,7 @@ use vault::Vault;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use record::Record;
 use rpc::{Failure, Session};
@@ -77,6 +78,8 @@ struct Live {
     attempt: u64,
     /// Tries since its server last answered a call ([`recover`]).
     tries: usize,
+    /// When it last became ready, on the engine's monotonic clock.
+    ready_at: Duration,
     /// The metadata address the server named when it asked for a sign-in.
     hint: Option<String>,
 }
@@ -146,6 +149,7 @@ impl Connections {
                 session: None,
                 attempt: 0,
                 tries: 0,
+                ready_at: Duration::ZERO,
                 hint: None,
             })
             .collect();
@@ -248,6 +252,7 @@ impl Connections {
                 session: None,
                 attempt: 0,
                 tries: 0,
+                ready_at: Duration::ZERO,
                 hint: None,
             });
             live.last().map(Live::view).expect("just pushed")
@@ -329,7 +334,7 @@ impl Connections {
             };
             match kept {
                 Ok(()) => this.connect(id),
-                Err(e) => this.set_state(&id, State::Failed, Some(e), None),
+                Err(e) => this.not_signed_in(&id, e),
             }
         });
         Ok(browser)
@@ -511,6 +516,7 @@ impl Connections {
             match result {
                 Ok((session, tools)) => {
                     l.state = State::Ready;
+                    l.ready_at = self.options.clock.monotonic();
                     l.error = None;
                     l.tools = tools;
                     l.session = Some(Arc::new(session));

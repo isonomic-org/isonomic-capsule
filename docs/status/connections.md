@@ -5,7 +5,8 @@ Newest first. The person's tool servers (`crates/connections`): kept, signed in 
 ## 2026-12-23 · A server that goes away shows as failed, and is tried again
 
 - **A ready connection whose session ends is failed at once** (`connections::recover`), with the reason, no tools and a published change: a local server that stopped, an event stream that broke off, a session the server over HTTP no longer knows. Before, it stayed ready and only its calls failed.
-- **It is then tried again by itself,** as is a remote server that could not be reached, was busy or answered with a server error when connecting: after 1 second, 5 seconds, 30 seconds, 2 minutes, then every 10 minutes, until it is ready, removed or signed in to. An answered call starts the waits over. A try that fails in any other way is followed by the next one. A refused token or a needed sign-in ends the tries, and a new connection whose command does not start is not tried again. Before, only an engine restart did.
+- **It is then tried again by itself,** as is a remote server that could not be reached, was busy or answered with a server error when connecting: after 1 second, 5 seconds, 30 seconds, 2 minutes, then every 10 minutes, until it is ready, removed or signed in to. An answered request, or ten minutes ready, starts the waits over. A try that fails in any other way is followed by the next one. A refused token or a needed sign-in ends the tries, and a new connection whose command does not start is not tried again. Before, only an engine restart did.
+- A sign-in that comes to nothing no longer takes down a connection that is ready.
 - A ready remote server that one call cannot reach stays ready: the next call may do.
 - **Tests:** `tests/recover.rs`, its waits ended by the test (`Options::pause`), and the dropped stream in `tests/sse.rs`.
 

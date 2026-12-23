@@ -349,7 +349,7 @@ impl Transport for Http {
                     return Err(Failure::failed("The tool server's answer is too large."))
                 }
                 Err(Capped::Broken) => {
-                    return Err(Failure::failed("The tool server's answer broke off."))
+                    return Err(Failure::away("The tool server's answer broke off."))
                 }
             };
             from_json(&body, &id)

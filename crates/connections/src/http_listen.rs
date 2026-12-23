@@ -56,7 +56,7 @@ pub(crate) async fn from_events(
     let mut body = response.bytes_stream();
     let (mut buffer, mut data, mut read) = (Vec::<u8>::new(), String::new(), 0usize);
     while let Some(chunk) = body.next().await {
-        let chunk = chunk.map_err(|_| Failure::failed("The tool server's answer broke off."))?;
+        let chunk = chunk.map_err(|_| Failure::away("The tool server's answer broke off."))?;
         read += chunk.len();
         if read > MAX_BODY {
             return Err(Failure::failed("The tool server's answer is too large."));

@@ -9,7 +9,7 @@
 //! again by itself, as is a remote server that could not be reached or was
 //! not able to answer: after [`WAITS`], the last one repeated, until it is
 //! ready, removed or connected some other way. A server that answers a
-//! call starts over from the first wait, so one that stops each time it is
+//! request, or was ready for [`STEADY`], starts over from the first wait, so one that stops each time it is
 //! started is tried less and less. A refused token or a needed sign-in is
 //! the person's to mend and ends the tries; a new connection whose command
 //! does not start is not tried again either.
@@ -28,6 +28,9 @@ pub const WAITS: [Duration; 5] = [
     Duration::from_secs(10 * 60),
 ];
 
+/// How long a server is ready for its earlier losses not to count.
+pub const STEADY: Duration = Duration::from_secs(10 * 60);
+
 impl Connections {
     /// The session of attempt `attempt` ended: connection `id` is failed,
     /// saying `why`, and tried again later.
@@ -40,6 +43,9 @@ impl Connections {
             else {
                 return;
             };
+            if self.options.clock.monotonic().saturating_sub(l.ready_at) >= STEADY {
+                l.tries = 0;
+            }
             l.state = State::Failed;
             l.error = Some(why);
             l.session = None;
@@ -82,7 +88,24 @@ impl Connections {
         });
     }
 
-    /// Connection `id`'s server answered a call: its next loss is tried
+    /// A sign-in to connection `id` came to nothing, for `why`. A
+    /// connection that became ready meanwhile works without it and stays
+    /// so; any other is failed.
+    pub(crate) fn not_signed_in(&self, id: &str, why: String) {
+        let view = {
+            let mut live = lock(&self.live);
+            let found = live.iter_mut().find(|l| l.record.id == id);
+            let Some(l) = found.filter(|l| l.state != State::Ready) else {
+                return;
+            };
+            l.state = State::Failed;
+            l.error = Some(why);
+            l.view()
+        };
+        let _ = self.events.send(view);
+    }
+
+    /// Connection `id`'s server answered a request: its next loss is tried
     /// again from the first wait.
     pub(crate) fn answered(&self, id: &str) {
         if let Some(l) = lock(&self.live).iter_mut().find(|l| l.record.id == id) {

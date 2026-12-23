@@ -109,7 +109,7 @@ where
             }
             match self.body.next().await {
                 Some(Ok(chunk)) => self.buffer.extend_from_slice(chunk.as_ref()),
-                Some(Err(_)) => return Err(Failure::failed(BROKE)),
+                Some(Err(_)) => return Err(Failure::away(BROKE)),
                 None => return Ok(None),
             }
         }
@@ -246,12 +246,14 @@ where
         match events.next().await {
             Ok(Some(event)) if event.name == "message" => shared.take(&event.data),
             Ok(Some(_)) => {}
-            Ok(None) => break Failure::failed(ENDED),
+            Ok(None) => break Failure::away(ENDED),
             Err(failure) => break failure,
         }
     };
     shared.end(why.clone());
-    if let (Failure::Failed(why), Some(inbox)) = (why, lock(&shared.inbox).as_ref()) {
+    if let (Failure::Failed(why) | Failure::Away(why), Some(inbox)) =
+        (why, lock(&shared.inbox).as_ref())
+    {
         inbox.ended(&why);
     }
 }
@@ -303,7 +305,7 @@ impl Sse {
                     Some(event) if event.name == "endpoint" => return Ok(event.data),
                     Some(_) => {}
                     None => {
-                        return Err(Failure::failed(
+                        return Err(Failure::away(
                             "The tool server's stream ended before it said where to send \
                              messages.",
                         ))
@@ -313,7 +315,7 @@ impl Sse {
         };
         let named = tokio::time::timeout(ENDPOINT_WAIT, named)
             .await
-            .map_err(|_| Failure::failed("The tool server's stream did not start in time."))??;
+            .map_err(|_| Failure::away("The tool server's stream did not start in time."))??;
         let shared = Arc::new(Shared {
             endpoint: endpoint(&stream_url, &named)?,
             client,
@@ -349,8 +351,8 @@ impl Transport for Sse {
             self.shared.post(&message).await?;
             match tokio::time::timeout(ANSWER_WAIT, rx).await {
                 Ok(Ok(answer)) => answer,
-                Ok(Err(_)) => Err(Failure::failed(BROKE)),
-                Err(_) => Err(Failure::failed("The tool server did not answer in time.")),
+                Ok(Err(_)) => Err(Failure::away(BROKE)),
+                Err(_) => Err(Failure::away("The tool server did not answer in time.")),
             }
         })
     }
@@ -371,7 +373,7 @@ impl Transport for Sse {
     fn close(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             self.reader.abort();
-            self.shared.end(Failure::failed(ENDED));
+            self.shared.end(Failure::away(ENDED));
         })
     }
 }

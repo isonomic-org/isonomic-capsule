@@ -51,6 +51,10 @@ impl Failure {
     pub fn failed(message: impl Into<String>) -> Self {
         Failure::Failed(message.into())
     }
+
+    pub fn away(message: impl Into<String>) -> Self {
+        Failure::Away(message.into())
+    }
 }
 
 /// One way to reach a server: send a request and wait for its response,
