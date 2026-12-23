@@ -15,6 +15,7 @@ mod cancel;
 mod clients;
 mod command;
 mod command_tool;
+mod components;
 mod convert;
 pub mod deps;
 pub mod files;

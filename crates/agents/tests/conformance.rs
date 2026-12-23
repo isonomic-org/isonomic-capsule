@@ -98,13 +98,11 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
     let bound = broker::bind(&socket).unwrap();
     let server = tokio::spawn(broker::serve(bound, system.clone(), Arc::new(services)));
 
-    // Not served yet; each comes with the change that serves it. Of the
-    // agents checks, `agents.components` needs the catalog passed on;
+    // Not served yet; each comes with the change that serves it.
     // `account.local` asks for the account's computers too.
-    const NOT_SERVED: [&str; 8] = [
+    const NOT_SERVED: [&str; 7] = [
         "account.local",
         "agent.",
-        "agents.components",
         "files.scoped",
         "memory.",
         "models.remote_calls",

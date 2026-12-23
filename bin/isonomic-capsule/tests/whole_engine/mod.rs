@@ -156,6 +156,8 @@ impl Engine {
             .env("HOME", &capsule)
             .env("ISONOMIC_MODEL_MANIFEST", root.join("models.json"))
             .env("ISONOMIC_MODEL_MEMORY_FLOOR", "0")
+            // The same whatever computer runs the test.
+            .env("ISONOMIC_PROFILE", "standard")
             .envs(more.iter().copied())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

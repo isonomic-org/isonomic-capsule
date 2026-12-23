@@ -240,8 +240,7 @@ impl EngineAgents {
                     location_opt_in: c.location_opt_in,
                     limits: None,
                     model: self.session_model(manifest, c.model)?,
-                    // Passing the component catalog through is its own change.
-                    components: None,
+                    components: crate::components::set(host, who, &c.preset, c.components).await?,
                 };
                 let session = host
                     .create_session(who, &c.preset, opts)
@@ -399,8 +398,7 @@ impl EngineAgents {
             }
             Call::PresetsPut(p) => {
                 let _turn = self.presets.hold(manifest).await;
-                let reference = crate::preset_order::put(host, who, p.text).await;
-                let reference = reference.map_err(err)?;
+                let reference = crate::preset_order::put(host, who, p.text).await?;
                 Reply::PresetSaved { reference }
             }
             Call::ArtifactsGet(g) => {
