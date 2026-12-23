@@ -1,0 +1,310 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Signing in to an Isonomic Account, and the account this computer keeps.
+//!
+//! The person signs in on a web page, by an email code or with a wallet of
+//! their own. The engine gives the page's address ([`Accounts::begin`]) for
+//! the window to open, takes the browser's return on a loopback page
+//! ([`connections::loopback`]), checks the wallet's signature against this
+//! computer's Isonomic ID, links the wallet in the ID's key log, keeps the
+//! account, and only then tells the browser and the subscribers.
+//!
+//! An account is a person's, not a workspace's: nothing here names or
+//! counts workspaces, so an account can hold any number of them.
+//!
+//! **Second computers.** A wallet that already has an account on another
+//! computer is linked here to this computer's own ID. Joining the two needs
+//! the identity library's join rule, which is not used here yet.
+
+mod page;
+mod record;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
+
+use capsule_core::Clock;
+use connections::loopback::{Loopback, SIGN_IN_WAIT};
+use identity::{IdentityError, IdentityService, LinkError};
+use tokio::sync::watch;
+use tokio::task::AbortHandle;
+
+use page::Answer;
+pub use page::{Page, Way};
+use record::Record;
+
+/// The account the person is signed in to on this computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    /// The account's address. Opaque: show it as given.
+    pub address: String,
+    /// The address of the wallet that signed the person in.
+    pub wallet: String,
+    pub way: Way,
+    /// The email address, for [`Way::Email`]; as the sign-in page gave it.
+    pub email: Option<String>,
+    /// When the person signed in on this computer, in Unix seconds.
+    pub signed_in: u64,
+}
+
+/// Where the current sign-in stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Progress {
+    /// None, cancelled, or finished.
+    #[default]
+    Idle,
+    /// The browser has not come back yet.
+    Waiting,
+    /// The browser came back; the wallet is being checked and linked.
+    Finishing,
+    /// The last one did not finish, and why, in words to show.
+    Failed(String),
+}
+
+/// A sign-in under way: the page to open, and until when it waits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Started {
+    pub url: String,
+    /// In Unix seconds.
+    pub expires_at: u64,
+}
+
+/// Why a call was refused, in words to show.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum AccountError {
+    #[error("This version of Isonomic has no sign-in page set, so it can't sign you in yet.")]
+    NoPage,
+    #[error("You are already signed in on this computer.")]
+    SignedIn,
+    #[error("A sign-in is just finishing. Try again in a moment.")]
+    Finishing,
+    /// The page for the browser's return could not be opened.
+    #[error("{0}")]
+    NotStarted(String),
+    #[error(transparent)]
+    Identity(#[from] IdentityError),
+}
+
+#[derive(Default)]
+struct Current {
+    /// Which sign-in is current: one replaced or cancelled changes nothing.
+    number: u64,
+    task: Option<AbortHandle>,
+}
+
+/// The person's account on this computer.
+pub struct Accounts {
+    root: PathBuf,
+    page: Option<Page>,
+    identity: IdentityService,
+    clock: Arc<dyn Clock>,
+    current: Mutex<Current>,
+    progress: watch::Sender<Progress>,
+}
+
+impl Accounts {
+    /// The account kept in the Capsule at `root`, the one `identity` is of.
+    /// With no `page` it can be read and nobody can sign in.
+    pub fn open(
+        root: &Path,
+        page: Option<Page>,
+        identity: IdentityService,
+        clock: Arc<dyn Clock>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            root: root.to_path_buf(),
+            page,
+            identity,
+            clock,
+            current: Mutex::default(),
+            progress: watch::Sender::default(),
+        })
+    }
+
+    /// The account the person is signed in to, if any. Reads the Capsule,
+    /// never the key store or the network.
+    pub fn account(&self) -> Result<Option<Account>, IdentityError> {
+        let kept = record::read(&self.root).unwrap_or_else(|e| {
+            capsule_core::log::line(&format!(
+                "account: identity/account.json can't be used ({e}); the person can sign in again"
+            ));
+            None
+        });
+        let Some(kept) = kept else {
+            return Ok(None);
+        };
+        // The key log is what says the wallet is linked to this ID.
+        let linked = self
+            .identity
+            .wallet()?
+            .is_some_and(|(id, wallet)| id == kept.id && page::show(&wallet) == kept.wallet);
+        Ok(linked.then_some(Account {
+            address: kept.address,
+            wallet: kept.wallet,
+            way: kept.way,
+            email: kept.email,
+            signed_in: kept.signed_in,
+        }))
+    }
+
+    /// Follow the sign-in. Marked changed once more when it ends: read
+    /// [`Accounts::account`] then.
+    pub fn progress(&self) -> watch::Receiver<Progress> {
+        self.progress.subscribe()
+    }
+
+    /// Start a sign-in and give the page to open in the person's browser.
+    /// One still waiting for the browser is replaced: the person closed its
+    /// page, or lost it.
+    pub async fn begin(self: &Arc<Self>) -> Result<Started, AccountError> {
+        let page = self.page.clone().ok_or(AccountError::NoPage)?;
+        let this = Arc::clone(self);
+        // The key store may block on the system; keep it off the runtime.
+        let id = blocking(move || {
+            if this.account()?.is_some() {
+                return Err(AccountError::SignedIn);
+            }
+            Ok(this.identity.person_id()?)
+        })
+        .await
+        .unwrap_or_else(|| Err(AccountError::NotStarted(STOPPED.into())))?;
+        let back = Loopback::bind(0).await.map_err(AccountError::NotStarted)?;
+        let state = connections::oauth::random(32).map_err(AccountError::NotStarted)?;
+        let started = Started {
+            url: page.address(&id, &back.redirect(), &state),
+            expires_at: self.now() + SIGN_IN_WAIT.as_secs(),
+        };
+
+        let mut current = self.lock();
+        if *self.progress.borrow() == Progress::Finishing {
+            return Err(AccountError::Finishing);
+        }
+        if let Some(task) = current.task.take() {
+            task.abort();
+        }
+        current.number += 1;
+        let number = current.number;
+        let task = tokio::spawn(wait(Arc::downgrade(self), number, back, state));
+        current.task = Some(task.abort_handle());
+        self.progress.send_replace(Progress::Waiting);
+        Ok(started)
+    }
+
+    /// Stop the sign-in waiting for the browser. True if there was one; one
+    /// already finishing is not stopped.
+    pub fn cancel(&self) -> bool {
+        let mut current = self.lock();
+        if *self.progress.borrow() != Progress::Waiting {
+            return false;
+        }
+        if let Some(task) = current.task.take() {
+            task.abort();
+        }
+        current.number += 1;
+        self.progress.send_replace(Progress::Idle);
+        true
+    }
+
+    /// Move sign-in `number` on, if it is still the current one.
+    fn advance(&self, number: u64, to: Progress) -> bool {
+        let current = self.lock();
+        let ours = current.number == number;
+        if ours {
+            self.progress.send_replace(to);
+        }
+        ours
+    }
+
+    /// Check the page's answer, link the wallet and keep the account.
+    fn finish(&self, text: &str) -> Result<(), String> {
+        let answer = Answer::read(text)
+            .ok_or("The sign-in page's answer can't be read. Update Isonomic, then try again.")?;
+        // Two sign-ins at once: the first to finish stands.
+        if self.account().map_err(|e| e.to_string())?.is_some() {
+            return Err(AccountError::SignedIn.to_string());
+        }
+        let id = self
+            .identity
+            .link_wallet(&answer.wallet, &answer.proof)
+            .map_err(|e: LinkError| e.to_string())?;
+        let wallet = page::show(&answer.wallet);
+        let kept = Record {
+            version: record::VERSION,
+            id,
+            address: wallet.clone(),
+            wallet,
+            way: answer.way,
+            email: answer.email,
+            signed_in: self.now(),
+        };
+        // The wallet stays linked if this fails; signing in again finds it
+        // linked and only keeps the account.
+        record::write(&self.root, &kept).map_err(|e| {
+            format!("Isonomic couldn't save your account in its data folder ({e}). Try again.")
+        })?;
+        // Said to have worked only once it reads back.
+        match self.account() {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err(STOPPED.to_string()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.clock.now_unix().max(0) as u64
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Current> {
+        self.current.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+impl Drop for Accounts {
+    fn drop(&mut self) {
+        if let Some(task) = self.lock().task.take() {
+            task.abort();
+        }
+    }
+}
+
+/// What a person reads when the work itself broke off.
+const STOPPED: &str = "Isonomic stopped before the sign-in finished. Try again.";
+
+/// Run `work` off the runtime; `None` if it broke off.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    tokio::task::spawn_blocking(work).await.ok()
+}
+
+/// Wait for the browser's return and finish sign-in `number`. It holds the
+/// service only once the browser is back, so a dropped service ends it.
+async fn wait(accounts: Weak<Accounts>, number: u64, back: Loopback, state: String) {
+    let returned = back.returned(&state).await;
+    let Some(accounts) = accounts.upgrade() else {
+        return;
+    };
+    let returned = match returned {
+        Ok(returned) => returned,
+        Err(why) => {
+            accounts.advance(number, Progress::Failed(why));
+            return;
+        }
+    };
+    if !accounts.advance(number, Progress::Finishing) {
+        returned.answer(false).await;
+        return;
+    }
+    let (this, text) = (Arc::clone(&accounts), returned.code.clone());
+    let done = blocking(move || this.finish(&text))
+        .await
+        .unwrap_or_else(|| Err(STOPPED.to_string()));
+    let signed_in = done.is_ok();
+    // Kept first, then told: the subscribers, then the browser.
+    accounts.advance(
+        number,
+        match done {
+            Ok(()) => Progress::Idle,
+            Err(why) => Progress::Failed(why),
+        },
+    );
+    returned.answer(signed_in).await;
+}
