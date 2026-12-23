@@ -12,6 +12,7 @@ members = [
     "crates/identity",
     "crates/reports",
     "crates/connections",
+    "crates/sandbox-link",
     "crates/vault",
     "crates/mesh-plan",
     "crates/devices",
@@ -43,6 +44,7 @@ gateway = { path = "crates/gateway" }
 identity = { path = "crates/identity" }
 reports = { path = "crates/reports" }
 connections = { path = "crates/connections" }
+sandbox-link = { path = "crates/sandbox-link" }
 vault = { path = "crates/vault" }
 devices = { path = "crates/devices" }
 automations = { path = "crates/automations" }
