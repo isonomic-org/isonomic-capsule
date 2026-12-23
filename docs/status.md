@@ -28,6 +28,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - Answering a question, an ask card or a component action now needs the person's token from the window. See [Agents](status/agents.md) for what the window and apps must send, and what is not served yet.
 
+## 2026-12-23 · The components text an app sends reaches the model
+
+- **Agents:** what an app says of the components it draws (`components` on `sessions.create`) is in the model's system text, over restarts and in branches. See [Agents](status/agents.md).
+
 ## 2026-12-23 · Connections: a server that goes away shows as failed, and is tried again
 
 - A tool server that stops, or a remote one that is away, is failed with the reason and tried again by itself, less and less often. See [Connections](status/connections.md).
@@ -43,7 +47,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 ## 2026-12-23 · Chats across restarts, checked on the engine's own program
 
-- **Agents:** a test runs the engine's program three times on one Capsule, stopped once and killed once in the middle of a reply: chats, titles, history and the conversation the model reads are all kept. No engine change was needed. The components text an app sends for the model still waits for the SDK and harness version move (`docs/requests.md` R8). See [Agents](status/agents.md).
+- **Agents:** a test runs the engine's program three times on one Capsule, stopped once and killed once in the middle of a reply: chats, titles, history and the conversation the model reads are all kept. No engine change was needed. See [Agents](status/agents.md).
 
 ## 2026-12-13 · Where the engine stands: features and review findings
 

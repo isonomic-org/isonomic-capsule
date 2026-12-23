@@ -4,13 +4,7 @@ What the window's apps need from the engine, filed by the SDK session. Newest fi
 
 ## R8 · The components text on `sessions.create`
 
-**Status:** open. The version move is done (23 Dec); item 3 is what is left. **Spec:** isonomic-sdk `docs/interfaces/agents-components.md`.
-
-An app sends the text that tells the model which components it draws (`components`, at most 4,096 bytes). The engine adds it to the session's system text, where display tools are offered; it is recorded in the session's log, so it holds after a restart and for a fork.
-
-1. **`SDK_REF` at `7615cf3` or later.** The field came with isonomic-sdk #162. At today's `adfdc03` the engine reads the call without it, and nobody is told.
-2. **The harness at `f0f7681` or later, in the SDK and here together.** `CreateOptions.components` (its `catalog`) came with isonomic-harness #167; the SDK's main and the engine are both on `25a19d8`, whose host takes no such text. The two pins have to be the same commit, since the engine and the SDK share the harness's types.
-3. **Then, here:** hand `components` to the host in `EngineAgents` (`sessions.create`), refuse a text over the limit and a preset that uses the reserved section id as the SDK's spec says, and extend `bin/isonomic-capsule/tests/chats_after_restart.rs` to find the text in the model's request before and after a restart.
+**Status:** done (23 Dec 2026). **Spec:** isonomic-sdk `docs/interfaces/agents-components.md`. An app sends the text that tells the model which components it draws (`components`, at most 4,096 bytes); the engine adds it to the session's system text, where display or ask tools are offered. What the engine does with it is in `docs/status/agents.md`.
 
 ## R7 · Identity: the Isonomic ID, grants and the check function
 

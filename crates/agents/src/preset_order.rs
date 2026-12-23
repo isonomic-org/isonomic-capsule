@@ -12,11 +12,11 @@
 //! and checked by nobody), are not held up.
 
 use harness_core::PresetRef;
-use harness_host::{Caller, Host, HostError};
+use harness_host::{Caller, Host};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use isonomic_proto::Manifest;
+use isonomic_proto::{Manifest, WireError};
 use tokio::sync::OwnedMutexGuard;
 
 /// Each caller's turn, by app id (the shell is one caller too).
@@ -42,15 +42,17 @@ impl PresetOrder {
 /// of that preset already holds is that version: presets are kept over
 /// restarts, so an app that stores its own at each start is not refused
 /// for a version that is not higher.
-pub(crate) async fn put(host: &Host, who: &Caller, text: String) -> Result<PresetRef, HostError> {
+pub(crate) async fn put(host: &Host, who: &Caller, text: String) -> Result<PresetRef, WireError> {
     if let Some(preset) = harness_preset::parse(&text).preset {
+        crate::components::check_preset(&preset)?;
         if let Ok(stored) = host.get_preset(who, &preset.reference.id).await {
             if stored.owner.is_some() && stored.preset.is_some() && stored.text == text {
                 return Ok(stored.reference);
             }
         }
     }
-    host.put_preset(who, text).await
+    let stored = host.put_preset(who, text).await;
+    stored.map_err(crate::convert::error)
 }
 
 #[cfg(test)]

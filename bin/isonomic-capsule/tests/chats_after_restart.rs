@@ -6,14 +6,16 @@
 //! in the middle of a reply. After each, an app finds its chats under the
 //! token it had, with their titles, their archived state and their model,
 //! every event of their history as it was, and the next message goes to the
-//! model with the conversation before it.
+//! model with the conversation before it, and with the text the app sent
+//! about the components it draws.
 
 #![cfg(unix)]
 
 mod whole_engine;
 
 use isonomic_client::{Agents, SessionUpdate};
-use isonomic_proto::agents::{CreateSession, SessionId, SessionSummary};
+use isonomic_proto::agents::ask::{ask_spec, ask_tool_spec};
+use isonomic_proto::agents::{components, CreateSession, ForkPoint, SessionId, SessionSummary};
 use serde_json::Value;
 use whole_engine::{until_turn_end, Engine, WAIT};
 
@@ -26,17 +28,17 @@ fn main() {
     );
 }
 
-/// Create a chat, named or not and on a model of its own or the preset's,
-/// and hold one whole turn in it.
-async fn chat(agents: &Agents, title: &str, model: Option<&str>, prompt: &str) -> SessionId {
+/// Create a chat as `with` says, whose app draws the form, and hold one
+/// whole turn in it.
+async fn chat(agents: &Agents, title: &str, with: CreateSession, prompt: &str) -> SessionId {
     let created = agents.create_with(CreateSession {
-        preset: "chat".into(),
         title: Some(title.into()),
-        location_opt_in: false,
-        model: model.map(str::to_string),
-        ..CreateSession::new("chat")
+        ..with
     });
     let session = created.await.unwrap();
+    let form = ask_tool_spec(ask_spec("ask_form").unwrap());
+    let registered = agents.register_client_tools(&session, vec![form]).await;
+    registered.unwrap();
     turn(agents, &session, prompt).await;
     session
 }
@@ -94,6 +96,19 @@ fn last_asked(root: &std::path::Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The system text and the names of the tools of the last chat request.
+fn last_offer(root: &std::path::Path) -> (String, Vec<String>) {
+    let asked = whole_engine::asked(root).pop().unwrap();
+    let system = &asked["messages"][0];
+    assert_eq!(system["role"], "system", "{asked}");
+    let tools = asked["tools"].as_array().unwrap();
+    let names = tools.iter().map(|t| t["function"]["name"].as_str());
+    (
+        system["content"].as_str().unwrap().to_string(),
+        names.map(|n| n.unwrap().to_string()).collect(),
+    )
+}
+
 async fn chats_are_kept_when_the_engine_stops_and_when_it_is_killed() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -101,15 +116,34 @@ async fn chats_are_kept_when_the_engine_stops_and_when_it_is_killed() {
     whole_engine::script(root, r#"{"reply":"One, two, three."}"#);
     whole_engine::write_catalogue(root).await;
 
-    // The first engine: two chats, one renamed, one archived. It is asked
-    // to stop.
+    // The first engine: two chats, one renamed and sent with the text on
+    // the app's components, one archived. It is asked to stop.
     let (engine, shell) = Engine::start(root).await;
     whole_engine::install_model(&shell).await;
     let token = shell.grant(whole_engine::chat_manifest()).await.unwrap();
     let agents = shell.scoped(token.clone()).agents();
-    let trip = chat(&agents, "Untitled", None, "Plan a trip").await;
+    let text = components::catalog(&["show_table", "ask_form"]).unwrap();
+    let text = text.trim();
+    let with = CreateSession {
+        components: Some(text.to_string()),
+        ..CreateSession::new("chat")
+    };
+    let trip = chat(&agents, "Untitled", with, "Plan a trip").await;
     agents.rename(&trip, "The trip").await.unwrap();
-    let old = chat(&agents, "Old notes", Some("tiny"), "Sort my notes").await;
+    let (system, offered) = last_offer(root);
+    assert!(system.contains(text), "{system}");
+    for tool in ["show_table", "show_steps", "ask_form"] {
+        assert!(offered.iter().any(|t| t == tool), "{tool}: {offered:?}");
+    }
+    let with = CreateSession {
+        model: Some("tiny".into()),
+        ..CreateSession::new("chat")
+    };
+    let old = chat(&agents, "Old notes", with, "Sort my notes").await;
+    // Without the text the model reads none, and is offered the same.
+    let (system, plain) = last_offer(root);
+    assert!(!system.contains("show_table:"), "{system}");
+    assert_eq!(plain, offered);
     agents.archive(&old, true).await.unwrap();
     let before = listed(&agents).await;
     let trip_events = history(&agents, &trip).await;
@@ -168,5 +202,15 @@ async fn chats_are_kept_when_the_engine_stops_and_when_it_is_killed() {
             "no {role} {words:?} in {asked:?}"
         );
     }
+    let (system, _) = last_offer(root);
+    assert!(system.contains(text), "after two restarts: {system}");
+
+    // A chat branched off this one reads the text too.
+    let first = events.iter().find(|e| e["type"] == "turn.end").unwrap();
+    let first = serde_json::from_value(first["turn"].clone()).unwrap();
+    let branch = agents.fork(&trip, ForkPoint::AfterTurn(first), None).await;
+    turn(&agents, &branch.unwrap(), "Go by train").await;
+    let (system, _) = last_offer(root);
+    assert!(system.contains(text), "in a branch: {system}");
     drop(engine);
 }
