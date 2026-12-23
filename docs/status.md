@@ -37,6 +37,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - **Account (new crate `account`):** the person signs in on a web page, by an email code or a wallet of their own; the engine gives the page to open, takes the browser's return on its loopback page, checks the wallet's signature against this computer's Isonomic ID, links the wallet in the ID's key log and keeps the account across restarts. **Identity:** `Person::link_wallet` adds the entry with the identity library's version 1 binding, spending one rotation key and committing a fresh one. **Connections:** a sign-in's return can be held unanswered until it is checked (`Loopback::returned`); tool servers' sign-ins are as before. Tested against a stand-in page only. No wire interface yet, no page address set, and joining a second computer to one account waits for the identity library's join rule. See [Account](status/account.md).
 
+## 2026-12-23 · Chats across restarts, checked on the engine's own program
+
+- **Agents:** a test runs the engine's program three times on one Capsule, stopped once and killed once in the middle of a reply: chats, titles, history and the conversation the model reads are all kept. No engine change was needed. The components text an app sends for the model still waits for the SDK and harness version move (`docs/requests.md` R8). See [Agents](status/agents.md).
+
 ## 2026-12-13 · Agent sandboxes: the engine's side, apart from the sandbox library
 
 `run_command` and the per-session workspaces, behind `ISONOMIC_AGENT_SANDBOX=on`, now run through one contract, `crates/sandbox-link`; the OS backends live in the sandbox library, which the engine links as a pinned crate once it is published. Design: [sandbox.md](sandbox.md). Detail: [Sandbox](status/sandbox.md).

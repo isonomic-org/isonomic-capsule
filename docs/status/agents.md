@@ -2,6 +2,12 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host. Earlier entries of 9 Dec 2026 are in [agents-2026-12-09.md](agents-2026-12-09.md), of 7 Dec and 27 Nov 2026 in [agents-2026-12-07.md](agents-2026-12-07.md), of 16 Nov 2026 in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
 
+## 2026-12-23 · Chats across restarts, checked on the engine's own program; what the components text waits for
+
+- **Chats survive:** `bin/isonomic-capsule/tests/chats_after_restart.rs` runs the engine's program three times on one Capsule, asked to stop once and killed once in the middle of a reply. After each, an app under the token it already had finds its chats with their titles, archived state and model, every earlier event unchanged, the cut-off turn ended, and the next message reaches the model with the conversation before it. No engine change was needed. What it shares with `model_turn.rs` is in `tests/whole_engine`.
+- **Not kept, by design:** an app's client tools (it registers them again) and unused user-action tokens.
+- **The components text an app sends on `sessions.create` does not reach the model yet.** The SDK at `SDK_REF` has no such field, so the engine drops it unread and the chat runs without it. `docs/requests.md` R8 lists what it waits for.
+
 ## 2026-12-09 · Files: an undo the person confirmed may overwrite; moved folders followed
 
 - **Built on harness `25a19d8`:** `EngineFiles` implements `FileSystem::undo_with(app, by, overwrite)`; `undo` is `undo_with(.., false)`, as before. The contract's test service forwards `overwrite`.

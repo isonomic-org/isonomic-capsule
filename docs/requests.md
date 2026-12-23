@@ -2,6 +2,16 @@
 
 What the window's apps need from the engine, filed by the SDK session. Newest first. Each request names the SDK commit that brings its types. The in-memory engine in `isonomic-testkit` already behaves as described unless an item says otherwise, so the SDK's tests are the reference. When a request is done, add the engine commit that closes it.
 
+## R8 · The components text on `sessions.create`
+
+**Status:** open, waiting for the version move of the SDK and the harness. **Spec:** isonomic-sdk `docs/interfaces/agents-components.md`.
+
+An app sends the text that tells the model which components it draws (`components`, at most 4,096 bytes). The engine adds it to the session's system text, where display tools are offered; it is recorded in the session's log, so it holds after a restart and for a fork.
+
+1. **`SDK_REF` at `7615cf3` or later.** The field came with isonomic-sdk #162. At today's `adfdc03` the engine reads the call without it, and nobody is told.
+2. **The harness at `f0f7681` or later, in the SDK and here together.** `CreateOptions.components` (its `catalog`) came with isonomic-harness #167; the SDK's main and the engine are both on `25a19d8`, whose host takes no such text. The two pins have to be the same commit, since the engine and the SDK share the harness's types.
+3. **Then, here:** hand `components` to the host in `EngineAgents` (`sessions.create`), refuse a text over the limit and a preset that uses the reserved section id as the SDK's spec says, and extend `bin/isonomic-capsule/tests/chats_after_restart.rs` to find the text in the model's request before and after a restart.
+
 ## R7 · Identity: the Isonomic ID, grants and the check function
 
 **Status:** open. **From:** isonomic-account (formerly isonomic-id). **`ID_REF`:** `b16468e63743a1a854acf754332624d164b5c6b5` (updated 9 Dec 2026 from `d39a507`, and the engine's `ID_REF` now names it too; version 1 bytes verify unchanged, one key-log rule was clarified after the freeze: a key committed under both roles signs as a recovery key, pinned by the `dual` lines in `vectors/v1/vectors.txt`; everything else since is additive). **Spec:** isonomic-account `docs/spec.md` (version 1, frozen); reference bytes in `vectors/v1/vectors.txt`.
