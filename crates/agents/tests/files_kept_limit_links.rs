@@ -67,12 +67,12 @@ fn a_link_out_of_the_folder_gets_the_folders_answer_and_one_inside_its_files() {
     let out = at(CHAT, &id, "Design", "out.md");
     assert!(fs.reversible(&id));
     assert_eq!(fs.reversible_at(&out), fs.reversible(&id), "the folder's");
-    let refused = wait(fs.write(&out, "x", false, &by(1))).unwrap_err();
+    let refused = wait(fs.write(&out, "x", false, None, &by(1))).unwrap_err();
     assert_eq!(refused.code, code::OUTSIDE_FOLDER);
 
     let inside = at(CHAT, &id, "Design", "inside.md");
     assert!(!fs.reversible_at(&inside), "the big file's answer");
-    let refused = wait(fs.write(&inside, "x", false, &by(2))).unwrap_err();
+    let refused = wait(fs.write(&inside, "x", false, None, &by(2))).unwrap_err();
     assert_eq!(refused.code, code::TOO_LARGE);
     assert_eq!(
         std::fs::read(b.folder("Design").join("big.md")).unwrap(),

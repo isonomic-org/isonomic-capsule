@@ -228,6 +228,7 @@ fn app(remote: bool) -> Manifest {
 
 fn hello(model: &str) -> StreamRequest {
     StreamRequest {
+        project: None,
         model: Some(model.into()),
         messages: vec![Message::system("Be brief."), Message::user("Say hello.")],
         tools: Vec::new(),

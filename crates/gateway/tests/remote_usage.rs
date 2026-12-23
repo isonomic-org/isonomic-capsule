@@ -108,6 +108,7 @@ fn app() -> Manifest {
 
 fn hello(model: &str) -> StreamRequest {
     StreamRequest {
+        project: None,
         model: Some(model.into()),
         messages: vec![Message::user("Say hello.")],
         ..Default::default()

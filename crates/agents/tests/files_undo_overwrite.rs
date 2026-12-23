@@ -46,7 +46,7 @@ fn an_overwrite_moves_an_outside_edit_to_the_trash() {
     let fs = &b.files;
     let app = AppId::from(CHAT);
     let notes = at(CHAT, &id, "Design", "notes.md");
-    wait(fs.write(&notes, "mine", false, &call(1))).unwrap();
+    wait(fs.write(&notes, "mine", false, None, &call(1))).unwrap();
     b.put("Design", "notes.md", b"theirs");
     let refused = wait(fs.undo_with(&app, &call(1), false)).unwrap_err();
     assert_eq!(refused.code, code::UNDO_CONFLICT);
@@ -112,7 +112,7 @@ fn an_overwrite_makes_a_removed_folder_again() {
     b.put("Design", "e/f/b.md", b"b");
     let before = b.snapshot("Design");
     let place = at(CHAT, &id, "Design", "e/f/b.md");
-    wait(fs.write(&place, "new", false, &call(1))).unwrap();
+    wait(fs.write(&place, "new", false, None, &call(1))).unwrap();
     std::fs::remove_dir_all(b.folder("Design").join("e")).unwrap();
     wait(fs.undo_with(&app, &call(1), true)).unwrap();
     assert_eq!(b.snapshot("Design"), before);
@@ -165,8 +165,8 @@ fn an_overwrite_still_waits_for_a_later_change() {
     let fs = &b.files;
     let app = AppId::from(CHAT);
     let notes = at(CHAT, &id, "Design", "notes.md");
-    wait(fs.write(&notes, "a", false, &call(1))).unwrap();
-    wait(fs.write(&notes, "b", false, &call(2))).unwrap();
+    wait(fs.write(&notes, "a", false, None, &call(1))).unwrap();
+    wait(fs.write(&notes, "b", false, None, &call(2))).unwrap();
     b.put("Design", "notes.md", b"outside");
     let refused = wait(fs.undo_with(&app, &call(1), true)).unwrap_err();
     assert_eq!(refused.code, code::CHANGED_SINCE);
@@ -184,7 +184,7 @@ fn an_overwrite_of_a_made_file_whose_folder_was_removed_undoes() {
     let app = AppId::from(CHAT);
     let before = b.snapshot("Design");
     let a = at(CHAT, &id, "Design", "new/sub/a.md");
-    wait(fs.write(&a, "a", false, &call(1))).unwrap();
+    wait(fs.write(&a, "a", false, None, &call(1))).unwrap();
     std::fs::remove_dir_all(b.folder("Design").join("new")).unwrap();
     let refused = wait(fs.undo_with(&app, &call(1), false)).unwrap_err();
     assert_eq!(refused.code, code::UNDO_CONFLICT);
@@ -193,7 +193,7 @@ fn an_overwrite_of_a_made_file_whose_folder_was_removed_undoes() {
     assert!(noted(fs).is_empty());
     // The folder above a file now.
     let c = at(CHAT, &id, "Design", "made/sub/c.md");
-    wait(fs.write(&c, "c", false, &call(2))).unwrap();
+    wait(fs.write(&c, "c", false, None, &call(2))).unwrap();
     std::fs::remove_dir_all(b.folder("Design").join("made")).unwrap();
     std::fs::write(b.folder("Design").join("made"), b"a file now").unwrap();
     let before = b.snapshot("Design");
@@ -240,7 +240,7 @@ fn a_purged_sessions_overwrites_are_forgotten() {
     let fs = &b.files;
     let app = AppId::from(CHAT);
     let notes = at(CHAT, &id, "Design", "notes.md");
-    wait(fs.write(&notes, "mine", false, &call(1))).unwrap();
+    wait(fs.write(&notes, "mine", false, None, &call(1))).unwrap();
     b.put("Design", "notes.md", b"theirs");
     wait(fs.undo_with(&app, &call(1), true)).unwrap();
     assert_eq!(noted(fs).len(), 1);

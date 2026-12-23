@@ -33,6 +33,7 @@ fn manifest(kits: &[&str]) -> Manifest {
         icon: "sparkle".into(),
         capabilities: Capabilities {
             agents: Some(AgentsAccess {
+                skills: None,
                 kits: kits.iter().map(|k| k.to_string()).collect(),
             }),
             ..Default::default()

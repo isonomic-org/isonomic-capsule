@@ -31,7 +31,7 @@ pub(crate) async fn decide(
     who: &Caller,
     d: DecideApproval,
 ) -> Result<Reply, WireError> {
-    let token = d.user_action.map(UserActionToken);
+    let token = d.user_action.map(|t| UserActionToken(t.into_string()));
     let decision = convert::decision(d.decision);
     let (session, id) = (d.session, d.approval);
     let held = match approvals {

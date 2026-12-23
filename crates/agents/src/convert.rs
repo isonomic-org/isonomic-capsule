@@ -51,6 +51,11 @@ pub(crate) fn error(e: host::HostError) -> WireError {
         H::InvalidTools(why) => (ErrorCode::InvalidTools, why),
         H::Store(e) => (ErrorCode::Internal, format!("session store: {e}")),
         H::Model(e) => (ErrorCode::ModelUnavailable, e.message),
+        H::PresetMissing(preset) => (
+            ErrorCode::InvalidPreset,
+            format!("the preset {} is not kept", preset.id),
+        ),
+        H::Memory { message, .. } => (ErrorCode::MemoryRefused, message),
     };
     WireError::new(code, message)
 }

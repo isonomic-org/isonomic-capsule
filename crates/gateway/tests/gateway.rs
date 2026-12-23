@@ -141,6 +141,7 @@ async fn app(rig: &Rig, ids: &[&str]) -> AppClient {
 
 fn hello(model: Option<&str>) -> StreamRequest {
     StreamRequest {
+        project: None,
         model: model.map(str::to_string),
         messages: vec![Message::user("hi")],
         ..Default::default()

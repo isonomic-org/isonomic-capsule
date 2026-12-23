@@ -181,10 +181,10 @@ fn a_change_told_it_cannot_be_undone_keeps_nothing_over_the_limit() {
     let path = b.folder("Design").join("notes.md");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
     // Within the limit: kept although told otherwise, and undoable.
-    wait(fs.write_with(&notes, "0123456789", false, &call(1), false)).unwrap();
+    wait(fs.write_with(&notes, "0123456789", false, None, &call(1), false)).unwrap();
     assert!(fs.changes(&app)[0].undoable);
     // Now over it: nothing kept.
-    wait(fs.write_with(&notes, "!", true, &call(2), false)).unwrap();
+    wait(fs.write_with(&notes, "!", true, None, &call(2), false)).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"0123456789!");
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o640);
@@ -218,18 +218,18 @@ fn a_write_over_the_limit_is_refused() {
     let path = b.folder("Design").join("big.md");
     assert!(!fs.reversible_at(&big));
     assert_eq!(
-        err(wait(fs.write(&big, "x", false, &call(1)))),
+        err(wait(fs.write(&big, "x", false, None, &call(1)))),
         code::TOO_LARGE
     );
     assert_eq!(
-        err(wait(fs.write(&big, "x", true, &call(2)))),
+        err(wait(fs.write(&big, "x", true, None, &call(2)))),
         code::TOO_LARGE
     );
     assert_eq!(std::fs::read(&path).unwrap(), b"0123456789");
     // At the limit it is kept, and the change undone.
     let notes = at(CHAT, &id, "Design", "notes.md");
     assert!(fs.reversible_at(&notes));
-    wait(fs.write(&notes, "x", false, &call(3))).unwrap();
+    wait(fs.write(&notes, "x", false, None, &call(3))).unwrap();
     wait(fs.undo(&app, &call(3))).unwrap();
     assert_eq!(wait(fs.read(&notes, 99)).unwrap(), "one\ntwo\n");
     // Moves and the Trash: made and undone as before.

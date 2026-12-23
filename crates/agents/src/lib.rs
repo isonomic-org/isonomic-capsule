@@ -8,6 +8,7 @@
 //! Built so far: the session log and registry on SQLite, and the token
 //! resolver with user-action tokens.
 
+mod actions;
 mod blob_links;
 mod blobs;
 mod cancel;
@@ -24,6 +25,7 @@ mod model_request;
 mod once;
 mod presence;
 mod preset_order;
+mod preset_store;
 mod privacy;
 mod remote_runs;
 mod scopes;

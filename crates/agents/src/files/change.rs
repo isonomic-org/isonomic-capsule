@@ -44,6 +44,17 @@ pub(super) fn changed(at: &Place) -> FsError {
     )
 }
 
+/// The file no longer holds the text the write was made from.
+pub(super) fn not_as_read(at: &Place) -> FsError {
+    FsError::new(
+        code::CHANGED,
+        format!(
+            "{} no longer holds what was read; nothing was changed.",
+            at.logical()
+        ),
+    )
+}
+
 pub(super) fn failed(at: &Place, e: &std::io::Error) -> FsError {
     FsError::new(
         code::NOT_FOUND,

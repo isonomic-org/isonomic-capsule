@@ -74,14 +74,18 @@ fn a_user_action_works_once_for_its_caller_and_approval_only() {
     let (a, b) = (approval("apr_1"), approval("apr_2"));
     let s1 = session("ses_1");
 
-    let token = scopes.mint(&chat, &s1, &a).unwrap();
+    let token = scopes
+        .mint(&chat, &s1, Target::Approval(a.clone()))
+        .unwrap();
     assert!(scopes.verify_user_action(&chat, &token, &s1, &a));
     assert!(
         !scopes.verify_user_action(&chat, &token, &s1, &a),
         "used twice"
     );
 
-    let token = scopes.mint(&chat, &s1, &a).unwrap();
+    let token = scopes
+        .mint(&chat, &s1, Target::Approval(a.clone()))
+        .unwrap();
     assert!(
         !scopes.verify_user_action(&chat, &token, &s1, &b),
         "another approval"
@@ -91,12 +95,16 @@ fn a_user_action_works_once_for_its_caller_and_approval_only() {
         "spent by the wrong try"
     );
 
-    let token = scopes.mint(&chat, &s1, &a).unwrap();
+    let token = scopes
+        .mint(&chat, &s1, Target::Approval(a.clone()))
+        .unwrap();
     assert!(
         !scopes.verify_user_action(&notes, &token, &s1, &a),
         "another caller"
     );
-    let shell = scopes.mint(&Caller::shell(), &s1, &a).unwrap();
+    let shell = scopes
+        .mint(&Caller::shell(), &s1, Target::Approval(a.clone()))
+        .unwrap();
     assert!(scopes.verify_user_action(&Caller::shell(), &shell, &s1, &a));
     let forged = UserActionToken("0".repeat(64));
     assert!(!scopes.verify_user_action(&chat, &forged, &s1, &a));
@@ -108,10 +116,14 @@ fn a_user_action_expires() {
     let chat = Caller::app("com.isonomic.chat", AppKind::FirstParty);
     let a = approval("apr_1");
     let s1 = session("ses_1");
-    let token = scopes.mint(&chat, &s1, &a).unwrap();
+    let token = scopes
+        .mint(&chat, &s1, Target::Approval(a.clone()))
+        .unwrap();
     clock.0.store(USER_ACTION_TTL_SECS, Ordering::SeqCst);
     assert!(!scopes.verify_user_action(&chat, &token, &s1, &a));
-    let fresh = scopes.mint(&chat, &s1, &a).unwrap();
+    let fresh = scopes
+        .mint(&chat, &s1, Target::Approval(a.clone()))
+        .unwrap();
     clock
         .0
         .fetch_add(USER_ACTION_TTL_SECS - 1, Ordering::SeqCst);
@@ -125,8 +137,32 @@ fn a_user_action_is_bound_to_its_session() {
     let a = approval("apv_0001");
     // The same approval id in two sessions: a token for one is no good
     // for the other.
-    let token = scopes.mint(&chat, &session("ses_1"), &a).unwrap();
+    let token = scopes
+        .mint(&chat, &session("ses_1"), Target::Approval(a.clone()))
+        .unwrap();
     assert!(!scopes.verify_user_action(&chat, &token, &session("ses_2"), &a));
-    let token = scopes.mint(&chat, &session("ses_1"), &a).unwrap();
+    let token = scopes
+        .mint(&chat, &session("ses_1"), Target::Approval(a.clone()))
+        .unwrap();
     assert!(scopes.verify_user_action(&chat, &token, &session("ses_1"), &a));
+}
+
+#[test]
+fn a_token_for_one_kind_of_target_acts_on_no_other() {
+    let (_, _, scopes) = setup();
+    let chat = Caller::app("com.isonomic.chat", AppKind::FirstParty);
+    let s1 = session("ses_1");
+    let kinds = [
+        Target::Approval(approval("x")),
+        Target::Question("x".into()),
+        Target::Result("x".into()),
+        Target::Action("x".into()),
+    ];
+    for minted in &kinds {
+        for other in &kinds {
+            let token = scopes.mint(&chat, &s1, minted.clone()).unwrap();
+            let good = scopes.verify_action(&chat, &token, &s1, other);
+            assert_eq!(good, minted == other, "{minted:?} on {other:?}");
+        }
+    }
 }

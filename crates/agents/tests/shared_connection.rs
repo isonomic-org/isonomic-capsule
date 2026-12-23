@@ -64,6 +64,8 @@ async fn engine(root: &Path) -> Engine {
         clock: clock.clone(),
         executor: Arc::new(InProcessExecutor::new(spawner)),
         locale: Arc::new(FixedLocale),
+        kits: Vec::new(),
+        presets: store.clone(),
         grants: None,
         files: None,
         skills: None,
@@ -230,6 +232,7 @@ async fn an_app_that_opens_its_stream_again_is_back_and_answers_the_call() {
     let _stream = app.subscribe(&session, 0).await.unwrap();
     until(&mut watch, is_active).await;
     let result = ClientToolResult {
+        user_action: None,
         session: session.clone(),
         call,
         content: vec![],
@@ -304,6 +307,7 @@ async fn an_app_with_another_stream_open_stays_connected_when_one_ends() {
     drop(first);
     streams(&e, 1).await;
     let result = ClientToolResult {
+        user_action: None,
         session: session.clone(),
         call,
         content: vec![],

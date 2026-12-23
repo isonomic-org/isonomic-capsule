@@ -56,13 +56,12 @@ impl Gateway {
                     (false, crate::CANNOT_ANSWER_HERE.to_string())
                 };
                 let marked = recommended.as_deref() == Some(id);
-                CatalogueEntry {
-                    detail: crate::catalogue::detail(e, self.state(e), marked),
-                    about: e.about.clone(),
-                    publisher: e.publisher.clone(),
-                    fits,
-                    fit_reason: Some(reason),
-                }
+                let detail = crate::catalogue::detail(e, self.state(e), marked);
+                let mut entry = CatalogueEntry::new(detail, fits);
+                entry.about = e.about.clone();
+                entry.publisher = e.publisher.clone();
+                entry.fit_reason = Some(reason);
+                entry
             })
             .collect()
     }

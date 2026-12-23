@@ -140,6 +140,8 @@ pub(crate) fn request(model: Option<String>, req: &ModelRequest) -> StreamReques
     let off = reasoning.as_ref().and_then(|v| v.as_str()) == Some("off");
     StreamRequest {
         model,
+        // Counting usage by the app's project is not served yet.
+        project: None,
         messages: out,
         tools: req.tools.iter().map(tool).collect(),
         temperature: None,

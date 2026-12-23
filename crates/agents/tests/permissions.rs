@@ -117,6 +117,7 @@ fn chat() -> Manifest {
         icon: "sparkle".into(),
         capabilities: Capabilities {
             agents: Some(AgentsAccess {
+                skills: None,
                 kits: vec!["files".into(), "web".into()],
             }),
             ..Default::default()

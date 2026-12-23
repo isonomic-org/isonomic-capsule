@@ -320,6 +320,7 @@ async fn what_a_check_costs() {
     let svc = service(dir.path(), memory_backend(), &apps);
     svc.get().await.unwrap();
     let send = Call::SessionsSend(isonomic_proto::agents::SendInput {
+        user_action: None,
         session: SessionId::from("ses_1"),
         content: vec![],
         client_ref: None,

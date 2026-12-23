@@ -92,7 +92,7 @@ proptest! {
             let done = match op {
                 Op::Write(p, t, append) => {
                     let text = String::from_utf8(t.clone()).unwrap();
-                    wait(fs.write(&at(CHAT, &id, "Design", p), &text, *append, &by))
+                    wait(fs.write(&at(CHAT, &id, "Design", p), &text, *append, None, &by))
                 }
                 Op::Move(from, to) => wait(fs.rename(
                     &at(CHAT, &id, "Design", from),

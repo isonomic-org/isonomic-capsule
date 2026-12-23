@@ -149,6 +149,7 @@ fn create(model: &str) -> CreateSession {
         title: None,
         location_opt_in: false,
         model: Some(model.to_string()),
+        ..CreateSession::new("chat")
     }
 }
 
@@ -305,6 +306,7 @@ async fn every_model_an_apps_own_preset_names_follows_its_manifest() {
         title: None,
         location_opt_in: false,
         model: Some("chat-default".into()),
+        ..CreateSession::new("chat")
     };
     assert_eq!(
         code(agents.create_with(named).await),

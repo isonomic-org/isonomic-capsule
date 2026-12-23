@@ -2,11 +2,23 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host. Earlier entries of 9 Dec 2026 are in [agents-2026-12-09.md](agents-2026-12-09.md), of 7 Dec and 27 Nov 2026 in [agents-2026-12-07.md](agents-2026-12-07.md), of 16 Nov 2026 in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
 
+## 2026-12-23 · Built on SDK 654392c, harness beefcda and identity baf8e07
+
+- **Pins:** `SDK_REF` `654392c`, the harness crates at `beefcda` (the SDK's), `ID_REF` `baf8e07`.
+- **For the window and apps:** `questions.answer`, a `tools.result` that answers an ask card with values, and a `sessions.send` that carries a component action are now refused (`missing_user_action`) without a token. The window mints it with `questions.user_action` or `calls.user_action`, which the engine serves, as it serves `approvals.user_action`.
+- **Presets** an app stores are now kept in `registry.db` (`session_presets`), because a chat no longer loads on any preset but its own. Storing the same text again is the same version; changed text needs a higher `version`. A chat made before this on an app's own preset loads once the app has stored the version it was made from, and not if the app has moved past it.
+- **Not yet:** removing an app does not delete its stored presets, and a user-action token is minted even for a target that is not open (the host still accepts it for nothing else).
+- **Undo from the chat:** the files service lists a session's changes, so `undo_change` has what it needs.
+- **Files:** a write can name the text it was made from, and is refused (`files.changed`) if the file no longer holds it.
+- **Apps' database:** in a schema an app lists but does not own, `sql.query` and `sql.subscribe` take one plain read only, as the SDK now states.
+- **Not served yet**, so the calls answer `unknown_method` and the conformance run leaves their checks out: `account.*`, `agent.*`, `memory.*`, `settings.*`, `skills.*`, `files.changes`, and editing or testing a model provider.
+- **Accepted and not acted on yet:** `components` on `sessions.create` (requests R8, the catalog; its size limit and reserved preset section are not checked either), `batch`, and `project` (checked, not counted).
+
 ## 2026-12-23 · Chats across restarts, checked on the engine's own program; what the components text waits for
 
 - **Chats survive:** `bin/isonomic-capsule/tests/chats_after_restart.rs` runs the engine's program three times on one Capsule, asked to stop once and killed once in the middle of a reply. After each, an app under the token it already had finds its chats with their titles, archived state and model, every earlier event unchanged, the cut-off turn ended, and the next message reaches the model with the conversation before it. No engine change was needed. What it shares with `model_turn.rs` is in `tests/whole_engine`.
 - **Not kept, by design:** an app's client tools (it registers them again) and unused user-action tokens.
-- **The components text an app sends on `sessions.create` does not reach the model yet.** The SDK at `SDK_REF` has no such field, so the engine drops it unread and the chat runs without it. `docs/requests.md` R8 lists what it waits for.
+- **The components text an app sends on `sessions.create` does not reach the model yet.** The engine reads it and drops it, and the chat runs without it. `docs/requests.md` R8 lists what is left.
 
 ## 2026-12-09 · Files: an undo the person confirmed may overwrite; moved folders followed
 

@@ -139,6 +139,7 @@ fn call_id(events: &[Event]) -> isonomic_proto::agents::CallId {
 
 fn result(session: &isonomic_proto::agents::SessionId, events: &[Event]) -> ClientToolResult {
     ClientToolResult {
+        user_action: None,
         session: session.clone(),
         call: call_id(events),
         content: vec![],

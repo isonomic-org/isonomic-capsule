@@ -54,7 +54,14 @@ fn an_undo_is_refused_when_a_folder_above_its_place_is_gone() {
     assert_eq!(b.snapshot("Design"), before);
     // A written file whose folder was removed with it.
     b.put("Design", "e/b.md", b"b");
-    wait(fs.write(&at(CHAT, &id, "Design", "e/b.md"), "new", false, &call(2))).unwrap();
+    wait(fs.write(
+        &at(CHAT, &id, "Design", "e/b.md"),
+        "new",
+        false,
+        None,
+        &call(2),
+    ))
+    .unwrap();
     std::fs::remove_dir_all(b.folder("Design").join("e")).unwrap();
     let before = b.snapshot("Design");
     assert_eq!(err(wait(fs.undo(&app, &call(2)))), code::UNDO_CONFLICT);
@@ -84,7 +91,7 @@ fn an_undo_of_a_move_is_refused_when_the_folder_changed() {
     let fs = &b.files;
     wait(fs.rename(&icons_of(&id), &at(CHAT, &id, "Design", "art"), &call(1))).unwrap();
     let home = at(CHAT, &id, "Design", "art/home.svg");
-    wait(fs.write(&home, "<new/>", false, &call(2))).unwrap();
+    wait(fs.write(&home, "<new/>", false, None, &call(2))).unwrap();
     assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::CHANGED_SINCE);
     wait(fs.undo(&app, &call(2))).unwrap();
     wait(fs.undo(&app, &call(1))).unwrap();
@@ -107,8 +114,8 @@ fn a_folder_a_change_made_stays_for_a_later_change_that_emptied_it() {
         let before = b.snapshot("Design");
         let a = at(CHAT, &id, "Design", "new/a.md");
         let q = at(CHAT, &id, "Design", "new/q.md");
-        wait(fs.write(&a, "a", false, &call(1))).unwrap();
-        wait(fs.write(&q, "q", false, &call(2))).unwrap();
+        wait(fs.write(&a, "a", false, None, &call(1))).unwrap();
+        wait(fs.write(&q, "q", false, None, &call(2))).unwrap();
         match trash {
             true => wait(fs.trash(&q, &call(3))).unwrap(),
             false => wait(fs.rename(&q, &at(CHAT, &id, "Design", "q.md"), &call(3))).unwrap(),
@@ -131,7 +138,7 @@ fn an_outside_change_before_an_inner_change_still_counts() {
     wait(fs.rename(&icons_of(&id), &at(CHAT, &id, "Design", "art"), &call(1))).unwrap();
     b.put("Design", "art/theirs.svg", b"<theirs/>");
     let home = at(CHAT, &id, "Design", "art/home.svg");
-    wait(fs.write(&home, "<new/>", false, &call(2))).unwrap();
+    wait(fs.write(&home, "<new/>", false, None, &call(2))).unwrap();
     wait(fs.undo(&app, &call(2))).unwrap();
     let before = b.snapshot("Design");
     assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::UNDO_CONFLICT);
@@ -141,7 +148,7 @@ fn an_outside_change_before_an_inner_change_still_counts() {
     let fs = &b.files;
     wait(fs.rename(&icons_of(&id), &at(CHAT, &id, "Design", "art"), &call(1))).unwrap();
     let home = at(CHAT, &id, "Design", "art/home.svg");
-    wait(fs.write(&home, "<new/>", false, &call(2))).unwrap();
+    wait(fs.write(&home, "<new/>", false, None, &call(2))).unwrap();
     b.put("Design", "art/theirs.svg", b"<theirs/>");
     std::fs::remove_file(b.folder("Design").join("art/theirs.svg")).unwrap();
     b.put("Design", "art/theirs2.svg", b"<theirs/>");
@@ -193,8 +200,15 @@ fn a_kept_folder_goes_when_the_changes_holding_it_are_forgotten() {
         call: CallId::from(format!("cal_{n:04}").as_str()),
     };
     let q = at(CHAT, &id, "Design", "new/q.md");
-    wait(fs.write(&at(CHAT, &id, "Design", "new/a.md"), "a", false, &call(1))).unwrap();
-    wait(fs.write(&q, "q", false, &other(2))).unwrap();
+    wait(fs.write(
+        &at(CHAT, &id, "Design", "new/a.md"),
+        "a",
+        false,
+        None,
+        &call(1),
+    ))
+    .unwrap();
+    wait(fs.write(&q, "q", false, None, &other(2))).unwrap();
     wait(fs.trash(&q, &other(3))).unwrap();
     wait(fs.undo(&app, &call(1))).unwrap();
     assert!(b.folder("Design").join("new").is_dir());
@@ -213,7 +227,7 @@ fn a_folder_an_undo_made_goes_before_the_moved_folder_is_noted() {
     let before = b.snapshot("Design");
     wait(fs.rename(&icons_of(&id), &at(CHAT, &id, "Design", "art"), &call(1))).unwrap();
     let x = at(CHAT, &id, "Design", "art/new/x.md");
-    wait(fs.write(&x, "x", false, &call(2))).unwrap();
+    wait(fs.write(&x, "x", false, None, &call(2))).unwrap();
     wait(fs.undo(&app, &call(2))).unwrap();
     wait(fs.undo(&app, &call(1))).unwrap();
     assert_eq!(b.snapshot("Design"), before);
@@ -234,7 +248,7 @@ fn a_folder_the_engine_moved_again_is_followed() {
         let place = |p: &str| at(CHAT, &id, "Design", p);
         wait(fs.rename(&icons_of(&id), &place(first), &call(1))).unwrap();
         wait(fs.rename(&place(from), &place(to), &call(2))).unwrap();
-        wait(fs.write(&place(inner), "<new/>", false, &call(3))).unwrap();
+        wait(fs.write(&place(inner), "<new/>", false, None, &call(3))).unwrap();
         for n in [3, 2, 1] {
             wait(fs.undo(&app, &call(n))).unwrap();
         }
@@ -253,7 +267,7 @@ fn an_outside_change_in_a_folder_moved_again_still_counts() {
         let place = |p: &str| at(CHAT, &id, "Design", p);
         wait(fs.rename(&icons_of(&id), &place("art"), &call(1))).unwrap();
         wait(fs.rename(&place("art"), &place("pics"), &call(2))).unwrap();
-        wait(fs.write(&place("pics/home.svg"), "<new/>", false, &call(3))).unwrap();
+        wait(fs.write(&place("pics/home.svg"), "<new/>", false, None, &call(3))).unwrap();
         wait(fs.undo(&app, &call(3))).unwrap();
         if after_second {
             wait(fs.undo(&app, &call(2))).unwrap();

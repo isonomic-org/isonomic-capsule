@@ -6,7 +6,7 @@
 
 use harness_core::future::BoxFuture;
 use harness_core::{AppId, SessionId};
-use harness_toolkit::files::{ChangeId, Entry, FileSystem, FsResult, Hit, Linked, Place};
+use harness_toolkit::files::{Change, ChangeId, Entry, FileSystem, FsResult, Hit, Linked, Place};
 
 use super::{blocking, EngineFiles};
 
@@ -53,10 +53,10 @@ impl FileSystem for EngineFiles {
         at: &'a Place,
         text: &'a str,
         append: bool,
+        expect: Option<&'a str>,
         by: &'a ChangeId,
     ) -> BoxFuture<'a, FsResult<()>> {
-        let (me, at, text, by) = (self.clone(), at.clone(), text.to_owned(), by.clone());
-        blocking(move || me.write_now(&at, &text, append, &by, true))
+        self.write_with(at, text, append, expect, by, true)
     }
 
     /// A write told its call's answer: with `keep` false, a file over
@@ -67,11 +67,13 @@ impl FileSystem for EngineFiles {
         at: &'a Place,
         text: &'a str,
         append: bool,
+        expect: Option<&'a str>,
         by: &'a ChangeId,
         keep: bool,
     ) -> BoxFuture<'a, FsResult<()>> {
         let (me, at, text, by) = (self.clone(), at.clone(), text.to_owned(), by.clone());
-        blocking(move || me.write_now(&at, &text, append, &by, keep))
+        let expect = expect.map(str::to_owned);
+        blocking(move || me.write_now(&at, &text, (append, expect.as_deref()), &by, keep))
     }
 
     /// A move keeps no content: made and undone the same whatever the
@@ -109,6 +111,18 @@ impl FileSystem for EngineFiles {
         _keep: bool,
     ) -> BoxFuture<'a, FsResult<()>> {
         self.trash(at, by)
+    }
+
+    fn changes<'a>(
+        &'a self,
+        app: &'a AppId,
+        session: &'a SessionId,
+        max: usize,
+    ) -> BoxFuture<'a, Vec<Change>> {
+        let (me, app, session) = (self.clone(), app.clone(), session.clone());
+        let listed = blocking(move || Ok(me.listed_now(&app, &session, max)));
+        // A list that could not be made offers nothing to undo.
+        Box::pin(async move { listed.await.unwrap_or_default() })
     }
 
     fn undo<'a>(&'a self, app: &'a AppId, by: &'a ChangeId) -> BoxFuture<'a, FsResult<()>> {

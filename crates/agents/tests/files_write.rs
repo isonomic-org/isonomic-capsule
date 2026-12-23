@@ -89,9 +89,9 @@ fn no_change_leads_out_of_the_folder() {
     for (n, p) in through.into_iter().enumerate() {
         let place = at(CHAT, &id, "Design", p);
         let n = n as u32 * 5;
-        let write = wait(fs.write(&place, "x", false, &call(n)));
+        let write = wait(fs.write(&place, "x", false, None, &call(n)));
         assert_eq!(err(write), code::OUTSIDE_FOLDER, "write {p}");
-        let append = wait(fs.write(&place, "x", true, &call(n + 1)));
+        let append = wait(fs.write(&place, "x", true, None, &call(n + 1)));
         assert_eq!(err(append), code::OUTSIDE_FOLDER, "append {p}");
         let trashed = wait(fs.trash(&place, &call(n + 2)));
         assert_eq!(err(trashed), code::OUTSIDE_FOLDER, "trash {p}");
@@ -110,9 +110,9 @@ fn no_change_leads_out_of_the_folder() {
     {
         let place = at(CHAT, &id, "Design", p);
         let n = 50 + n as u32 * 5;
-        let write = wait(fs.write(&place, "x", false, &call(n)));
+        let write = wait(fs.write(&place, "x", false, None, &call(n)));
         assert_eq!(err(write), code::OUTSIDE_FOLDER, "write {p}");
-        let append = wait(fs.write(&place, "x", true, &call(n + 1)));
+        let append = wait(fs.write(&place, "x", true, None, &call(n + 1)));
         assert_eq!(err(append), code::OUTSIDE_FOLDER, "append {p}");
         let into = wait(fs.rename(&notes, &place, &call(n + 2)));
         assert_eq!(err(into), code::EXISTS, "move into {p}");
@@ -131,7 +131,7 @@ fn no_change_leads_out_of_the_folder() {
     // A link that stays inside is followed: the file it names changes.
     b.symlink("Design", "alias.md", "notes.md");
     let alias = at(CHAT, &id, "Design", "alias.md");
-    wait(fs.write(&alias, "through", false, &call(99))).unwrap();
+    wait(fs.write(&alias, "through", false, None, &call(99))).unwrap();
     assert_eq!(std::fs::read(root.join("notes.md")).unwrap(), b"through");
     assert!(is_link(&root.join("alias.md")));
 }
@@ -181,7 +181,7 @@ fn an_undo_let_go_of_says_so() {
     let fs = b.another().with_max_changes(2);
     for n in 1..=3 {
         let place = at(CHAT, &id, "Design", &format!("n{n}.md"));
-        wait(fs.write(&place, "x", false, &call(n))).unwrap();
+        wait(fs.write(&place, "x", false, None, &call(n))).unwrap();
     }
     let app = AppId::from(CHAT);
     let gone = wait(fs.undo(&app, &call(1))).unwrap_err();
@@ -229,7 +229,7 @@ fn protected_places_are_refused_in_every_spelling() {
     for (n, p) in paths.into_iter().enumerate() {
         let place = at(CHAT, &id, "Design", p);
         let n = n as u32 * 3;
-        let write = wait(fs.write(&place, "x", false, &call(n)));
+        let write = wait(fs.write(&place, "x", false, None, &call(n)));
         assert_eq!(err(write), code::PROTECTED, "write {p}");
         let notes = at(CHAT, &id, "Design", "notes.md");
         let into = wait(fs.rename(&notes, &place, &call(n + 1)));
@@ -327,7 +327,7 @@ fn a_change_acts_only_on_an_approval_of_its_call() {
     b.put("Design", "notes.md", b"one\n");
     let fs = &b.files;
     let notes = at(CHAT, &id, "Design", "notes.md");
-    let refused = wait(fs.write(&notes, "x", false, &call(1)));
+    let refused = wait(fs.write(&notes, "x", false, None, &call(1)));
     assert_eq!(err(refused), "grant.revoked");
     let (app, write) = (AppId::from(CHAT), Effect::ModifiesData);
     let by = call(2);
@@ -337,13 +337,13 @@ fn a_change_acts_only_on_an_approval_of_its_call() {
     assert!(approved.unwrap().is_some());
     // Another call does not use it.
     assert_eq!(
-        err(wait(fs.write(&notes, "x", false, &call(3)))),
+        err(wait(fs.write(&notes, "x", false, None, &call(3)))),
         "grant.revoked"
     );
-    wait(fs.write(&notes, "approved", false, &by)).unwrap();
+    wait(fs.write(&notes, "approved", false, None, &by)).unwrap();
     // Used once: the same call again is refused.
     assert_eq!(
-        err(wait(fs.write(&notes, "again", false, &by))),
+        err(wait(fs.write(&notes, "again", false, None, &by))),
         "grant.revoked"
     );
     assert_eq!(wait(fs.read(&notes, 99)).unwrap(), "approved");
@@ -354,7 +354,7 @@ fn a_change_acts_only_on_an_approval_of_its_call() {
         .permissions
         .approve_once(&app, &by.session, &write, &scope(&id), &by.call);
     assert_eq!(
-        err(wait(fs.write(&notes, "x", false, &by))),
+        err(wait(fs.write(&notes, "x", false, None, &by))),
         code::READ_ONLY
     );
 }
@@ -377,7 +377,7 @@ fn what_a_write_replaces_is_kept_in_the_blob_store() {
         out
     };
     let notes = at(CHAT, &id, "Design", "notes.md");
-    wait(fs.write(&notes, "first", false, &call(1))).unwrap();
+    wait(fs.write(&notes, "first", false, None, &call(1))).unwrap();
     let kept = blobs();
     assert_eq!(kept.len(), 1);
     assert_eq!(
@@ -387,9 +387,16 @@ fn what_a_write_replaces_is_kept_in_the_blob_store() {
     wait(fs.undo(&AppId::from(CHAT), &call(1))).unwrap();
     assert!(blobs().is_empty());
     // A new file keeps nothing; a replaced one is let go of on forget.
-    wait(fs.write(&at(CHAT, &id, "Design", "new.md"), "n", false, &call(2))).unwrap();
+    wait(fs.write(
+        &at(CHAT, &id, "Design", "new.md"),
+        "n",
+        false,
+        None,
+        &call(2),
+    ))
+    .unwrap();
     assert!(blobs().is_empty());
-    wait(fs.write(&notes, "second", false, &call(3))).unwrap();
+    wait(fs.write(&notes, "second", false, None, &call(3))).unwrap();
     assert_eq!(blobs().len(), 1);
     wait(fs.forget(&[SessionId::from("s1")])).unwrap();
     assert!(blobs().is_empty());
@@ -408,7 +415,7 @@ fn an_undo_leaves_a_change_made_since_by_another_program() {
     let path = b.folder("Design").join("notes.md");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
     let notes = at(CHAT, &id, "Design", "notes.md");
-    wait(fs.write(&notes, "mine", false, &call(1))).unwrap();
+    wait(fs.write(&notes, "mine", false, None, &call(1))).unwrap();
     std::fs::write(&path, b"theirs").unwrap();
     assert_eq!(err(wait(fs.undo(&app, &call(1)))), code::UNDO_CONFLICT);
     assert_eq!(std::fs::read(&path).unwrap(), b"theirs");
@@ -434,7 +441,7 @@ fn a_write_leaves_only_its_file() {
     let fs = &b.files;
     let before: Vec<String> = b.snapshot("Design").into_iter().map(|e| e.0).collect();
     let notes = at(CHAT, &id, "Design", "notes.md");
-    wait(fs.write(&notes, "x", true, &call(1))).unwrap();
+    wait(fs.write(&notes, "x", true, None, &call(1))).unwrap();
     let after: Vec<String> = b.snapshot("Design").into_iter().map(|e| e.0).collect();
     assert_eq!(after, before);
     assert_eq!(wait(fs.read(&notes, 99)).unwrap(), "one\ntwo\nx");
@@ -450,7 +457,7 @@ fn a_rewrite_drops_the_set_id_bits() {
     std::fs::write(&path, b"#!/bin/sh\n").unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o6755)).unwrap();
     let place = at(CHAT, &id, "Design", "run.sh");
-    wait(b.files.write(&place, "echo\n", true, &call(1))).unwrap();
+    wait(b.files.write(&place, "echo\n", true, None, &call(1))).unwrap();
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
     assert_eq!(mode, 0o755);
     wait(b.files.undo(&AppId::from(CHAT), &call(1))).unwrap();

@@ -241,6 +241,18 @@ pub const STEPS: &[Step] = &[
             PRIMARY KEY (app, key)
         ) WITHOUT ROWID;",
     },
+    // Each version of each preset an app stored, as the app wrote it, so a
+    // chat made from one still loads after the engine restarts.
+    Step {
+        format: 1,
+        sql: "CREATE TABLE IF NOT EXISTS session_presets (
+            owner TEXT NOT NULL,
+            id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            text TEXT NOT NULL,
+            PRIMARY KEY (owner, id, version)
+        ) WITHOUT ROWID;",
+    },
 ];
 
 /// The `user_version` of a database with every step applied.

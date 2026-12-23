@@ -40,6 +40,7 @@ fn manifest(id: &str) -> Manifest {
         icon: "sparkle".into(),
         capabilities: Capabilities {
             agents: Some(AgentsAccess {
+                skills: None,
                 kits: vec!["files".into()],
             }),
             ..Default::default()

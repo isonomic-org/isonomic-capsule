@@ -17,7 +17,7 @@
 
 use harness_core::kits::files_errors as code;
 use harness_core::{AppId, SessionId};
-use harness_toolkit::files::{ChangeId, FsError, FsResult, Place};
+use harness_toolkit::files::{ChangeId, FileSystem, FsError, FsResult, Place};
 
 use super::sys::{self, id_at, Id};
 use super::trash::Trashed;
@@ -142,7 +142,7 @@ fn under(path: &str, root: &str) -> bool {
     root.is_empty() || path == root || path.starts_with(&format!("{root}/"))
 }
 
-fn overlap(a: &str, b: &str) -> bool {
+pub(super) fn overlap(a: &str, b: &str) -> bool {
     under(a, b) || under(b, a)
 }
 
@@ -160,7 +160,7 @@ pub(super) fn conflict(at: &Place) -> FsError {
 
 /// The place of change `i`, or of a later change on its places, that kept
 /// nothing: change `i` can no longer be undone.
-fn unkept(changes: &[Change], i: usize) -> Option<&str> {
+pub(super) fn unkept(changes: &[Change], i: usize) -> Option<&str> {
     let change = &changes[i];
     changes[i..].iter().find_map(|c| match &c.did {
         Did::Unkept { path }
@@ -285,13 +285,22 @@ impl EngineFiles {
             ));
         }
         let first = change.place(change.roots.first().map_or("", String::as_str));
-        let linked = self.linked_now(&first)?;
-        if !linked.writable {
+        let linked = self.linked_now(&first);
+        // A folder unlinked and linked again is a new one, so nothing is put
+        // back in it. Linked again for reading only, the refusal says that.
+        let reading_only = match &linked {
+            Ok(linked) => !linked.writable,
+            Err(_) => FileSystem::linked(self, app)
+                .iter()
+                .any(|l| l.label == change.label && l.read_only),
+        };
+        if reading_only {
             return Err(FsError::new(
                 code::READ_ONLY,
                 format!("{} is linked for reading only.", change.label),
             ));
         }
+        let linked = linked?;
         let f = self.opened(&first, linked)?;
         let watch = self.watch(&journal, i, &f, (&change.folder, &change.roots));
         // Told to overwrite: what is in the way goes to the Trash first.

@@ -48,6 +48,7 @@ fn input_over_the_bound_answers_the_codes_the_interface_gives() {
     let long = "x".repeat(MESSAGE_MAX);
 
     let send = SendInput {
+        user_action: None,
         session: session.clone(),
         content: vec![Block::text(long.as_str())],
         client_ref: None,

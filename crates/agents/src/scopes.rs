@@ -10,8 +10,9 @@
 //! and third-party code get their own kinds when they arrive.
 //!
 //! A user-action token is minted when the shell reports that a person acted
-//! on one approval. It is random, works once, only for that caller and that
-//! approval in that session, and expires after `USER_ACTION_TTL_SECS` on the engine's clock.
+//! on one approval, question, ask card or shown component. It is random,
+//! works once, only for that caller and that target in that session, and
+//! expires after `USER_ACTION_TTL_SECS` on the engine's clock.
 //! Tokens live in memory only: an engine restart forgets them, and the
 //! person acts again.
 
@@ -21,7 +22,8 @@ use std::sync::{Arc, Mutex};
 
 use broker::Apps;
 use capsule_core::Clock;
-use harness_core::{ApprovalId, SessionId};
+use harness_core::{ApprovalId, QuestionId, SessionId};
+use harness_host::user_actions::Target;
 use harness_host::{
     AppKind, Caller, CapabilityToken, HostError, Scope, ScopeResolver, UserActionToken,
 };
@@ -33,7 +35,7 @@ pub const USER_ACTION_TTL_SECS: i64 = 120;
 struct Minted {
     scope: Scope,
     session: SessionId,
-    approval: ApprovalId,
+    target: Target,
     expires_unix: i64,
 }
 
@@ -71,13 +73,14 @@ impl EngineScopes {
         self.actions.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// A person acted on `approval` in `session` for `caller`: the token
-    /// that proves it.
+    /// A person acted on `target` in `session` for `caller`: the token
+    /// that proves it. The host asks about it only while the target is
+    /// open, and ids of targets are never given twice in a session.
     pub fn mint(
         &self,
         caller: &Caller,
         session: &SessionId,
-        approval: &ApprovalId,
+        target: Target,
     ) -> std::io::Result<UserActionToken> {
         let token = random_hex()?;
         let now = self.clock.now_unix();
@@ -89,7 +92,7 @@ impl EngineScopes {
             Minted {
                 scope: caller.scope.clone(),
                 session: session.clone(),
-                approval: approval.clone(),
+                target,
                 expires_unix: now + USER_ACTION_TTL_SECS,
             },
         );
@@ -113,6 +116,28 @@ impl ScopeResolver for EngineScopes {
         session: &SessionId,
         approval: &ApprovalId,
     ) -> bool {
+        let target = Target::Approval(approval.clone());
+        self.verify_action(caller, token, session, &target)
+    }
+
+    fn verify_answer_action(
+        &self,
+        caller: &Caller,
+        token: &UserActionToken,
+        session: &SessionId,
+        question: &QuestionId,
+    ) -> bool {
+        let target = Target::Question(question.clone());
+        self.verify_action(caller, token, session, &target)
+    }
+
+    fn verify_action(
+        &self,
+        caller: &Caller,
+        token: &UserActionToken,
+        session: &SessionId,
+        target: &Target,
+    ) -> bool {
         // Spent on the first try, right or wrong, so a token is never
         // guessed at twice.
         let Some(minted) = self.lock().remove(&token.0) else {
@@ -120,7 +145,7 @@ impl ScopeResolver for EngineScopes {
         };
         minted.scope == caller.scope
             && &minted.session == session
-            && &minted.approval == approval
+            && &minted.target == target
             && self.clock.now_unix() < minted.expires_unix
     }
 }
