@@ -53,7 +53,7 @@ The engine builds on the SDK at `SDK_REF`, which has none of the calls marked "n
 | Engine | Services, their logs, try again, stop | served | `system.*` |
 | Appearance, Shortcuts, Notifications, Compute, Advanced, About | Their switches and choices | needs the pin | `settings.*`; the window acts on them |
 
-**Known gaps in what is served,** to be closed on top of the open connector change (#233):
+**Known gaps in what is served,** to be closed next:
 
 - A local tool server that dies while ready stays shown as ready; only its calls fail.
 - A remote tool server that could not be reached stays failed until the engine restarts, or the person removes and adds it again.

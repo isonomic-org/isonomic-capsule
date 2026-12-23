@@ -2,6 +2,37 @@
 
 Newest first. Older entries of [Connections](connections.md), moved here to keep that file small.
 
+## 2026-12-09 · The event-stream transport, regional and account addresses
+
+- **The older event-stream transport** (`connections::sse`, see [the catalogue](../mcp/catalogue.md)), for catalogue entries marked `sse` only. A GET stream whose first `endpoint` event names where to POST; answers come back on the stream by id, and a server's ping is answered. The endpoint must be on the stream's own origin and is refused otherwise, before anything is sent. The HTTP transport's rules hold: no redirects, answers capped at 8 MB, the token on the stream and every POST, a refusal refreshed once or asking for a sign-in. A stream that ends fails the waiting requests and the later ones. It sits behind `rpc::Transport`, so sessions, approvals and events are unchanged.
+- **Regional addresses:** `{"regions": [...]}` lists one address per region; lookup takes any of them, each compared whole as before.
+- **Account addresses:** `{"template": {"variants", "parts"}}` declares the parts the person fills in, each a whole host label or path segment with a `[class]{min,max}` pattern. Lookup checks the filled address against the template: no `/`, `@`, `%`, `..`, port or empty part, and a host always ending in a fixed suffix, one variant per suffix. The wire does not change. The built-in data is unchanged: entries move to these forms as their addresses are checked.
+- **Sign-ins:** a refresh ahead that fails is tried again only after 15 s on the engine's clock, not before every request. A sign-in server's description whose `issuer` is not the address it was found under is refused. A fixed-port sign-in page can listen on a listener handed to the engine already bound (`Options::sign_in_listener`), one sign-in at a time.
+- **Connection ids** are read on `Options::clock`, and never repeat one in the list.
+- **`connectors-check`** probes each regional address and skips templates.
+- **Tests:** `tests/sse.rs` (a fake event-stream server: the endpoint event, a message and a ping, a dropped stream, an oversized answer, an endpoint on another origin, a refused token, plain HTTP for a custom connection), `template::tests`, regional and template lookup in `catalogue::tests`, the issuer check in `oauth::tests` and `tests/registered.rs`, the handed listener and a busy port in `tests/registered.rs`, the refresh back-off and ids in `tests/refresh.rs`. All on loopback and a manual clock; no network, no real timers.
+
+## 2026-12-09 · Apps registered ahead of time, metadata documents, the clock
+
+- **Two new auth profiles** (see [the catalogue](../mcp/catalogue.md)). `registered` signs in as an app registered ahead of time, named in `oauth-clients.json` at the repository root (vendor, public client id, issuer, redirect style, secret kind, scopes, consent-screen notes; empty for now). It is used only at its entry's own address and with its own sign-in server; another sign-in server is refused before the browser opens. `metadata_document` uses the address of a client id metadata document as the client id when the sign-in server says it takes those, and registers as before when it does not.
+- **Redirect styles:** `loopback-any-port` (as before), `loopback-fixed` (the port from `ISONOMIC_SIGN_IN_PORT` in the engine's configuration, `Options::sign_in_port`), and `https-relay`, declared and refused for now in plain words.
+- **Client secrets** are never in the repository. An `installed-app` secret is compiled in from `ISONOMIC_OAUTH_<CLIENT>_SECRET` when it is set at build time; a build without it, and a `confidential` client, refuse the sign-in in plain words. No secret reaches a log, an error, an event or a `Debug` print.
+- **The clock.** `connections::Options` takes the engine's clock (`capsule_core::clock`). A token's end is read on it, and a token is refreshed a minute before it ends, not only after a refusal. A refreshed grant, a rotated refresh token included, is in the vault before its access token is sent, and is not used if it cannot be kept.
+- **Protocol revision:** the engine asks for 2025-11-25 and still accepts the older revisions a server answers with.
+- **Tests:** `clients::tests`, new `catalogue::tests`, `tests/registered.rs` and `tests/refresh.rs` (fake sign-in servers on loopback, a manual clock; no network, no real timers), and the revision a server answers with in `tests/http.rs`.
+
+## 2026-12-09 · The connector catalogue
+
+- **`connections::catalogue`** knows tool servers by key, from data files compiled in from `crates/connections/catalogue/` (see [the catalogue](../mcp/catalogue.md)). An entry gives the key, name, vendor, address (or an address template, kept but not yet matched), transport, auth profile (`register`, `token` with its header and where to get one, or `open`), the scopes to ask for, and tools to take as acting.
+- **Lookup.** A connection whose key is an entry's and whose server is the entry's address (same scheme, host, port and path) is signed in to as the entry says: its scopes, a pasted token in its header, a browser sign-in refused in plain words for a token or open entry. Any other server, a known key at another host included, is a plain custom connection as before. The wire and `connections.json` do not change.
+- **Read-only stays the server's word.** An entry can mark a tool as acting when its server says it only reads, never the reverse.
+- **The first entries:** ten servers, each signed in to by registration over HTTP (listed in [the catalogue](../mcp/catalogue.md)). `cargo xtask connectors-check` (by hand, over the network; never in tests or CI) found each server asking for a sign-in and each sign-in server taking registrations.
+- **Tests:** `catalogue::tests` (the data files parse, keys are unique, addresses are `https://` without credentials, the checks on an entry, lookup, re-basing to loopback only, acting marks) and `tests/catalogue.rs` (fake servers on loopback: a token entry's header and acting marks, the same key at another host left custom, an entry's scopes).
+
+## 2026-12-09 · A refused pasted token says so
+
+- **A connection whose pasted access token the server refuses fails in words** (`connections`). A 401, or a 400 or 403 whose challenge says `invalid_token`, to a pasted token is `failed` with "The server did not accept this access token. Paste a new one.", not `needs_sign_in` with no error, and the token is not kept. Any other 403 (the token may not do that one thing) fails that call and keeps the token. A connection added without a token keeps asking for a sign-in, and a signed-in one still refreshes first. Closes #115.
+
 ## 2026-11-27 · Connected apps in chat sessions
 
 - **Pins:** `SDK_REF` da00077, `INFERENCE_REF` 6f71866, the harness at ef14f17, as the SDK pins it (d7d8ab6 since; see the later entries). `UI_REF` stays 6e0c4a5.
