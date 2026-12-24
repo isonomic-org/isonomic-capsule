@@ -22,6 +22,7 @@ use iam_account::{Account, WalletJoin};
 use id_core::log::{Binding, BindingCheck, Log};
 use id_core::{KeyAlg, PrincipalId, Signer};
 use id_eth::Address;
+use serde::{Deserialize, Serialize};
 
 use super::email::JOINED_ROTATION;
 use super::{key, EmailError, IdentityError, LinkError, Person};
@@ -91,6 +92,14 @@ impl WalletAsk {
     pub fn elsewhere(&self) -> bool {
         !matches!(self.way, AskWay::Own { .. })
     }
+}
+
+/// `identity/wallet-claim.json`.
+#[derive(Serialize, Deserialize)]
+struct Claim {
+    version: u32,
+    id: String,
+    wallet: Address,
 }
 
 fn binding(wallet: &Address, proof: &[u8]) -> Binding {
@@ -169,9 +178,49 @@ impl Person {
         if self.email_claimed(&own)? {
             return Err(LinkError::Email);
         }
-        match id_eth::bound_address(own.state()) {
+        let bound = id_eth::bound_address(own.state());
+        match bound.or(self.wallet_claimed(&own)?) {
             Some(bound) if bound != *wallet => Err(LinkError::other(&bound)),
             _ => Ok(own),
+        }
+    }
+
+    fn claim_file(&self) -> std::path::PathBuf {
+        self.root.join("identity").join("wallet-claim.json")
+    }
+
+    /// The wallet the ID of `log` may belong to by now: the service was
+    /// asked to keep a log that binds it, and its answer never came.
+    pub(super) fn wallet_claimed(&self, log: &Log) -> Result<Option<Address>, IdentityError> {
+        let text = match std::fs::read(self.claim_file()) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(IdentityError::Unreadable(e.to_string())),
+        };
+        // A damaged file says nothing.
+        let claim = serde_json::from_slice::<Claim>(&text).ok();
+        let claim = claim.filter(|c| c.version == 1 && c.id == log.id().as_str());
+        Ok(claim.map(|c| c.wallet))
+    }
+
+    fn claim(&self, log: &Log, wallet: &Address) -> Result<(), IdentityError> {
+        let claim = Claim {
+            version: 1,
+            id: log.id().as_str().to_string(),
+            wallet: *wallet,
+        };
+        let text = serde_json::to_vec(&claim).expect("plain fields serialize");
+        crate::files::write_whole(&self.claim_file(), &text)
+            .map_err(|e| IdentityError::Save(e.to_string()))
+    }
+
+    /// The log says it now, or the service said no.
+    fn unclaim_wallet(&self) {
+        match std::fs::remove_file(self.claim_file()) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => capsule_core::log::line(
+                &format!("identity: a wallet's claim was not cleared ({e})"),
+            ),
+            _ => {}
         }
     }
 
@@ -251,7 +300,8 @@ impl Person {
                 // The service's answer was lost here, or other computers
                 // joined, or one took this one out.
                 let device = self.device_key()?;
-                if !held.state().keys.contains_key(&device.public_key()) {
+                let inside = held.state().keys.contains_key(&device.public_key());
+                if !inside || id_eth::owner_address(held.state()) != Some(*wallet) {
                     return Err(EmailError::Apart.into());
                 }
                 if !id_eth::EthBinding.owns(held.id(), &binding(wallet, proof)) {
@@ -260,26 +310,42 @@ impl Person {
                 go().map_err(LinkError::Stopped)?;
                 self.write(&held)?;
                 let _ = self.logs.accept(there);
+                self.unclaim_wallet();
                 return Ok(held.id().clone());
             }
             if !here.starts_with(there) {
                 return Err(EmailError::Apart.into());
             }
         }
-        self.link_wallet(wallet, proof, &|log| {
+        let linked = self.link_wallet(wallet, proof, &|log| {
             go().map_err(LinkError::Stopped)?;
-            match logs.map(|logs| logs.keep(log)) {
-                Some(Err(WalletLogsError::Unreachable)) if ours => {
+            let Some(logs) = logs else {
+                return Ok(());
+            };
+            if !ours {
+                // If the service's answer is lost, it may hold this log, and
+                // nothing else may go on from the one here.
+                self.claim(log, wallet)?;
+            }
+            match logs.keep(log) {
+                Err(WalletLogsError::Unreachable) if ours => {
                     capsule_core::log::line(
                         "identity: a wallet signed in again with no sign-in service to leave its \
                          key log with",
                     );
                     Ok(())
                 }
-                Some(Err(e)) => Err(e.into()),
-                Some(Ok(())) | None => Ok(()),
+                Err(e) => {
+                    if e != WalletLogsError::Unreachable {
+                        self.unclaim_wallet();
+                    }
+                    Err(e.into())
+                }
+                Ok(()) => Ok(()),
             }
-        })
+        })?;
+        self.unclaim_wallet();
+        Ok(linked)
     }
 
     /// The computers in the account, or the one of a local ID, oldest

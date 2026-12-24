@@ -8,7 +8,7 @@ Newest first. Signing in to an Isonomic Account, and the account this computer k
 
 - **One signature.** Once a wallet is connected, the page asks the engine what it is to sign: `GET /message?state=…&wallet=0x…` on the page's own port answers `{"message": …}`, or `{"why": …}` in words to show. A wallet with no account signs the owner message, as before. One that has an account signs the identity library's join message, which names this computer's keys and lasts ten minutes. A page that never asks can only link a new wallet.
 - **Joining** puts this computer in the account and sets its own unused ID aside, as for email. A computer with an approved app, a chat or a blob is refused.
-- **The service has the log first.** A wallet is linked, or a computer joins, only once the service has kept the new log. Each later sign-in leaves the log there again, and reads of computers that joined meanwhile. If an answer is lost, signing in again completes it.
+- **The service has the log first.** A wallet is linked, or a computer joins, only once the service has kept the new log. Each later sign-in leaves the log there again, and reads of computers that joined meanwhile. If an answer is lost, signing in again completes it; until then `identity/wallet-claim.json` keeps an email or another wallet off the ID.
 - **The stand-in has to run for a wallet too.** Without it only a wallet this computer already belongs to signs in: another might have an account, and must not start a second.
 - **Reads.** `account.devices` lists the computers in the account, this one first. `account.passkey` answers that none is set up. Every build serves both. Nothing keeps computers' names or kinds yet: they are "This computer" and "Computer 2", of kind `other`.
 

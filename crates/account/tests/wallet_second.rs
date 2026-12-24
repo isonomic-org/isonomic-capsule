@@ -9,7 +9,7 @@ mod computer;
 use std::sync::atomic::Ordering;
 
 use broker::Account as _;
-use computer::{back, param, signed, Computer};
+use computer::{back, param, signed, Computer, ANA};
 use id_eth::EthKey;
 use isonomic_proto::account::{AccountKind, Device, ListDevices};
 use isonomic_proto::{Call, ErrorCode, Reply};
@@ -74,6 +74,12 @@ async fn a_lost_answer_is_made_good_by_signing_in_again() {
     assert_eq!(lost.code, ErrorCode::AccountRefused);
     assert_eq!(first.get().await.kind, AccountKind::Local);
     assert_eq!(first.log(), unbound);
+    // The service may have it: neither an email nor another wallet goes on
+    // from the log here.
+    let email = first.email(ANA).await.unwrap_err();
+    assert!(email.message.contains("wallet"), "{}", email.message);
+    let other = first.wallet(&EthKey::from_seed(&[8; 32])).await;
+    assert!(other.unwrap_err().message.contains("another wallet"));
     first.wallet(&wallet).await.unwrap();
     assert_eq!(id(&first), before);
 

@@ -162,7 +162,8 @@ impl Person {
         let log = self
             .read()?
             .ok_or_else(|| IdentityError::Unreadable("it is gone".into()))?;
-        if id_eth::bound_address(log.state()).is_some() {
+        let bound = id_eth::bound_address(log.state());
+        if bound.is_some() || self.wallet_claimed(&log)?.is_some() {
             return Err(EmailError::Wallet);
         }
         Ok(log)
