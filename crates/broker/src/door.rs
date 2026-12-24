@@ -2,16 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Where a connection came from, and the door for streams that did not
-//! arrive on the engine socket.
+//! arrive on one of the engine's sockets.
 //!
-//! The engine socket is user-only, so a request on it with no token is the
-//! shell. A stream the device network accepted from another of the
-//! person's devices is never the shell and never an app: a request on it
-//! that carries an app's token is refused without the token being looked
-//! up, and so is every call, until the remote caller and its allow-list of
-//! calls exist on the wire. The door serves the wire's framing, versions
-//! and limits over any byte stream, so the transport only has to hand it
-//! the stream.
+//! The shell is the window, known by where it connected: a request with no
+//! token is the shell's on the window socket only. The engine socket is for
+//! apps that open a connection of their own, so a request on it with no
+//! token is refused, whatever it calls. A stream the device network accepted
+//! from another of the person's devices is never the shell and never an
+//! app: a request on it that carries an app's token is refused without the
+//! token being looked up, and so is every call, until the remote caller and
+//! its allow-list of calls exist on the wire. The door serves the wire's
+//! framing, versions and limits over any byte stream, so the transport only
+//! has to hand it the stream.
 
 use std::sync::Arc;
 
@@ -26,7 +28,10 @@ use crate::{conn, writer, Services, System};
 /// Where a connection came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Origin {
-    /// The engine socket: the shell, or an app by its token.
+    /// The window socket: the shell, or an app inside the window by its
+    /// token.
+    Window,
+    /// The engine socket: an app by its token, never the shell.
     EngineSocket,
     /// Another of the person's devices, by its device key fingerprint, as
     /// the device network authenticated it.
@@ -37,7 +42,12 @@ impl Origin {
     /// Why this origin may not make `call`, if it may not.
     pub(crate) fn refusal(&self, with_token: bool, call: &Call) -> Option<WireError> {
         match self {
-            Origin::EngineSocket => None,
+            Origin::Window => None,
+            Origin::EngineSocket if with_token => None,
+            Origin::EngineSocket => Some(WireError::new(
+                ErrorCode::CapabilityDenied,
+                "a call on an app's connection must carry the app's token",
+            )),
             Origin::Device(_) if with_token => Some(WireError::new(
                 ErrorCode::CapabilityDenied,
                 "a request from another device cannot carry an app's token",

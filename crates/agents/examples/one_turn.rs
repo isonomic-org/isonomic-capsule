@@ -52,7 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     // SAFETY: getuid has no preconditions and cannot fail.
     let uid = unsafe { libc::getuid() };
-    let socket = locate::run_dir(&root, uid).join("engine.sock");
+    let socket = locate::window_socket(&root, uid);
     println!("engine: {}", socket.display());
     let runtime = tokio::runtime::Handle::current();
     let shell = Client::start(&runtime, unix_connector(socket), Options::new("one-turn"));

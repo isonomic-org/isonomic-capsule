@@ -59,8 +59,9 @@ fn serve(limits: Limits) -> (tempfile::TempDir, PathBuf) {
     let stack = Arc::new(supervisor::Stack::new(None));
     let hardware = Arc::new(FixedHardware::with_total(16 << 30));
     let system = StackSystem::new(stack, None, hardware, Profile::Standard);
-    let socket = paths.engine_socket();
-    let bound = broker::bind(&socket).unwrap();
+    let engine = paths.engine_socket();
+    let bound = broker::bind(&engine).unwrap();
+    let socket = broker::window_beside(&engine);
     let stop = std::future::pending();
     let services = Arc::new(services);
     tokio::spawn(broker::serve_limited(bound, system, services, limits, stop));

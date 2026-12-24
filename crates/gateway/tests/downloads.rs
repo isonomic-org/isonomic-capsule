@@ -179,7 +179,7 @@ async fn rig_on(total_memory_bytes: u64, free: u64, prepare: impl FnOnce(&std::p
     ));
     let shell = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     );
     Rig {

@@ -18,9 +18,9 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 /// shell's reserve.
 pub const MAX_CONNECTIONS: usize = 256;
 /// Places beyond [`MAX_CONNECTIONS`] kept for the shell: a connection that
-/// arrives when every other place is taken may stay only if its first
-/// request is the shell's (sent with no token), so the window can always
-/// connect again.
+/// arrives on the window socket when every other place is taken may stay
+/// only if its first request is the shell's (sent with no token), so the
+/// window can always connect again.
 pub const SHELL_RESERVE: usize = 4;
 /// Connections at once that act for any one app (that have sent its token).
 pub const MAX_CONNECTIONS_PER_APP: usize = 32;
@@ -93,16 +93,23 @@ impl Shared {
     /// A place for a new connection: an ordinary one, or else one of the
     /// shell's reserve; `None` when both are full.
     pub(crate) fn admit(&self) -> Option<Slot> {
-        if let Ok(permit) = Arc::clone(&self.connections).try_acquire_owned() {
-            return Some(Slot {
-                _permit: permit,
-                shell_only: false,
-            });
+        if let Some(slot) = self.admit_ordinary() {
+            return Some(slot);
         }
         let permit = Arc::clone(&self.shell_reserve).try_acquire_owned().ok()?;
         Some(Slot {
             _permit: permit,
             shell_only: true,
+        })
+    }
+
+    /// An ordinary place, never one of the shell's reserve: for a
+    /// connection that cannot be the shell's.
+    pub(crate) fn admit_ordinary(&self) -> Option<Slot> {
+        let permit = Arc::clone(&self.connections).try_acquire_owned().ok()?;
+        Some(Slot {
+            _permit: permit,
+            shell_only: false,
         })
     }
 
@@ -176,6 +183,7 @@ mod tests {
         assert!(!first.shell_only);
         let second = shared.admit().unwrap();
         assert!(second.shell_only);
+        assert!(shared.admit_ordinary().is_none());
         assert!(shared.admit().is_none());
         drop(first);
         assert!(!shared.admit().unwrap().shell_only);

@@ -117,7 +117,7 @@ async fn rig(check: bool) -> Rig {
     tokio::spawn(broker::serve(bound, system, Arc::new(services)));
     let shell = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     );
     let manifest = isonomic_proto::Manifest {

@@ -94,8 +94,7 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
         )),
         account,
     };
-    let socket = paths.engine_socket();
-    let bound = broker::bind(&socket).unwrap();
+    let bound = broker::bind(&paths.engine_socket()).unwrap();
     let server = tokio::spawn(broker::serve(bound, system.clone(), Arc::new(services)));
 
     // Not served yet; each comes with the change that serves it.
@@ -110,8 +109,10 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
         "skills.",
     ];
     let served = |name: &str| !NOT_SERVED.iter().any(|not| name.starts_with(not));
-    let connector = isonomic_client::unix_connector(&socket);
-    let report = isonomic_conformance::run_only(connector, served).await;
+    let window = isonomic_client::unix_connector(paths.window_socket());
+    let engine = isonomic_client::unix_connector(paths.engine_socket());
+    let mut report = isonomic_conformance::run_endpoints(window, engine).await;
+    report.results.retain(|(name, _)| served(name));
     println!("{report}");
     server.abort();
     gateway.shutdown().await;

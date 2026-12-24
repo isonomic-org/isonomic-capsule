@@ -19,7 +19,7 @@ cd "$REPOS/isonomic-capsule" && git checkout -q main && git pull -q \
 && cargo build --release -q --bin isonomic-capsule \
 && cargo build --release -q -p agents --example one_turn \
 && (ISONOMIC_CAPSULE_DIR="$CAPSULE" ISONOMIC_BUNDLE_DIR="$PWD/sidecars" ./target/release/isonomic-capsule > "$CAPSULE-engine.log" 2>&1 &) \
-&& for i in $(seq 1 120); do [ -S "$CAPSULE/run/engine.sock" ] && break; sleep 1; done \
+&& for i in $(seq 1 120); do [ -S "$CAPSULE/run/window.sock" ] && break; sleep 1; done \
 && ISONOMIC_CAPSULE_DIR="$CAPSULE" ./target/release/examples/one_turn --turns "$TURNS" "Plan one day in Lisbon in three short lines."; \
 pkill -TERM -f "target/release/isonomic-capsule"; echo "--- engine log"; grep -E "hardware profile|llama-server|cold start|locale|error|failed" "$CAPSULE-engine.log" | tail -20
 ```

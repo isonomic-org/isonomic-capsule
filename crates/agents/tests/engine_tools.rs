@@ -62,7 +62,7 @@ async fn a_chat_session_offers_the_presets_engine_tools() {
     tokio::spawn(broker::serve(bound, system, Arc::new(services)));
     let shell = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     );
     let manifest = Manifest {

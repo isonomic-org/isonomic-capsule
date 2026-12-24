@@ -72,7 +72,7 @@ async fn a_stream_during_a_removal_is_refused_and_starts_no_worker() {
     // A second window: calls on one connection are answered in turn.
     let other = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     );
     let file = dir.path().join("models").join("small.gguf");

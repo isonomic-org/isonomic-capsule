@@ -83,13 +83,15 @@ impl CapsulePaths {
         &self.run
     }
 
-    /// The socket the broker listens on.
+    /// The socket the broker listens on for apps. A call on it without an
+    /// app's token is refused.
     pub fn engine_socket(&self) -> PathBuf {
         self.run.join("engine.sock")
     }
 
-    /// The window's socket, beside [`engine_socket`](Self::engine_socket)
-    /// and served the same way.
+    /// The socket the broker listens on for the window, beside
+    /// [`engine_socket`](Self::engine_socket). Only here is a call without
+    /// a token the shell's.
     pub fn window_socket(&self) -> PathBuf {
         self.run.join(isonomic_proto::locate::WINDOW_SOCKET)
     }

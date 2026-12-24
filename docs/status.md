@@ -25,6 +25,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
 - [13 Dec](status/later-2026-12-13.md), [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-24 · Broker: only the window's socket carries the shell
+
+- As the SDK's `docs/interfaces/apps.md` says. **A call without a token on the engine socket is now refused**, so a window that still connects there must move to the window socket with this engine. See [Broker](status/engine-broker.md).
+
 ## 2026-12-24 · Account: a wallet brings a new computer in, in test builds
 
 - A test build signs a new computer in to the account a wallet already has. Every build lists the computers in the account and answers whether there is a passkey. `ID_REF` moves to 2e75111. See [Account](status/account.md).

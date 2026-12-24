@@ -138,7 +138,7 @@ async fn hostile_input_never_panics_the_engine_or_stalls_another_client() {
     }
     let dir = tempfile::tempdir().unwrap();
     let shell = support::shell(dir.path(), 9).await;
-    let socket = CapsulePaths::new(dir.path()).engine_socket();
+    let socket = CapsulePaths::new(dir.path()).window_socket();
     let healthy = || async {
         tokio::time::timeout(LIMIT, shell.status())
             .await

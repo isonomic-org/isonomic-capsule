@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-12-24 · Broker: only the window's socket carries the shell
+
+- This replaces how the two sockets below are served. No token is the shell on the window socket only; on the engine socket it is `capability_denied`, whatever the call, and the shell's kept places are never given out there. Checked in `broker/tests/endpoints.rs`, which replaces `window_socket.rs`, and by the SDK's endpoint checks (`agents/tests/conformance.rs`).
+
 ## 2026-12-24 · Broker: a socket for the window
 
 - `broker::bind` makes `window.sock` beside `engine.sock`, both 0600 under the one lock, and serves them alike under one set of limits. The window may connect to either. Checked in `broker/tests/window_socket.rs`.
