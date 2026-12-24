@@ -290,12 +290,12 @@ impl Person {
             self.unused()?;
             (joined.log, joined.managed)
         };
-        self.become_account(&own, &log, &managed)?;
+        self.become_account(&own, &log, Some(&managed))?;
         Ok(log.id().clone())
     }
 
     /// No app has data under this computer's ID.
-    fn unused(&self) -> Result<(), EmailError> {
+    pub(super) fn unused(&self) -> Result<(), EmailError> {
         match app_data(&self.root) {
             AppData::None => Ok(()),
             AppData::Some => Err(EmailError::InUse),
@@ -343,8 +343,14 @@ impl Person {
     }
 
     /// Set this computer's unused ID aside and keep the account's log as
-    /// the person's: all of it, or the own ID is back.
-    fn become_account(&self, own: &Log, log: &Log, managed: &Digest) -> Result<(), EmailError> {
+    /// the person's: all of it, or the own ID is back. `managed` is the
+    /// sign-in service's key, for an email account.
+    pub(super) fn become_account(
+        &self,
+        own: &Log,
+        log: &Log,
+        managed: Option<&Digest>,
+    ) -> Result<(), EmailError> {
         let generation = self.generation();
         let stamp = registry::check::stamp(self.now());
         let aside = self.set_aside(&stamp, log.id().as_str()).map_err(|e| {
@@ -368,7 +374,7 @@ impl Person {
         let labels = format!("generation {generation}\n");
         let written = crate::files::write_whole(&self.keys_file(), labels.as_bytes())
             .map_err(|e| IdentityError::Save(e.to_string()))
-            .and_then(|()| self.keep_managed(log, managed))
+            .and_then(|()| managed.map_or(Ok(()), |key| self.keep_managed(log, key)))
             .and_then(|()| self.write(log));
         if let Err(e) = written {
             return Err(match self.put_back(&aside) {

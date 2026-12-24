@@ -4,7 +4,7 @@
 //! The wallet linked to the person's ID, for the engine's account sign-in.
 //! The entry in the key log is [`crate::Person::link_wallet`]'s.
 
-use crate::{IdentityError, IdentityService, LinkError};
+use crate::{IdentityError, IdentityService, LinkError, WalletAsk, WalletLogs};
 
 /// A wallet's 20-byte address.
 pub type WalletAddress = id_eth::Address;
@@ -28,17 +28,41 @@ impl IdentityService {
         Ok(found.map(|(id, address)| (id.as_str().to_string(), address)))
     }
 
-    /// Link the wallet at `address`, whose signature over the person's ID
-    /// is `proof`, and give that ID. May block on the key store. `go` is
-    /// asked last, before anything is written.
-    pub fn link_wallet(
+    /// What `wallet` is to sign to sign in on this computer
+    /// ([`crate::Person::wallet_ask`]). May block on the key store and on
+    /// `logs`.
+    pub fn wallet_ask(
         &self,
-        address: &WalletAddress,
+        logs: Option<&dyn WalletLogs>,
+        wallet: &WalletAddress,
+    ) -> Result<WalletAsk, LinkError> {
+        self.person_id()?;
+        self.0.person.wallet_ask(logs, wallet)
+    }
+
+    /// Sign in with the wallet's signature `proof` over what `ask` says, and
+    /// give the ID, which is the person's from here on. May block on the key
+    /// store and on `logs`. `go` is asked last, before anything is written.
+    pub fn wallet_sign_in(
+        &self,
+        ask: WalletAsk,
         proof: &[u8],
+        logs: Option<&dyn WalletLogs>,
         go: &dyn Fn() -> Result<(), String>,
     ) -> Result<String, LinkError> {
-        self.person_id()?;
-        let id = self.0.person.link_wallet(address, proof, go)?;
+        let elsewhere = ask.elsewhere();
+        let id = self.0.person.wallet_sign_in(ask, proof, logs, go)?;
+        if elsewhere {
+            // What was read about apps and grants was the ID's set aside.
+            self.0.forget();
+        }
         Ok(id.as_str().to_string())
+    }
+
+    /// The computers in the account, or this one of a local ID: each key's
+    /// fingerprint, when it was added, and whether it is this computer's.
+    pub fn computers(&self) -> Result<Vec<(String, u64, bool)>, IdentityError> {
+        self.person_id()?;
+        self.0.person.computers()
     }
 }

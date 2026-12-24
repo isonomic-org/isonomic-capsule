@@ -753,8 +753,11 @@ dependencies = [
 name = "email-login-test"
 version = "0.0.0"
 dependencies = [
+ "iam-account",
  "iam-email-login",
  "id-core",
+ "id-eth",
+ "serde",
 ]
 
 [[package]]

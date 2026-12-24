@@ -36,9 +36,11 @@ mod aside;
 mod email;
 mod restoring;
 mod wallet;
+mod wallet_account;
 
 pub use email::EmailError;
 pub use wallet::LinkError;
+pub use wallet_account::{WalletAsk, WalletLogs, WalletLogsError};
 
 /// The key store and secrets a person's ID is made with.
 #[derive(Clone)]
@@ -198,11 +200,14 @@ impl Person {
     /// exists (an unsigned build's keychain may ask the person to allow it).
     pub fn signer(&self) -> Result<(PrincipalId, StoredKey), IdentityError> {
         let (id, _) = self.get()?;
-        let backend = self.backend()?;
+        Ok((id, self.device_key()?))
+    }
+
+    /// The key that signs for the ID, which exists. Takes no lock of an ID's.
+    fn device_key(&self) -> Result<StoredKey, IdentityError> {
         let handle = KeyHandle(self.label("device-signing"));
-        let key = StoredKey::open(backend.keys, handle)
-            .map_err(|e| IdentityError::NoSigningKey(e.to_string()))?;
-        Ok((id, key))
+        StoredKey::open(self.backend()?.keys, handle)
+            .map_err(|e| IdentityError::NoSigningKey(e.to_string()))
     }
 
     /// The engine's clock.

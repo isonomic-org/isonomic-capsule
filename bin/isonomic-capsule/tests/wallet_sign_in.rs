@@ -5,19 +5,22 @@
 //! build, the page it serves, and the client the window uses, on one
 //! connection. This test stands in for the browser and the wallet. The
 //! engine is then started again, and the person is still signed in, signs
-//! out, and signs in again.
+//! out, and signs in again. A second computer, with a Capsule of its own,
+//! then joins the account with the same wallet. The sign-in service is the
+//! stand-in, on 127.0.0.1 with a folder of its own.
 
 #![cfg(unix)]
 
 // It needs an engine and a bundle, and no chats.
+mod sign_in_service;
 #[allow(dead_code)]
 mod whole_engine;
 
-use id_core::PrincipalId;
-use id_eth::{owner_message, EthKey};
+use id_eth::EthKey;
 use isonomic_client::Client;
 use isonomic_proto::account::{AccountKind, SignInMethod, SignedIn};
 use reqwest::Url;
+use sign_in_service::sign_in_service;
 use whole_engine::{Engine, WAIT};
 
 fn main() {
@@ -53,11 +56,18 @@ async fn sign_in(shell: &Client, wallet: &EthKey) -> SignedIn {
         let found = url.query_pairs().find(|(k, _)| k == name);
         found.unwrap().1.into_owned()
     };
-    let id = PrincipalId::new(param("id")).unwrap();
+    let mut ask = url.clone();
+    ask.set_path("message");
+    ask.query_pairs_mut()
+        .clear()
+        .append_pair("state", &param("state"))
+        .append_pair("wallet", &hex(&wallet.address()));
+    let told: serde_json::Value = browser.get(ask).send().await.unwrap().json().await.unwrap();
+    let message = told["message"].as_str().unwrap_or_else(|| panic!("{told}"));
     let code = format!(
         r#"{{"v":2,"way":"wallet","wallet":"{}","proof":"{}"}}"#,
         hex(&wallet.address()),
-        hex(&wallet.sign_message(&owner_message(&id)))
+        hex(&wallet.sign_message(message.as_bytes()))
     );
     let mut back = Url::parse(&param("return")).unwrap();
     back.query_pairs_mut()
@@ -81,7 +91,11 @@ async fn a_wallet_signs_in_and_a_restart_keeps_it() {
     whole_engine::bundle(root);
     whole_engine::write_catalogue(root).await;
     whole_engine::scratch(root);
-    let env = [("ISONOMIC_KEY_STORE", "memory")];
+    let port = sign_in_service(&root.join("sign-in"));
+    let env = [
+        ("ISONOMIC_KEY_STORE", "memory"),
+        ("ISONOMIC_TEST_SIGN_IN_PORT", port.as_str()),
+    ];
     let wallet = EthKey::from_seed(&[7; 32]);
 
     let (engine, shell) = Engine::start_with(root, &env).await;
@@ -95,5 +109,17 @@ async fn a_wallet_signs_in_and_a_restart_keeps_it() {
     let local = account.sign_out(true).await.unwrap();
     assert_eq!(local.kind, AccountKind::Local);
     assert_eq!(sign_in(&shell, &wallet).await, done);
+    engine.stop(&shell).await;
+
+    let other = tempfile::tempdir().unwrap();
+    let root = other.path();
+    whole_engine::bundle(root);
+    whole_engine::write_catalogue(root).await;
+    whole_engine::scratch(root);
+    let (engine, shell) = Engine::start_with(root, &env).await;
+    let joined = sign_in(&shell, &wallet).await;
+    assert_eq!(joined.account.address, done.account.address);
+    let account = shell.account();
+    assert_eq!(account.devices().await.unwrap().len(), 2);
     engine.stop(&shell).await;
 }

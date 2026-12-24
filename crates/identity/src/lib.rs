@@ -38,6 +38,7 @@ use isonomic_proto::identity::Identity;
 use isonomic_proto::{ErrorCode, WireError};
 
 pub use person::{Backend, EmailError, IdentityError, LinkError, OpenBackend, Person};
+pub use person::{WalletAsk, WalletLogs, WalletLogsError};
 pub use wallet::WalletAddress;
 
 /// What a person reads when this computer cannot make an ID.

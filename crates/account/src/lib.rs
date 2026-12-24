@@ -21,14 +21,17 @@
 //! An account is a person's, not a workspace's: nothing here names or
 //! counts workspaces, so an account can hold any number of them.
 //!
-//! **Second computers.** A wallet that already has an account on another
-//! computer is linked here to this computer's own ID. Joining the two needs
-//! the identity library's join rule, which is not used here yet.
+//! **Second computers.** The page asks what the wallet is to sign
+//! ([`Accounts::message`]) once it knows the wallet. A wallet that has an
+//! account already lets this computer into it, where a service keeps the
+//! key logs of wallet accounts ([`identity::WalletLogs`]).
 
 mod email;
 mod page;
 mod record;
 pub mod service;
+#[cfg(feature = "test-sign-in")]
+mod test_logs;
 #[cfg(feature = "test-sign-in")]
 mod test_page;
 mod waiting;
@@ -39,7 +42,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use capsule_core::Clock;
 use connections::loopback::{Loopback, SIGN_IN_WAIT, TURNED_DOWN};
-use identity::{IdentityError, IdentityService, LinkError};
+use identity::{IdentityError, IdentityService, LinkError, WalletAddress, WalletAsk, WalletLogs};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
@@ -118,6 +121,9 @@ struct Current {
     /// Cancelled while it was finishing.
     stopped: bool,
     task: Option<AbortHandle>,
+    /// Its page's secret, and what the wallet there was last asked to sign.
+    state: String,
+    ask: Option<WalletAsk>,
 }
 
 /// What the calls the window makes add to a sign-in on the page.
@@ -132,6 +138,7 @@ struct Window {
 pub struct Accounts {
     root: PathBuf,
     page: Option<Page>,
+    logs: Option<Arc<dyn WalletLogs>>,
     identity: IdentityService,
     clock: Arc<dyn Clock>,
     current: Mutex<Current>,
@@ -148,9 +155,22 @@ impl Accounts {
         identity: IdentityService,
         clock: Arc<dyn Clock>,
     ) -> Arc<Self> {
+        Self::open_with(root, page, None, identity, clock)
+    }
+
+    /// The same, with the key logs of wallet accounts, so that a wallet
+    /// that has an account brings this computer into it.
+    pub fn open_with(
+        root: &Path,
+        page: Option<Page>,
+        logs: Option<Arc<dyn WalletLogs>>,
+        identity: IdentityService,
+        clock: Arc<dyn Clock>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             root: root.to_path_buf(),
             page,
+            logs,
             identity,
             clock,
             current: Mutex::default(),
@@ -231,6 +251,8 @@ impl Accounts {
         current.session = Some(started.session.clone());
         current.awaited = false;
         current.stopped = false;
+        current.state = state.clone();
+        current.ask = None;
         let number = current.number;
         let task = tokio::spawn(wait(Arc::downgrade(self), number, back, state));
         current.task = Some(task.abort_handle());
@@ -283,6 +305,26 @@ impl Accounts {
         }
     }
 
+    /// What `wallet`, connected on the page that knows `state`, is to sign.
+    /// The error is in words to show. Blocks.
+    pub fn message(&self, state: &str, wallet: &WalletAddress) -> Result<String, String> {
+        const ENDED: &str = "This sign-in has ended. Go back to Isonomic and start again.";
+        let current = |current: &Current| {
+            let waits = *self.progress.borrow() == Progress::Waiting;
+            (waits && current.state == state).then_some(current.number)
+        };
+        let number = current(&self.lock()).ok_or(ENDED)?;
+        let ask = self.identity.wallet_ask(self.logs.as_deref(), wallet);
+        let ask = ask.map_err(|e| e.to_string())?;
+        let message = ask.message();
+        let mut now = self.lock();
+        if current(&now) != Some(number) {
+            return Err(ENDED.to_string());
+        }
+        now.ask = Some(ask);
+        Ok(message)
+    }
+
     /// Check the page's answer, link the wallet and keep the account.
     fn finish(&self, text: &str) -> Result<(), String> {
         let answer = Answer::read(text)
@@ -291,10 +333,21 @@ impl Accounts {
         if self.account().map_err(|e| e.to_string())?.is_some() {
             return Err(AccountError::SignedIn.to_string());
         }
+        let words = |e: LinkError| e.to_string();
+        let logs = self.logs.as_deref();
+        let asked = self.lock().ask.take();
+        let ask = match asked.filter(|ask| *ask.wallet() == answer.wallet) {
+            Some(ask) => ask,
+            // A page that did not ask had the owner message signed.
+            None => self
+                .identity
+                .wallet_ask(logs, &answer.wallet)
+                .map_err(words)?,
+        };
         let id = self
             .identity
-            .link_wallet(&answer.wallet, &answer.proof, &|| self.may_keep())
-            .map_err(|e: LinkError| e.to_string())?;
+            .wallet_sign_in(ask, &answer.proof, logs, &|| self.may_keep())
+            .map_err(words)?;
         let wallet = page::show(&answer.wallet);
         let kept = Record {
             version: record::VERSION,

@@ -11,8 +11,8 @@ use std::sync::Arc;
 use broker::account::not_served;
 use broker::agents::BoxFuture;
 use isonomic_proto::account::{
-    check, needs_network, Account as Shown, AccountChange, AccountKind, Anchor, ChangeKind,
-    SignInMethod, SignInMethods, SignInPage, SignedIn,
+    check, needs_network, Account as Shown, AccountChange, AccountKind, Anchor, ChangeKind, Device,
+    DeviceKind, Passkey, SignInMethod, SignInMethods, SignInPage, SignedIn,
 };
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 use tokio::sync::broadcast;
@@ -108,10 +108,40 @@ impl Inner {
         )
     }
 
+    /// The computers in the account, this one first. Nothing keeps the names
+    /// people give them yet, so each is told apart by its place.
+    fn computers(&self) -> Result<Vec<Device>, WireError> {
+        let found = self.accounts.identity.computers().map_err(unavailable)?;
+        let numbered = found.into_iter().zip(1..);
+        let mut shown: Vec<Device> = numbered
+            .map(|((fingerprint, added, this), number)| Device {
+                id: fingerprint.clone(),
+                name: match this {
+                    true => "This computer".to_string(),
+                    false => format!("Computer {number}"),
+                },
+                kind: DeviceKind::Other,
+                added,
+                fingerprint,
+                key_store: None,
+                this,
+                pending: false,
+            })
+            .collect();
+        shown.sort_by_key(|device| !device.this);
+        Ok(shown)
+    }
+
     fn answer(&self, call: Call) -> Result<Reply, WireError> {
         match &call {
             Call::AccountGet(_) => return self.shown().map(Reply::Account),
             Call::AccountMethods(_) => return self.methods().map(Reply::SignInMethods),
+            Call::AccountDevices(_) => return self.computers().map(Reply::Devices),
+            // Nothing makes a passkey yet.
+            Call::AccountPasskey(_) => {
+                let (set_up, added) = (false, None);
+                return Ok(Reply::Passkey(Passkey { set_up, added }));
+            }
             Call::AccountSignOut(out) => return self.sign_out(out.keep_data),
             _ => {}
         }
@@ -220,7 +250,10 @@ impl Inner {
 
     fn served(&self, call: &Call) -> bool {
         match call {
-            Call::AccountGet(_) | Call::AccountMethods(_) => true,
+            Call::AccountGet(_)
+            | Call::AccountMethods(_)
+            | Call::AccountDevices(_)
+            | Call::AccountPasskey(_) => true,
             Call::AccountEmailBegin(_)
             | Call::AccountEmailVerify(_)
             | Call::AccountEmailCreate(_)
