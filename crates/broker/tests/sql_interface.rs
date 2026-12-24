@@ -68,7 +68,7 @@ async fn a_live_query_follows_writes_and_only_its_opener_ends_it() {
 
     let shell = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     );
     let notes = shell.scoped(shell.grant(manifest("notes")).await.unwrap());
@@ -140,7 +140,7 @@ async fn granting_chats_manifest_sets_its_schema_up_at_once() {
     tokio::spawn(broker::serve(bound, system, Arc::new(services)));
     let shell = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     );
 

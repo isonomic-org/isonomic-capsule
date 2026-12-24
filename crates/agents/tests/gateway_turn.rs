@@ -105,7 +105,7 @@ async fn a_chat_turn_streams_from_the_gateway_into_the_log() {
 
     let shell = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     );
     let manifest = isonomic_proto::Manifest {
@@ -221,7 +221,7 @@ async fn a_stopped_reply_continues_from_its_partial_text() {
 
     let shell = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     );
     let manifest = isonomic_proto::Manifest {

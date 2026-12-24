@@ -97,7 +97,7 @@ async fn engine(root: &Path) -> (Client, Arc<ScriptedModel>) {
 fn connect(root: &Path) -> Client {
     Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(CapsulePaths::new(root).engine_socket()),
+        unix_connector(CapsulePaths::new(root).window_socket()),
         Options::new("test"),
     )
 }

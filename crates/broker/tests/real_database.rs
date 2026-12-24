@@ -95,7 +95,7 @@ async fn many_apps_write_their_own_schemas_at_once_over_the_socket() {
     let server = tokio::spawn(broker::serve(bound, system, Arc::new(services)));
     let shell = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("real-database"),
     );
 

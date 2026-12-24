@@ -128,7 +128,7 @@ async fn rig(total: u64, floor: Option<u64>) -> Rig {
     ));
     let shell = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     );
     Rig { _dir: dir, shell }

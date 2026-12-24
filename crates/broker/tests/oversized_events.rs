@@ -165,7 +165,7 @@ async fn engine(dir: &std::path::Path) -> (Client, Sent) {
     tokio::spawn(broker::serve(bound, system, Arc::new(services)));
     let client = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     );
     (client, sent)

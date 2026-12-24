@@ -145,8 +145,9 @@ async fn serve_until(
     tokio::task::JoinHandle<broker::EngineLock>,
 ) {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("run/engine.sock");
-    let bound = broker::bind(&socket).unwrap();
+    let engine = dir.path().join("run/engine.sock");
+    let bound = broker::bind(&engine).unwrap();
+    let socket = broker::window_beside(&engine);
     let services = broker::Services {
         apps: Arc::new(broker::Apps::new(
             registry::GrantStore::in_memory().unwrap(),
@@ -186,14 +187,16 @@ async fn a_stopped_accept_loop_refuses_new_connections_and_serves_the_open_ones(
         .await
         .unwrap();
 
-    // No new connection: the socket file is still there, and nothing
-    // listens on it.
-    assert!(socket.exists());
-    let refused = UnixStream::connect(&socket).await.unwrap_err();
-    assert_eq!(refused.kind(), std::io::ErrorKind::ConnectionRefused);
+    // No new connection: the socket files are still there, and nothing
+    // listens on them.
+    for socket in [&socket, &socket.with_file_name("engine.sock")] {
+        assert!(socket.exists());
+        let refused = UnixStream::connect(socket).await.unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::ConnectionRefused);
+    }
     // A second engine is still refused: the lock is held.
     assert!(matches!(
-        broker::bind(&socket),
+        broker::bind(&socket.with_file_name("engine.sock")),
         Err(broker::BindError::AlreadyRunning(_))
     ));
 

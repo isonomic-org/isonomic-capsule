@@ -87,7 +87,7 @@ async fn engine() -> Engine {
     tokio::spawn(broker::serve(bound, system, Arc::new(services)));
     let shell = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     );
     Engine {
@@ -106,7 +106,7 @@ async fn app(engine: &Engine, name: &str) -> (AppClient, AppClient) {
         Client::start(
             &tokio::runtime::Handle::current(),
             unix_connector(engine.socket.clone()),
-            Options::new("test"),
+            Options::for_app("test"),
         )
     };
     (connect().scoped(token.clone()), connect().scoped(token))

@@ -184,7 +184,7 @@ async fn engine_with(
     );
     let bound = broker::bind(&paths.engine_socket()).unwrap();
     let server = tokio::spawn(broker::serve(bound, system, Arc::new(services)));
-    let connector = unix_connector(paths.engine_socket());
+    let connector = unix_connector(paths.window_socket());
     let client = Client::start(
         &tokio::runtime::Handle::current(),
         connector,

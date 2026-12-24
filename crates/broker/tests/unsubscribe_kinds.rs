@@ -71,7 +71,7 @@ async fn engine(dir: &std::path::Path) -> Client {
     tokio::spawn(broker::serve(bound, system, Arc::new(services)));
     Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     )
 }

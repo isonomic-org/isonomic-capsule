@@ -203,7 +203,7 @@ pub fn scratch(root: &Path) {
 fn shell(root: &Path) -> Client {
     Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(capsule_core::CapsulePaths::new(capsule(root)).engine_socket()),
+        unix_connector(capsule_core::CapsulePaths::new(capsule(root)).window_socket()),
         Options::new("test"),
     )
 }

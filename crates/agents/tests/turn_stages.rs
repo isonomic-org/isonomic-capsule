@@ -278,7 +278,7 @@ async fn rig(clock: Shared) -> (tempfile::TempDir, AppClient) {
     ));
     let shell = Client::start(
         &tokio::runtime::Handle::current(),
-        unix_connector(paths.engine_socket()),
+        unix_connector(paths.window_socket()),
         Options::new("test"),
     );
     // First run, as the window does it: the ID, then Chat's approval.

@@ -127,8 +127,9 @@ impl Client {
 
 async fn serve(system: Arc<dyn System>) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("run/engine.sock");
-    let bound = broker::bind(&socket).unwrap();
+    let engine = dir.path().join("run/engine.sock");
+    let bound = broker::bind(&engine).unwrap();
+    let socket = broker::window_beside(&engine);
     let services = broker::Services {
         apps: Arc::new(broker::Apps::new(
             registry::GrantStore::in_memory().unwrap(),

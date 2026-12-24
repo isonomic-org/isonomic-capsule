@@ -8,9 +8,10 @@
 //! ordered shutdown), the `apps` interface, which grants capability
 //! tokens, and the app interfaces: `blobs`, `events` and `sql`. Every request is checked against its caller's token first.
 //!
-//! It serves the engine socket and the window's beside it, alike, and through [`DeviceDoor`] any byte stream
-//! the device network hands it from another of the person's devices; such
-//! a stream is never the shell (see [`Origin`]).
+//! It serves two sockets, the window's and the engine's, and through
+//! [`DeviceDoor`] any byte stream the device network hands it from another
+//! of the person's devices. Only the window socket can carry the shell (see
+//! [`Origin`]).
 
 pub mod account;
 pub mod agents;
@@ -108,7 +109,7 @@ pub fn window_beside(engine: &Path) -> PathBuf {
 /// engine never blocks the next one, and a live one always does. Whatever
 /// socket files are left behind once the lock is ours are stale and
 /// replaced. The window socket is bound last, so a window that can connect
-/// to it finds the engine socket there too.
+/// finds the whole engine there.
 /// Must be called inside a Tokio runtime.
 pub fn bind(socket: &Path) -> Result<EngineSocket, BindError> {
     if let Some(dir) = socket.parent() {
@@ -194,11 +195,12 @@ pub async fn serve_until(
     serve_limited(socket, system, services, Limits::default(), stop).await
 }
 
-/// [`serve_until`] under the given `limits`, which both sockets share. A connection past
-/// `limits.connections` is sent one `too_large` error and closed, unless
-/// it takes one of `limits.shell_reserve` places kept for the shell: then
-/// it is served if its first request is the shell's, and otherwise
-/// answered `too_large` and closed.
+/// [`serve_until`] under the given `limits`, which both sockets share. A
+/// connection past `limits.connections` is sent one `too_large` error and
+/// closed, unless it came to the window socket and takes one of
+/// `limits.shell_reserve` places kept for the shell: then it is served if
+/// its first request is the shell's, and otherwise answered `too_large`
+/// and closed.
 pub async fn serve_limited(
     socket: EngineSocket,
     system: Arc<dyn System>,
@@ -214,20 +216,26 @@ pub async fn serve_limited(
     let shared = limits::Shared::new(limits);
     tokio::pin!(stop);
     loop {
-        let accepted = tokio::select! {
+        let (accepted, origin) = tokio::select! {
             _ = &mut stop => break,
-            accepted = window.accept() => accepted,
-            accepted = listener.accept() => accepted,
+            accepted = window.accept() => (accepted, Origin::Window),
+            accepted = listener.accept() => (accepted, Origin::EngineSocket),
         };
         match accepted {
             Ok((stream, _)) => {
-                let Some(slot) = shared.admit() else {
+                // Only the window can be the shell, so only it may use the
+                // places kept for the shell.
+                let slot = match origin {
+                    Origin::Window => shared.admit(),
+                    _ => shared.admit_ordinary(),
+                };
+                let Some(slot) = slot else {
                     refuse(&stream, shared.full());
                     continue;
                 };
                 tokio::spawn(conn::handle(
                     stream,
-                    Origin::EngineSocket,
+                    origin,
                     Arc::clone(&system),
                     Arc::clone(&services),
                     Arc::clone(&shared),

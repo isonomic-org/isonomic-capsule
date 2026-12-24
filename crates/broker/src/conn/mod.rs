@@ -37,7 +37,7 @@ use subscriptions::{forget_finished, over_limit, Kind, Open, Subscriptions};
 
 /// Serve one connection. `slot` is its place in the socket's connection
 /// limit, given back when the connection ends. `origin` says where the
-/// stream came from: only the engine socket can carry the shell.
+/// stream came from: only the window socket can carry the shell.
 pub(crate) async fn handle<S>(
     stream: S,
     origin: Origin,
@@ -129,8 +129,9 @@ pub(crate) async fn handle<S>(
                 .await;
             continue;
         }
-        // Another device is never the shell, and never an app: its token
-        // is not even looked up. No call is open to it yet.
+        // Without a token, only the window is the shell. Another device is
+        // never the shell, and never an app: its token is not even looked
+        // up, and no call is open to it yet.
         if let Some(refusal) = origin.refusal(token.is_some(), &call) {
             let outcome = Outcome::Error(refusal);
             let _ = outbox.send(ServerMessage::Response { id, outcome }).await;

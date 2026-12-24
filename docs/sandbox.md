@@ -133,4 +133,4 @@ The device network that carries a `RunRequest` and its result between the two en
 - The device network that would carry a run to another device is not built, so every run is local.
 - Between two measures a command can write what the disk takes in a second, so a workspace can briefly pass its cap by that much.
 - A command that keeps closing its folders while it runs is stopped once a measure cannot finish, and the engine reopens the folders it finds closed, so a command that relies on a folder staying closed sees it opened.
-- With the network on, a command can connect to the engine's Unix sockets. Every call on them needs a token, which the command is not given. The engine runs commands with the network off.
+- The engine runs commands with the network off, so a command cannot connect to the engine's Unix sockets.
