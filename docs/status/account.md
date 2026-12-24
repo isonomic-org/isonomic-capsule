@@ -8,13 +8,13 @@ Newest first. Signing in to an Isonomic Account, and the account this computer k
 
 - **One signature.** Once a wallet is connected, the page asks the engine what it is to sign: `GET /message?state=…&wallet=0x…` on the page's own port answers `{"message": …}`, or `{"why": …}` in words to show. A wallet with no account signs the owner message, as before. One that has an account signs the identity library's join message, which names this computer's keys and lasts ten minutes. A page that never asks can only link a new wallet.
 - **Joining** puts this computer in the account and sets its own unused ID aside, as for email. A computer with an approved app, a chat or a blob is refused.
-- **The log is left with the service** when a wallet is linked, when a computer joins, and at each later sign-in, which also reads of computers that joined meanwhile. If an answer is lost, signing in again completes it.
+- **The service has the log first.** A wallet is linked, or a computer joins, only once the service has kept the new log. Each later sign-in leaves the log there again, and reads of computers that joined meanwhile. If an answer is lost, signing in again completes it.
 - **The stand-in has to run for a wallet too.** Without it only a wallet this computer already belongs to signs in: another might have an account, and must not start a second.
 - **Reads.** `account.devices` lists the computers in the account, this one first. `account.passkey` answers that none is set up. Every build serves both. Nothing keeps computers' names or kinds yet: they are "This computer" and "Computer 2", of kind `other`.
 
 **Test builds only.** The entry that lets a computer in on a wallet's word is a draft. An ordinary build does not contain `email-login-test` and refuses such an entry, so it can't read the ID in a Capsule folder where a test build joined a wallet account. Use a separate folder for test builds.
 
-**Limits.** A recovery kit saved after signing in changes the log here only; the service has it from the next sign-in. If two computers make an account with one new wallet at the same moment, the second can't sign in with it: start its Capsule folder anew.
+**Limits.** A recovery kit saved after signing in changes the log here only; the service has it from the next sign-in. After an older kit is restored, one from before the sign-in or before another computer joined, the wallet can't sign in to that ID while the service keeps the longer log.
 
 **Tests.** `crates/account/tests/wallet_second.rs`: joining, out and in again, lost answers, no service, the wrong words. `bin/isonomic-capsule/tests/wallet_sign_in.rs`: two engines and the stand-in itself.
 
@@ -29,7 +29,7 @@ Built with `test-sign-in`, the engine also serves `account.sign_in_begin`, `sign
 - The page's address has `v=2`, and `show`, the code.
 - The wallet signs the identity library's owner message: the version 1 binding message and a last line, `This wallet may add computers`. It makes the wallet the ID's owner, so that it can bring in a new computer later. A wallet bound without that line never can.
 - The answer is `{"v":2,"way":"wallet","wallet":"0x…","proof":"0x…"}`. An answer of version 1, or for an email, is refused.
-- After a recovery kit's restore the wallet no longer owns the ID, until it signs in again and is bound again.
+- After a recovery kit's restore the wallet no longer owns the ID, until it signs in again and is bound again. See the limits above for an older kit.
 
 **Waiting.** `sign_in_finish` waits on its own, so the window's connection answers other calls meanwhile. One page answers one finish. If the wait is dropped or cancelled before the wallet is linked, or "Only this device" is turned on meanwhile, the sign-in is stopped and nothing is kept.
 

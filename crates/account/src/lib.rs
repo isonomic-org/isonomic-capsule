@@ -299,6 +299,11 @@ impl Accounts {
         if self.lock().stopped {
             return Err(TURNED_DOWN.to_string());
         }
+        self.may_ask()
+    }
+
+    /// Whether the service may be asked: not while "Only this device" is on.
+    fn may_ask(&self) -> Result<(), String> {
         match self.window.get() {
             Some(window) if !(window.network)() => Err(waiting::REMOTE_OFF.to_string()),
             _ => Ok(()),
@@ -314,6 +319,7 @@ impl Accounts {
             (waits && current.state == state).then_some(current.number)
         };
         let number = current(&self.lock()).ok_or(ENDED)?;
+        self.may_ask()?;
         let ask = self.identity.wallet_ask(self.logs.as_deref(), wallet);
         let ask = ask.map_err(|e| e.to_string())?;
         let message = ask.message();
@@ -339,10 +345,12 @@ impl Accounts {
         let ask = match asked.filter(|ask| *ask.wallet() == answer.wallet) {
             Some(ask) => ask,
             // A page that did not ask had the owner message signed.
-            None => self
-                .identity
-                .wallet_ask(logs, &answer.wallet)
-                .map_err(words)?,
+            None => {
+                self.may_ask()?;
+                self.identity
+                    .wallet_ask(logs, &answer.wallet)
+                    .map_err(words)?
+            }
         };
         let id = self
             .identity

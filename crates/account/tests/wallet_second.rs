@@ -65,19 +65,23 @@ async fn a_lost_answer_is_made_good_by_signing_in_again() {
     let first = Computer::new();
     let second = first.another();
     let wallet = EthKey::from_seed(&[7; 32]);
-    // The wallet is bound here, and the service has the log: the person is
-    // told to try again, and is in then.
+    // The service has the log and nothing is kept here: the person is told
+    // to try again, and is in then.
+    let before = id(&first);
+    let unbound = first.log();
     first.wallets.lose.store(true, Ordering::SeqCst);
     let lost = first.wallet(&wallet).await.unwrap_err();
     assert_eq!(lost.code, ErrorCode::AccountRefused);
     assert_eq!(first.get().await.kind, AccountKind::Local);
+    assert_eq!(first.log(), unbound);
     first.wallet(&wallet).await.unwrap();
+    assert_eq!(id(&first), before);
 
-    let own = second.log_or_none();
+    let own = id(&second);
     first.wallets.lose.store(true, Ordering::SeqCst);
     second.wallet(&wallet).await.unwrap_err();
     assert_eq!(second.get().await.kind, AccountKind::Local);
-    assert!(own.is_none() || own == second.log_or_none());
+    assert_eq!(id(&second), own);
     second.wallet(&wallet).await.unwrap();
     assert_eq!(id(&second), id(&first));
     assert_eq!(devices(&second).await.len(), 2, "joined once");
@@ -119,4 +123,23 @@ async fn the_wrong_words_let_no_computer_in() {
     assert!(second.accounts.message(&state, &wallet.address()).is_err());
     assert_eq!(id(&second), own);
     assert_eq!(devices(&first).await.len(), 1);
+}
+
+#[tokio::test]
+async fn an_older_kit_does_not_part_the_account() {
+    let first = Computer::new();
+    let second = first.another();
+    let wallet = EthKey::from_seed(&[7; 32]);
+    let _ = id(&first);
+    let kit = first.identity.kit_export(true).unwrap();
+    first.wallet(&wallet).await.unwrap();
+    let words = kit.words.to_vec();
+    let restored = second.identity.kit_restore(&kit.document, &words, true);
+    assert_eq!(restored.unwrap().id, id(&first));
+    let log = second.log();
+    let refused = second.wallet(&wallet).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::AccountRefused);
+    assert_eq!(second.log(), log);
+    first.sign_out(true).await.unwrap();
+    first.wallet(&wallet).await.unwrap();
 }

@@ -60,7 +60,7 @@ impl Mac {
         let (id, _) = self.person.get().unwrap();
         let proof = wallet.sign_message(&owner_message(&id));
         self.person
-            .link_wallet(&wallet.address(), &proof, &|| Ok(()))
+            .link_wallet(&wallet.address(), &proof, &|_| Ok(()))
     }
 
     fn service(&self) -> IdentityService {
@@ -125,7 +125,7 @@ fn without_the_rotation_key_or_a_true_signature_nothing_changes() {
     let wrong = wallet.sign_message(b"something else");
     let refused = mac
         .person
-        .link_wallet(&wallet.address(), &wrong, &|| Ok(()));
+        .link_wallet(&wallet.address(), &wrong, &|_| Ok(()));
     assert_eq!(refused, Err(LinkError::Proof));
     mac.keys.delete(&label("device-rotation")).unwrap();
     assert_eq!(mac.link(&wallet), Err(LinkError::NoRotationKey));

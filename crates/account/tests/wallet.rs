@@ -177,6 +177,12 @@ async fn a_page_ends_once_and_only_for_who_waits() {
     // linked or kept.
     let log = computer.log();
     let page = computer.page().await;
+    computer.network.store(false, Ordering::SeqCst);
+    let asked = computer
+        .accounts
+        .message(&param(&page, "state"), &wallet.address());
+    assert!(asked.unwrap_err().contains("Only this device"));
+    computer.network.store(true, Ordering::SeqCst);
     let waiting = computer.finish(&page);
     tokio::task::yield_now().await;
     computer.network.store(false, Ordering::SeqCst);

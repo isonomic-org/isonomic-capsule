@@ -83,13 +83,13 @@ impl Person {
     /// message. The owner already, it is left as it is; with another one bound, it is refused.
     /// Gives the ID.
     ///
-    /// `go` is asked last, once the key store has answered and before
-    /// anything is written; its refusal is [`LinkError::Stopped`].
+    /// `go` is given the log to be kept, once the key store has answered and
+    /// before anything is written; its refusal changes nothing.
     pub fn link_wallet(
         &self,
         address: &Address,
         proof: &[u8],
-        go: &dyn Fn() -> Result<(), String>,
+        go: &dyn Fn(&Log) -> Result<(), LinkError>,
     ) -> Result<PrincipalId, LinkError> {
         self.get()?;
         // No restore changes the log between its read here and its write.
@@ -114,7 +114,7 @@ impl Person {
                 // A recovery kit's entry ends the wallet's say until it is
                 // bound again.
                 if id_eth::owner_address(log.state()).is_some() {
-                    go().map_err(LinkError::Stopped)?;
+                    go(&log)?;
                     return Ok(log.id().clone());
                 }
             }
@@ -141,7 +141,7 @@ impl Person {
             &crate::directory::checks(),
         )
         .map_err(|e| LinkError::Refused(format!("{e:?}")))?;
-        go().map_err(LinkError::Stopped)?;
+        go(&log)?;
         self.write(&log)?;
         let _ = self.logs.accept(log.entries());
         if let Err(e) = rotation.destroy() {

@@ -244,10 +244,6 @@ impl Computer {
         }
     }
 
-    pub fn log_or_none(&self) -> Option<String> {
-        std::fs::read_to_string(self.dir.path().join("identity/person.log")).ok()
-    }
-
     pub fn log(&self) -> String {
         std::fs::read_to_string(self.dir.path().join("identity/person.log")).unwrap()
     }

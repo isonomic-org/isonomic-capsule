@@ -43,6 +43,8 @@ async fn sign_in(shell: &Client, wallet: &EthKey) -> SignedIn {
     assert_eq!(url.host_str(), Some("127.0.0.1"));
     for (file, holds) in [
         ("", "Connect your wallet"),
+        // A real browser lets the page ask the engine only with this.
+        ("", "connect-src 'self'"),
         ("main.mjs", "start"),
         ("page.mjs", "personal_sign"),
     ] {

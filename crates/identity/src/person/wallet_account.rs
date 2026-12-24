@@ -188,19 +188,7 @@ impl Person {
         let WalletAsk { wallet, way, .. } = ask;
         let (held, join) = match way {
             AskWay::Own { ours, held } => {
-                let id = self.link_wallet(&wallet, proof, go)?;
-                if let Some(logs) = logs {
-                    match self.leave_log(held, logs) {
-                        Err(LinkError::Logs(WalletLogsError::Unreachable)) if ours => {
-                            capsule_core::log::line(
-                                "identity: a wallet signed in again with no sign-in service to \
-                                 leave its key log with",
-                            );
-                        }
-                        left => left?,
-                    }
-                }
-                return Ok(id);
+                return self.own_sign_in(&wallet, proof, held, ours, logs, go);
             }
             AskWay::Inside(held) => (held, None),
             AskWay::Join(held, join) => (held, Some(join)),
@@ -235,39 +223,63 @@ impl Person {
                 // Kept there first. If that answer is lost, the next
                 // sign-in finds this computer in the log.
                 logs.keep(&log)?;
+                // An app may have been approved while the service answered.
+                self.unused()?;
             }
         }
         self.become_account(&own, &log, None)?;
         Ok(log.id().clone())
     }
 
-    /// Leave this computer's log with `logs`, which had `held` of it. The
-    /// wallet owns the ID already, so where only this fails, signing in
-    /// again completes it.
-    fn leave_log(&self, held: Option<Log>, logs: &dyn WalletLogs) -> Result<(), LinkError> {
-        let _kit = self.kit_lock();
-        let own = self
-            .read()?
-            .ok_or_else(|| IdentityError::Unreadable("it is gone".into()))?;
+    /// Sign in with this computer's own ID. The service has the log before
+    /// it is written here, so no other computer starts an account with the
+    /// wallet meanwhile. `held` is what the service had of it.
+    fn own_sign_in(
+        &self,
+        wallet: &Address,
+        proof: &[u8],
+        held: Option<Log>,
+        ours: bool,
+        logs: Option<&dyn WalletLogs>,
+        go: &dyn Fn() -> Result<(), String>,
+    ) -> Result<PrincipalId, LinkError> {
         if let Some(held) = held {
+            let _kit = self.kit_lock();
+            let own = self.own_wallet_log(wallet)?;
             let (here, there) = (own.entries(), held.entries());
-            if there.starts_with(here) {
-                if there.len() > here.len() {
-                    // Other computers joined meanwhile, or took this one out.
-                    let device = self.device_key()?;
-                    if !held.state().keys.contains_key(&device.public_key()) {
-                        return Err(EmailError::Apart.into());
-                    }
-                    self.write(&held)?;
-                    let _ = self.logs.accept(there);
+            if there.len() > here.len() && there.starts_with(here) {
+                // The service's answer was lost here, or other computers
+                // joined, or one took this one out.
+                let device = self.device_key()?;
+                if !held.state().keys.contains_key(&device.public_key()) {
+                    return Err(EmailError::Apart.into());
                 }
-                return Ok(());
+                if !id_eth::EthBinding.owns(held.id(), &binding(wallet, proof)) {
+                    return Err(LinkError::Proof);
+                }
+                go().map_err(LinkError::Stopped)?;
+                self.write(&held)?;
+                let _ = self.logs.accept(there);
+                return Ok(held.id().clone());
             }
             if !here.starts_with(there) {
                 return Err(EmailError::Apart.into());
             }
         }
-        Ok(logs.keep(&own)?)
+        self.link_wallet(wallet, proof, &|log| {
+            go().map_err(LinkError::Stopped)?;
+            match logs.map(|logs| logs.keep(log)) {
+                Some(Err(WalletLogsError::Unreachable)) if ours => {
+                    capsule_core::log::line(
+                        "identity: a wallet signed in again with no sign-in service to leave its \
+                         key log with",
+                    );
+                    Ok(())
+                }
+                Some(Err(e)) => Err(e.into()),
+                Some(Ok(())) | None => Ok(()),
+            }
+        })
     }
 
     /// The computers in the account, or the one of a local ID, oldest
