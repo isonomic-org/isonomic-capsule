@@ -7,6 +7,10 @@
 
 #![allow(dead_code)]
 
+#[cfg(feature = "test-sign-in")]
+pub mod made_up;
+
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -107,12 +111,34 @@ impl Computer {
         Self::with(Arc::new(Mutex::new(login)), Arc::default())
     }
 
+    /// A computer that signs in with wallets on `chain`.
+    #[cfg(feature = "test-sign-in")]
+    pub fn on_chain(chain: &made_up::MadeUp) -> Self {
+        let login = Arc::new(Mutex::new(MockService::new(NOW as u64)));
+        let open = chain.open();
+        Self::build(login, Arc::default(), |root, identity, clock| {
+            Accounts::open_on_chain(root, open, identity, clock)
+        })
+    }
+
     /// Another computer, of a person who uses the same service.
     pub fn another(&self) -> Self {
         Self::with(Arc::clone(&self.login), Arc::clone(&self.wallets))
     }
 
     fn with(login: Arc<Mutex<MockService>>, wallets: Arc<Wallets>) -> Self {
+        let logs = Some(Arc::clone(&wallets) as Arc<dyn WalletLogs>);
+        Self::build(login, wallets, |root, identity, clock| {
+            let page = Page::parse("http://127.0.0.1:4000/");
+            Accounts::open_with(root, page, logs, identity, clock)
+        })
+    }
+
+    fn build(
+        login: Arc<Mutex<MockService>>,
+        wallets: Arc<Wallets>,
+        open: impl FnOnce(&Path, IdentityService, Arc<ManualClock>) -> Arc<Accounts>,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let backend = Backend {
             keys: Arc::new(MemoryKeyStore::new()),
@@ -120,14 +146,10 @@ impl Computer {
         };
         let clock = Arc::new(ManualClock::at(NOW));
         let capsule = "0123456789abcdef0123456789abcdef";
-        let open = Box::new(move || Ok(backend.clone()));
-        let person = Person::new(dir.path(), capsule, open, clock.clone());
+        let keys = Box::new(move || Ok(backend.clone()));
+        let person = Person::new(dir.path(), capsule, keys, clock.clone());
         let identity = IdentityService::new(person);
-        let page = Page::parse("http://127.0.0.1:4000/");
-        let accounts = {
-            let logs = Some(Arc::clone(&wallets) as Arc<dyn WalletLogs>);
-            Accounts::open_with(dir.path(), page, logs, identity.clone(), clock)
-        };
+        let accounts = open(dir.path(), identity.clone(), clock);
         let (network, lose) = (
             Arc::new(AtomicBool::new(true)),
             Arc::new(AtomicBool::new(false)),

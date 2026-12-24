@@ -9,6 +9,9 @@
 //! the wallet it names, or, for an email
 //! code, its sign-in service's key. A recovery kit's restore sets it aside with the
 //! rest of the ID's records.
+//!
+//! For a wallet's account on a chain, in test builds, what counts is that the
+//! chain had this computer in it (`chain`).
 
 use std::path::{Path, PathBuf};
 
@@ -32,6 +35,10 @@ pub(crate) struct Record {
     pub way: Way,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
+    /// The account is on a chain, and `account/wallet.json` says so too: the
+    /// ID's key log binds no wallet for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_chain: bool,
     /// When the person signed in on this computer, in Unix seconds.
     pub signed_in: u64,
 }

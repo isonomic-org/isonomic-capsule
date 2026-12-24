@@ -35,6 +35,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 ## 2026-12-24 · Account: a wallet brings a new computer in, in test builds
 
+- A test build can sign in with a wallet whose account is on a chain on this computer (`ISONOMIC_TEST_CHAIN`). `ID_REF` moves to 03e3884. See [Account](status/account.md).
 - A test build signs a new computer in to the account a wallet already has. Every build lists the computers in the account and answers whether there is a passkey. `ID_REF` moves to 2e75111. See [Account](status/account.md).
 
 ## 2026-12-24 · A socket for the window

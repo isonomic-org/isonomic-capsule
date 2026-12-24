@@ -65,7 +65,11 @@ impl Emails {
 
     fn not_signed_in(&self) -> Result<(), WireError> {
         match self.accounts.account() {
-            Ok(None) => Ok(()),
+            Ok(None) => match crate::chain::claimed(&self.accounts.root) {
+                Ok(false) => Ok(()),
+                Ok(true) => Err(refused(EmailError::Wallet)),
+                Err(why) => Err(error(ErrorCode::IdentityUnavailable, why)),
+            },
             Ok(Some(_)) => Err(refused(AccountError::SignedIn)),
             Err(e) => Err(error(ErrorCode::IdentityUnavailable, e.to_string())),
         }
@@ -153,6 +157,7 @@ impl Emails {
         challenge: &str,
         pick: impl Fn(&Verified) -> Result<Option<&Held>, &'static str>,
     ) -> Result<Record, WireError> {
+        let _turn = self.accounts.chain.turn();
         self.not_signed_in()?;
         let mut slot = self.pending();
         let pending = slot
@@ -177,6 +182,7 @@ impl Emails {
             wallet: None,
             way: Way::Email,
             email: Some(pending.email.as_str().to_string()),
+            on_chain: false,
             signed_in: self.accounts.now(),
         };
         // The code is spent, whatever comes next.
