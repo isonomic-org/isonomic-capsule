@@ -179,7 +179,7 @@ fn after_check(checked: Result<Option<SetAside>, CheckError>) -> Result<Option<S
     }
 }
 
-/// Stop a start the registry check stopped: the socket goes first, so the
+/// Stop a start the registry check stopped: the sockets go first, so the
 /// window is not left waiting on it; then the wait, cut short by a stop
 /// signal. The error, for the exit code; `None` when a stop signal ended
 /// the wait, a deliberate stop the login item must not restart.
@@ -189,8 +189,11 @@ pub(crate) async fn stop(
     paths: &CapsulePaths,
     signals: &mut StopSignals,
 ) -> Option<AnyError> {
+    // The files go while the lock is still held, so they are ours.
+    for socket in [paths.window_socket(), paths.engine_socket()] {
+        let _ = std::fs::remove_file(socket);
+    }
     drop(listener);
-    let _ = std::fs::remove_file(paths.engine_socket());
     log(unfinished.message.clone());
     match wait_out(unfinished.wait, signals.received()).await {
         Some(why) => {

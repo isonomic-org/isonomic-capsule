@@ -52,7 +52,7 @@ fn engine(agents: Step, models: Step, start: Step, services: Step) -> Engine {
         models,
         starting: tokio::spawn(start),
         services,
-        socket: socket.clone(),
+        sockets: vec![socket.clone()],
         limits: Limits::default(),
     };
     Engine {

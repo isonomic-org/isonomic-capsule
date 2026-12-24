@@ -29,6 +29,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 
 - A test build signs a new computer in to the account a wallet already has. Every build lists the computers in the account and answers whether there is a passkey. `ID_REF` moves to 2e75111. See [Account](status/account.md).
 
+## 2026-12-24 · A socket for the window
+
+- The engine also listens on `run/window.sock`, served as `run/engine.sock` is, so a window that connects to either is answered. Built on SDK 743bdb1. See [Broker](status/engine-broker.md).
+
 ## 2026-12-23 · Key, microphone and typing for dictation
 
 - **Senses (new crate `senses`):** a key that works in every app with its press and release, the microphone as 20 ms frames of 16 kHz sound, and text put at the cursor of the app in front through the clipboard, which is given back. `examples/dictate` joins it to the speech runner and the text rules into one whole dictation; the engine does not use it yet. Tested with stand-ins only; **nothing has run on a real Mac or with a real speech model yet**. See [Key, microphone and typing](status/senses.md).

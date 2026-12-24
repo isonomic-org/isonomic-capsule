@@ -54,6 +54,7 @@ fn an_unfinished_set_aside_stops_the_engine_before_the_registry_opens() {
     assert!(reports[0].contains("did not finish"), "{}", reports[0]);
     assert!(reports[0].contains("registry"), "{}", reports[0]);
     assert!(!root.join("run/engine.sock").exists(), "the socket is gone");
+    assert!(!root.join("run/window.sock").exists(), "the socket is gone");
     assert_eq!(std::fs::read(root.join("registry.db")).unwrap(), registry);
     assert!(
         !root.join("registry.db-wal").exists(),

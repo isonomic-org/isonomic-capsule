@@ -316,19 +316,27 @@ async fn bind_is_user_only_replaces_a_stale_socket_and_refuses_a_live_one() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("engine.sock");
-    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap()); // leaves a dead file
+    let window = broker::window_beside(&socket);
+    assert_eq!(window, dir.path().join("window.sock"));
+    for socket in [&socket, &window] {
+        drop(std::os::unix::net::UnixListener::bind(socket).unwrap()); // leaves a dead file
+    }
     let live = broker::bind(&socket).unwrap();
-    let mode = std::fs::metadata(&socket).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o600);
+    for socket in [&socket, &window] {
+        let mode = std::fs::metadata(socket).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
     // A second engine is refused for as long as the first holds the lock.
     assert!(matches!(
         broker::bind(&socket),
         Err(BindError::AlreadyRunning(_))
     ));
-    assert!(
-        UnixStream::connect(&socket).await.is_ok(),
-        "the first engine's socket was disturbed"
-    );
+    for socket in [&socket, &window] {
+        assert!(
+            UnixStream::connect(socket).await.is_ok(),
+            "the first engine's socket was disturbed"
+        );
+    }
     drop(live);
 }
 
