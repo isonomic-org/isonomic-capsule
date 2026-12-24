@@ -142,6 +142,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "archive"
+version = "0.9.0"
+dependencies = [
+ "capsule-core",
+ "libc",
+ "registry",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "supervisor",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-postgres",
+ "zeroize",
+]
+
+[[package]]
 name = "async-stream"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
