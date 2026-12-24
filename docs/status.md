@@ -25,6 +25,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
 - [13 Dec](status/later-2026-12-13.md), [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-24 · A socket for the window
+
+- The engine also listens on `run/window.sock`, served as `run/engine.sock` is, so a window that connects to either is answered. Built on SDK 743bdb1. See [Broker](status/engine-broker.md).
+
 ## 2026-12-23 · Key, microphone and typing for dictation
 
 - **Senses (new crate `senses`):** a key that works in every app with its press and release, the microphone as 20 ms frames of 16 kHz sound, and text put at the cursor of the app in front through the clipboard, which is given back. `examples/dictate` joins it to the speech runner and the text rules into one whole dictation; the engine does not use it yet. Tested with stand-ins only; **nothing has run on a real Mac or with a real speech model yet**. See [Key, microphone and typing](status/senses.md).

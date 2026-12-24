@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-12-24 · Broker: a socket for the window
+
+- `broker::bind` makes `window.sock` beside `engine.sock`, both 0600 under the one lock, and serves them alike under one set of limits. The window may connect to either. Checked in `broker/tests/window_socket.rs`.
+
 ## 2026-12-09 · Live queries: what a write reaches follows readers granted access at run time (scoped reruns still off)
 
 - **Scoped live-query reruns stay off** (`appdb::SCOPED_RERUNS` is `false`): every write still runs every live query again, as before. What follows is what a write is worked out to reach, ready for when they are switched on.

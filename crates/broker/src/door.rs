@@ -54,7 +54,7 @@ impl Origin {
 }
 
 /// The door for streams from the person's other devices. It has its own
-/// connection limit, apart from the engine socket's, and keeps no places
+/// connection limit, apart from the engine's sockets', and keeps no places
 /// for the shell, which never arrives this way.
 pub struct DeviceDoor {
     system: Arc<dyn System>,

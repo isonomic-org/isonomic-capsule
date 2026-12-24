@@ -93,7 +93,11 @@ async fn run() -> Result<(), AnyError> {
         ));
     }
     let registry = Arc::new(ServiceRegistry::on(store.clone()));
-    log(format!("listening on {}", paths.engine_socket().display()));
+    log(format!(
+        "listening on {} and, for the window, {}",
+        paths.engine_socket().display(),
+        paths.window_socket().display()
+    ));
 
     let triple = packaging::host_triple().ok_or("this platform has no bundled services")?;
     let bundle = Bundle::locate(config.bundle_dir.clone(), &std::env::current_exe()?, triple);
@@ -437,7 +441,7 @@ async fn run() -> Result<(), AnyError> {
         models: Box::pin(async move { gateway.shutdown().await }),
         starting,
         services: Box::pin(async move { stack.shutdown().await }),
-        socket: paths.engine_socket(),
+        sockets: vec![paths.window_socket(), paths.engine_socket()],
         limits: lifecycle::Limits::default(),
     };
     running.shut_down().await;

@@ -182,6 +182,7 @@ fn a_stop_signal_during_a_slow_start_stops_the_engine_in_order() {
         assert!(!alive(service), "service {service} outlived the engine");
     }
     assert!(!paths.engine_socket().exists(), "{log}");
+    assert!(!paths.window_socket().exists(), "{log}");
     let lock = std::fs::File::open(paths.engine_socket().with_extension("lock")).unwrap();
     {
         use std::os::fd::AsRawFd;

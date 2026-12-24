@@ -112,16 +112,17 @@ pub struct Running<L> {
     pub starting: JoinHandle<()>,
     /// The services' shutdown, by tier.
     pub services: Step,
-    pub socket: PathBuf,
+    /// The files of the sockets it serves.
+    pub sockets: Vec<PathBuf>,
     pub limits: Limits,
 }
 
 impl<L> Running<L> {
     /// Stop everything, in order: no new connections; the agents host
     /// cancels its turns and writes their events down; the model workers;
-    /// the services, by tier; then the socket file. Nothing a client was
+    /// the services, by tier; then the socket files. Nothing a client was
     /// told is done is lost on the way, and each step has its limit, so
-    /// the socket file is always removed.
+    /// the socket files are always removed.
     pub async fn shut_down(mut self) {
         let limits = self.limits;
         let _ = self.closing.send(());
@@ -149,7 +150,9 @@ impl<L> Running<L> {
         if within(limits.services, "the services' stop", self.services).await {
             log("shutdown: services stopped");
         }
-        let _ = std::fs::remove_file(&self.socket);
+        for socket in &self.sockets {
+            let _ = std::fs::remove_file(socket);
+        }
         drop(lock);
     }
 }
