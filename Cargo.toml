@@ -99,6 +99,8 @@ iam-email-login = { path = "../isonomic-id/crates/iam-email-login" }
 # The stand-in sign-in service for tests: in the engine only with the
 # `test-sign-in` feature, never in a build people download.
 email-login-test = { path = "../isonomic-id/crates/email-login-test" }
+# Wallet sign-in against a chain on this computer, the same way.
+wallet-login-test = { path = "../isonomic-id/crates/wallet-login-test" }
 id-check = { path = "../isonomic-id/crates/id-check" }
 id-core = { path = "../isonomic-id/crates/id-core" }
 id-eth = { path = "../isonomic-id/crates/id-eth" }

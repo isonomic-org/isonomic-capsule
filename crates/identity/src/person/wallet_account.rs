@@ -170,7 +170,7 @@ impl Person {
     }
 
     /// This computer's log, if `wallet` may sign in with it.
-    fn own_wallet_log(&self, wallet: &Address) -> Result<Log, LinkError> {
+    pub(super) fn own_wallet_log(&self, wallet: &Address) -> Result<Log, LinkError> {
         self.finish_stopped()?;
         let own = self
             .read()?

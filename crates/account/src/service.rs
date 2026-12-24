@@ -17,10 +17,17 @@ use iam_email_login::Service as EmailService;
 use identity::{IdentityService, WalletLogs};
 
 use crate::Accounts;
+#[cfg(feature = "test-sign-in")]
+use wallet_login_test::{Chain, ChainError, LocalChain};
 
 /// The variable that names the stand-in's port on 127.0.0.1, when it is
 /// not the usual one. Read only by a build with `test-sign-in`.
 pub const ENV_TEST_PORT: &str = "ISONOMIC_TEST_SIGN_IN_PORT";
+
+/// The variable that names the file `devnet.json` of a chain on this
+/// computer. A test build then signs in with wallets whose accounts are on
+/// it, and with no wallet otherwise known to the stand-in.
+pub const ENV_TEST_CHAIN: &str = "ISONOMIC_TEST_CHAIN";
 
 /// Opens the way to the service's email side, once for each call.
 pub type Connect = Arc<dyn Fn() -> Box<dyn EmailService> + Send + Sync>;
@@ -30,6 +37,9 @@ pub type Connect = Arc<dyn Fn() -> Box<dyn EmailService> + Send + Sync>;
 pub struct Service {
     pub emails: Connect,
     pub wallets: Arc<dyn WalletLogs>,
+    /// A chain that holds wallets' accounts, in place of `wallets`.
+    #[cfg(feature = "test-sign-in")]
+    pub chain: Option<crate::chain::Open>,
 }
 
 /// The account kept in the Capsule at `root`, and what to log, if anything.
@@ -44,6 +54,10 @@ pub fn open(
 ) -> (Arc<Accounts>, Option<String>) {
     #[cfg(feature = "test-sign-in")]
     if let Some(service) = service {
+        if let Some(chain) = &service.chain {
+            let chain = Arc::clone(chain);
+            return (Accounts::open_on_chain(root, chain, identity, clock), None);
+        }
         let logs = Arc::clone(&service.wallets);
         return match crate::test_page::bind() {
             Ok((listener, page)) => {
@@ -62,14 +76,20 @@ pub fn open(
     (Accounts::open(root, None, identity, clock), None)
 }
 
-/// The service for this build, given [`ENV_TEST_PORT`]'s value, and the
-/// line to log, if any.
-pub fn choose(port: Option<&str>) -> (Option<Service>, Option<String>) {
-    pick(port.map(str::trim).filter(|p| !p.is_empty()))
+/// The service for this build, given the values of [`ENV_TEST_PORT`] and
+/// [`ENV_TEST_CHAIN`], and the line to log, if any.
+pub fn choose(port: Option<&str>, chain: Option<&str>) -> (Option<Service>, Option<String>) {
+    let set = |value: Option<&'_ str>| {
+        value
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(String::from)
+    };
+    pick(set(port).as_deref(), set(chain).as_deref())
 }
 
 #[cfg(feature = "test-sign-in")]
-fn pick(port: Option<&str>) -> (Option<Service>, Option<String>) {
+fn pick(port: Option<&str>, chain: Option<&str>) -> (Option<Service>, Option<String>) {
     let port = match port.map(str::parse::<u16>) {
         None => email_login_test::PORT,
         Some(Ok(port)) if port != 0 => port,
@@ -81,19 +101,34 @@ fn pick(port: Option<&str>) -> (Option<Service>, Option<String>) {
     let service = Service {
         emails: Arc::new(move || Box::new(email_login_test::LocalService::new(port))),
         wallets: Arc::new(crate::test_logs::TestLogs(port)),
+        chain: chain.map(|file| {
+            let file = std::path::PathBuf::from(file);
+            // Opened for each use: the chain may start after the engine.
+            let open = move || -> Result<Box<dyn Chain>, ChainError> {
+                Ok(Box::new(LocalChain::open(&file)?))
+            };
+            Arc::new(open) as crate::chain::Open
+        }),
     };
-    let note =
-        format!("sign-in: TEST BUILD, test accounts only, asking the stand-in at 127.0.0.1:{port}");
+    let wallets = match chain {
+        Some(_) => ", with wallets on the chain that ISONOMIC_TEST_CHAIN names",
+        None => "",
+    };
+    let note = format!(
+        "sign-in: TEST BUILD, test accounts only, asking the stand-in at 127.0.0.1:{port}{wallets}"
+    );
     (Some(service), Some(note))
 }
 
 /// What a build without `test-sign-in` answers. Tested in every build.
 #[cfg(any(test, not(feature = "test-sign-in")))]
-fn refuse(port: Option<&str>) -> (Option<Service>, Option<String>) {
-    let refused = |_| {
-        format!("sign-in: {ENV_TEST_PORT} refused: this build takes no stand-in sign-in service")
-    };
-    (None, port.map(refused))
+fn refuse(port: Option<&str>, chain: Option<&str>) -> (Option<Service>, Option<String>) {
+    let named = port
+        .map(|_| ENV_TEST_PORT)
+        .or(chain.map(|_| ENV_TEST_CHAIN));
+    let refused =
+        |name| format!("sign-in: {name} refused: this build takes no stand-in sign-in service");
+    (None, named.map(refused))
 }
 
 #[cfg(not(feature = "test-sign-in"))]
@@ -105,11 +140,13 @@ mod tests {
 
     #[test]
     fn an_ordinary_build_refuses_the_stand_in() {
-        let (service, note) = refuse(None);
+        let (service, note) = refuse(None, None);
         assert!(service.is_none() && note.is_none());
-        let (service, note) = refuse(Some("47620"));
-        assert!(service.is_none());
-        assert!(note.unwrap().contains("refused"));
+        for (port, chain) in [(Some("47620"), None), (None, Some("/tmp/devnet.json"))] {
+            let (service, note) = refuse(port, chain);
+            assert!(service.is_none());
+            assert!(note.unwrap().contains("refused"));
+        }
     }
 
     #[cfg(feature = "test-sign-in")]
@@ -119,13 +156,13 @@ mod tests {
             (None, "127.0.0.1:47620"),
             (Some(" 5000 "), "127.0.0.1:5000"),
         ] {
-            let (service, note) = choose(port);
+            let (service, note) = choose(port, None);
             assert!(service.is_some());
             let note = note.unwrap();
             assert!(note.contains("TEST BUILD") && note.contains(at), "{note}");
         }
         for wrong in ["0", "70000", "example.com:80"] {
-            assert!(choose(Some(wrong)).0.is_none(), "{wrong}");
+            assert!(choose(Some(wrong), None).0.is_none(), "{wrong}");
         }
     }
 }

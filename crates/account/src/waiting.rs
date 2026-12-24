@@ -37,7 +37,7 @@ impl Drop for Waiter<'_> {
 impl Accounts {
     /// Whether there is a page to sign in on.
     pub(crate) fn has_page(&self) -> bool {
-        self.page.is_some()
+        self.page.is_some() || self.chain.is_on()
     }
 
     /// Call `signed_in` once each sign-in on the page is kept, and keep

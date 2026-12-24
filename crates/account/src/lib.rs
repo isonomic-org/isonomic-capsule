@@ -25,7 +25,15 @@
 //! ([`Accounts::message`]) once it knows the wallet. A wallet that has an
 //! account already lets this computer into it, where a service keeps the
 //! key logs of wallet accounts ([`identity::WalletLogs`]).
+//!
+//! **An account on a chain.** A test build can sign in with a wallet whose
+//! account a chain on this computer holds, on another page (`chain`).
 
+#[cfg(feature = "test-sign-in")]
+pub mod chain;
+#[cfg(not(feature = "test-sign-in"))]
+#[path = "no_chain.rs"]
+mod chain;
 mod email;
 mod page;
 mod record;
@@ -101,6 +109,11 @@ pub enum AccountError {
     NoPage,
     #[error("You are already signed in on this computer.")]
     SignedIn,
+    #[error(
+        "This computer signed in with a wallet on a test chain. Start Isonomic with that chain \
+         to sign in again."
+    )]
+    OnChain,
     #[error("A sign-in is just finishing. Try again in a moment.")]
     Finishing,
     /// The page for the browser's return could not be opened.
@@ -139,6 +152,7 @@ pub struct Accounts {
     root: PathBuf,
     page: Option<Page>,
     logs: Option<Arc<dyn WalletLogs>>,
+    chain: chain::Side,
     identity: IdentityService,
     clock: Arc<dyn Clock>,
     current: Mutex<Current>,
@@ -167,10 +181,34 @@ impl Accounts {
         identity: IdentityService,
         clock: Arc<dyn Clock>,
     ) -> Arc<Self> {
+        Self::build(root, (page, logs), chain::Side::off(), identity, clock)
+    }
+
+    /// The same, signing in with a wallet whose account is on the chain that
+    /// `open` opens.
+    #[cfg(feature = "test-sign-in")]
+    pub fn open_on_chain(
+        root: &Path,
+        open: chain::Open,
+        identity: IdentityService,
+        clock: Arc<dyn Clock>,
+    ) -> Arc<Self> {
+        let chain = chain::Side::on(open);
+        Self::build(root, (None, None), chain, identity, clock)
+    }
+
+    fn build(
+        root: &Path,
+        (page, logs): (Option<Page>, Option<Arc<dyn WalletLogs>>),
+        chain: chain::Side,
+        identity: IdentityService,
+        clock: Arc<dyn Clock>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             root: root.to_path_buf(),
             page,
             logs,
+            chain,
             identity,
             clock,
             current: Mutex::default(),
@@ -193,6 +231,9 @@ impl Accounts {
         };
         // The key log is what says how this ID is linked.
         let linked = match &kept.wallet {
+            Some(kept_wallet) if kept.on_chain => {
+                chain::signed_in(&self.root).is_some_and(|w| page::show(&w) == *kept_wallet)
+            }
             Some(kept_wallet) => self
                 .identity
                 .wallet()?
@@ -218,7 +259,13 @@ impl Accounts {
     /// One still waiting for the browser is replaced: the person closed its
     /// page, or lost it.
     pub async fn begin(self: &Arc<Self>) -> Result<Started, AccountError> {
+        if self.chain.is_on() {
+            return self.begin_on_chain().await;
+        }
         let page = self.page.clone().ok_or(AccountError::NoPage)?;
+        if chain::claimed(&self.root).map_err(AccountError::NotStarted)? {
+            return Err(AccountError::OnChain);
+        }
         let this = Arc::clone(self);
         // The key store may block on the system; keep it off the runtime.
         let id = blocking(move || {
@@ -241,6 +288,17 @@ impl Accounts {
         };
 
         let mut current = self.lock();
+        let number = self.replace(&mut current, &started.session)?;
+        current.state = state.clone();
+        let task = tokio::spawn(wait(Arc::downgrade(self), number, back, state));
+        current.task = Some(task.abort_handle());
+        self.progress.send_replace(Progress::Waiting);
+        Ok(started)
+    }
+
+    /// Make `session` the current sign-in, in place of one still waiting,
+    /// and give its number.
+    fn replace(&self, current: &mut Current, session: &str) -> Result<u64, AccountError> {
         if *self.progress.borrow() == Progress::Finishing {
             return Err(AccountError::Finishing);
         }
@@ -248,16 +306,13 @@ impl Accounts {
             task.abort();
         }
         current.number += 1;
-        current.session = Some(started.session.clone());
+        current.session = Some(session.to_string());
         current.awaited = false;
         current.stopped = false;
-        current.state = state.clone();
+        current.state = String::new();
         current.ask = None;
-        let number = current.number;
-        let task = tokio::spawn(wait(Arc::downgrade(self), number, back, state));
-        current.task = Some(task.abort_handle());
-        self.progress.send_replace(Progress::Waiting);
-        Ok(started)
+        self.progress.send_replace(Progress::Idle);
+        Ok(current.number)
     }
 
     /// Stop the sign-in under way. True if there was one. One already
@@ -364,11 +419,16 @@ impl Accounts {
             wallet: Some(wallet),
             way: Way::Wallet,
             email: None,
+            on_chain: false,
             signed_in: self.now(),
         };
+        self.keep(&kept)
+    }
+
+    fn keep(&self, kept: &Record) -> Result<(), String> {
         // The wallet stays linked if this fails; signing in again finds it
         // linked and only keeps the account.
-        record::write(&self.root, &kept).map_err(|e| {
+        record::write(&self.root, kept).map_err(|e| {
             format!("Isonomic couldn't save your account in its data folder ({e}). Try again.")
         })?;
         // Said to have worked only once it reads back.
@@ -376,6 +436,24 @@ impl Accounts {
             Ok(Some(_)) => Ok(()),
             Ok(None) => Err(STOPPED.to_string()),
             Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Tell how sign-in `number` ended: the window first.
+    fn end(&self, number: u64, done: Result<(), String>) {
+        if let Some(window) = self.window.get().filter(|_| done.is_ok()) {
+            (window.signed_in)();
+        }
+        let to = done.map_or_else(Progress::Failed, |()| Progress::Idle);
+        self.advance(number, to);
+    }
+
+    /// The computers in the account, or the one of a local ID: each key's
+    /// fingerprint, since when, and whether it is this computer's.
+    fn computers(&self) -> Result<Vec<(String, u64, bool)>, IdentityError> {
+        match self.chain_computers() {
+            Some(computers) => Ok(computers),
+            None => self.identity.computers(),
         }
     }
 
@@ -434,15 +512,6 @@ async fn wait(accounts: Weak<Accounts>, number: u64, back: Loopback, state: Stri
         .unwrap_or_else(|| Err(STOPPED.to_string()));
     let signed_in = done.is_ok();
     // Kept first, then told: the window, then the browser.
-    if let Some(window) = accounts.window.get().filter(|_| signed_in) {
-        (window.signed_in)();
-    }
-    accounts.advance(
-        number,
-        match done {
-            Ok(()) => Progress::Idle,
-            Err(why) => Progress::Failed(why),
-        },
-    );
+    accounts.end(number, done);
     returned.answer(signed_in).await;
 }

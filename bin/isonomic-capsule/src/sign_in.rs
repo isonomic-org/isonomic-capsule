@@ -6,7 +6,8 @@
 //! No sign-in page and no email sign-in service exist yet, so an ordinary
 //! build only reads the account. A build with the `test-sign-in` feature
 //! signs in by email against the stand-in service on this computer, and with
-//! a wallet on a page it serves itself (`account::service`).
+//! a wallet on a page it serves itself (`account::service`), or, with a
+//! chain on this computer, on the identity library's (`account::chain`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -20,7 +21,8 @@ use identity::IdentityService;
 pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> Arc<Wire> {
     let clock = Arc::new(capsule_core::SystemClock);
     let port = std::env::var(service::ENV_TEST_PORT).ok();
-    let (service, note) = service::choose(port.as_deref());
+    let chain = std::env::var(service::ENV_TEST_CHAIN).ok();
+    let (service, note) = service::choose(port.as_deref(), chain.as_deref());
     let (accounts, no_page) = service::open(root, service.as_ref(), identity, clock);
     for note in [note, no_page].into_iter().flatten() {
         crate::log(note);

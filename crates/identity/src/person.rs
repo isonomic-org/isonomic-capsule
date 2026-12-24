@@ -32,12 +32,14 @@ use crate::recovery::{new_seed, recovery_public_key, SEED_BYTES};
 use crate::secret::Seed;
 use vault::Vault;
 
+mod account_keys;
 mod aside;
 mod email;
 mod restoring;
 mod wallet;
 mod wallet_account;
 
+pub use account_keys::AccountKeys;
 pub use email::EmailError;
 pub use wallet::LinkError;
 pub use wallet_account::{WalletAsk, WalletLogs, WalletLogsError};

@@ -111,7 +111,7 @@ impl Inner {
     /// The computers in the account, this one first. Nothing keeps the names
     /// people give them yet, so each is told apart by its place.
     fn computers(&self) -> Result<Vec<Device>, WireError> {
-        let found = self.accounts.identity.computers().map_err(unavailable)?;
+        let found = self.accounts.computers().map_err(unavailable)?;
         let numbered = found.into_iter().zip(1..);
         let mut shown: Vec<Device> = numbered
             .map(|((fingerprint, added, this), number)| Device {

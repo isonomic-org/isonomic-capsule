@@ -2,6 +2,26 @@
 
 Newest first. Signing in to an Isonomic Account, and the account this computer keeps.
 
+## 2026-12-24 · A wallet's account on a chain, in test builds
+
+`ID_REF` moves to 03e3884. A test build (`test-sign-in`) can sign in with a wallet whose account is on a chain that runs on this computer. It is version 2 of the account format, a draft: the account is at the wallet's own address, and the contract `AccountAdmissions` there holds its computers.
+
+**To run it.** Start the engine with `ISONOMIC_TEST_CHAIN` naming the file `devnet.json` of the chain (its form is in `wallet-login-test`'s README in the identity library). Only a node at `http://127.0.0.1` is taken. Without the variable, wallets sign in through the stand-in service as before. Email needs the stand-in either way.
+
+**For the window** nothing changes in the calls: `sign_in_begin`, `sign_in_finish`, `sign_in_cancel`, `sign_out`, `devices`. The page is the identity library's; open its address exactly as given, in the browser that has the wallet, and keep it out of logs. It shows the code. `sign_in_finish` can also say that the chain has not answered: signing in with the same wallet again finds out.
+
+- **Keys.** The engine makes three keys for this account alone, in the key store under the Capsule's name. The Isonomic ID in the Capsule, its key log, its apps and its chats are not touched, and two computers in one account keep an ID each.
+- **`account/wallet.json`** keeps the public halves, the wallet and the computers last read. It is written before a signature is sent, stays after a sign-out, and is needed to make the account's first record again.
+- **One wallet for each Capsule folder.** Once the chain has, or may have, this computer in a wallet's account, no email and no other wallet signs in there. An ID that is an email account takes no wallet.
+- **A new computer** is in as soon as the chain has the wallet's signature, with no wait. One with an approved app, a chat or a blob is refused, as before. Nothing takes a computer out again.
+- **Signing in again** after a sign-out asks the wallet to connect and for no signature, since the chain has this computer already.
+- **`account.devices`** reads the chain, or gives what was last read if it does not answer or "Only this device" is on. `added` is when this computer first read of each. `deployed` stays false and `anchor` `not_anchored`: those are about the ID's key log and the account contract's code, which a wallet's address does not have here.
+- **Cancelling** counts until the signature is on its way. What the chain takes after that is kept.
+
+An ordinary build contains neither `wallet-login-test` nor `email-login-test`, refuses the variable, and shows a person who signed in this way as signed out.
+
+**Tests.** `crates/account/tests/chain.rs`: the library's page over HTTP and a made-up chain: two computers, out and in again, another wallet, email, a computer in use, a lost answer, a refusal, cancelling before and during, "Only this device", no chain. By hand on Linux: the engine's own program, a browser with a stand-in wallet, and the real contract on a local chain. Not tried: a wallet people use, a Mac.
+
 ## 2026-12-24 · A wallet brings a new computer in, in test builds
 
 `ID_REF` moves to 2e75111. The stand-in sign-in service now keeps the key logs of wallet accounts too, so a wallet that has an account signs a new computer in to it.

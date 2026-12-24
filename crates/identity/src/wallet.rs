@@ -4,7 +4,7 @@
 //! The wallet linked to the person's ID, for the engine's account sign-in.
 //! The entry in the key log is [`crate::Person::link_wallet`]'s.
 
-use crate::{IdentityError, IdentityService, LinkError, WalletAsk, WalletLogs};
+use crate::{AccountKeys, IdentityError, IdentityService, LinkError, WalletAsk, WalletLogs};
 
 /// A wallet's 20-byte address.
 pub type WalletAddress = id_eth::Address;
@@ -57,6 +57,24 @@ impl IdentityService {
             self.0.forget();
         }
         Ok(id.as_str().to_string())
+    }
+
+    /// This computer's keys for a wallet's account on a chain, made now if
+    /// there are none. May block on the key store.
+    pub fn account_keys(&self) -> Result<AccountKeys, IdentityError> {
+        self.0.person.account_keys()
+    }
+
+    /// Whether `wallet` may sign in on this computer
+    /// ([`crate::Person::takes_wallet`]).
+    pub fn takes_wallet(&self, wallet: &WalletAddress) -> Result<(), LinkError> {
+        self.person_id()?;
+        self.0.person.takes_wallet(wallet)
+    }
+
+    /// Whether this computer may go into an account that has other computers.
+    pub fn may_join(&self) -> Result<(), LinkError> {
+        self.0.person.may_join()
     }
 
     /// The computers in the account, or this one of a local ID: each key's

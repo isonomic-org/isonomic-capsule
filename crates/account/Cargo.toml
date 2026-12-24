@@ -9,7 +9,12 @@ publish.workspace = true
 [features]
 # Sign in against the stand-in service on this computer. For test builds
 # only: an engine built without it refuses one.
-test-sign-in = ["dep:email-login-test", "dep:id-core"]
+test-sign-in = [
+    "dep:email-login-test",
+    "dep:id-core",
+    "dep:id-eth",
+    "dep:wallet-login-test",
+]
 
 [dependencies]
 broker.workspace = true
@@ -19,6 +24,7 @@ email-login-test = { workspace = true, optional = true }
 iam-account.workspace = true
 iam-email-login.workspace = true
 id-core = { workspace = true, optional = true }
+id-eth = { workspace = true, optional = true }
 identity.workspace = true
 isonomic-proto.workspace = true
 reqwest.workspace = true
@@ -26,6 +32,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+wallet-login-test = { workspace = true, optional = true }
 
 [dev-dependencies]
 registry.workspace = true
@@ -35,3 +42,7 @@ id-eth.workspace = true
 id-keys.workspace = true
 tempfile.workspace = true
 vault.workspace = true
+
+[[test]]
+name = "chain"
+required-features = ["test-sign-in"]
