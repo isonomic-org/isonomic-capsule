@@ -23,7 +23,12 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Key, microphone and typing](status/senses.md): the helper's three jobs for dictation, and what still needs a real Mac.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
+- [Backup and restore](archive.md): saving a whole Capsule as encrypted packs and restoring it on another computer. A draft the engine does not use yet.
 - [13 Dec](status/later-2026-12-13.md), [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
+
+## 2026-12-24 · Backup and restore of a whole Capsule, as a draft
+
+- New crate `archive`: saves a stopped Capsule as encrypted packs at a destination and restores it on another computer, which keeps its own Isonomic ID. The format is not fixed, and the engine does not use the crate yet. Tested on Linux with made-up data. See [Backup and restore](archive.md).
 
 ## 2026-12-24 · SDK 7f50671
 

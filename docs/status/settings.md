@@ -44,7 +44,7 @@ The calls marked "needs the pin" are in the SDK at `SDK_REF` since it moved on 2
 | Skills | Everything | not yet | `skills.*` is in the SDK; the engine has no skills store |
 | Dictionary | Words | needs the pin | Kept under the window's own key, at most 64 KiB in all |
 | Capsule & storage | Sizes by category and app, export, delete all data | not yet | No SDK call |
-| Backups | Everything | not yet | No engine side and no SDK call |
+| Backups | Everything | not yet | `crates/archive` saves and restores ([archive.md](../archive.md)), but the engine does not use it yet and there is no SDK call |
 | Privacy & permissions | What an app may reach, granting and ending it | served | `permissions.*` |
 | Apps | Space used, install date | not yet | No SDK call |
 | Account | This computer's identity, the recovery kit | served | `identity.*` |
