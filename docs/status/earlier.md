@@ -22,7 +22,7 @@ Newest first. Moved out of [the engine status](../status.md) to keep it under th
 
 ## 2026-12-06 · Supervisor: the ported lifecycle, fixed
 
-A change to ported code (rule 10). Omar approved it, and explicitly the behaviour that goes beyond a straight port: the retries of a core service's first start, a second `start` that joins a restart under way, and the new `ServiceError::Stopped`. Details in [Engine core and supervisor](status/engine-supervisor.md).
+A change to ported code (rule 10). It was approved, and explicitly the behaviour that goes beyond a straight port: the retries of a core service's first start, a second `start` that joins a restart under way, and the new `ServiceError::Stopped`. Details in [Engine core and supervisor](status/engine-supervisor.md).
 
 - A failed spawn returns to Stopped. The log pump reads past bytes that are not UTF-8, and past a read error. The backoff starts over after a run that stayed healthy for 10 minutes.
 - A start that fails cleans up after itself. A start timeout and a hang kill the whole process group. A crashed child's pid is forgotten at once.
@@ -34,7 +34,7 @@ A change to ported code (rule 10). Omar approved it, and explicitly the behaviou
 
 ## 2026-12-06 · The vector database ships
 
-Omar's decision of 6 Dec. It replaces the deferral of 15 Nov, which held the vector database back until its first user in wave 3.
+Decided on 6 Dec. It replaces the deferral of 15 Nov, which held the vector database back until its first user in wave 3.
 
 - **Registered on the lazy tier.** The engine registers `vector` beside the database and the cache, as a tier-2 service (`supervisor::vector::register`): nothing runs until `Stack::ensure_started("vector")`, and until then it is left out of `system.status`. Its directory and key are made at engine start; its log is `logs/vector.log` and its pid file `vector.pid`. See [Services](status/engine-services.md).
 - **One left running is stopped at engine start,** not at its first use, which on this tier may never come. The engine does it once it holds its socket.

@@ -115,4 +115,4 @@ Newest first. Moved from [identity.md](identity.md) as that file neared 20 KB.
   - conformance 31 of 31, `identity.stable` included;
   - the library's own `identities.rs` and `vectors.rs` are compiled here with this repo's lockfile and pass (`crates/identity/tests/library.rs`, reaching the frozen vectors through the `vectors` link at this repo's root);
   - the keychain code checked with clippy for both Mac targets.
-- **No Ethereum binding at first run yet** (Omar decides). Adding it is one more entry where the ID is made, signed by the device rotation key.
+- **No Ethereum binding at first run yet** (not decided). Adding it is one more entry where the ID is made, signed by the device rotation key.

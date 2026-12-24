@@ -4,7 +4,7 @@ Newest first.
 
 ## 2026-12-06 · The vector database ships, on the lazy tier
 
-Omar's decision of 6 Dec, replacing the deferral of 15 Nov recorded below ("ships with its first user in wave 3").
+Decided on 6 Dec, replacing the deferral of 15 Nov recorded below ("ships with its first user in wave 3").
 
 **Built**
 
@@ -63,7 +63,7 @@ Omar's decision of 6 Dec, replacing the deferral of 15 Nov recorded below ("ship
 
 - The cache and queue service (#16), tier 1, started in parallel with PostgreSQL. Built from the pinned source (#14). A Unix socket in a user-only directory, no TCP port. Persistence off (no snapshots, no append log) until a use needs it. Memory capped by the profile: on Low the least recently used keys go first; elsewhere a full cache refuses writes rather than dropping queued work. Readiness is `PING` over the socket.
 - PostgreSQL's buffers come from the profile (#17).
-- The vector database (#19) is defined for the lazy tier: loopback on an engine-chosen port, a 256-bit key generated once into the Capsule (0600, never logged), its RPC listener and telemetry off, payloads on disk on Low, readiness `GET /readyz`. Pinned (1.20.1) for both Macs and Linux, but deferred: 75 MB (arm64) and 84 MB (x86_64) unpacked, so it ships with its first user in wave 3 (Omar, 15 Nov). The engine doesn't register it yet.
+- The vector database (#19) is defined for the lazy tier: loopback on an engine-chosen port, a 256-bit key generated once into the Capsule (0600, never logged), its RPC listener and telemetry off, payloads on disk on Low, readiness `GET /readyz`. Pinned (1.20.1) for both Macs and Linux, but deferred: 75 MB (arm64) and 84 MB (x86_64) unpacked, so it ships with its first user in wave 3 (decided 15 Nov). The engine doesn't register it yet.
 
 **Measured** (Intel Mac)
 
@@ -76,7 +76,7 @@ Omar's decision of 6 Dec, replacing the deferral of 15 Nov recorded below ("ship
 
 **Deferred**
 
-- Object storage: Milestone 4 (Omar, 15 Nov). Its program is 134 to 146 MB per architecture and stripping doesn't shrink it (capsule #10).
+- Object storage: Milestone 4 (decided 15 Nov). Its program is 134 to 146 MB per architecture and stripping doesn't shrink it (capsule #10).
 - Local models: the model gateway.
 - From the entry below, now done: bundled binaries, profile-driven buffers and a run on macOS. Still open: one database per app (Milestone 4). Each app already has its own role. A still-running orphan is stopped since #23 (`docs/status/engine-supervisor.md`).
 

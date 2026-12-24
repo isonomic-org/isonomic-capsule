@@ -16,7 +16,7 @@
 //!
 //! Bundled (pinned for both Macs and Linux) and registered by the engine on
 //! the lazy tier with `register`: `Stack::ensure_started` starts it on first
-//! use (Omar, 6 Dec; it had been held back for its first user until then).
+//! use (decided 6 Dec; it had been held back for its first user until then).
 //! The service through a real start, restart and stop:
 //! `tests/vector_service.rs`.
 
