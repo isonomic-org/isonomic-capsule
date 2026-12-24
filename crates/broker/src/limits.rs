@@ -1,7 +1,7 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! How much one engine socket serves at once. Each limit keeps one client,
+//! How much the engine's sockets serve at once, together. Each limit keeps one client,
 //! or one app, from holding more than its share of the engine's memory,
 //! tasks and threads. A request over a limit is answered `too_large` with
 //! the limit in its message, and the connection goes on; a connection over
@@ -42,7 +42,7 @@ pub const OUTBOX_BYTES: usize = 8 * (MAX_FRAME_BYTES + 4);
 /// wait their turn without holding a thread.
 pub const MAX_BLOB_CALLS: usize = 4;
 
-/// The limits one engine socket serves under. [`Default`] is the engine's
+/// The limits the engine's sockets serve under. [`Default`] is the engine's
 /// constants above; tests choose small ones.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limits {
@@ -71,7 +71,7 @@ impl Default for Limits {
     }
 }
 
-/// What every connection of one socket shares to keep to the limits.
+/// What every connection of the engine's sockets shares to keep to the limits.
 pub(crate) struct Shared {
     pub(crate) limits: Limits,
     pub(crate) connections: Arc<Semaphore>,

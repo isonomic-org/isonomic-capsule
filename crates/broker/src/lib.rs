@@ -8,7 +8,7 @@
 //! ordered shutdown), the `apps` interface, which grants capability
 //! tokens, and the app interfaces: `blobs`, `events` and `sql`. Every request is checked against its caller's token first.
 //!
-//! It serves the engine socket, and through [`DeviceDoor`] any byte stream
+//! It serves the engine socket and the window's beside it, alike, and through [`DeviceDoor`] any byte stream
 //! the device network hands it from another of the person's devices; such
 //! a stream is never the shell (see [`Origin`]).
 
@@ -87,18 +87,28 @@ pub enum BindError {
     Io(#[from] std::io::Error),
 }
 
-/// The bound engine socket together with the lock that makes this engine the
-/// only one serving its Capsule. Dropping it releases both.
+/// The bound engine and window sockets together with the lock that makes
+/// this engine the only one serving its Capsule. Dropping it releases all
+/// three.
 pub struct EngineSocket {
     listener: UnixListener,
+    window: UnixListener,
     _lock: std::fs::File,
 }
 
-/// Bind the engine socket, user-only. Single instance is decided by an
+/// The window socket beside the engine socket at `engine`.
+pub fn window_beside(engine: &Path) -> PathBuf {
+    engine.with_file_name(isonomic_proto::locate::WINDOW_SOCKET)
+}
+
+/// Bind the engine socket at `socket` and the window socket beside it, both
+/// user-only. Single instance is decided by an
 /// advisory lock on `engine.lock` beside the socket, not by probing the
 /// socket: the kernel drops the lock when its holder dies, so a crashed
 /// engine never blocks the next one, and a live one always does. Whatever
-/// socket file is left behind once the lock is ours is stale and replaced.
+/// socket files are left behind once the lock is ours are stale and
+/// replaced. The window socket is bound last, so a window that can connect
+/// to it finds the engine socket there too.
 /// Must be called inside a Tokio runtime.
 pub fn bind(socket: &Path) -> Result<EngineSocket, BindError> {
     if let Some(dir) = socket.parent() {
@@ -120,20 +130,26 @@ pub fn bind(socket: &Path) -> Result<EngineSocket, BindError> {
             });
         }
     }
+    let listener = listen(socket)?;
+    let window = listen(&window_beside(socket))?;
+    Ok(EngineSocket {
+        listener,
+        window,
+        _lock: lock,
+    })
+}
+
+/// Listen on `socket`, user-only, in place of a stale file.
+fn listen(socket: &Path) -> std::io::Result<UnixListener> {
     match std::fs::remove_file(socket) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(error),
     }
     let listener = UnixListener::bind(socket)?;
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(EngineSocket {
-        listener,
-        _lock: lock,
-    })
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
+    Ok(listener)
 }
 
 /// What the broker serves beyond `system`: the approved apps (which check
@@ -159,7 +175,7 @@ pub async fn serve(socket: EngineSocket, system: Arc<dyn System>, services: Arc<
     serve_until(socket, system, services, std::future::pending()).await;
 }
 
-/// What is left of the engine socket once it no longer accepts: the lock
+/// What is left of the sockets once they no longer accept: the lock
 /// that keeps this engine the only one on its Capsule. Hold it until
 /// everything has stopped, so no second engine starts on services that
 /// are still shutting down.
@@ -178,7 +194,7 @@ pub async fn serve_until(
     serve_limited(socket, system, services, Limits::default(), stop).await
 }
 
-/// [`serve_until`] under the given `limits`. A connection past
+/// [`serve_until`] under the given `limits`, which both sockets share. A connection past
 /// `limits.connections` is sent one `too_large` error and closed, unless
 /// it takes one of `limits.shell_reserve` places kept for the shell: then
 /// it is served if its first request is the shell's, and otherwise
@@ -190,12 +206,17 @@ pub async fn serve_limited(
     limits: Limits,
     stop: impl std::future::Future<Output = ()>,
 ) -> EngineLock {
-    let EngineSocket { listener, _lock } = socket;
+    let EngineSocket {
+        listener,
+        window,
+        _lock,
+    } = socket;
     let shared = limits::Shared::new(limits);
     tokio::pin!(stop);
     loop {
         let accepted = tokio::select! {
             _ = &mut stop => break,
+            accepted = window.accept() => accepted,
             accepted = listener.accept() => accepted,
         };
         match accepted {
@@ -216,7 +237,7 @@ pub async fn serve_limited(
             Err(_) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
         }
     }
-    drop(listener);
+    drop((window, listener));
     EngineLock(_lock)
 }
 

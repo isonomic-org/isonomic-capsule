@@ -88,6 +88,12 @@ impl CapsulePaths {
         self.run.join("engine.sock")
     }
 
+    /// The window's socket, beside [`engine_socket`](Self::engine_socket)
+    /// and served the same way.
+    pub fn window_socket(&self) -> PathBuf {
+        self.run.join(isonomic_proto::locate::WINDOW_SOCKET)
+    }
+
     /// Where sandboxed agent commands work, one directory per session. The
     /// only place such a command may write.
     pub fn agent_workspaces_dir(&self) -> PathBuf {
@@ -176,6 +182,7 @@ mod tests {
         assert_eq!(paths.registry_db(), Path::new("/c/registry.db"));
         assert_eq!(paths.run_dir(), Path::new("/c/run"));
         assert_eq!(paths.engine_socket(), Path::new("/c/run/engine.sock"));
+        assert_eq!(paths.window_socket(), Path::new("/c/run/window.sock"));
         assert_eq!(paths.logs_dir(), Path::new("/c/logs"));
         assert_eq!(
             paths.service_dir("postgres"),
