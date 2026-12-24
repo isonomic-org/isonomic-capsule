@@ -11,7 +11,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use account::{service, Accounts, Wire};
+use account::{service, Wire};
 use gateway::Gateway;
 use identity::IdentityService;
 
@@ -19,17 +19,14 @@ use identity::IdentityService;
 /// "Only this device" is the gateway's switch for remote models.
 pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> Arc<Wire> {
     let clock = Arc::new(capsule_core::SystemClock);
-    let page = service::page().unwrap_or_else(|e| {
-        crate::log(format!("sign-in: no page to sign in with a wallet ({e})"));
-        None
-    });
-    let accounts = Accounts::open(root, page, identity, clock);
     let port = std::env::var(service::ENV_TEST_PORT).ok();
     let (service, note) = service::choose(port.as_deref());
-    if let Some(note) = note {
+    let (accounts, no_page) = service::open(root, service.as_ref(), identity, clock);
+    for note in [note, no_page].into_iter().flatten() {
         crate::log(note);
     }
-    Arc::new(Wire::new(accounts, service, move || {
+    let emails = service.map(|service| service.emails);
+    Arc::new(Wire::new(accounts, emails, move || {
         gateway.remote_models_on()
     }))
 }

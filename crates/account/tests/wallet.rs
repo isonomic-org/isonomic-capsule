@@ -3,208 +3,21 @@
 
 //! Signing in with a wallet and signing out, through the calls the window
 //! makes. The page is a stand-in: these tests answer in its place, over
-//! HTTP on 127.0.0.1. The email sign-in service is the identity library's
-//! in-memory stand-in. No key store, no clock but one set by hand.
+//! HTTP on 127.0.0.1. No key store, no clock but one set by hand.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+mod computer;
 
-use account::{service::Connect, Accounts, Page, Wire};
+use std::sync::atomic::Ordering;
+
 use broker::Account as _;
-use capsule_core::ManualClock;
-use iam_account::Email;
-use iam_email_login::mock::MockService;
-use iam_email_login::{Service, Unreachable};
-use id_core::PrincipalId;
-use id_eth::{owner_message, EthKey};
-use id_keys::MemoryKeyStore;
-use identity::{Backend, IdentityService, Person};
+use computer::{back, hex, param, signed, Computer, ANA, BEN, NOW};
+use id_eth::EthKey;
 use isonomic_proto::account::{
-    Account, AccountKind, ChangeKind, EmailBegin, EmailFinish, EmailOutcome, EmailVerify,
-    GetAccount, GetMethods, OneTimeCode, SignInBegin, SignInMethod, SignInPage, SignInSession,
-    SignOut, SignedIn,
+    AccountKind, ChangeKind, GetMethods, GetPasskey, ListDevices, SignInBegin, SignInMethod,
+    SignInPage, SignInSession, SignedIn,
 };
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 use reqwest::Url;
-use vault::MemoryVault;
-
-const NOW: i64 = 1_800_000_000;
-const ANA: &str = "ana@home.test";
-const BEN: &str = "ben@home.test";
-
-/// The service, and whether its answer to the last step gets lost.
-struct Line(Arc<Mutex<MockService>>, Arc<AtomicBool>);
-
-impl Service for Line {
-    fn call(&mut self, request: &[u8]) -> Result<Vec<u8>, Unreachable> {
-        let answer = self.0.lock().unwrap().call(request)?;
-        let (asked, _) = iam_email_login::Request::open(request).unwrap();
-        let last = matches!(asked.call, iam_email_login::Call::Register { .. });
-        if last && self.1.load(Ordering::SeqCst) {
-            return Err(Unreachable);
-        }
-        Ok(answer)
-    }
-}
-
-/// One computer with an engine on it.
-struct Computer {
-    dir: tempfile::TempDir,
-    login: Arc<Mutex<MockService>>,
-    wire: Arc<Wire>,
-    identity: IdentityService,
-    network: Arc<AtomicBool>,
-    lose: Arc<AtomicBool>,
-}
-
-impl Computer {
-    fn new() -> Self {
-        Self::with(Arc::new(Mutex::new(MockService::new(NOW as u64))))
-    }
-
-    fn with(login: Arc<Mutex<MockService>>) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = Backend {
-            keys: Arc::new(MemoryKeyStore::new()),
-            secrets: Arc::new(MemoryVault::default()),
-        };
-        let clock = Arc::new(ManualClock::at(NOW));
-        let capsule = "0123456789abcdef0123456789abcdef";
-        let open = Box::new(move || Ok(backend.clone()));
-        let person = Person::new(dir.path(), capsule, open, clock.clone());
-        let identity = IdentityService::new(person);
-        let page = Page::parse("http://127.0.0.1:4000/");
-        let accounts = Accounts::open(dir.path(), page, identity.clone(), clock);
-        let (network, lose) = (
-            Arc::new(AtomicBool::new(true)),
-            Arc::new(AtomicBool::new(false)),
-        );
-        let line = (Arc::clone(&login), Arc::clone(&lose));
-        let connect: Connect = Arc::new(move || Box::new(Line(line.0.clone(), line.1.clone())));
-        let on = Arc::clone(&network);
-        let wire = Wire::new(accounts, Some(connect), move || on.load(Ordering::SeqCst));
-        let wire = Arc::new(wire);
-        Self {
-            dir,
-            login,
-            wire,
-            identity,
-            network,
-            lose,
-        }
-    }
-
-    async fn get(&self) -> Account {
-        match self.wire.call(Call::AccountGet(GetAccount {})).await {
-            Ok(Reply::Account(account)) => account,
-            other => panic!("{other:?}"),
-        }
-    }
-
-    async fn page(&self) -> SignInPage {
-        let method = SignInMethod::Wallet;
-        let call = Call::AccountSignInBegin(SignInBegin { method });
-        match self.wire.call(call).await {
-            Ok(Reply::SignInPage(page)) => page,
-            other => panic!("{other:?}"),
-        }
-    }
-
-    /// Wait for the page's end as the window does, on a call of its own.
-    fn finish(&self, page: &SignInPage) -> tokio::task::JoinHandle<Result<SignedIn, WireError>> {
-        let (wire, session) = (Arc::clone(&self.wire), page.session.clone());
-        tokio::spawn(async move {
-            let call = Call::AccountSignInFinish(SignInSession { session });
-            match wire.call(call).await? {
-                Reply::SignedIn(done) => Ok(done),
-                other => panic!("{other:?}"),
-            }
-        })
-    }
-
-    async fn wallet(&self, wallet: &EthKey) -> Result<SignedIn, WireError> {
-        let page = self.page().await;
-        let waiting = self.finish(&page);
-        back(&page, &[("code", &signed(&page, wallet))]).await;
-        waiting.await.unwrap()
-    }
-
-    async fn email(&self, email: &str) -> Result<Account, WireError> {
-        self.login.lock().unwrap().advance(31);
-        let begin = EmailBegin {
-            email: email.into(),
-        };
-        let Reply::Challenge(sent) = self.wire.call(Call::AccountEmailBegin(begin)).await? else {
-            panic!("a challenge");
-        };
-        let code = {
-            let login = self.login.lock().unwrap();
-            let code = login.last_code(&Email::parse(email).unwrap()).unwrap();
-            OneTimeCode::new(code.digits())
-        };
-        let challenge = sent.challenge;
-        let verify = Call::AccountEmailVerify(EmailVerify {
-            challenge: challenge.clone(),
-            code,
-        });
-        let Reply::EmailVerified(found) = self.wire.call(verify).await? else {
-            panic!("a found account or none");
-        };
-        let finish = EmailFinish { challenge };
-        let call = match found.outcome {
-            EmailOutcome::Existing => Call::AccountEmailJoin(finish),
-            _ => Call::AccountEmailCreate(finish),
-        };
-        match self.wire.call(call).await? {
-            Reply::Account(account) => Ok(account),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    async fn sign_out(&self, keep_data: bool) -> Result<Account, WireError> {
-        let call = Call::AccountSignOut(SignOut { keep_data });
-        match self.wire.call(call).await? {
-            Reply::Account(account) => Ok(account),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    fn log(&self) -> String {
-        std::fs::read_to_string(self.dir.path().join("identity/person.log")).unwrap()
-    }
-}
-
-fn param(page: &SignInPage, name: &str) -> String {
-    let url = Url::parse(&page.url).unwrap();
-    let found = url.query_pairs().find(|(k, _)| k == name);
-    found.unwrap().1.into_owned()
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let digits: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    format!("0x{digits}")
-}
-
-/// What the page sends once `wallet` signed.
-fn signed(page: &SignInPage, wallet: &EthKey) -> String {
-    let id = PrincipalId::new(param(page, "id")).unwrap();
-    let (address, proof) = (wallet.address(), wallet.sign_message(&owner_message(&id)));
-    format!(
-        r#"{{"v":2,"way":"wallet","wallet":"{}","proof":"{}"}}"#,
-        hex(&address),
-        hex(&proof)
-    )
-}
-
-/// The browser sent back to the engine.
-async fn back(page: &SignInPage, params: &[(&str, &str)]) {
-    let mut url = Url::parse(&param(page, "return")).unwrap();
-    url.query_pairs_mut()
-        .append_pair("state", &param(page, "state"))
-        .extend_pairs(params);
-    let browser = reqwest::Client::builder().no_proxy().build().unwrap();
-    browser.get(url).send().await.unwrap();
-}
 
 #[tokio::test]
 async fn a_wallet_signs_in_out_and_in_again_with_no_kit() {
@@ -242,6 +55,13 @@ async fn a_wallet_signs_in_out_and_in_again_with_no_kit() {
     };
     assert_eq!(methods.wallet.as_ref(), Some(&done.wallet));
     assert!(!methods.managed && !methods.strict);
+    let devices = computer.wire.call(Call::AccountDevices(ListDevices {}));
+    let Ok(Reply::Devices(devices)) = devices.await else {
+        panic!("the computers");
+    };
+    assert!(devices.len() == 1 && devices[0].this);
+    let passkey = computer.wire.call(Call::AccountPasskey(GetPasskey {}));
+    assert!(matches!(passkey.await, Ok(Reply::Passkey(p)) if !p.set_up));
 
     let log = computer.log();
     // Deleting the data is not offered yet, and says so.
@@ -274,7 +94,7 @@ async fn an_email_account_signs_out_and_in_again_with_no_kit() {
         AccountKind::Local
     );
     // Neither another email, new or not, nor a wallet takes the ID over.
-    let elsewhere = Computer::with(Arc::clone(&computer.login));
+    let elsewhere = computer.another();
     let new = computer.email(BEN).await.unwrap_err();
     assert!(new.message.contains("another email"), "{}", new.message);
     elsewhere.email(BEN).await.unwrap();
@@ -357,6 +177,12 @@ async fn a_page_ends_once_and_only_for_who_waits() {
     // linked or kept.
     let log = computer.log();
     let page = computer.page().await;
+    computer.network.store(false, Ordering::SeqCst);
+    let asked = computer
+        .accounts
+        .message(&param(&page, "state"), &wallet.address());
+    assert!(asked.unwrap_err().contains("Only this device"));
+    computer.network.store(true, Ordering::SeqCst);
     let waiting = computer.finish(&page);
     tokio::task::yield_now().await;
     computer.network.store(false, Ordering::SeqCst);

@@ -2,6 +2,22 @@
 
 Newest first. Signing in to an Isonomic Account, and the account this computer keeps.
 
+## 2026-12-24 · A wallet brings a new computer in, in test builds
+
+`ID_REF` moves to 2e75111. The stand-in sign-in service now keeps the key logs of wallet accounts too, so a wallet that has an account signs a new computer in to it.
+
+- **One signature.** Once a wallet is connected, the page asks the engine what it is to sign: `GET /message?state=…&wallet=0x…` on the page's own port answers `{"message": …}`, or `{"why": …}` in words to show. A wallet with no account signs the owner message, as before. One that has an account signs the identity library's join message, which names this computer's keys and lasts ten minutes. A page that never asks can only link a new wallet.
+- **Joining** puts this computer in the account and sets its own unused ID aside, as for email. A computer with an approved app, a chat or a blob is refused.
+- **The service has the log first.** A wallet is linked, or a computer joins, only once the service has kept the new log. Each later sign-in leaves the log there again, and reads of computers that joined meanwhile. If an answer is lost, signing in again completes it; until then `identity/wallet-claim.json` keeps an email or another wallet off the ID.
+- **The stand-in has to run for a wallet too.** Without it only a wallet this computer already belongs to signs in: another might have an account, and must not start a second.
+- **Reads.** `account.devices` lists the computers in the account, this one first. `account.passkey` answers that none is set up. Every build serves both. Nothing keeps computers' names or kinds yet: they are "This computer" and "Computer 2", of kind `other`.
+
+**Test builds only.** The entry that lets a computer in on a wallet's word is a draft. An ordinary build does not contain `email-login-test` and refuses such an entry, so it can't read the ID in a Capsule folder where a test build joined a wallet account. Use a separate folder for test builds.
+
+**Limits.** A recovery kit saved after signing in changes the log here only; the service has it from the next sign-in. After an older kit is restored, one from before the sign-in or before another computer joined, the wallet can't sign in to that ID while the service keeps the longer log.
+
+**Tests.** `crates/account/tests/wallet_second.rs`: joining, out and in again, lost answers, no service, the wrong words. `bin/isonomic-capsule/tests/wallet_sign_in.rs`: two engines and the stand-in itself.
+
 ## 2026-12-23 · Signing in with a wallet, and signing out, in test builds
 
 Built with `test-sign-in`, the engine also serves `account.sign_in_begin`, `sign_in_finish` and `sign_in_cancel` for the method `wallet`, and `account.sign_out`. An ordinary build answers `unknown_method` to all four, and the page is not in it.
@@ -13,7 +29,7 @@ Built with `test-sign-in`, the engine also serves `account.sign_in_begin`, `sign
 - The page's address has `v=2`, and `show`, the code.
 - The wallet signs the identity library's owner message: the version 1 binding message and a last line, `This wallet may add computers`. It makes the wallet the ID's owner, so that it can bring in a new computer later. A wallet bound without that line never can.
 - The answer is `{"v":2,"way":"wallet","wallet":"0x…","proof":"0x…"}`. An answer of version 1, or for an email, is refused.
-- After a recovery kit's restore the wallet no longer owns the ID, until it signs in again and is bound again.
+- After a recovery kit's restore the wallet no longer owns the ID, until it signs in again and is bound again. See the limits above for an older kit.
 
 **Waiting.** `sign_in_finish` waits on its own, so the window's connection answers other calls meanwhile. One page answers one finish. If the wait is dropped or cancelled before the wallet is linked, or "Only this device" is turned on meanwhile, the sign-in is stopped and nothing is kept.
 
@@ -29,7 +45,7 @@ Built with `test-sign-in`, the engine also serves `account.sign_in_begin`, `sign
 
 **Not tested:** a real wallet, a Mac, the window.
 
-**Not done yet:** bringing a new computer into a wallet account, which needs a place to read the account's key log from; strict sign-in (`account.email_strict` answers `unknown_method`).
+**Not done yet:** strict sign-in (`account.email_strict` answers `unknown_method`).
 
 ## 2026-12-23 · Signing in with an email code, in test builds
 
@@ -54,7 +70,7 @@ While "Only this device" is on, the email calls answer `remote_disabled`.
 
 **Not done yet:**
 
-- The list of computers, changing or removing the email address, and the notice that a new computer joined.
+- Changing or removing the email address, and the notice that a new computer joined.
 - A computer does not fetch the account's log again after signing in, so it does not learn of one that joined later.
 - A recovery kit saved before the sign-in still restores the ID, but on another computer that ID can't sign in to its email account: its log and the service's part ways. A kit saved after the sign-in works.
 - A recovery kit can't be exported on a computer that joined: the kit belongs to the computer that made the account.

@@ -7,9 +7,8 @@
 //! the wallet bring in a new computer later), and this computer's
 //! rotation key signs the entry. Anyone can check both offline.
 //!
-//! This links a wallet to the ID made **on this computer**. Letting a second
-//! computer into an account a wallet already has is the identity library's
-//! join rule, and is not done here.
+//! This links a wallet to the ID made **on this computer**. A wallet that
+//! has an account already lets this computer into it: `wallet_account`.
 //!
 //! A rotation key signs once. The entry commits a fresh one, labelled
 //! `device-rotation-<n>` for the entry `n` that commits it (the first, made
@@ -55,8 +54,19 @@ pub enum LinkError {
     /// The caller stopped it before anything was kept.
     #[error("{0}")]
     Stopped(String),
+    /// The account the wallet has already can't be joined.
+    #[error(transparent)]
+    Account(#[from] super::EmailError),
+    #[error(transparent)]
+    Logs(#[from] super::WalletLogsError),
     #[error(transparent)]
     Identity(#[from] IdentityError),
+}
+
+impl LinkError {
+    pub(super) fn other(bound: &Address) -> Self {
+        Self::OtherWallet(format!("0x{}", crate::files::hex(bound)))
+    }
 }
 
 impl Person {
@@ -73,13 +83,13 @@ impl Person {
     /// message. The owner already, it is left as it is; with another one bound, it is refused.
     /// Gives the ID.
     ///
-    /// `go` is asked last, once the key store has answered and before
-    /// anything is written; its refusal is [`LinkError::Stopped`].
+    /// `go` is given the log to be kept, once the key store has answered and
+    /// before anything is written; its refusal changes nothing.
     pub fn link_wallet(
         &self,
         address: &Address,
         proof: &[u8],
-        go: &dyn Fn() -> Result<(), String>,
+        go: &dyn Fn(&Log) -> Result<(), LinkError>,
     ) -> Result<PrincipalId, LinkError> {
         self.get()?;
         // No restore changes the log between its read here and its write.
@@ -104,14 +114,11 @@ impl Person {
                 // A recovery kit's entry ends the wallet's say until it is
                 // bound again.
                 if id_eth::owner_address(log.state()).is_some() {
-                    go().map_err(LinkError::Stopped)?;
+                    go(&log)?;
                     return Ok(log.id().clone());
                 }
             }
-            Some(bound) => {
-                let bound = format!("0x{}", crate::files::hex(&bound));
-                return Err(LinkError::OtherWallet(bound));
-            }
+            Some(bound) => return Err(LinkError::other(&bound)),
             None => {}
         }
         let backend = self.backend()?;
@@ -134,7 +141,7 @@ impl Person {
             &crate::directory::checks(),
         )
         .map_err(|e| LinkError::Refused(format!("{e:?}")))?;
-        go().map_err(LinkError::Stopped)?;
+        go(&log)?;
         self.write(&log)?;
         let _ = self.logs.accept(log.entries());
         if let Err(e) = rotation.destroy() {

@@ -11,15 +11,15 @@
 #![cfg(unix)]
 
 // It needs an engine and a bundle, and no chats.
+mod sign_in_service;
 #[allow(dead_code)]
 mod whole_engine;
 
-use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use email_login_test::{serve, TestLogin, MAILBOX};
+use email_login_test::MAILBOX;
 use isonomic_proto::account::{AccountKind, ChangeKind, EmailOutcome, OneTimeCode};
+use sign_in_service::sign_in_service;
 use whole_engine::{Engine, WAIT};
 
 const ANA: &str = "ana@home.test";
@@ -29,16 +29,6 @@ fn main() {
         "an_email_code_signs_in_and_a_restart_keeps_it",
         an_email_code_signs_in_and_a_restart_keeps_it(),
     );
-}
-
-/// Start the stand-in on `folder`; its port.
-fn sign_in_service(folder: &Path) -> String {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let mut login = TestLogin::open(folder, now.as_secs()).unwrap();
-    std::thread::spawn(move || serve(listener, &mut login, &mut std::io::sink()));
-    port.to_string()
 }
 
 /// The newest code in the mailbox.
@@ -86,5 +76,7 @@ async fn an_email_code_signs_in_and_a_restart_keeps_it() {
     assert_eq!(account.get().await.unwrap(), made);
     let methods = account.methods().await.unwrap();
     assert_eq!(methods.email.as_deref(), Some(ANA));
+    assert_eq!(account.sign_out(true).await.unwrap(), local);
+    assert_eq!(account.get().await.unwrap(), local);
     engine.stop(&shell).await;
 }

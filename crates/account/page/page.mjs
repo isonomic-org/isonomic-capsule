@@ -3,11 +3,12 @@
 
 // The wallet sign-in page of a test build. It speaks the engine's exchange,
 // version 2 (docs/status/account.md): it reads v, id, return and state (and
-// show, the code the window shows too), asks the person's own wallet for one
-// signature over this computer's ID, and sends the browser back to the
-// engine. The signature also makes the wallet the ID's owner, so that it can
-// bring in a new computer later. The page loads nothing from the network and
-// sends nothing anywhere else.
+// show, the code the window shows too), asks the engine what the connected
+// wallet is to sign (/message), asks the person's own wallet for that one
+// signature, and sends the browser back to the engine. A new wallet signs
+// this computer's ID and becomes its owner; one that has an account lets
+// this computer into it. The page loads nothing from the network and sends
+// nothing anywhere else.
 
 const ID = /^did:iso:[0-9a-f]{64}$/;
 const RETURN = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/callback$/;
@@ -25,9 +26,13 @@ export function readRequest(search) {
   return { v: 2, id, back, state, show: SHOW.test(show) ? show : "" };
 }
 
-/** What the wallet signs. The words are frozen in the identity library. */
-export const bindingMessage = ({ id }) =>
-  `Isonomic ID binding v1\n${id}\nThis wallet may add computers`;
+/** What the wallet signs, from the engine that serves this page. */
+export async function message(fetch, { state }, wallet) {
+  const got = await fetch(`/message?${new URLSearchParams({ state, wallet })}`);
+  const told = got.ok ? await got.json() : {};
+  if (typeof told.message === "string") return told.message;
+  throw Object.assign(new Error("no message"), { why: told.why ?? "Isonomic didn't answer. Go back to it and start again." });
+}
 
 const hex = (text) => `0x${Array.from(new TextEncoder().encode(text), (b) => b.toString(16).padStart(2, "0")).join("")}`;
 
@@ -45,8 +50,8 @@ export async function connect(provider) {
   return got[0].toLowerCase();
 }
 
-export async function sign(provider, wallet, request) {
-  const proof = await provider.request({ method: "personal_sign", params: [hex(bindingMessage(request)), wallet] });
+export async function sign(provider, wallet, request, text) {
+  const proof = await provider.request({ method: "personal_sign", params: [hex(text), wallet] });
   // A longer signature is a contract wallet's, which the engine can't check.
   if (typeof proof !== "string" || !/^0x[0-9a-fA-F]{130}$/.test(proof)) throw new Error("unsupported wallet");
   return answer(request, { code: JSON.stringify({ v: request.v, way: "wallet", wallet, proof }) });
@@ -89,10 +94,13 @@ export function start(window, go) {
     try {
       say("Choose an address in your wallet.");
       const wallet = await connect(provider);
+      say("Looking for your account.");
+      const text = await message((url) => window.fetch(url), request, wallet);
       say(`Signing in with ${wallet}. Approve the message in your wallet. It costs nothing and moves nothing.`);
-      go(await sign(provider, wallet, request));
+      go(await sign(provider, wallet, request, text));
     } catch (e) {
-      say(e?.code === 4001 ? "You turned it down in your wallet. You can try again."
+      say(e?.why ? e.why
+        : e?.code === 4001 ? "You turned it down in your wallet. You can try again."
         : e?.message === "unsupported wallet" ? "This wallet can't be used yet. Try one that signs with its own key."
         : "Your wallet didn't answer as expected. Try again.");
     } finally {

@@ -1,60 +1,95 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Which email sign-in service the engine asks.
+//! Which sign-in service the engine asks.
 //!
 //! The real one does not exist yet, so an ordinary build has none and does
-//! not serve the email calls. A build with the `test-sign-in` feature asks
+//! not serve the calls that sign in. A build with the `test-sign-in` feature asks
 //! the stand-in on this computer, a program for test accounts that protects
 //! nothing. An ordinary build refuses the stand-in whatever its
 //! environment says: its code is not in it.
 
+use std::path::Path;
 use std::sync::Arc;
 
-use iam_email_login::Service;
+use capsule_core::Clock;
+use iam_email_login::Service as EmailService;
+use identity::{IdentityService, WalletLogs};
+
+use crate::Accounts;
 
 /// The variable that names the stand-in's port on 127.0.0.1, when it is
 /// not the usual one. Read only by a build with `test-sign-in`.
 pub const ENV_TEST_PORT: &str = "ISONOMIC_TEST_SIGN_IN_PORT";
 
-/// Opens the way to the service, once for each call.
-pub type Connect = Arc<dyn Fn() -> Box<dyn Service> + Send + Sync>;
+/// Opens the way to the service's email side, once for each call.
+pub type Connect = Arc<dyn Fn() -> Box<dyn EmailService> + Send + Sync>;
 
-/// The page to sign in on with a wallet: in a test build, one this engine
-/// serves on 127.0.0.1; in an ordinary build none, since the real one does
-/// not exist yet. Call it on the runtime.
-pub fn page() -> Result<Option<crate::Page>, String> {
+/// The sign-in service: the way to its email side, and the key logs of
+/// wallet accounts it keeps.
+pub struct Service {
+    pub emails: Connect,
+    pub wallets: Arc<dyn WalletLogs>,
+}
+
+/// The account kept in the Capsule at `root`, and what to log, if anything.
+/// In a test build with a `service` it has a page to sign in on with a
+/// wallet, which this engine serves on 127.0.0.1. An ordinary build has
+/// none: the real one does not exist yet. Call it on the runtime.
+pub fn open(
+    root: &Path,
+    service: Option<&Service>,
+    identity: IdentityService,
+    clock: Arc<dyn Clock>,
+) -> (Arc<Accounts>, Option<String>) {
     #[cfg(feature = "test-sign-in")]
-    return crate::test_page::serve().map(Some);
+    if let Some(service) = service {
+        let logs = Arc::clone(&service.wallets);
+        return match crate::test_page::bind() {
+            Ok((listener, page)) => {
+                let accounts = Accounts::open_with(root, Some(page), Some(logs), identity, clock);
+                crate::test_page::serve(listener, &accounts);
+                (accounts, None)
+            }
+            Err(e) => {
+                let note = format!("sign-in: no page to sign in with a wallet ({e})");
+                (Accounts::open(root, None, identity, clock), Some(note))
+            }
+        };
+    }
     #[cfg(not(feature = "test-sign-in"))]
-    Ok(None)
+    let _ = service;
+    (Accounts::open(root, None, identity, clock), None)
 }
 
 /// The service for this build, given [`ENV_TEST_PORT`]'s value, and the
 /// line to log, if any.
-pub fn choose(port: Option<&str>) -> (Option<Connect>, Option<String>) {
+pub fn choose(port: Option<&str>) -> (Option<Service>, Option<String>) {
     pick(port.map(str::trim).filter(|p| !p.is_empty()))
 }
 
 #[cfg(feature = "test-sign-in")]
-fn pick(port: Option<&str>) -> (Option<Connect>, Option<String>) {
+fn pick(port: Option<&str>) -> (Option<Service>, Option<String>) {
     let port = match port.map(str::parse::<u16>) {
         None => email_login_test::PORT,
         Some(Ok(port)) if port != 0 => port,
         Some(_) => {
-            let note = format!("sign-in: {ENV_TEST_PORT} is not a port; email sign-in is off");
+            let note = format!("sign-in: {ENV_TEST_PORT} is not a port; signing in is off");
             return (None, Some(note));
         }
     };
-    let connect: Connect = Arc::new(move || Box::new(email_login_test::LocalService::new(port)));
+    let service = Service {
+        emails: Arc::new(move || Box::new(email_login_test::LocalService::new(port))),
+        wallets: Arc::new(crate::test_logs::TestLogs(port)),
+    };
     let note =
         format!("sign-in: TEST BUILD, test accounts only, asking the stand-in at 127.0.0.1:{port}");
-    (Some(connect), Some(note))
+    (Some(service), Some(note))
 }
 
 /// What a build without `test-sign-in` answers. Tested in every build.
 #[cfg(any(test, not(feature = "test-sign-in")))]
-fn refuse(port: Option<&str>) -> (Option<Connect>, Option<String>) {
+fn refuse(port: Option<&str>) -> (Option<Service>, Option<String>) {
     let refused = |_| {
         format!("sign-in: {ENV_TEST_PORT} refused: this build takes no stand-in sign-in service")
     };
