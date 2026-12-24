@@ -59,7 +59,7 @@ A change to ported code under rule 10; what changes is only what follows, and th
 
 ## 2026-12-06 · Supervisor: seven fixes to the ported lifecycle
 
-A change to ported code, approved by Omar under rule 10 as one change. **His approval explicitly covers the behaviour that goes beyond a straight port:** the retries of a failed first start, a second `start` that joins a restart under way, and the new `ServiceError::Stopped`. The ported tests are kept unchanged; the new ones are beside them in `crates/supervisor/src/`.
+A change to ported code, approved under rule 10 as one change. **The approval explicitly covers the behaviour that goes beyond a straight port:** the retries of a failed first start, a second `start` that joins a restart under way, and the new `ServiceError::Stopped`. The ported tests are kept unchanged; the new ones are beside them in `crates/supervisor/src/`.
 
 - **A failed spawn returns to Stopped.** It left the service at Starting for good.
 - **The log pump is lossy, not fatal.** Output is read by bytes and bytes that are not UTF-8 are replaced. The pump used to stop at the first such line and close the pipe, so the child's next write could end it with SIGPIPE. After a read error it still says so, then keeps draining.

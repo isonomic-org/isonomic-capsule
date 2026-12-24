@@ -66,7 +66,7 @@ Newest first. Newer entries: [engine-supervisor.md](engine-supervisor.md).
 
 ## 2026-11-14 (later) · Startup probe ramp; Mac results (isonomic-capsule PRs #1 to #3)
 
-**Changed, with Omar's approval** (PR #3)
+**Changed, with approval** (PR #3)
 
 - While a service starts, readiness probes begin 50 ms apart and double up to the configured interval (5 s), instead of waiting the full interval after the first miss. This applies to the first start and to restarts. The spec's health line is updated to match.
 
