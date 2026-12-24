@@ -59,10 +59,10 @@ impl IdentityService {
         Ok(id.as_str().to_string())
     }
 
-    /// This computer's keys for a wallet's account on a chain, made now if
-    /// there are none. May block on the key store.
-    pub fn account_keys(&self) -> Result<AccountKeys, IdentityError> {
-        self.0.person.account_keys()
+    /// This computer's keys for a wallet's account on a chain, the set
+    /// numbered `set`, made now if there are none. May block on the key store.
+    pub fn account_keys(&self, set: u32) -> Result<AccountKeys, IdentityError> {
+        self.0.person.account_keys(set)
     }
 
     /// Whether `wallet` may sign in on this computer

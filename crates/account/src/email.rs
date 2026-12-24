@@ -157,6 +157,7 @@ impl Emails {
         challenge: &str,
         pick: impl Fn(&Verified) -> Result<Option<&Held>, &'static str>,
     ) -> Result<Record, WireError> {
+        let _turn = self.accounts.chain.turn();
         self.not_signed_in()?;
         let mut slot = self.pending();
         let pending = slot

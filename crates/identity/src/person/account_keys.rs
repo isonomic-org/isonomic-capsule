@@ -21,12 +21,12 @@ pub struct AccountKeys {
 }
 
 impl Person {
-    /// The keys, made now if there are none. Named by the Capsule, never by
-    /// the wallet or the account.
-    pub fn account_keys(&self) -> Result<AccountKeys, IdentityError> {
+    /// The keys of the set numbered `set`, made now if there are none. Named
+    /// by the Capsule, never by the wallet or the account.
+    pub fn account_keys(&self, set: u32) -> Result<AccountKeys, IdentityError> {
         let keys = self.backend()?.keys;
         let public = |what: &str| {
-            let label = self.label_at(1, &format!("chain-account-{what}"));
+            let label = self.label_at(1, &format!("chain-account-{set}-{what}"));
             Ok::<_, IdentityError>(key(&keys, &label, KeyAlg::P256)?.public_key())
         };
         Ok(AccountKeys {

@@ -29,6 +29,8 @@ struct Seen {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Kept {
     version: u32,
+    /// Which set of this computer's keys: a lost one is not used again.
+    set: u32,
     pub device: PublicKey,
     encryption: PublicKey,
     rotation: PublicKey,
@@ -62,35 +64,43 @@ pub(super) fn read(root: &Path) -> Result<Option<Kept>, String> {
 }
 
 pub(super) fn write(root: &Path, kept: &Kept) -> Result<(), String> {
+    write_as(&file(root), kept)
+}
+
+fn write_as(file: &Path, kept: &Kept) -> Result<(), String> {
     let text = serde_json::to_vec_pretty(kept).map_err(|e| e.to_string())?;
-    capsule_core::durable::write(&file(root), &text).map_err(|e| {
+    capsule_core::durable::write(file, &text).map_err(|e| {
         format!("Isonomic couldn't save your account in its data folder ({e}). Try again.")
     })
 }
 
-/// What is kept for `keys`, begun now if nothing is. If the key store lost
-/// the keys, this is a new computer to the account: what was kept for the
-/// old ones is moved aside, never deleted.
-pub(super) fn begin(root: &Path, keys: AccountKeys) -> Result<Kept, String> {
+/// What is kept, begun now if nothing is. `keys` gives a set of keys by its
+/// number. If the key store lost any of them, this is a new computer to the
+/// account, with a set of its own: what was kept for the old one is copied
+/// aside first.
+pub(super) fn begin(
+    root: &Path,
+    keys: impl Fn(u32) -> Result<AccountKeys, String>,
+) -> Result<Kept, String> {
     let old = read(root)?;
-    let same = |k: &Kept| {
-        k.device == keys.device && k.encryption == keys.encryption && k.rotation == keys.rotation
-    };
-    let wallet = match old {
-        Some(old) if same(&old) => return Ok(old),
+    let (set, wallet) = match old {
         Some(old) => {
-            let folder = root.join("account");
-            let mut names = (1u32..).map(|n| folder.join(format!("wallet-replaced-{n}.json")));
-            let free = names.find(|name| !name.exists()).ok_or("no name is left")?;
-            std::fs::rename(file(root), free)
-                .map_err(|e| format!("Isonomic couldn't write in its data folder ({e})."))?;
-            old.wallet
+            let now = keys(old.set)?;
+            let kept = (&old.device, &old.encryption, &old.rotation);
+            if kept == (&now.device, &now.encryption, &now.rotation) {
+                return Ok(old);
+            }
+            let aside = format!("wallet-replaced-{}.json", old.set);
+            write_as(&root.join("account").join(aside), &old)?;
+            (old.set + 1, old.wallet)
         }
-        None => None,
+        None => (1, None),
     };
+    let keys = keys(set)?;
     let random = EthKey::generate().address();
     let kept = Kept {
         version: VERSION,
+        set,
         device: keys.device,
         encryption: keys.encryption,
         rotation: keys.rotation,

@@ -65,7 +65,9 @@ impl Side {
         self.open.is_some()
     }
 
-    fn turn(&self) -> MutexGuard<'_, ()> {
+    /// Held while a sign-in is checked and written down, by wallet or by
+    /// email, so that only one of them has this computer.
+    pub(crate) fn turn(&self) -> MutexGuard<'_, ()> {
         self.turn.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
@@ -127,10 +129,15 @@ impl Chain for Watched {
     fn admit(&self, admission: &Admission, signature: &[u8]) -> Result<WalletAccount, ChainError> {
         let accounts = self.accounts()?;
         accounts.may_keep().map_err(no)?;
+        // Looked at again: the person took their time.
+        if admission.sequence > 0 {
+            accounts.identity.may_join().map_err(no)?;
+        }
+        // Finishing already if the answer to an earlier signature was lost.
+        let before = accounts.progress.borrow().clone();
         if !accounts.advance(self.number, Progress::Finishing) {
             return Err(no(TURNED_DOWN));
         }
-        // Looked at again: the person took their time.
         let sent = accounts.claim(&admission.wallet).map_err(no);
         let sent = sent.and_then(|new| {
             let answer = self.chain.admit(admission, signature);
@@ -139,9 +146,11 @@ impl Chain for Watched {
             }
             answer
         });
-        if sent.is_err() && !accounts.lock().stopped {
-            // The person can try again on the page.
-            accounts.advance(self.number, Progress::Waiting);
+        // The person can try again on the page. If the chain may have the
+        // signature, a cancel from now on still waits for how it ended.
+        let lost = matches!(sent, Err(ChainError::NotKnown(_)));
+        if sent.is_err() && !lost && !accounts.lock().stopped {
+            accounts.advance(self.number, before);
         }
         sent
     }
@@ -205,9 +214,9 @@ impl Accounts {
                 return Err(AccountError::SignedIn);
             }
             this.identity.person_id()?;
-            let keys = this.identity.account_keys()?;
             let kept = {
                 let _turn = this.chain.turn();
+                let keys = |set| this.identity.account_keys(set).map_err(|e| e.to_string());
                 kept::begin(&this.root, keys).map_err(AccountError::NotStarted)?
             };
             let chain = open().map_err(|e| {

@@ -11,9 +11,15 @@ use crate::{AccountError, Accounts, Started};
 
 pub(crate) struct Side;
 
+pub(crate) struct Turn;
+
 impl Side {
     pub(crate) fn off() -> Self {
         Self
+    }
+
+    pub(crate) fn turn(&self) -> Turn {
+        Turn
     }
 
     pub(crate) fn is_on(&self) -> bool {

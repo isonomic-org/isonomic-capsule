@@ -90,6 +90,9 @@ impl Chain for MadeUp {
     }
 
     fn account(&self, wallet: &Address) -> Result<WalletAccount, ChainError> {
+        if self.0.away.load(Ordering::SeqCst) {
+            return Err(ChainError::NoNode);
+        }
         let taken = self.0.taken.lock().unwrap();
         let logs: Vec<Log> = taken
             .iter()

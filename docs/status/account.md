@@ -16,11 +16,11 @@ Newest first. Signing in to an Isonomic Account, and the account this computer k
 - **A new computer** is in as soon as the chain has the wallet's signature, with no wait. One with an approved app, a chat or a blob is refused, as before. Nothing takes a computer out again.
 - **Signing in again** after a sign-out asks the wallet to connect and for no signature, since the chain has this computer already.
 - **`account.devices`** reads the chain, or gives what was last read if it does not answer or "Only this device" is on. `added` is when this computer first read of each. `deployed` stays false and `anchor` `not_anchored`: those are about the ID's key log and the account contract's code, which a wallet's address does not have here.
-- **Cancelling** counts until the signature is on its way. What the chain takes after that is kept.
+- **Cancelling** counts until the signature is on its way. What the chain takes after that is kept. If its answer was lost, the engine looks once more when the person cancels; until then a new sign-in answers that one is finishing, so the window should cancel the old one first.
 
 An ordinary build contains neither `wallet-login-test` nor `email-login-test`, refuses the variable, and shows a person who signed in this way as signed out.
 
-**Tests.** `crates/account/tests/chain.rs`: the library's page over HTTP and a made-up chain: two computers, out and in again, another wallet, email, a computer in use, a lost answer, a refusal, cancelling before and during, "Only this device", no chain. By hand on Linux: the engine's own program, a browser with a stand-in wallet, and the real contract on a local chain. Not tried: a wallet people use, a Mac.
+**Tests.** `crates/account/tests/chain.rs`: the library's page over HTTP and a made-up chain: two computers, out and in again, another wallet, email, a computer in use, a lost answer, a refusal, lost keys, cancelling before and during, "Only this device", no chain. By hand on Linux: the engine's own program, a browser with a stand-in wallet, and the real contract on a local chain. Not tried: a wallet people use, a Mac.
 
 ## 2026-12-24 · A wallet brings a new computer in, in test builds
 
