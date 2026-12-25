@@ -71,7 +71,12 @@ pub struct Kit {
 
 /// The `recovery` field for `seed`.
 pub fn fingerprint(seed: &[u8; 32]) -> String {
-    recovery_public_key(seed).fingerprint().to_hex()[..16].to_string()
+    key_fingerprint(&recovery_public_key(seed))
+}
+
+/// The `recovery` field for the recovery key `key`.
+pub(crate) fn key_fingerprint(key: &id_core::PublicKey) -> String {
+    key.fingerprint().to_hex()[..16].to_string()
 }
 
 /// Why a kit or its words were refused, in words a person can act on.

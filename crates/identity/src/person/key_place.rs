@@ -21,8 +21,9 @@ use id_keys::Protection;
 
 use super::Person;
 
-/// Where the keys are, as the engine passes it on. Not yet on the wire:
-/// [`KeyPlace::as_str`] is the name the SDK's field takes.
+/// Where the keys are, as the engine passes it on (the account crate
+/// gives it as a device's `key_store`). [`KeyPlace::as_str`] is its name
+/// in `key-places`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyPlace {
     /// Made in the secure chip; they can sign, and never leave it.

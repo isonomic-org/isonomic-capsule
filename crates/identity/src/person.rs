@@ -302,7 +302,7 @@ impl Person {
 
     /// Which set of key store items is the person's: 1 for the ID as made
     /// here, one more for each restore from a recovery kit (`identity/keys`).
-    fn generation(&self) -> u32 {
+    pub(crate) fn generation(&self) -> u32 {
         std::fs::read_to_string(self.keys_file())
             .ok()
             .and_then(|t| t.trim().strip_prefix("generation ")?.parse().ok())
@@ -327,15 +327,8 @@ impl Person {
     /// The recovery seed the person's ID commits to, for the kit. Read from
     /// the key store; never made here.
     pub(crate) fn recovery_seed(&self) -> Result<Seed, IdentityError> {
-        let backend = self.backend()?;
-        let kept = backend
-            .secrets
-            .get(&self.label("recovery-seed"))
-            .map_err(IdentityError::KeyStore)?
-            .ok_or_else(|| {
-                IdentityError::KeyStore("no recovery seed is kept for this ID".into())
-            })?;
-        as_seed(kept)
+        self.seed_at(self.generation())?
+            .ok_or_else(|| IdentityError::KeyStore(NO_SEED.into()))
     }
 
     /// Adopt `kept` (a recovery kit's log, already checked against `seed`)
@@ -470,6 +463,9 @@ fn finish_restore(root: &Path) -> Option<restoring::Finished> {
         }
     }
 }
+
+/// What is said when no recovery seed is kept for the ID here.
+pub(crate) const NO_SEED: &str = "no recovery seed is kept for this ID";
 
 /// A seed the key store kept, its bytes zeroed once copied.
 fn as_seed(kept: Vec<u8>) -> Result<Seed, IdentityError> {

@@ -12,11 +12,6 @@ use super::{as_seed, Backend, IdentityError, Person};
 use crate::secret::Seed;
 
 impl Person {
-    /// The generation the person's keys are kept under now.
-    pub(crate) fn key_generation(&self) -> u32 {
-        self.generation()
-    }
-
     /// The recovery seed kept under `generation`, if any.
     pub(crate) fn seed_at(&self, generation: u32) -> Result<Option<Seed>, IdentityError> {
         let kept = self

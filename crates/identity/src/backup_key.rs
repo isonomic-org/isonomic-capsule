@@ -66,22 +66,9 @@ impl crate::IdentityService {
             return crate::kit::commits(&log, &seed).then(|| seal_for(&seed));
         }
         let key = crate::kit_saved::saved_key(&crate::kit::status(person.root()), &log)?;
-        let recovery = id_core::PublicKey::new(id_core::KeyAlg::Ed25519, key.to_vec())
-            .ok()?
-            .fingerprint()
-            .to_hex()[..16]
-            .to_string();
-        let kept = person
-            .backend()
-            .ok()?
-            .secrets
-            .get(&kept_name(person, &recovery));
-        let kept = kept.ok()??;
-        let key: [u8; 32] = kept.as_slice().try_into().ok()?;
-        Some(BackupSeal {
-            recovery,
-            key: Zeroizing::new(key),
-        })
+        let recovery = crate::kit::key_fingerprint(&crate::kit_saved::recovery_key(&key)?);
+        let key = kept_seal(person, &recovery)?;
+        Some(BackupSeal { recovery, key })
     }
 
     /// The seal for the kit `recovery` names: the current kit's, or that of
@@ -90,15 +77,7 @@ impl crate::IdentityService {
         if let Some(current) = self.backup_seal().filter(|s| s.recovery == recovery) {
             return Some(current.key);
         }
-        let person = &self.0.person;
-        let kept = person
-            .backend()
-            .ok()?
-            .secrets
-            .get(&kept_name(person, recovery));
-        let kept = kept.ok()??;
-        let key: [u8; 32] = kept.as_slice().try_into().ok()?;
-        Some(Zeroizing::new(key))
+        kept_seal(&self.0.person, recovery)
     }
 
     /// Keeps the seal of `seed`'s kit in the key store, under its
@@ -124,4 +103,16 @@ impl crate::IdentityService {
 
 fn kept_name(person: &crate::person::Person, recovery: &str) -> String {
     format!("capsule/{}/backup-seal/{recovery}", person.capsule_id())
+}
+
+/// The seal kept in the key store for the kit `recovery` names, if any.
+fn kept_seal(person: &crate::person::Person, recovery: &str) -> Option<Zeroizing<[u8; 32]>> {
+    let kept = person
+        .backend()
+        .ok()?
+        .secrets
+        .get(&kept_name(person, recovery));
+    let kept = Zeroizing::new(kept.ok()??);
+    let key: [u8; 32] = kept.as_slice().try_into().ok()?;
+    Some(Zeroizing::new(key))
 }

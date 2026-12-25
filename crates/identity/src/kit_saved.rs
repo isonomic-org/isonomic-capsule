@@ -34,11 +34,14 @@ fn public(seed: &Seed) -> [u8; 32] {
     out
 }
 
+/// The recovery key whose bytes the status keeps.
+pub(crate) fn recovery_key(bytes: &[u8; 32]) -> Option<PublicKey> {
+    PublicKey::new(KeyAlg::Ed25519, bytes.to_vec()).ok()
+}
+
 /// Whether `log`'s next entry may be signed by the recovery key `key`.
-pub(crate) fn commits_key(log: &Log, key: &[u8; 32]) -> bool {
-    PublicKey::new(KeyAlg::Ed25519, key.to_vec())
-        .map(|key| log.state().next.contains(&Commitment::recovery(&key)))
-        .unwrap_or(false)
+fn commits_key(log: &Log, key: &[u8; 32]) -> bool {
+    recovery_key(key).is_some_and(|key| log.state().next.contains(&Commitment::recovery(&key)))
 }
 
 /// The recovery key of a saved kit `status` names, if the person said it
@@ -62,15 +65,12 @@ impl IdentityService {
         let Some(log) = person.read()? else {
             return Err(RecoveryError::NoId);
         };
-        let generation = person.key_generation();
+        let generation = person.generation();
         let Some(seed) = person.seed_at(generation)? else {
             if saved_key(&kept, &log).is_some() {
                 return Ok(());
             }
-            return Err(crate::IdentityError::KeyStore(
-                "no recovery seed is kept for this ID".into(),
-            )
-            .into());
+            return Err(crate::IdentityError::KeyStore(crate::person::NO_SEED.into()).into());
         };
         if !commits(&log, &seed) {
             return Err(KitError::Elsewhere.into());
@@ -98,7 +98,7 @@ impl IdentityService {
         let Some(key) = saved_key(&status(person.root()), log) else {
             return Ok(false);
         };
-        let generation = person.key_generation();
+        let generation = person.generation();
         if let Some(seed) = person.seed_at(generation)? {
             if public(&seed) != key {
                 return Ok(false);
