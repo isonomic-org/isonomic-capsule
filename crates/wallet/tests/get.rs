@@ -14,9 +14,7 @@ use capsule_core::ManualClock;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use wallet::{
-    AccountAddress, EvmAddress, FixedAddress, NoPresence, Rpc, RpcError, Wallet, WalletError,
-};
+use wallet::{AccountAddress, FixedAddress, NoPresence, Rpc, RpcError, Wallet, WalletError};
 
 const ADDRESS: &str = "0x52908400098527886e0f7030069857d2e4169ee7";
 
@@ -114,7 +112,7 @@ impl Chain {
 fn wallet(url: Option<&str>, network: Arc<AtomicBool>) -> Wallet {
     Wallet::new(
         Arc::new(NoPresence),
-        Arc::new(FixedAddress(EvmAddress::parse(ADDRESS))),
+        Arc::new(FixedAddress(account::parse_address(ADDRESS))),
         url.map(|u| Rpc::new(u).unwrap()),
         Arc::new(move || network.load(Ordering::SeqCst)),
     )
@@ -132,7 +130,7 @@ async fn an_account_not_on_the_chain_yet_has_its_address_and_no_code() {
     ])
     .await;
     let view = wallet(Some(&url), on()).get().await.unwrap();
-    assert_eq!(view.address.to_string(), ADDRESS);
+    assert_eq!(account::show_address(&view.address), ADDRESS);
     assert_eq!(
         (view.on_chain, view.balance.as_deref()),
         (Some(false), Some("0"))

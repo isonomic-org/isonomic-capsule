@@ -50,13 +50,14 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use capsule_core::Clock;
 use connections::loopback::{Loopback, SIGN_IN_WAIT, TURNED_DOWN};
-use identity::{IdentityError, IdentityService, LinkError, WalletAddress, WalletAsk, WalletLogs};
+use identity::{IdentityError, IdentityService, LinkError, WalletAsk, WalletLogs};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
 pub use email::Emails;
+pub use identity::WalletAddress;
 use page::Answer;
-pub use page::{Page, Way};
+pub use page::{parse_address, show as show_address, Page, Way};
 use record::Record;
 pub use waiting::Ended;
 pub use wire::Wire;

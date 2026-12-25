@@ -19,9 +19,9 @@ use std::sync::Mutex;
 use block2::RcBlock;
 use objc2::runtime::Bool;
 use objc2_foundation::{NSError, NSString};
-use objc2_local_authentication::{LAContext, LAError, LAPolicy};
+use objc2_local_authentication::{LAContext, LAError, LAErrorDomain, LAPolicy};
 
-use crate::presence::{reason_or_default, Presence, PresenceError};
+use crate::presence::{la_answer, la_code, reason_or_default, Presence, PresenceError};
 
 /// The Mac's own way to ask.
 #[derive(Debug, Default, Clone, Copy)]
@@ -69,17 +69,25 @@ impl Presence for MacPresence {
     }
 }
 
-/// What a failed question means for the person.
+/// What a failed question means for the person. Only an error of
+/// LocalAuthentication's own domain is read by its code; any other is
+/// passed on as it is.
 fn refusal(error: &NSError) -> PresenceError {
-    let code = LAError(error.code());
-    if code == LAError::UserCancel || code == LAError::SystemCancel || code == LAError::AppCancel {
-        PresenceError::Cancelled
-    } else if code == LAError::AuthenticationFailed || code == LAError::UserFallback {
-        PresenceError::Refused
-    } else {
-        unavailable(error)
-    }
+    // SAFETY: a constant the framework defines, read only.
+    let ours = *error.domain() == *unsafe { LAErrorDomain };
+    ours.then(|| la_answer(error.code()))
+        .flatten()
+        .unwrap_or_else(|| unavailable(error))
 }
+
+// The codes read in `la_answer` are the framework's.
+const _: () = {
+    assert!(LAError::AuthenticationFailed.0 == la_code::AUTHENTICATION_FAILED);
+    assert!(LAError::UserCancel.0 == la_code::USER_CANCEL);
+    assert!(LAError::UserFallback.0 == la_code::USER_FALLBACK);
+    assert!(LAError::SystemCancel.0 == la_code::SYSTEM_CANCEL);
+    assert!(LAError::AppCancel.0 == la_code::APP_CANCEL);
+};
 
 fn unavailable(error: &NSError) -> PresenceError {
     PresenceError::Unavailable(error.localizedDescription().to_string())

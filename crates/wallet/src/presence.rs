@@ -54,6 +54,34 @@ pub fn reason_or_default(reason: &str) -> &str {
     }
 }
 
+/// LocalAuthentication's error codes (`LAError.h`) that say what the
+/// person did. Kept here, not with the Mac's code, so their meaning is
+/// tested on every system; the Mac's build checks they match the
+/// framework's.
+pub(crate) mod la_code {
+    pub const AUTHENTICATION_FAILED: isize = -1;
+    pub const USER_CANCEL: isize = -2;
+    pub const USER_FALLBACK: isize = -3;
+    pub const SYSTEM_CANCEL: isize = -4;
+    pub const APP_CANCEL: isize = -9;
+}
+
+/// What a LocalAuthentication error with `code` says the person did, or
+/// none when it says the computer could not ask.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn la_answer(code: isize) -> Option<PresenceError> {
+    match code {
+        la_code::AUTHENTICATION_FAILED => Some(PresenceError::Refused),
+        // The person chose another way than the one asked: the policy the
+        // engine asks offers the password itself, so this is not expected.
+        la_code::USER_CANCEL
+        | la_code::SYSTEM_CANCEL
+        | la_code::APP_CANCEL
+        | la_code::USER_FALLBACK => Some(PresenceError::Cancelled),
+        _ => None,
+    }
+}
+
 /// The way this computer asks: LocalAuthentication on a Mac, and none
 /// elsewhere yet.
 pub fn system_presence() -> Arc<dyn Presence> {
@@ -138,6 +166,19 @@ mod tests {
         assert_eq!(presence.confirm("b"), Err(PresenceError::Refused));
         assert_eq!(presence.confirm("c"), Err(PresenceError::Cancelled));
         assert_eq!(presence.asked(), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn only_what_the_person_did_is_read_from_the_framework() {
+        assert_eq!(la_answer(-1), Some(PresenceError::Refused));
+        for cancelled in [-2, -3, -4, -9] {
+            assert_eq!(la_answer(cancelled), Some(PresenceError::Cancelled));
+        }
+        // Not enrolled, locked out, no password set, not interactive: the
+        // computer could not ask, which the framework's own words say.
+        for cannot in [-5, -6, -7, -8, -10, -1004, 0] {
+            assert_eq!(la_answer(cannot), None, "{cannot}");
+        }
     }
 
     #[test]

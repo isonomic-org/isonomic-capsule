@@ -39,15 +39,22 @@ pub struct Operation {
 }
 
 /// Proof that the person confirmed this operation, or that it needed no
-/// confirmation. Only [`Gate::confirm`] makes one.
+/// confirmation. Only [`Gate::confirm`] makes one, and it holds the
+/// operation it was given for: what signs takes the operation from here,
+/// so a yes to one operation never signs another.
 #[derive(Debug)]
 pub struct Confirmed {
-    effect: Effect,
+    operation: Operation,
 }
 
 impl Confirmed {
+    /// The operation the person confirmed.
+    pub fn operation(&self) -> &Operation {
+        &self.operation
+    }
+
     pub fn effect(&self) -> Effect {
-        self.effect
+        self.operation.effect
     }
 }
 
@@ -64,20 +71,18 @@ impl Gate {
 
     /// Ask the person to confirm `operation` when it moves money or
     /// changes keys. Blocks while they answer: call it off the runtime.
-    pub fn confirm(&self, operation: &Operation) -> Result<Confirmed, WalletError> {
+    pub fn confirm(&self, operation: Operation) -> Result<Confirmed, WalletError> {
         if operation.effect.needs_presence() {
             self.presence
                 .confirm(reason_or_default(&operation.reason))?;
         }
-        Ok(Confirmed {
-            effect: operation.effect,
-        })
+        Ok(Confirmed { operation })
     }
 
     /// [`Gate::confirm`], off the async runtime.
     pub async fn confirm_async(&self, operation: Operation) -> Result<Confirmed, WalletError> {
         let gate = self.clone();
-        tokio::task::spawn_blocking(move || gate.confirm(&operation))
+        tokio::task::spawn_blocking(move || gate.confirm(operation))
             .await
             .unwrap_or_else(|_| {
                 Err(WalletError::NotConfirmed(PresenceError::Unavailable(

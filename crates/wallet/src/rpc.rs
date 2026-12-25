@@ -7,7 +7,7 @@
 
 use serde_json::{json, Value};
 
-use crate::address::EvmAddress;
+use crate::address::WalletAddress;
 
 /// The variable that names the chain's JSON-RPC address.
 pub const ENV_RPC: &str = "ISONOMIC_CHAIN_RPC";
@@ -76,14 +76,14 @@ impl Rpc {
     }
 
     /// The balance at `address`, in wei, as a decimal string.
-    pub async fn balance(&self, address: &EvmAddress) -> Result<String, RpcError> {
+    pub async fn balance(&self, address: &WalletAddress) -> Result<String, RpcError> {
         let hex = self.read("eth_getBalance", address).await?;
         decimal(&hex).ok_or_else(|| RpcError::BadAnswer("a balance that is not a number".into()))
     }
 
     /// Whether code is deployed at `address`: the account exists on the
     /// chain, not only as the address its first record commits to.
-    pub async fn has_code(&self, address: &EvmAddress) -> Result<bool, RpcError> {
+    pub async fn has_code(&self, address: &WalletAddress) -> Result<bool, RpcError> {
         let hex = self.read("eth_getCode", address).await?;
         let digits = hex
             .strip_prefix("0x")
@@ -96,12 +96,12 @@ impl Rpc {
 
     /// One call of `method` for `address` at the latest block: its result,
     /// a string.
-    async fn read(&self, method: &str, address: &EvmAddress) -> Result<String, RpcError> {
+    async fn read(&self, method: &str, address: &WalletAddress) -> Result<String, RpcError> {
         let body = json!({
             "jsonrpc": "2.0",
             "id": 1,
             "method": method,
-            "params": [address.to_string(), "latest"],
+            "params": [account::show_address(address), "latest"],
         });
         let sent = self.client.post(&self.url).json(&body).send().await;
         let reply = sent.map_err(|e| RpcError::Unreachable(e.without_url().to_string()))?;

@@ -25,11 +25,16 @@ fn money_and_keys_are_asked_and_a_yes_confirms() {
     let presence = StandInPresence::answering([Ok(()), Ok(())]);
     let wallet = wallet(&presence);
     let sent = wallet
-        .confirm(&op(Effect::MovesMoney, "send 0.5 ETH"))
+        .confirm(op(Effect::MovesMoney, "send 0.5 ETH"))
         .unwrap();
     assert_eq!(sent.effect(), Effect::MovesMoney);
+    assert_eq!(
+        sent.operation(),
+        &op(Effect::MovesMoney, "send 0.5 ETH"),
+        "the yes holds the operation it was given for"
+    );
     let keys = wallet
-        .confirm(&op(Effect::ChangesKeys, "add a computer"))
+        .confirm(op(Effect::ChangesKeys, "add a computer"))
         .unwrap();
     assert_eq!(keys.effect(), Effect::ChangesKeys);
     assert_eq!(presence.asked(), ["send 0.5 ETH", "add a computer"]);
@@ -44,18 +49,18 @@ fn a_refusal_or_a_cancel_signs_nothing_and_says_so() {
     ]);
     let wallet = wallet(&presence);
     let send = op(Effect::MovesMoney, "send 0.5 ETH");
-    let refused = wallet.confirm(&send).unwrap_err();
+    let refused = wallet.confirm(send.clone()).unwrap_err();
     assert_eq!(refused, WalletError::NotConfirmed(PresenceError::Refused));
     assert_eq!(
         refused.to_string(),
         "Touch ID or your password didn't confirm it's you, so nothing was signed."
     );
-    let cancelled = wallet.confirm(&send).unwrap_err();
+    let cancelled = wallet.confirm(send.clone()).unwrap_err();
     assert_eq!(
         cancelled.to_string(),
         "You cancelled, so nothing was signed."
     );
-    let cannot = wallet.confirm(&send).unwrap_err();
+    let cannot = wallet.confirm(send.clone()).unwrap_err();
     assert_eq!(
         cannot.to_string(),
         "This computer can't ask for Touch ID or your password (no password is set), so \
@@ -67,7 +72,7 @@ fn a_refusal_or_a_cancel_signs_nothing_and_says_so() {
 fn what_moves_nothing_is_not_asked() {
     let presence = StandInPresence::answering([]);
     let wallet = wallet(&presence);
-    let read = wallet.confirm(&op(Effect::Neither, "read")).unwrap();
+    let read = wallet.confirm(op(Effect::Neither, "read")).unwrap();
     assert_eq!(read.effect(), Effect::Neither);
     assert!(presence.asked().is_empty());
 }

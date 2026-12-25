@@ -29,7 +29,7 @@ pub mod rpc;
 
 use std::sync::Arc;
 
-pub use address::{AccountAddress, AddressSource, EvmAddress, FixedAddress};
+pub use address::{AccountAddress, AddressSource, FixedAddress, WalletAddress};
 pub use gate::{Confirmed, Effect, Gate, Operation};
 pub use presence::{system_presence, NoPresence, Presence, PresenceError, StandInPresence};
 pub use rpc::{Rpc, RpcError, ENV_RPC};
@@ -38,7 +38,7 @@ pub use rpc::{Rpc, RpcError, ENV_RPC};
 /// on this computer, or "Only this device" is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalletView {
-    pub address: EvmAddress,
+    pub address: WalletAddress,
     /// Whether the account's contract is deployed at the address.
     pub on_chain: Option<bool>,
     /// The balance in wei, as a decimal string.
@@ -87,7 +87,7 @@ impl Wallet {
     }
 
     /// The wallet's address, read from the Capsule only.
-    pub fn address(&self) -> Result<EvmAddress, WalletError> {
+    pub fn address(&self) -> Result<WalletAddress, WalletError> {
         self.address
             .address()
             .map_err(WalletError::Account)?

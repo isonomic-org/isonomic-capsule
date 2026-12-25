@@ -2,12 +2,19 @@
 
 Newest first. The Isonomic wallet in the engine (`crates/wallet`): the person's account shown as a wallet, and the check that the person is present before money moves or keys change.
 
+## 2026-12-25 · A yes holds its operation; one address type; the Mac's errors read by their domain
+
+- **`Confirmed` holds the operation** it was given for (`Confirmed::operation`), and `Gate::confirm` takes the `Operation` by value: what signs takes the operation from the `Confirmed`, so a yes to one operation never signs another.
+- **One address type.** The wallet's address is `account::WalletAddress` (the identity library's 20 bytes), read and shown with `account::parse_address` and `account::show_address`, the account crate's own, which its sign-in page already used. The wallet's separate address type is gone.
+- **The Mac's errors.** Only an error in LocalAuthentication's own domain is read by its code; any other is shown as the system words it. `LAErrorUserFallback` (not expected with this policy, which offers the password itself) is a cancel, not a failed match. The codes are mapped in `presence::la_answer`, tested on every system; the Mac's build checks at compile time that they equal the framework's.
+- **Tests:** `presence::tests` (each code's meaning), `tests/confirm.rs` (the yes holds its operation), `account` `page::tests` (parsing addresses).
+
 ## 2026-12-25 · What the wallet is: its address, whether it is on the chain, its balance
 
 - **`Wallet::get`** gives `WalletView { address, on_chain, balance }`, the fields the SDK's `wallet.get` is to answer with. `on_chain` comes from `eth_getCode` at the address: code there means the account's contract is deployed. `balance` comes from `eth_getBalance`, in wei, as a decimal string of any size. The two reads go out together, to the JSON-RPC address in `ISONOMIC_CHAIN_RPC` (http or https; a chain on this computer is reached directly, never through a proxy). With no chain set up, or "Only this device" on, nothing is read and both are `None`: not known, rather than a guessed `false` or zero. A chain that refuses, answers something unreadable or can't be reached is an error that says so.
 - **The address, for now** (`address.rs`). It is the address of the account this computer is signed in to, when that is a chain address (a wallet's account). An email account's address is still its Isonomic ID, and a computer not signed in has none: both get "This computer has no wallet address yet." (`WalletError::NoAddress`). The seam is `AddressSource`. When the identity library gives the first record of a P-256-only person account and its counterfactual address (`getAddress(genesis)`), a source that computes it from this computer's ID replaces `AccountAddress`, and nothing else changes.
 - **Not served on the wire yet.** `wallet.get` is not in the SDK at the pinned `SDK_REF`. Nothing in the engine builds a `Wallet` yet: the call's handler will. Building, signing and sending operations to a bundler wait on the chain's bundler, and are not built.
-- **Tests:** `tests/get.rs`, against a stand-in chain on a loopback port that answers each method from a script and records every call: an account not on the chain yet (no code, zero), a deployed account with 1 ETH, no chain set up and "Only this device" on (no call made), a refusing chain, a garbled answer, a port nothing listens on, and a computer that is not signed in (no address). `rpc::tests` covers quantities up to 2^256 − 1 and which addresses are endpoints; `address::tests` covers parsing.
+- **Tests:** `tests/get.rs`, against a stand-in chain on a loopback port that answers each method from a script and records every call: an account not on the chain yet (no code, zero), a deployed account with 1 ETH, no chain set up and "Only this device" on (no call made), a refusing chain, a garbled answer, a port nothing listens on, and a computer that is not signed in (no address). `rpc::tests` covers quantities up to 2^256 − 1 and which addresses are endpoints; the account crate's `page::tests` cover parsing.
 
 ## 2026-12-25 · The person confirms before money moves or keys change
 
