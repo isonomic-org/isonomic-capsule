@@ -27,6 +27,7 @@ pub mod recovery;
 pub mod resources;
 pub mod secret;
 pub mod store_choice;
+mod vault_keys;
 mod wallet;
 pub mod words;
 pub use backup_key::BackupSeal;
@@ -47,7 +48,14 @@ pub use wallet::WalletAddress;
 pub const NO_KEY_STORE: &str =
     "Isonomic IDs are made with your computer's key store, and this computer has none Isonomic can use.";
 
+#[cfg(target_os = "linux")]
+pub use vault_keys::secret_service_backend;
+pub use vault_keys::VaultKeyStore;
+
 /// The backend the engine uses: the computer's key store, or none.
+///
+/// On Linux, the desktop's secret service on the engine's session bus
+/// ([`secret_service_backend`]), opened when the ID is first needed.
 pub fn system_backend() -> OpenBackend {
     #[cfg(target_os = "macos")]
     {
@@ -58,7 +66,14 @@ pub fn system_backend() -> OpenBackend {
             })
         })
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        Box::new(|| {
+            let address = std::env::var(vault::BUS_ADDRESS_ENV).unwrap_or_default();
+            secret_service_backend(&address)
+        })
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         Box::new(|| Err(NO_KEY_STORE.to_string()))
     }
