@@ -18,6 +18,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Problem reports](status/reports.md): the engine's own reports, the log ring, the shared crate.
 - [Memory](status/memory.md): the memory store in `registry.db` and the engine's side of the memory interface.
 - [Account](status/account.md): signing in with an email code or through the browser, and the account this computer keeps.
+- [Wallet](status/wallet.md): the person's account shown as a wallet, and the check that the person is present before money moves or keys change.
 - [Automations](status/automations.md): local automations, their schedules and runs.
 - [Settings](status/settings.md): what the window and each app keep by key, and which of the window's settings the engine can serve.
 - [Key, microphone and typing](status/senses.md): the helper's three jobs for dictation, and what still needs a real Mac.

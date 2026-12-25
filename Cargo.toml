@@ -20,6 +20,7 @@ members = [
     "crates/automations",
     "crates/settings",
     "crates/account",
+    "crates/wallet",
     "crates/archive",
     "crates/backup",
     "crates/senses",
