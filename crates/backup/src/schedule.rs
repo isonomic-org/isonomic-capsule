@@ -57,8 +57,17 @@ pub(crate) async fn run(inner: Arc<Inner>) {
             Some(_) => {
                 // Its outcome is kept as the backup's state.
                 let _ = crate::calls::save(&inner, None).await;
-                // A save that could not start (one runs) waits its turn.
-                tokio::time::sleep(Duration::from_secs(1)).await;
+                let next = next_at(&inner.kept.lock().unwrap_or_else(|p| p.into_inner()));
+                // Not kept (one ran already, or the settings could not be
+                // written): wait a while rather than stop the services again.
+                let wait = match next {
+                    Some(at) if at <= inner.now() => AGAIN,
+                    _ => 1,
+                };
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
+                    _ = inner.wake.notified() => {}
+                }
             }
             None => woken.await,
         }

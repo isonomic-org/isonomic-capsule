@@ -149,6 +149,16 @@ pub fn save_watched(
     })
 }
 
+/// Whether `head` is sealed with `key`: a snapshot this Capsule made, so a
+/// save can go on from it (one whose answer was lost, say). Reads the
+/// head's list.
+pub fn sealed_by(key: &ArchiveKey, from: &dyn Destination, head: &Head) -> bool {
+    head.epoch == key.epoch()
+        && from
+            .get_pack(head.root)
+            .is_ok_and(|bytes| Index::open(key, head.root, bytes).is_ok())
+}
+
 struct Saving<'a> {
     key: &'a ArchiveKey,
     names: hmac::Key,

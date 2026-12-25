@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use backup::{BackupService, BoxFuture, NoSeal, Options, Pause};
+use backup::{BackupService, BoxFuture, NoSeal, Options, Pause, Still};
 use broker::{Apps, Blobs, Events, Services, Sql, StackSystem, TokenKey};
 use capsule_core::{CapsulePaths, FixedHardware, Profile, SystemClock};
 use isonomic_client::{unix_connector, Client, ClientError, Options as ClientOptions};
@@ -23,15 +23,13 @@ struct Gate {
 }
 
 impl Pause for Gate {
-    fn pause(&self) -> BoxFuture<'_, Result<(), String>> {
-        Box::pin(async {
+    fn still(&self, work: Still) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
             self.paused.notify_one();
             self.go.acquire().await.unwrap().forget();
+            tokio::task::spawn_blocking(work).await.unwrap();
             Ok(())
         })
-    }
-    fn resume(&self) -> BoxFuture<'_, ()> {
-        Box::pin(async {})
     }
 }
 

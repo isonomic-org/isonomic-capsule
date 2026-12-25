@@ -38,24 +38,27 @@ pub use key::{NoSeal, Seal};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
-/// The services a save needs still: the engine stops them for the save and
-/// starts them again after.
+/// Blocking work for a save, run while the services it reads are still.
+pub type Still = Box<dyn FnOnce() + Send + 'static>;
+
+/// The services a save needs still: the engine stops them, holds back any
+/// start of them, runs the save, and starts again what it stopped.
 pub trait Pause: Send + Sync + 'static {
-    /// Stops what must be still, cleanly. An error stops the save.
-    fn pause(&self) -> BoxFuture<'_, Result<(), String>>;
-    /// Starts again what [`pause`](Self::pause) stopped.
-    fn resume(&self) -> BoxFuture<'_, ()>;
+    /// Runs `work` on a blocking thread while they are stopped. An error
+    /// means they could not be stopped, and `work` did not run.
+    fn still(&self, work: Still) -> BoxFuture<'_, Result<(), String>>;
 }
 
 /// Nothing to stop: a test engine without services.
 pub struct NoPause;
 
 impl Pause for NoPause {
-    fn pause(&self) -> BoxFuture<'_, Result<(), String>> {
-        Box::pin(async { Ok(()) })
-    }
-    fn resume(&self) -> BoxFuture<'_, ()> {
-        Box::pin(async {})
+    fn still(&self, work: Still) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            tokio::task::spawn_blocking(work)
+                .await
+                .map_err(|e| e.to_string())
+        })
     }
 }
 
@@ -203,11 +206,13 @@ impl broker::Backup for BackupService {
 /// the folder for what was there. Returns that folder when a restore was
 /// put in place.
 ///
-/// An error means the Capsule must not be opened: a restore may be partly
-/// in place, and the next start goes on with it. A restore the person no
-/// longer wants (the Capsule was used since the fetch) is thrown away.
+/// An error means the Capsule must not be opened: a restore is partly in
+/// place, and the next start goes on with it. A restore that fails before
+/// anything moved (the Capsule was used since the fetch, say) is thrown
+/// away and logged, and the start goes on.
 pub fn apply_at_start(paths: &CapsulePaths, stamp: &str) -> Result<Option<String>, String> {
-    if !archive::waiting(paths) && !paths.root().join("restore/adapted").exists() {
+    let begun = paths.root().join("restore").join("adapted");
+    if !archive::waiting(paths) && !begun.exists() {
         return Ok(None);
     }
     let quiet = archive::Quiet::starting(paths);
@@ -216,15 +221,17 @@ pub fn apply_at_start(paths: &CapsulePaths, stamp: &str) -> Result<Option<String
             kept::forget_waiting(paths.root());
             Ok(applied.map(|a| a.set_aside.display().to_string()))
         }
-        Err(archive::Error::NotFresh) => {
-            capsule_core::log::line(
-                "backup: the restore was not put in place: this computer was used since it \
-                 was fetched; it was thrown away",
-            );
+        // Partly in place: the Capsule must not be opened.
+        Err(e) if begun.exists() => Err(e.to_string()),
+        // Nothing moved: the Capsule is as it was. The restore goes, so
+        // that the engine starts and the person can try again.
+        Err(e) => {
+            capsule_core::log::line(&format!(
+                "backup: the restore was not put in place and was thrown away: {e}"
+            ));
             kept::forget_waiting(paths.root());
             archive::discard(paths).map_err(|e| e.to_string())?;
             Ok(None)
         }
-        Err(e) => Err(e.to_string()),
     }
 }

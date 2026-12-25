@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use backup::{apply_at_start, BackupService, BoxFuture, Options, Pause, Seal};
+use backup::{apply_at_start, BackupService, BoxFuture, Options, Pause, Seal, Still};
 use broker::Backup as _;
 use capsule_core::{CapsulePaths, ManualClock};
 use isonomic_proto::backup::{
@@ -53,19 +53,16 @@ impl Default for Held {
 }
 
 impl Pause for Held {
-    fn pause(&self) -> BoxFuture<'_, Result<(), String>> {
-        Box::pin(async {
+    fn still(&self, work: Still) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
             if self.hold.load(std::sync::atomic::Ordering::SeqCst) {
                 self.paused.notify_one();
                 self.go.acquire().await.unwrap().forget();
             }
-            Ok(())
-        })
-    }
-    fn resume(&self) -> BoxFuture<'_, ()> {
-        Box::pin(async {
+            tokio::task::spawn_blocking(work).await.unwrap();
             self.resumed
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
         })
     }
 }
@@ -74,6 +71,7 @@ struct Computer {
     paths: CapsulePaths,
     service: BackupService,
     pause: Arc<Held>,
+    vault: Arc<dyn vault::Vault>,
 }
 
 fn kit() -> Kit {
@@ -81,6 +79,11 @@ fn kit() -> Kit {
 }
 
 fn computer(root: &Path, seal: Kit) -> Computer {
+    computer_with(root, seal, Arc::new(vault::MemoryVault::default()))
+}
+
+/// With the key store `vault`: the computer's own, kept across a restart.
+fn computer_with(root: &Path, seal: Kit, vault: Arc<dyn vault::Vault>) -> Computer {
     let paths = CapsulePaths::new(root);
     let capsule_id = capsule_core::format::open(&paths, "0.9.0")
         .unwrap()
@@ -91,7 +94,7 @@ fn computer(root: &Path, seal: Kit) -> Computer {
         paths: paths.clone(),
         capsule_id,
         engine: "0.9.0".into(),
-        vault: Arc::new(vault::MemoryVault::default()),
+        vault: Arc::clone(&vault),
         seal: Arc::new(seal),
         pause: Arc::clone(&pause) as Arc<dyn Pause>,
         clock: Arc::new(ManualClock::at(1_800_000_000)),
@@ -100,6 +103,7 @@ fn computer(root: &Path, seal: Kit) -> Computer {
         paths,
         service,
         pause,
+        vault,
     }
 }
 
@@ -430,4 +434,54 @@ async fn a_new_computer_lists_the_folder_restores_with_the_kit_and_puts_it_in_pl
         started.call(Call::BackupRestore(again)).await,
         ErrorCode::BackupNotFresh,
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_whose_answer_was_lost_or_a_folder_chosen_again_goes_on_from_its_own_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("disk");
+    std::fs::create_dir_all(&folder).unwrap();
+    let one = computer(&dir.path().join("one"), kit());
+    one.to(&folder).await;
+    assert_eq!(one.now(None).await.unwrap(), 1);
+    // Elsewhere and back: the folder's snapshot is this Capsule's own.
+    one.to(&dir.path().join("other")).await;
+    one.to(&folder).await;
+    assert_eq!(one.service.state().last, None);
+    assert_eq!(one.now(None).await.unwrap(), 2);
+
+    // The engine stopped as the head was written: the settings never
+    // heard of snapshot 3.
+    let settings = one.paths.root().join("backup/settings.json");
+    let before = std::fs::read(&settings).unwrap();
+    assert_eq!(one.now(None).await.unwrap(), 3);
+    std::fs::write(&settings, before).unwrap();
+    let again = computer_with(one.paths.root(), kit(), Arc::clone(&one.vault));
+    assert_eq!(again.service.state().last.unwrap().number, 2);
+    assert_eq!(again.now(None).await.unwrap(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_that_cannot_begin_at_start_is_thrown_away_and_the_start_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("disk");
+    std::fs::create_dir_all(&folder).unwrap();
+    let old = computer(&dir.path().join("old"), kit());
+    old.session("s1");
+    old.to(&folder).await;
+    old.now(None).await.unwrap();
+    let new = computer(&dir.path().join("new"), kit());
+    let restore = Restore {
+        folder: folder.display().to_string(),
+        backup: old.service.state().last.unwrap().backup,
+        number: 1,
+    };
+    new.call(Call::BackupRestore(restore)).await.unwrap();
+    // The registry here can no longer be read, so nothing can move.
+    std::fs::write(new.paths.registry_db(), b"not a database").unwrap();
+    let paths = new.paths.clone();
+    drop(new);
+    assert_eq!(apply_at_start(&paths, "s").unwrap(), None);
+    assert!(!paths.root().join("restore").exists());
+    assert!(!paths.root().join("backup/restore.json").exists());
 }

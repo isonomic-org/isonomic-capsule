@@ -43,7 +43,7 @@ pub use folder::Folder;
 pub use key::ArchiveKey;
 pub use pack::PackId;
 pub use quiet::Quiet;
-pub use save::{save, save_watched, Saved};
+pub use save::{save, save_watched, sealed_by, Saved};
 pub use watch::{Unwatched, Watch};
 
 /// The draft's number, in every pack and every list. A number is never

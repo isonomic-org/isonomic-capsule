@@ -90,29 +90,52 @@ pub(crate) async fn save(inner: &Arc<Inner>, after: Option<u64>) -> Result<Snaps
     let path = folder_of(&destination)
         .ok_or_else(|| code(ErrorCode::BackupFailed, "this engine cannot back up there"))?
         .to_string();
-    let progress = Progress::start(inner, Work::Saving).ok_or_else(errors::running)?;
-    let saved = saving(inner, &path, kept.last, after, Arc::new(progress)).await;
+    let progress = Arc::new(Progress::start(inner, Work::Saving).ok_or_else(errors::running)?);
+    let saved = saving(inner, &path, kept.last, after, Arc::clone(&progress)).await;
     let now = inner.now();
+    // Kept only for the destination it was saved to: the person may have
+    // chosen another meanwhile.
+    let same = |kept: &kept::Kept| kept.destination.as_ref() == Some(&destination);
     let kept_now = match &saved {
-        Ok(head) => {
-            let head = head.clone();
-            inner.keep(|kept| {
-                kept.last = Some(head);
+        Ok(head) => inner.keep(|kept| {
+            if same(kept) {
+                kept.last = Some(head.clone());
                 kept.problem = None;
-            })
-        }
+            }
+        }),
         Err(error) => {
             let problem = Problem {
                 code: error.code,
                 message: error.message.clone(),
                 at: now,
             };
-            inner.keep(|kept| kept.problem = Some(problem))
+            inner.keep(|kept| {
+                if same(kept) {
+                    kept.problem = Some(problem);
+                }
+            })
         }
     };
+    // It runs until its outcome is kept, so no other save starts from an
+    // older head meanwhile.
+    drop(progress);
+    inner.changed();
     let head = saved?;
     kept_now?;
     Ok(inner.snapshot(&inner.options.capsule_id, &head))
+}
+
+/// A conflict or a folder that went back, found before anything is
+/// stopped. `archive::save` finds them again, in case one came since.
+fn check(stored: Option<&Head>, last: Option<&Head>) -> Result<(), archive::Error> {
+    match (stored, last) {
+        (None, Some(_)) => Err(archive::Error::WentBack),
+        (Some(theirs), Some(mine)) if theirs.number < mine.number => Err(archive::Error::WentBack),
+        (Some(theirs), mine) if Some(theirs) != mine => {
+            Err(archive::Error::Conflict(Box::new(theirs.clone())))
+        }
+        _ => Ok(()),
+    }
 }
 
 async fn saving(
@@ -122,42 +145,68 @@ async fn saving(
     after: Option<u64>,
     progress: Arc<Progress>,
 ) -> Result<Head, WireError> {
-    let to = Folder::new(path);
-    if !to.reachable() {
+    if !Folder::new(path).reachable() {
         return Err(errors::unreachable(path));
     }
-    let id = inner.options.capsule_id.clone();
     let failed = |e: String| code(ErrorCode::BackupFailed, e);
-    let last = match after {
-        None => last,
-        // Only that one: if yet another came since, it is a conflict again.
-        Some(number) => Some(
-            to.head_numbered(&id, number)
-                .map_err(|e| failed(e.to_string()))?
-                .ok_or_else(|| {
+    let (looking, folder) = (Arc::clone(inner), path.to_string());
+    let looked = tokio::task::spawn_blocking(move || {
+        let id = &looking.options.capsule_id;
+        let to = Folder::new(folder);
+        let refused = |e: archive::Refused| failed(e.to_string());
+        let stored = to.head(id).map_err(refused)?.map(|found| found.head);
+        let epoch = stored.as_ref().map(|head| head.epoch);
+        let key = key::own(&looking.options.vault, id, epoch).map_err(failed)?;
+        let last = match after {
+            None => last,
+            // Only that one: if yet another came since, it is a conflict again.
+            Some(number) => Some(to.head_numbered(id, number).map_err(refused)?.ok_or_else(
+                || {
                     code(
                         ErrorCode::NotFound,
                         format!("there is no snapshot {number}"),
                     )
-                })?,
-        ),
-    };
-    let key = key::own(&inner.options.vault, &id).map_err(failed)?;
-    inner.options.pause.pause().await.map_err(failed)?;
-    let (paused, path) = (Arc::clone(inner), path.to_string());
-    let saved = tokio::task::spawn_blocking(move || {
-        let quiet = archive::Quiet::paused(&paused.options.paths)?;
-        let (to, now) = (Folder::new(path), paused.now());
-        let engine = &paused.options.engine;
-        let saved =
-            archive::save_watched(&quiet, &key, &to, last.as_ref(), engine, now, &*progress);
-        saved.map(|saved| (saved, key))
-    })
-    .await;
-    inner.options.pause.resume().await;
-    let saved = saved.map_err(|e| code(ErrorCode::Internal, e.to_string()))?;
-    let (saved, key) = saved.map_err(|e| errors::of_save(e, |head| inner.snapshot(&id, head)))?;
-    keep_note(inner, &to, &id, &key);
+                },
+            )?),
+        };
+        // A head this Capsule's key opens is its own: a save whose answer
+        // was lost, or a folder chosen again. It goes on from there.
+        let last = match &stored {
+            Some(head) if after.is_none() && last.as_ref() != Some(head) => {
+                match archive::sealed_by(&key, &to, head) {
+                    true => Some(head.clone()),
+                    false => last,
+                }
+            }
+            _ => last,
+        };
+        check(stored.as_ref(), last.as_ref())
+            .map_err(|e| errors::of_save(e, |head| looking.snapshot(id, head)))?;
+        Ok::<_, WireError>((last, key))
+    });
+    let (last, key) = looked
+        .await
+        .map_err(|e| code(ErrorCode::Internal, e.to_string()))??;
+
+    let (saving, folder) = (Arc::clone(inner), path.to_string());
+    let (answer, answered) = tokio::sync::oneshot::channel();
+    let work: crate::Still = Box::new(move || {
+        let to = Folder::new(folder);
+        let saved = archive::Quiet::paused(&saving.options.paths).and_then(|quiet| {
+            let (now, engine) = (saving.now(), &saving.options.engine);
+            archive::save_watched(&quiet, &key, &to, last.as_ref(), engine, now, &*progress)
+        });
+        if saved.is_ok() {
+            keep_note(&saving, &to, &saving.options.capsule_id, &key);
+        }
+        let _ = answer.send(saved);
+    });
+    inner.options.pause.still(work).await.map_err(failed)?;
+    let saved = answered
+        .await
+        .map_err(|_| code(ErrorCode::BackupFailed, "the save stopped before it ended"))?;
+    let id = &inner.options.capsule_id;
+    let saved = saved.map_err(|e| errors::of_save(e, |head| inner.snapshot(id, head)))?;
     Ok(saved.head)
 }
 
@@ -220,8 +269,18 @@ async fn snapshots(inner: &Arc<Inner>, folder: Option<String>) -> Result<Snapsho
 }
 
 async fn fetch(inner: &Arc<Inner>, restore: Restore) -> Result<RestoreReady, WireError> {
-    let progress = Progress::start(inner, Work::Fetching).ok_or_else(errors::running)?;
-    let fetched = fetching(inner, &restore, Arc::new(progress)).await;
+    let progress = Arc::new(Progress::start(inner, Work::Fetching).ok_or_else(errors::running)?);
+    let mut fetched = fetching(inner, &restore, Arc::clone(&progress)).await;
+    // A cancel that came as the last pack was written still cancels.
+    if fetched.is_ok() && archive::Watch::stopped(&*progress) {
+        kept::forget_waiting(inner.root());
+        let thrown = archive::discard(&inner.options.paths);
+        fetched = Err(thrown.map_or_else(
+            |e| code(ErrorCode::BackupFailed, e.to_string()),
+            |_| errors::of_fetch(archive::Error::Stopped),
+        ));
+    }
+    drop(progress);
     inner.changed();
     fetched
 }

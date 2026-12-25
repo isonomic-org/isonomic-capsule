@@ -7,9 +7,10 @@
 //! kit, and the schedule.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::time::Duration;
 
-use backup::{BackupService, BoxFuture, Options, Pause, Seal};
+use backup::{BackupService, BoxFuture, Options, Pause, Seal, Still};
 use capsule_core::{CapsulePaths, ServiceState};
 use supervisor::{postgres, vector, Stack};
 use zeroize::Zeroizing;
@@ -32,60 +33,66 @@ pub(crate) fn put_in_place(paths: &CapsulePaths) -> Result<(), AnyError> {
     Ok(())
 }
 
-/// The services a save stops, and the ones it stopped.
+/// The services a save stops.
 struct StackPause {
     stack: Arc<Stack>,
-    stopped: Mutex<Vec<&'static str>>,
     /// The engine is stopping: nothing is started again.
     closing: Arc<AtomicBool>,
 }
 
+/// How long a save waits for a service that is starting.
+const SETTLE: Duration = Duration::from_secs(120);
+
 impl Pause for StackPause {
-    fn pause(&self) -> BoxFuture<'_, Result<(), String>> {
+    fn still(&self, work: Still) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
+            // No start of the vector store until the save is read.
+            let held = self.stack.hold_starts(vector::NAME).await;
             let mut stopped = Vec::new();
             for name in [postgres::NAME, vector::NAME] {
                 let Some(service) = self.stack.get(name) else {
                     continue;
                 };
+                // One still starting (the engine's own start) settles first.
+                let mut state = service.subscribe();
+                let settled = state.wait_for(|s| *s != ServiceState::Starting);
+                if tokio::time::timeout(SETTLE, settled).await.is_err() {
+                    self.start_again(stopped, held).await;
+                    return Err(format!("{name} is still starting; try again in a while"));
+                }
                 if service.state() == ServiceState::Healthy {
                     service.stop().await;
                     stopped.push(name);
                 }
             }
-            *self.stopped.lock().unwrap_or_else(|p| p.into_inner()) = stopped;
-            Ok(())
+            let done = tokio::task::spawn_blocking(work).await;
+            self.start_again(stopped, held).await;
+            done.map_err(|e| e.to_string())
         })
     }
+}
 
-    fn resume(&self) -> BoxFuture<'_, ()> {
-        Box::pin(async move {
-            let stopped =
-                std::mem::take(&mut *self.stopped.lock().unwrap_or_else(|p| p.into_inner()));
-            if self.closing.load(Ordering::SeqCst) {
-                return;
+impl StackPause {
+    async fn start_again(&self, stopped: Vec<&'static str>, held: Option<impl Send>) {
+        if self.closing.load(Ordering::SeqCst) {
+            return;
+        }
+        let database = self.stack.get(postgres::NAME);
+        if let Some(database) = database.filter(|_| stopped.contains(&postgres::NAME)) {
+            if let Err(e) = database.start().await {
+                log(format!(
+                    "backup: the database did not start again after a save: {e}"
+                ));
             }
-            for name in stopped {
-                let started = match name {
-                    postgres::NAME => match self.stack.get(name) {
-                        Some(service) => {
-                            service.start().await.map(|_| ()).map_err(|e| e.to_string())
-                        }
-                        None => Ok(()),
-                    },
-                    _ => self
-                        .stack
-                        .ensure_started(name)
-                        .await
-                        .map_err(|e| e.to_string()),
-                };
-                if let Err(e) = started {
-                    log(format!(
-                        "backup: {name} did not start again after a save: {e}"
-                    ));
-                }
+        }
+        drop(held);
+        if stopped.contains(&vector::NAME) {
+            if let Err(e) = self.stack.ensure_started(vector::NAME).await {
+                log(format!(
+                    "backup: the vector store did not start again after a save: {e}"
+                ));
             }
-        })
+        }
     }
 }
 
@@ -124,7 +131,6 @@ pub(crate) fn serve(
         seal: Arc::new(Kit(identity)),
         pause: Arc::new(StackPause {
             stack,
-            stopped: Mutex::new(Vec::new()),
             closing: Arc::clone(&closing),
         }),
         clock: Arc::new(capsule_core::SystemClock),

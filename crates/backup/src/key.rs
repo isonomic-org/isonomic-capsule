@@ -47,13 +47,21 @@ const FIRST: u32 = 1;
 /// The note's own format, a draft as the archive's is.
 const NOTE: u32 = 0;
 
-/// This Capsule's key, made and kept on first use.
-pub(crate) fn own(vault: &Arc<dyn Vault>, capsule_id: &str) -> Result<ArchiveKey, String> {
+/// This Capsule's key, made and kept on first use. `there` is the number
+/// of the key the destination's newest snapshot of it is sealed with: a
+/// key made anew (the key store lost the last one, or keeps keys in
+/// memory) takes the next number, so it is never taken for that one.
+pub(crate) fn own(
+    vault: &Arc<dyn Vault>,
+    capsule_id: &str,
+    there: Option<u32>,
+) -> Result<ArchiveKey, String> {
     let name = vault::names::backup_key(capsule_id);
     if let Some(kept) = vault.get(&name)? {
         return from_bytes(&kept).ok_or_else(|| "the backup key kept here is damaged".into());
     }
-    let key = ArchiveKey::generate(FIRST).map_err(|e| e.to_string())?;
+    let epoch = there.map_or(FIRST, |n| n.saturating_add(1));
+    let key = ArchiveKey::generate(epoch).map_err(|e| e.to_string())?;
     let mut bytes = Zeroizing::new(Vec::with_capacity(36));
     bytes.extend_from_slice(&key.epoch().to_be_bytes());
     bytes.extend_from_slice(key.expose());
@@ -79,10 +87,20 @@ struct Note {
     note: u32,
     /// The key's number, as in its packs.
     epoch: u32,
+    /// Names the key without giving it away: two keys of one number differ
+    /// here.
+    key: String,
     /// The kit's fingerprint, which a person can match with their kit.
     kit: String,
     nonce: String,
     sealed: String,
+}
+
+/// A name for `key` that says nothing about it.
+fn named(key: &ArchiveKey) -> String {
+    let mut text = b"isonomic backup key name".to_vec();
+    text.extend_from_slice(key.expose());
+    hex(&ring::digest::digest(&ring::digest::SHA256, &text).as_ref()[..16])
 }
 
 /// What the note binds the sealed key to.
@@ -97,7 +115,9 @@ fn cipher(key: &[u8; 32]) -> LessSafeKey {
 /// Whether the note `there` already holds `key` for the kit `kit`.
 pub(crate) fn current(there: Option<&[u8]>, key: &ArchiveKey, kit: &str) -> bool {
     let note = there.and_then(|bytes| serde_json::from_slice::<Note>(bytes).ok());
-    note.is_some_and(|n| n.note == NOTE && n.epoch == key.epoch() && n.kit == kit)
+    note.is_some_and(|n| {
+        n.note == NOTE && n.epoch == key.epoch() && n.kit == kit && n.key == named(key)
+    })
 }
 
 /// `key`, sealed for the kit `kit` with `seal`, as the note for `backup`.
@@ -117,6 +137,7 @@ pub(crate) fn seal(key: &ArchiveKey, kit: &str, seal: &[u8; 32], backup: &str) -
     let note = Note {
         note: NOTE,
         epoch: key.epoch(),
+        key: named(key),
         kit: kit.to_string(),
         nonce: hex(&nonce),
         sealed: hex(&sealed),
@@ -195,15 +216,23 @@ mod tests {
     fn the_key_is_made_once_and_its_note_opens_only_with_its_kit_for_its_backup() {
         let vault: Arc<dyn Vault> = Arc::new(vault::MemoryVault::default());
         assert!(kept(&vault, "c1").is_none());
-        let key = own(&vault, "c1").unwrap();
-        let again = own(&vault, "c1").unwrap();
+        let key = own(&vault, "c1", None).unwrap();
+        let again = own(&vault, "c1", Some(7)).unwrap();
         assert_eq!(again.expose(), key.expose());
         assert_eq!(kept(&vault, "c1").unwrap().epoch(), FIRST);
+        // Made anew beside a snapshot of another key: the next number.
+        let lost: Arc<dyn Vault> = Arc::new(vault::MemoryVault::default());
+        assert_eq!(own(&lost, "c1", Some(1)).unwrap().epoch(), 2);
 
         let note = seal(&key, "kit1", &[9; 32], "c1");
         assert!(current(Some(&note), &key, "kit1"));
         assert!(!current(Some(&note), &key, "kit2"));
         assert!(!current(None, &key, "kit1"));
+        let other = ArchiveKey::generate(FIRST).unwrap();
+        assert!(
+            !current(Some(&note), &other, "kit1"),
+            "another key of one number"
+        );
         let text = String::from_utf8(note.clone()).unwrap();
         assert!(!text.contains(&hex(key.expose())), "the key is sealed");
 
