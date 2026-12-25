@@ -146,6 +146,8 @@ impl Inner {
     /// people give them yet, so each is told apart by its place.
     fn computers(&self) -> Result<Vec<Device>, WireError> {
         let found = self.accounts.computers().map_err(unavailable)?;
+        // Only this computer's own keys are known to be where it says.
+        let here = self.accounts.key_place().and_then(key_store);
         let numbered = found.into_iter().zip(1..);
         let mut shown: Vec<Device> = numbered
             .map(|((fingerprint, added, this), number)| Device {
@@ -157,7 +159,7 @@ impl Inner {
                 kind: DeviceKind::Other,
                 added,
                 fingerprint,
-                key_store: None,
+                key_store: here.filter(|_| this),
                 this,
                 pending: false,
             })
@@ -385,5 +387,16 @@ impl broker::Account for Wire {
 
     fn changes(&self) -> Option<broadcast::Receiver<AccountChange>> {
         Some(self.0.changes.subscribe())
+    }
+}
+
+/// The wire's name for where this computer's keys are. Keys in memory
+/// (tests, a scratch Capsule) are in neither, so none is said.
+fn key_store(place: identity::KeyPlace) -> Option<isonomic_proto::account::KeyStore> {
+    use isonomic_proto::account::KeyStore;
+    match place {
+        identity::KeyPlace::SecureEnclave => Some(KeyStore::SecureChip),
+        identity::KeyPlace::Keychain => Some(KeyStore::System),
+        identity::KeyPlace::Memory => None,
     }
 }

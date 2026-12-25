@@ -32,6 +32,7 @@ Section 1 describes the engine at commit `2b992bc`, with `SDK_REF` acacbbb, `INF
 | `automations` | Local automations: schedules and their ledger in `registry.db`, the look at each schedule, and the one step type, an agent run made through the `Agents` seam as the automation's app. |
 | `settings` | What the window and each app keep by key, in `registry.db`: the limits, and each scope's live changes. |
 | `account` | Signing in to an Isonomic Account with an email code (`account.*`, served in builds with `test-sign-in`), or through the person's browser: the page's address, the return on the loopback page and the wallet linked through `identity`. Keeps the account in the Capsule. |
+| `wallet` | The person's account shown as a wallet: its address, whether it is on the chain and its balance, read over JSON-RPC; and the check (Touch ID or the Mac's password) before a signature that moves money or changes keys. Off the chain: nothing is built, signed or sent yet. |
 | `senses` | The dictation helper's three jobs: the key that works in every app, the microphone, and typing into the app in front. The rules know nothing of the system; `mac` joins them to macOS. A library, not used by the engine yet. |
 | `reports`, `packaging` | Problem reports and the log ring; bundled services and the app bundle. |
 

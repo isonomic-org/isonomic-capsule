@@ -16,6 +16,17 @@ Newest first. Signing in to an Isonomic Account, and the account this computer k
 
 **Tests.** `crates/walletconnect/tests/vectors.rs` checks keys, key agreement, topics, type 0 and type 1 envelopes and the `did:key` against WalletConnect's published test vectors, copied in with their source. `crates/walletconnect/tests/session.rs` and `crates/account/tests/phone.rs` run through a stand-in relay and a stand-in phone on 127.0.0.1 (feature `stand-in`): signing up, a second computer joining, turned down at either step, expired, replaced and cancelled (also while signing), a relay that never takes the session's end, another key, a contract wallet, an unreachable relay, a wrong or missing project ID, "Only this device". Not tried: a real relay, a real wallet, a Mac.
 
+## 2026-12-25 · Adding a computer by a code: not served yet, and what it waits on
+
+`account.add_device_begin` and `account.add_device_finish` are still answered as not served. The identity library has the pure steps (`iam_account::Offer`, `JoinRequest`, `approval_entry`): the computer in the account shows a code, the new computer sends a request signed by its own key, and the person compares the fingerprint and approves. What is missing is how the request and the approval travel between the two computers:
+
+- The sign-in service (`iam_email_login`, and its stand-in `email-login-test`) has no call that holds a join request under a code, or gives the approval back. Its calls are `Begin`, `Verify`, `NewAccount`, `Register`, `Join`, `Fetch`, `Update` and `SetStrict`.
+- The device network's transport, handshake and pairing are not built (`docs/status/devices.md`).
+- The code alone does not say which account it is for, but a `JoinRequest` must name it.
+- The SDK's two calls have no step on the first computer that shows the new computer's fingerprint and asks the person to approve or refuse. `approval_entry` needs that step.
+
+Nothing was invented in its place.
+
 ## 2026-12-25 · A computer is told when another joins its email account
 
 **What changed.** A computer signed in with an email now reads the account from the sign-in service 5 seconds after the engine starts and every 2 minutes after that (`Wire::watch_joins`, `Wire::catch_up`). This stops while "Only this device" is on. If the service has a longer key log, it is kept here, so `account.devices` lists the new computer. Each computer that joined since the last look is told to the window once, as an `account_change` with `what: device_joined` and `device` naming it. The identity library decides what counts as news (`iam_email_login::notices`). Before this, the first computer stayed at "1 computer" and was never told. Closes #260.

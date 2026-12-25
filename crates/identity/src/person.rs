@@ -36,12 +36,15 @@ mod account_keys;
 mod aside;
 mod email;
 mod joined;
+mod key_place;
 mod restoring;
+mod seed;
 mod wallet;
 mod wallet_account;
 
 pub use account_keys::AccountKeys;
 pub use email::EmailError;
+pub use key_place::KeyPlace;
 pub use wallet::LinkError;
 pub use wallet_account::{WalletAsk, WalletLogs, WalletLogsError};
 
@@ -50,6 +53,8 @@ pub use wallet_account::{WalletAsk, WalletLogs, WalletLogsError};
 pub struct Backend {
     pub keys: Arc<dyn KeyStore>,
     pub secrets: Arc<dyn Vault>,
+    /// Where `keys` makes P-256 keys ([`KeyPlace`]).
+    pub p256: id_keys::Protection,
 }
 
 /// Opens the backend the first time an ID is made, not at engine start, so
@@ -194,6 +199,7 @@ impl Person {
             return Ok(backend.clone());
         }
         let backend = (self.open)().map_err(IdentityError::Unavailable)?;
+        self.note_key_place(self.generation(), backend.p256);
         *kept = Some(backend.clone());
         Ok(backend)
     }
@@ -296,7 +302,7 @@ impl Person {
 
     /// Which set of key store items is the person's: 1 for the ID as made
     /// here, one more for each restore from a recovery kit (`identity/keys`).
-    fn generation(&self) -> u32 {
+    pub(crate) fn generation(&self) -> u32 {
         std::fs::read_to_string(self.keys_file())
             .ok()
             .and_then(|t| t.trim().strip_prefix("generation ")?.parse().ok())
@@ -321,15 +327,8 @@ impl Person {
     /// The recovery seed the person's ID commits to, for the kit. Read from
     /// the key store; never made here.
     pub(crate) fn recovery_seed(&self) -> Result<Seed, IdentityError> {
-        let backend = self.backend()?;
-        let kept = backend
-            .secrets
-            .get(&self.label("recovery-seed"))
-            .map_err(IdentityError::KeyStore)?
-            .ok_or_else(|| {
-                IdentityError::KeyStore("no recovery seed is kept for this ID".into())
-            })?;
-        as_seed(kept)
+        self.seed_at(self.generation())?
+            .ok_or_else(|| IdentityError::KeyStore(NO_SEED.into()))
     }
 
     /// Adopt `kept` (a recovery kit's log, already checked against `seed`)
@@ -344,17 +343,12 @@ impl Person {
     ) -> Result<(Log, Seed), IdentityError> {
         let mut known = self.known.lock().unwrap_or_else(|p| p.into_inner());
         let backend = self.backend()?;
-        // The first generation past this one with no kept seed: an attempt
-        // that failed after storing its seed, or an ID set aside after a
-        // restore, holds labels the key store will not overwrite.
+        // The first generation past this one whose labels are free: an
+        // attempt that failed after storing its seed, or an ID set aside
+        // after a restore (its seed perhaps deleted once its kit was
+        // saved), holds labels the key store will not overwrite.
         let mut generation = self.generation() + 1;
-        while backend
-            .secrets
-            .get(&self.label_at(generation, "recovery-seed"))
-            .map_err(IdentityError::KeyStore)?
-            .map(zeroize::Zeroizing::new)
-            .is_some()
-        {
+        while self.generation_taken(&backend, generation)? {
             generation = generation
                 .checked_add(1)
                 .ok_or_else(|| IdentityError::KeyStore("no key generation is left".into()))?;
@@ -396,6 +390,7 @@ impl Person {
             format!("generation {generation}\n").as_bytes(),
         )
         .map_err(|e| IdentityError::Save(e.to_string()))?;
+        self.note_key_place(generation, backend.p256);
         self.at(crate::kit::KitStep::Labelled);
         self.write(&kept)?;
         self.at(crate::kit::KitStep::Written);
@@ -468,6 +463,9 @@ fn finish_restore(root: &Path) -> Option<restoring::Finished> {
         }
     }
 }
+
+/// What is said when no recovery seed is kept for the ID here.
+pub(crate) const NO_SEED: &str = "no recovery seed is kept for this ID";
 
 /// A seed the key store kept, its bytes zeroed once copied.
 fn as_seed(kept: Vec<u8>) -> Result<Seed, IdentityError> {

@@ -59,6 +59,7 @@ fn shared() -> impl Fn() -> OpenBackend {
             Ok(identity::Backend {
                 keys: Arc::clone(&k),
                 secrets: Arc::clone(&s),
+                p256: identity::Protection::Memory,
             })
         })
     }

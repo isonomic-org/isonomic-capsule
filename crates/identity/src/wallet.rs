@@ -83,4 +83,10 @@ impl IdentityService {
         self.person_id()?;
         self.0.person.computers()
     }
+
+    /// Where this computer holds the ID's keys, if the key store has said
+    /// (it is written when the store is first opened). Never opens it.
+    pub fn key_place(&self) -> Option<crate::KeyPlace> {
+        self.0.person.key_place()
+    }
 }
