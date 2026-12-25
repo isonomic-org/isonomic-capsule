@@ -42,7 +42,8 @@ zeroize.workspace = true
 id-core.workspace = true
 id-eth.workspace = true
 reqwest.workspace = true
-email-login-test.workspace = true
+email-login-test = { workspace = true, features = ["read-codes"] }
+iam-account.workspace = true
 harness-core.workspace = true
 isonomic-client.workspace = true
 isonomic-proto.workspace = true
@@ -60,6 +61,11 @@ harness = false
 [[test]]
 name = "chats_after_restart"
 harness = false
+
+[[test]]
+name = "hosted_sign_in"
+harness = false
+required-features = ["test-sign-in"]
 
 [[test]]
 name = "email_sign_in"
