@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use futures_util::StreamExt;
 use isonomic_model_protocol::Usage;
 use isonomic_proto::auth::Caller;
+use isonomic_proto::models::StreamRequest;
 use isonomic_provider::ChatStream;
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +52,14 @@ impl UsageKey {
             Caller::Shell => Self::app(SHELL_APP),
             Caller::App { id, .. } => Self::app(id),
             Caller::Remote { device, .. } => Self::app(format!("device:{device}")),
+        }
+    }
+
+    /// The caller's app, within the request's `project` when it names one.
+    pub fn of_request(caller: Caller<'_>, request: &StreamRequest) -> Self {
+        match &request.project {
+            Some(project) => Self::of(caller).with_project(project.clone()),
+            None => Self::of(caller),
         }
     }
 

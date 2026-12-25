@@ -177,7 +177,7 @@ impl Gateway {
                 if let Some(project) = &request.project {
                     isonomic_proto::usage::check_project(project)?;
                 }
-                let key = Some(UsageKey::of(who));
+                let key = Some(UsageKey::of_request(who, &request));
                 let (model, stream, tap) = self.chat_metered(who, request, key).await?;
                 return Ok(ModelsAnswer::Stream {
                     model,
@@ -234,9 +234,24 @@ impl Gateway {
             }
             call @ (Call::ModelsProviders(_)
             | Call::ModelsProviderAdd(_)
-            | Call::ModelsProviderRemove(_)) => {
+            | Call::ModelsProviderRemove(_)
+            | Call::ModelsProviderTest(_)
+            | Call::ModelsProviderEdit(_)
+            | Call::ModelsUsage(_)) => {
                 shell_only(manifest, call.method())?;
                 self.providers_reply(call).await?
+            }
+            // "Only this device": the person's switch for remote models.
+            Call::ModelsRemote(set) => {
+                shell_only(manifest, "models.remote")?;
+                self.choose_remote_models(set.on)?;
+                Reply::Done {}
+            }
+            Call::ModelsRemoteState(_) => {
+                shell_only(manifest, "models.remote_state")?;
+                Reply::RemoteState {
+                    on: self.remote_models_on(),
+                }
             }
             Call::ModelsEmbed { model, input } => {
                 let (model, vectors) = self.embed(who, model.as_deref(), input).await?;
@@ -321,5 +336,9 @@ impl broker::Models for Gateway {
         call: Call,
     ) -> BoxFuture<'a, Result<ModelsAnswer, WireError>> {
         Box::pin(self.reply(manifest, call))
+    }
+
+    fn remote_state(&self) -> Option<tokio::sync::watch::Receiver<bool>> {
+        Some(self.remote_models_state())
     }
 }

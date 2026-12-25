@@ -26,6 +26,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Backup and restore](archive.md): saving a whole Capsule as encrypted packs and restoring it on another computer, and [the backup interface](backup.md) the engine serves over it. The format is a draft.
 - [13 Dec](status/later-2026-12-13.md), [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-25 · "Only this device" from Settings
+
+- The window can turn and read the switch, test or change a provider, read remote usage; each turn is sent as `remote_state`. Before, only `ISONOMIC_REMOTE_MODELS` at start could set it. Tested on Linux. See [Remote model providers](status/providers.md).
+
 ## 2026-12-25 · The backup interface, and SDK b568471
 
 - `SDK_REF` moves to b568471 (the shell-only `backup` interface). The harness revision is the same.

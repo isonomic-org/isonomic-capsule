@@ -16,13 +16,14 @@ use crate::{failure, reply_bounds, tools, Gateway, UsageKey, UsageTap};
 impl Gateway {
     /// Open a chat stream: choose, check memory, start the worker if need
     /// be, send the request. The model's id comes back with the stream. A
-    /// remote model's usage is counted to the caller's app.
+    /// remote model's usage is counted to the caller's app and the request's
+    /// project.
     pub async fn chat(
         &self,
         caller: Caller<'_>,
         request: StreamRequest,
     ) -> Result<(String, ChatStream), WireError> {
-        let key = Some(UsageKey::of(caller));
+        let key = Some(UsageKey::of_request(caller, &request));
         let (id, stream, _) = self.chat_metered(caller, request, key).await?;
         Ok((id, stream))
     }

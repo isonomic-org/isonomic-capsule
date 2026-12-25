@@ -126,12 +126,12 @@ async fn two_cold_starts_at_once_do_not_both_pass() {
     rig.server.set_hung(true);
 
     let big = rig.open("chat-big");
+    // Its room is reserved before its worker is made, so wait for both.
     until("the first model to be starting", || {
-        ledger.reserved_bytes() > 0
+        ledger.reserved_bytes() > 0 && rig.state("chat-big") == ModelState::Starting
     })
     .await;
     assert_eq!(ledger.reserved_bytes(), running(BIG));
-    assert_eq!(rig.state("chat-big"), ModelState::Starting);
 
     // The second cold start is refused with the numbers, and no worker is
     // made to thrash beside the first.
