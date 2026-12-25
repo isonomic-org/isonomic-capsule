@@ -19,6 +19,7 @@ mod files;
 pub mod kit;
 mod kit_calls;
 mod kit_reply;
+mod kit_saved;
 mod kit_status;
 mod misses;
 pub mod permissions;

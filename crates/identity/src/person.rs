@@ -37,6 +37,7 @@ mod aside;
 mod email;
 mod joined;
 mod restoring;
+mod seed;
 mod wallet;
 mod wallet_account;
 
@@ -344,17 +345,12 @@ impl Person {
     ) -> Result<(Log, Seed), IdentityError> {
         let mut known = self.known.lock().unwrap_or_else(|p| p.into_inner());
         let backend = self.backend()?;
-        // The first generation past this one with no kept seed: an attempt
-        // that failed after storing its seed, or an ID set aside after a
-        // restore, holds labels the key store will not overwrite.
+        // The first generation past this one whose labels are free: an
+        // attempt that failed after storing its seed, or an ID set aside
+        // after a restore (its seed perhaps deleted once its kit was
+        // saved), holds labels the key store will not overwrite.
         let mut generation = self.generation() + 1;
-        while backend
-            .secrets
-            .get(&self.label_at(generation, "recovery-seed"))
-            .map_err(IdentityError::KeyStore)?
-            .map(zeroize::Zeroizing::new)
-            .is_some()
-        {
+        while self.generation_taken(&backend, generation)? {
             generation = generation
                 .checked_add(1)
                 .ok_or_else(|| IdentityError::KeyStore("no key generation is left".into()))?;

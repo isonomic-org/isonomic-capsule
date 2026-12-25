@@ -7,7 +7,8 @@
 //!
 //! A restore spends the kit (a new seed is made), so the key of the kit
 //! that was restored is kept in the key store at that moment, under its
-//! fingerprint, for the backups sealed for it.
+//! fingerprint, for the backups sealed for it. So is the key of a kit the
+//! person confirmed saved, whose seed is then deleted ([`crate::kit_saved`]).
 
 use ring::hkdf;
 use zeroize::Zeroizing;
@@ -54,12 +55,33 @@ pub(crate) fn seal_for(seed: &Seed) -> BackupSeal {
 
 impl crate::IdentityService {
     /// The seal for the person's current kit; none while this computer
-    /// keeps no kit of its ID (no ID yet, or an account it joined).
+    /// keeps no kit of its ID (no ID yet, or an account it joined). Once
+    /// the kit is saved and its seed deleted, the seal kept for it.
     pub fn backup_seal(&self) -> Option<BackupSeal> {
         let person = &self.0.person;
         let log = person.read().ok()??;
-        let seed = person.recovery_seed().ok()?;
-        crate::kit::commits(&log, &seed).then(|| seal_for(&seed))
+        // A seed left by a stop after its kit was saved is deleted first.
+        let _ = self.kit_was_saved(&log);
+        if let Ok(seed) = person.recovery_seed() {
+            return crate::kit::commits(&log, &seed).then(|| seal_for(&seed));
+        }
+        let key = crate::kit_saved::saved_key(&crate::kit::status(person.root()), &log)?;
+        let recovery = id_core::PublicKey::new(id_core::KeyAlg::Ed25519, key.to_vec())
+            .ok()?
+            .fingerprint()
+            .to_hex()[..16]
+            .to_string();
+        let kept = person
+            .backend()
+            .ok()?
+            .secrets
+            .get(&kept_name(person, &recovery));
+        let kept = kept.ok()??;
+        let key: [u8; 32] = kept.as_slice().try_into().ok()?;
+        Some(BackupSeal {
+            recovery,
+            key: Zeroizing::new(key),
+        })
     }
 
     /// The seal for the kit `recovery` names: the current kit's, or that of
@@ -79,13 +101,19 @@ impl crate::IdentityService {
         Some(Zeroizing::new(key))
     }
 
-    /// Keeps the seal of a kit being restored, which the restore spends.
-    pub(crate) fn keep_backup_seal(&self, seed: &Seed) {
+    /// Keeps the seal of `seed`'s kit in the key store, under its
+    /// fingerprint.
+    pub(crate) fn store_backup_seal(&self, seed: &Seed) -> Result<(), String> {
         let person = &self.0.person;
         let seal = seal_for(seed);
         let name = kept_name(person, &seal.recovery);
         let kept = person.backend().map_err(|e| e.to_string());
-        if let Err(e) = kept.and_then(|b| b.secrets.set(&name, &seal.key[..])) {
+        kept.and_then(|b| b.secrets.set(&name, &seal.key[..]))
+    }
+
+    /// Keeps the seal of a kit being restored, which the restore spends.
+    pub(crate) fn keep_backup_seal(&self, seed: &Seed) {
+        if let Err(e) = self.store_backup_seal(seed) {
             capsule_core::log::line(&format!(
                 "identity: the restored kit's backup seal was not kept ({e}); \
                  backups sealed for it cannot be opened here"
