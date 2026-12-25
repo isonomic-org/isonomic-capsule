@@ -12,7 +12,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use account::{service, Wire};
+use account::{phone, service, PhoneSetup, Wire};
 use gateway::Gateway;
 use identity::IdentityService;
 
@@ -32,9 +32,43 @@ pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> A
     for note in [note, no_page].into_iter().flatten() {
         crate::log(note);
     }
+    // A phone wallet by QR code, through WalletConnect's relay.
+    let project = std::env::var(phone::ENV_PROJECT_ID).ok();
+    let relay = std::env::var(phone::ENV_RELAY).ok();
+    let setup = PhoneSetup::from_env(project.as_deref(), relay.as_deref(), &computer_name());
+    if setup.project_id.is_none() {
+        crate::log(format!(
+            "sign-in: no {}; a phone wallet can't connect",
+            phone::ENV_PROJECT_ID
+        ));
+    }
+    accounts.serve_phone(setup);
     let emails = service.map(|service| service.emails);
     let wire = Wire::new(accounts, emails, move || gateway.remote_models_on());
     // A computer that joined the account elsewhere is told to the window.
     wire.watch_joins(JOINS_FIRST, JOINS_EVERY);
     Arc::new(wire)
+}
+
+/// This computer's name, as the system has it, without `.local`.
+fn computer_name() -> String {
+    let mut name = [0u8; 256];
+    // SAFETY: the buffer is as long as said, and gethostname writes no
+    // further.
+    let got = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) };
+    let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
+    let name = match got {
+        0 => String::from_utf8_lossy(&name[..end]).into_owned(),
+        _ => String::new(),
+    };
+    let name = name
+        .strip_suffix(".local")
+        .unwrap_or(&name)
+        .trim()
+        .to_string();
+    if name.is_empty() {
+        "This computer".to_string()
+    } else {
+        name
+    }
 }
