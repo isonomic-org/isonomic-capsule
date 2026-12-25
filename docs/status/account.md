@@ -2,6 +2,20 @@
 
 Newest first. Signing in to an Isonomic Account, and the account this computer keeps.
 
+## 2026-12-25 · A phone wallet by QR code, through WalletConnect (engine side)
+
+**What changed.** The engine can sign a person in with a phone wallet, with no browser: the app side of WalletConnect's Sign protocol, version 2, in the new crate `walletconnect`, and the glue in `account::phone`. Only version 1 is asked: one `personal_sign` of exactly what the page has a wallet sign today, the owner message for a new account or the identity library's join message for a computer joining one. The signature is checked offline and the computer signs in the same way as on the page (`Accounts::sign_in_with`), and the window is told the same way. Then the session is deleted; nothing stays connected.
+
+- **Calls, engine side only** (the SDK has no wire types for them yet): `Accounts::phone_begin(purpose)` with `sign_up`, `join` or `link` gives `{session, uri, expires_at, computer_name, fingerprint}`. `uri` is the `wc:` address to draw as a QR code; it holds the pairing's key, so it is shown and never logged. `phone_status(session)` gives `waiting`, `connected {wallet, wallet_name}`, `signing`, then one of `done {account}`, `declined`, `expired` or `refused {why}`, each in turn, and waits for the next like `sign_in_finish`. An end stays told; an unknown or replaced session is `expired`. `phone_cancel(session)` stops it; one whose signature is being kept finishes unless it is not kept by then.
+- **Set up** with `ISONOMIC_WALLETCONNECT_PROJECT_ID` (a Reown project ID) and, to use another relay, `ISONOMIC_WALLETCONNECT_RELAY` (default `wss://relay.walletconnect.org`; `ws://` only on 127.0.0.1). Without a project ID, `phone_begin` answers that it is not set up.
+- **Refused:** a `join` with a wallet that has no account; `link` (not supported yet); a signature that is not 65 bytes, which is how contract wallets answer (choice C5, "not supported yet"); a signature from another key than the connected wallet's. Nothing starts while "Only this device" is on, and nothing is kept if it is turned on meanwhile. A computer signed in on a test chain is refused, as on the page.
+- **Times.** The code lasts 5 minutes; once connected, the wallet has 5 minutes to sign. The join message's own deadline stays 10 minutes.
+- **On the relay:** a new Ed25519 client key for each pairing; the proposal names "Isonomic Desktop", no required namespaces and `eip155:1` with `personal_sign` as optional. The request names the chain of the account the wallet settled with.
+
+**Not yet.** Typed-data admissions (version 2), wire calls, the QR code itself (Desktop and the UI Kit draw it), an icon in the proposal's metadata.
+
+**Tests.** `crates/walletconnect/tests/vectors.rs` checks keys, key agreement, topics, type 0 and type 1 envelopes and the `did:key` against WalletConnect's published test vectors, copied in with their source. `crates/walletconnect/tests/session.rs` and `crates/account/tests/phone.rs` run through a stand-in relay and a stand-in phone on 127.0.0.1 (feature `stand-in`): signing up, a second computer joining, turned down at either step, expired, replaced and cancelled, another key, a contract wallet, an unreachable relay, a wrong or missing project ID, "Only this device". Not tried: a real relay, a real wallet, a Mac.
+
 ## 2026-12-25 · A computer is told when another joins its email account
 
 **What changed.** A computer signed in with an email now reads the account from the sign-in service 5 seconds after the engine starts and every 2 minutes after that (`Wire::watch_joins`, `Wire::catch_up`). This stops while "Only this device" is on. If the service has a longer key log, it is kept here, so `account.devices` lists the new computer. Each computer that joined since the last look is told to the window once, as an `account_change` with `what: device_joined` and `device` naming it. The identity library decides what counts as news (`iam_email_login::notices`). Before this, the first computer stayed at "1 computer" and was never told. Closes #260.
@@ -48,93 +62,4 @@ An ordinary build contains neither `wallet-login-test` nor `email-login-test`, r
 
 **Tests.** `crates/account/tests/wallet_second.rs`: joining, out and in again, lost answers, no service, the wrong words. `bin/isonomic-capsule/tests/wallet_sign_in.rs`: two engines and the stand-in itself.
 
-## 2026-12-23 · Signing in with a wallet, and signing out, in test builds
-
-Built with `test-sign-in`, the engine also serves `account.sign_in_begin`, `sign_in_finish` and `sign_in_cancel` for the method `wallet`, and `account.sign_out`. An ordinary build answers `unknown_method` to all four, and the page is not in it.
-
-**The page** is three files in `crates/account/page/`, served by the engine on 127.0.0.1 at a port the system picks. It loads nothing from the network. It lists the wallets in the browser it is opened in, so the window has to open it in the browser that has the person's wallet. The window and the page show the same code.
-
-**The exchange** is version 2 of the one below, for wallets only:
-
-- The page's address has `v=2`, and `show`, the code.
-- The wallet signs the identity library's owner message: the version 1 binding message and a last line, `This wallet may add computers`. It makes the wallet the ID's owner, so that it can bring in a new computer later. A wallet bound without that line never can.
-- The answer is `{"v":2,"way":"wallet","wallet":"0x…","proof":"0x…"}`. An answer of version 1, or for an email, is refused.
-- After a recovery kit's restore the wallet no longer owns the ID, until it signs in again and is bound again. See the limits above for an older kit.
-
-**Waiting.** `sign_in_finish` waits on its own, so the window's connection answers other calls meanwhile. One page answers one finish. If the wait is dropped or cancelled before the wallet is linked, or "Only this device" is turned on meanwhile, the sign-in is stopped and nothing is kept.
-
-**An ID that may be an email account takes no wallet.** `identity/email-login.json` is now written before the sign-in service is asked to take the ID, so a sign-in whose answer got lost can only be finished by email. A refusal, or a failure before anything is sent, undoes it.
-
-**Signing out** forgets `identity/account.json` and nothing else. The ID, its key log and its keys stay, so apps and chats keep working, no recovery kit is asked for, and the same email or wallet signs in again. What this means:
-
-- This computer's key stays in the account. No sign-out entry is written to the key log, and the sign-in service and other computers are not told. That entry would give the computer a new ID, and it is not settled where the apps' data and grants would go.
-- Another email or wallet is refused on this computer, since its ID belongs to the first account. To try both ways, use a Capsule folder for each.
-- `keep_data: false` is refused with `account_refused`: deleting the data here is not built.
-
-**Tests.** `crates/account/tests/wallet.rs`: in, out and in again by wallet and by email, the refusals, how a page ends. `bin/isonomic-capsule/tests/wallet_sign_in.rs`: the engine's own program, its page and the window's client on one connection, and a restart. The page was also run by hand in a real browser on Linux against the engine, with a stand-in wallet: signed in, turned down and cancelled.
-
-**Not tested:** a real wallet, a Mac, the window.
-
-**Not done yet:** strict sign-in (`account.email_strict` answers `unknown_method`).
-
-## 2026-12-23 · Signing in with an email code, in test builds
-
-The engine serves `account.get`, `account.methods`, `account.email_begin`, `email_verify`, `email_create` and `email_join`, and sends `account_change` on `system.subscribe`. Signing in with a wallet and signing out are above; the other account calls answer `unknown_method`. The sign-in goes through the identity library's email login client. The browser sign-in below is unchanged and not offered: no page is set.
-
-**Builds.** The real service does not exist yet, so an ordinary build has none: the email calls answer `unknown_method`, and it refuses `ISONOMIC_TEST_SIGN_IN_PORT` and logs that. The stand-in's client is only in a build with the `test-sign-in` feature, which must never be on in a build people download. To try it:
-
-1. In the identity library's checkout: `cargo run --release -p email-login-test -- <folder>`. A folder inside the Capsule's, such as `<Capsule>/test-sign-in`, lets the window find the codes. It listens on 127.0.0.1:47620, takes only addresses that end in `.test` and `example.com` ones, and writes each code to `mailbox.txt` in the folder.
-2. Here: `cargo build --release -p isonomic-capsule --features test-sign-in`. `ISONOMIC_TEST_SIGN_IN_PORT` names another port.
-
-**A new address** (`email_create`). The person's ID and address stay as they are. One entry in the key log commits the service's managed key and a fresh rotation key. The service has the log before it is written here, so an answer lost on the way is made good by signing in again. So is a lost `account.json`. After a recovery kit brings the ID to a new computer, signing in tells the service, which forgets the account (the kit takes its managed key out) and has it anew.
-
-**An address with an account** (`email_join`). The account's ID becomes the person's, and this computer's device key is added to it. This computer's own unused ID is set aside whole, as a kit restore does, and is put back if the join stops halfway. A computer with an approved app, a chat or a blob is refused, because what it holds belongs to its own ID: sign in before approving an app.
-
-**Staying signed in.** `identity/account.json` counts only while the key log commits the managed key that `identity/email-login.json` names. No path, table key or key store name is made from the account's address or the email address. A sign-in under way is kept in memory only, and an engine that restarts starts it over. No address or code is logged.
-
-While "Only this device" is on, the email calls answer `remote_disabled`.
-
-**Tests.** `crates/account/tests/email.rs`: both ways in, a restart, lost answers, a stopped join, the refusals. `bin/isonomic-capsule/tests/email_sign_in.rs`: the engine's own program, the stand-in and the window's client over their sockets, then a second engine that is still signed in.
-
-**Not tested:** a real sign-in service, the Mac key store, the window.
-
-**Not done yet:**
-
-- Changing or removing the email address. (The notice that a new computer joined is served from 2026-12-25, above.)
-- A recovery kit saved before the sign-in still restores the ID, but on another computer that ID can't sign in to its email account: its log and the service's part ways. A kit saved after the sign-in works.
-- A recovery kit can't be exported on a computer that joined: the kit belongs to the computer that made the account.
-
-## 2026-12-23 · Sign-in through the browser, against a stand-in page
-
-A new crate, `crates/account`, and one entry kind more in the person's key log (`crates/identity/src/person/wallet.rs`).
-
-**The calls** (`account::Accounts`), for the wire to serve once it has them:
-
-- `begin`: starts a sign-in and gives the page to open in the browser and when it stops waiting (ten minutes). The window opens it. A sign-in still waiting is replaced. Refused when already signed in, or with no page set.
-- `cancel`: stops the one waiting for the browser.
-- `progress`: idle, waiting, finishing, or failed with words to show.
-- `account`: the account's address, the wallet's address, the way in, the email address if any, and when. The two addresses are separate fields: they are the same today and need not stay so.
-
-An account is the person's. Nothing here names or counts workspaces, so an account can hold several.
-
-**The exchange with the page, version 1.** Replaced by version 2, above. This is the engine's side of it.
-
-1. The engine opens its loopback page on 127.0.0.1 at a port the system picks and gives the page's address with four parameters: `v` (`1`), `id` (this computer's Isonomic ID, `did:iso:…`), `return` (`http://127.0.0.1:<port>/callback`) and `state` (32 random bytes).
-2. The page signs the person in and has the wallet sign, as a personal message, the identity library's version 1 binding message: `Isonomic ID binding v1`, a newline, and `id`. It should refuse a `return` that is not `http://127.0.0.1:<port>/callback`, and show the person that they are signing in a computer: a link sent by someone else carries that person's ID.
-3. The page sends the browser to `return` with `state` as given and `code`, this JSON as text, percent-encoded: `{"v":1,"way":"email","wallet":"0x…","proof":"0x…","email":"name@example.com"}`. `way` is `email` or `wallet`; `wallet` is 20 bytes and `proof` the 65-byte signature, both in hexadecimal; `email` is required for `email`. The whole request must stay under 8 KB. If the person turns it down, `state` and `error` instead.
-4. The engine checks the signature against its own ID, links the wallet, writes `identity/account.json`, and only then answers the browser with "You're signed in" or "The sign-in did not finish".
-
-A return with another `state` is answered and ignored. The signature must be the wallet key's own (65 bytes, recovered to the address); one that only a contract can check is refused. The email address and the way in are the page's word: they are shown, and decide nothing.
-
-**The key log.** Linking adds one entry that binds the wallet, signed by this computer's rotation key, which is then spent and deleted. The entry commits a fresh one and leaves the recovery kit's commitment as it was, so a saved kit still restores the ID. An ID linked to one wallet refuses another, and a kit's restore no longer sets such an ID aside as unused (`KitError::Linked`). Restoring an older kit where the Capsule still keeps the longer log goes on from that log instead of forking it. A kit saved before the sign-in holds the log without the wallet: after restoring from it on a new computer the person signs in again. A stop between the log and `account.json` leaves the wallet linked and the person signed out; signing in again adds nothing to the log.
-
-**Tests.** `crates/account/tests/sign_in.rs`: both ways in, over HTTP on 127.0.0.1, then an engine started again on the same Capsule without its key store; a signature for another ID or by another wallet; a guessed state, a refusal, a replaced and a cancelled sign-in; a damaged or false `account.json`; an account that can't be written. `crates/identity/tests/wallet.rs`: the keys each entry spends and commits, a stopped attempt, a missing key.
-
-**Not tested:** the real page and the real sign-in service, which do not exist yet; a browser; the Mac key store, since every test uses the in-memory one.
-
-**Not done yet:**
-
-- The wire: the window cannot reach this sign-in. It needs the page's address in the engine's configuration.
-- A second computer. A wallet that already has an account on another computer is linked to this computer's own ID, and the engine cannot tell. Bringing it into the same account needs the identity library's join rule for a wallet's signature, which has not landed at `ID_REF` or on its main branch.
-- Asking for a new recovery kit after a sign-in. The saved kit still restores the ID, without the wallet, and its status still says it is saved.
-- Signing out, and recording the account on the chain.
+Older entries are in [Account, 23 Dec 2026](account-2026-12-23.md).
