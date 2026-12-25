@@ -2,6 +2,12 @@
 
 Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`. Remote model providers have their own file: [Remote model providers](providers.md).
 
+## 2026-12-25 · A 16 GB Linux computer is offered local models, and fit sentences name the computer in use
+
+- **The memory floor reads the machine's memory as a person does** (`gateway::meets_floor`): to the nearest gigabyte. A 16 GB Linux computer reports a little under 16 GiB (MemTotal 16 868 503 552 bytes, the firmware and kernel keep some), so every model was "Not recommended" and `models.recommended` answered `insufficient_memory`. It now meets the 16 GiB floor in `models.recommended`, `models.catalogue`'s `fits` and the picker's recommended model; a 15 GB machine is still under it. A test catalogue's lower floor is read the same way. Closes #257.
+- **The fit sentences say "computer" off a Mac** (`gateway::machine_kind`): "This computer has 16 GB of memory…" on Linux, "This Mac…" on a Mac, as before. Closes #259.
+- **Tests:** `fit::tests` (the Linux MemTotal meets the floor, 15 GB does not, no sentence names a Mac off a Mac) and `tests/model_setup.rs` (the reason names this machine's kind).
+
 ## 2026-12-23 · Downloads: a full disk gets its space back
 
 - **A download that fills the disk** (or the person's quota) deletes what it wrote and fails with "the disk is full, so what was downloaded was deleted. Free up some space, then try again" (`FetchError::DiskFull`). Before, the part stayed and kept the disk full. After any other failure the part still stays for the next attempt. An error the system reports only when the file is flushed counts too. Test: `fetch::tests`.
