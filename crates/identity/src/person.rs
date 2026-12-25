@@ -36,6 +36,7 @@ mod account_keys;
 mod aside;
 mod email;
 mod joined;
+mod key_place;
 mod restoring;
 mod seed;
 mod wallet;
@@ -43,6 +44,7 @@ mod wallet_account;
 
 pub use account_keys::AccountKeys;
 pub use email::EmailError;
+pub use key_place::KeyPlace;
 pub use wallet::LinkError;
 pub use wallet_account::{WalletAsk, WalletLogs, WalletLogsError};
 
@@ -51,6 +53,8 @@ pub use wallet_account::{WalletAsk, WalletLogs, WalletLogsError};
 pub struct Backend {
     pub keys: Arc<dyn KeyStore>,
     pub secrets: Arc<dyn Vault>,
+    /// Where `keys` makes P-256 keys ([`KeyPlace`]).
+    pub p256: id_keys::Protection,
 }
 
 /// Opens the backend the first time an ID is made, not at engine start, so
@@ -195,6 +199,7 @@ impl Person {
             return Ok(backend.clone());
         }
         let backend = (self.open)().map_err(IdentityError::Unavailable)?;
+        self.note_key_place(self.generation(), backend.p256);
         *kept = Some(backend.clone());
         Ok(backend)
     }
@@ -392,6 +397,7 @@ impl Person {
             format!("generation {generation}\n").as_bytes(),
         )
         .map_err(|e| IdentityError::Save(e.to_string()))?;
+        self.note_key_place(generation, backend.p256);
         self.at(crate::kit::KitStep::Labelled);
         self.write(&kept)?;
         self.at(crate::kit::KitStep::Written);

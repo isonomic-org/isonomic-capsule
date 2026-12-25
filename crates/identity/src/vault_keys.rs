@@ -206,6 +206,7 @@ pub fn secret_service_backend(address: &str) -> Result<crate::Backend, String> {
     Ok(crate::Backend {
         keys: Arc::new(VaultKeyStore::new(Arc::clone(&secrets))),
         secrets,
+        p256: Protection::OsKeychain,
     })
 }
 

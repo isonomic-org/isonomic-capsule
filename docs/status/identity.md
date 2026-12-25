@@ -2,6 +2,14 @@
 
 Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check on every app call. Moved here from `docs/status.md`.
 
+## 2026-12-25 · Where this computer holds its keys is passed on
+
+- **What changed** (`person/key_place.rs`, `backends.rs`). The key store says where it makes P-256 keys when it is opened (`Backend::p256`: on a Mac, `MacKeyStore::p256_protection`, the Secure Enclave or the login keychain; on Linux, the secret service, a keychain; in tests and scratch Capsules, memory). The engine writes it down once per key generation in `key-places` in the Capsule's root, and reads it from there without opening the key store again (`IdentityService::key_place`, `KeyPlace`). `KeyPlace::as_str` gives `secure_enclave`, `keychain` or `memory`, the names for the SDK's field once it exists; `in_chip` is false for anything but the chip, so a Mac without a Secure Enclave is told plainly that its key is not in a chip.
+- **On the wire today.** `account.devices` fills `key_store` for this computer: `secure_chip` or `system`. Keys in memory, and other computers, say none. Before, it was always empty.
+- **An ID made before this change** gets its line the next time the key store is opened for something else (signing, the kit). Until then nothing is said.
+- **Tests:** `tests/key_place.rs` (written once per generation, read after a restart without opening the store, a kit restored on a computer without a chip is `keychain` at generation 2, an older ID gets its line once the store opens); `account/tests/key_place.rs` (`account.devices` for a chip, a keychain and memory); `person::key_place::tests` (the names).
+- **Not tested:** a real Mac. The macOS line is one call (`p256_protection`) that the identity library already has; CI's macOS job compiles it.
+
 ## 2026-12-25 · The recovery kit's seed is deleted once the kit is saved
 
 - **What changed** (`kit_saved.rs`). When the person confirms the kit is saved (`identity.kit_saved`), the engine deletes the kit's seed from the key store. Before, the seed stayed in the key store for good, beside the keys it outranks. The words now exist only where the person wrote them.

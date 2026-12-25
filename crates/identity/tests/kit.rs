@@ -42,6 +42,7 @@ fn mac() -> Mac {
         Ok(Backend {
             keys: Arc::clone(&k),
             secrets: Arc::clone(&s),
+            p256: identity::Protection::Memory,
         })
     });
     let apps = Arc::new(Apps::new(

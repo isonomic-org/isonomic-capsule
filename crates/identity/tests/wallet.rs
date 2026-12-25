@@ -49,6 +49,7 @@ fn start(root: &Path, keys: &Arc<dyn KeyStore>, secrets: &Arc<dyn Vault>) -> Per
         Ok(Backend {
             keys: Arc::clone(&k),
             secrets: Arc::clone(&secrets),
+            p256: identity::Protection::Memory,
         })
     });
     let clock = Arc::new(ManualClock::at(1_800_000_000));

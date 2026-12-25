@@ -40,6 +40,7 @@ impl Store {
             Ok(Backend {
                 keys: Arc::clone(&store.keys),
                 secrets: Arc::clone(&store.secrets),
+                p256: identity::Protection::Memory,
             })
         })
     }

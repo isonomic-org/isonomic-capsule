@@ -457,6 +457,11 @@ impl Accounts {
         }
     }
 
+    /// Where this computer holds its keys, as far as the key store has said.
+    pub fn key_place(&self) -> Option<identity::KeyPlace> {
+        self.identity.key_place()
+    }
+
     /// Forget on this computer that the person is signed in. The ID stays
     /// the account's, so only the same email or wallet signs in again.
     pub fn sign_out(&self) -> Result<(), String> {
