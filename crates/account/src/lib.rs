@@ -26,6 +26,8 @@
 //! account already lets this computer into it, where a service keeps the
 //! key logs of wallet accounts ([`identity::WalletLogs`]).
 //!
+//! **With a phone wallet** by QR code, through WalletConnect, is `phone`.
+//!
 //! **An account on a chain.** A test build can sign in with a wallet whose
 //! account a chain on this computer holds, on another page (`chain`).
 
@@ -36,6 +38,7 @@ pub mod chain;
 mod chain;
 mod email;
 mod page;
+pub mod phone;
 mod record;
 pub mod service;
 #[cfg(feature = "test-sign-in")]
@@ -58,6 +61,7 @@ pub use email::Emails;
 pub use identity::WalletAddress;
 use page::Answer;
 pub use page::{parse_address, show as show_address, Page, Way};
+pub use phone::{PhoneError, PhonePairing, PhoneSetup, PhoneStatus, Purpose};
 use record::Record;
 pub use waiting::Ended;
 pub use wire::Wire;
@@ -159,6 +163,8 @@ pub struct Accounts {
     current: Mutex<Current>,
     progress: watch::Sender<Progress>,
     window: OnceLock<Window>,
+    /// Signing in with a phone wallet by QR code.
+    phone: phone::Phones,
 }
 
 impl Accounts {
@@ -215,6 +221,7 @@ impl Accounts {
             current: Mutex::default(),
             progress: watch::Sender::default(),
             window: OnceLock::new(),
+            phone: phone::Phones::default(),
         })
     }
 
@@ -408,11 +415,22 @@ impl Accounts {
                     .map_err(words)?
             }
         };
+        self.sign_in_with(ask, &answer.proof, &|| self.may_keep())
+    }
+
+    /// Sign in with the wallet's signature `proof` over what `ask` says,
+    /// and keep the account. `go` is asked last, before anything is written.
+    fn sign_in_with(
+        &self,
+        ask: WalletAsk,
+        proof: &[u8],
+        go: &dyn Fn() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let wallet = page::show(ask.wallet());
         let id = self
             .identity
-            .wallet_sign_in(ask, &answer.proof, logs, &|| self.may_keep())
-            .map_err(words)?;
-        let wallet = page::show(&answer.wallet);
+            .wallet_sign_in(ask, proof, self.logs.as_deref(), go)
+            .map_err(|e| e.to_string())?;
         let kept = Record {
             version: record::VERSION,
             id,
