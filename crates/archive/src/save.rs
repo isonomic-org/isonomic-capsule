@@ -14,7 +14,7 @@ use crate::destination::{Destination, Head, MOST_ASKED};
 use crate::error::At;
 use crate::index::{Entry, Index, Kind, PackEntry};
 use crate::pack::{self, PieceName, PACK_TARGET, PIECE};
-use crate::{contents, registry_file, ArchiveKey, Error, Quiet, DRAFT};
+use crate::{contents, registry_file, ArchiveKey, Error, Quiet, Unwatched, Watch, DRAFT};
 
 /// What a snapshot came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +45,20 @@ pub fn save(
     engine: &str,
     now: u64,
 ) -> Result<Saved, Error> {
+    save_watched(quiet, key, to, last, engine, now, &Unwatched)
+}
+
+/// [`save`], telling `watch` the bytes sent as each pack goes. A save is
+/// never stopped part-way: `watch.stopped` is not asked.
+pub fn save_watched(
+    quiet: &Quiet,
+    key: &ArchiveKey,
+    to: &dyn Destination,
+    last: Option<&Head>,
+    engine: &str,
+    now: u64,
+    watch: &dyn Watch,
+) -> Result<Saved, Error> {
     let root = quiet.root();
     if root.join("restore").join("adapted").exists() {
         return Err(Error::Unfinished);
@@ -60,10 +74,18 @@ pub fn save(
         _ => {}
     }
 
-    let registry = root.join(contents::REGISTRY);
-    // One that was never opened gets its tables, so every snapshot has one.
-    drop(registry::Store::open(&registry)?);
-    let schema = registry_file::settle(&registry)?;
+    let mut registry = root.join(contents::REGISTRY);
+    let schema = if quiet.live() {
+        // Open in the engine: a copy of it whole, as it stands now.
+        let copy = root.join("backup").join(contents::REGISTRY);
+        registry_file::copy_live(&registry, &copy)?;
+        registry = copy;
+        registry_file::settle(&registry)?
+    } else {
+        // One that was never opened gets its tables, so every snapshot has one.
+        drop(registry::Store::open(&registry)?);
+        registry_file::settle(&registry)?
+    };
 
     let mut saving = Saving {
         names: key.names(),
@@ -76,6 +98,8 @@ pub fn save(
         open_bytes: 0,
         sent: 0,
         used: Vec::new(),
+        watch,
+        registry: registry.clone(),
     };
     if let Some(head) = stored.as_ref().filter(|h| h.epoch == key.epoch()) {
         saving.reuse(head)?;
@@ -100,6 +124,8 @@ pub fn save(
     };
     let list = index.seal(key)?;
     to.put_pack(list.id, &list.bytes)?;
+    let sent = saving.sent + list.bytes.len() as u64;
+    watch.moved(sent, Some(sent));
     let head = Head {
         number: stored.as_ref().map_or(1, |head| head.number + 1),
         root: list.id,
@@ -108,15 +134,29 @@ pub fn save(
         at: now,
     };
     to.put_head(&marker.capsule_id, stored.as_ref(), &head)?;
+    if quiet.live() {
+        // Only ever a copy.
+        let _ = std::fs::remove_file(&registry);
+    }
     let files = index.entries.iter();
     Ok(Saved {
         files: files
             .filter(|e| matches!(e.kind, Kind::File { .. }))
             .count(),
-        sent: saving.sent + list.bytes.len() as u64,
+        sent,
         left_out,
         head,
     })
+}
+
+/// Whether `head` is sealed with `key`: a snapshot this Capsule made, so a
+/// save can go on from it (one whose answer was lost, say). Reads the
+/// head's list.
+pub fn sealed_by(key: &ArchiveKey, from: &dyn Destination, head: &Head) -> bool {
+    head.epoch == key.epoch()
+        && from
+            .get_pack(head.root)
+            .is_ok_and(|bytes| Index::open(key, head.root, bytes).is_ok())
 }
 
 struct Saving<'a> {
@@ -134,6 +174,9 @@ struct Saving<'a> {
     sent: u64,
     /// Which pieces this snapshot needs.
     used: Vec<bool>,
+    watch: &'a dyn Watch,
+    /// The file saved as `registry.db`: a copy when the engine runs.
+    registry: std::path::PathBuf,
 }
 
 impl Saving<'_> {
@@ -202,6 +245,7 @@ impl Saving<'_> {
         if self.to.has(&[sealed.id])? != [true] {
             self.to.put_pack(sealed.id, &sealed.bytes)?;
             self.sent += sealed.bytes.len() as u64;
+            self.watch.moved(self.sent, None);
         }
         self.open.clear();
         self.open_bytes = 0;
@@ -249,7 +293,10 @@ impl Saving<'_> {
         entries: &mut Vec<Entry>,
         left_out: &mut Vec<String>,
     ) -> Result<(), Error> {
-        let full = root.join(path);
+        let full = match path {
+            contents::REGISTRY => self.registry.clone(),
+            _ => root.join(path),
+        };
         let meta = match std::fs::symlink_metadata(&full) {
             Ok(meta) => meta,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),

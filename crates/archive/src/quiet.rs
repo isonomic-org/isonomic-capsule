@@ -16,7 +16,10 @@ use crate::{contents, Error};
 #[derive(Debug)]
 pub struct Quiet {
     paths: CapsulePaths,
-    _lock: std::fs::File,
+    _lock: Option<std::fs::File>,
+    /// The engine runs on the Capsule: its registry is open, so a save
+    /// copies it whole first instead of reading the file itself.
+    live: bool,
 }
 
 impl Quiet {
@@ -42,15 +45,41 @@ impl Quiet {
                 _ => Err::<(), _>(error).at(&file).unwrap_err(),
             });
         }
-        // The database removes this on a clean stop.
-        let database = paths.root().join(contents::DATABASE);
-        if database.join("postmaster.pid").exists() {
-            return Err(Error::DatabaseNotStopped);
-        }
+        stopped_cleanly(paths)?;
         Ok(Self {
             paths: paths.clone(),
-            _lock: lock,
+            _lock: Some(lock),
+            live: false,
         })
+    }
+
+    /// For the engine that runs on the Capsule and holds its lock: it has
+    /// stopped the apps' database and the vector store for a save, and
+    /// keeps them stopped until this is dropped. Its registry stays open;
+    /// a save copies it whole.
+    pub fn paused(paths: &CapsulePaths) -> Result<Self, Error> {
+        stopped_cleanly(paths)?;
+        Ok(Self {
+            paths: paths.clone(),
+            _lock: None,
+            live: true,
+        })
+    }
+
+    /// For the engine at its start, holding its lock, before anything
+    /// opens the Capsule's data: to put a fetched restore in place. What
+    /// is there is set aside whole, so a database that was not stopped
+    /// cleanly is no obstacle.
+    pub fn starting(paths: &CapsulePaths) -> Self {
+        Self {
+            paths: paths.clone(),
+            _lock: None,
+            live: false,
+        }
+    }
+
+    pub(crate) fn live(&self) -> bool {
+        self.live
     }
 
     pub fn root(&self) -> &Path {
@@ -60,4 +89,13 @@ impl Quiet {
     pub(crate) fn paths(&self) -> &CapsulePaths {
         &self.paths
     }
+}
+
+/// The database removes its pid file on a clean stop.
+fn stopped_cleanly(paths: &CapsulePaths) -> Result<(), Error> {
+    let database = paths.root().join(contents::DATABASE);
+    if database.join("postmaster.pid").exists() {
+        return Err(Error::DatabaseNotStopped);
+    }
+    Ok(())
 }

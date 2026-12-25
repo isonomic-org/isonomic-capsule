@@ -27,4 +27,5 @@ fn secret_names_are_unchanged() {
     assert_eq!(names::connection_sign_in("c1"), "c1:sign-in");
     assert_eq!(names::provider_key("p1"), "provider:p1");
     assert_eq!(names::host_key("abc", "h1"), "capsule/abc/host:h1");
+    assert_eq!(names::backup_key("abc"), "capsule/abc/backup-key");
 }

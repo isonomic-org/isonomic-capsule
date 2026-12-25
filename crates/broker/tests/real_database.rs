@@ -88,6 +88,7 @@ async fn many_apps_write_their_own_schemas_at_once_over_the_socket() {
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
+        backup: Arc::new(broker::NoBackup),
     };
     let hardware = Arc::new(FixedHardware::with_total(16 << 30));
     let system = StackSystem::new(Arc::clone(&stack), None, hardware, Profile::Low);

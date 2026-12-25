@@ -79,6 +79,7 @@ fn engine(limits: Limits) -> Engine {
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
+        backup: Arc::new(broker::NoBackup),
     });
     let system = Arc::new(Quiet::default());
     let door = DeviceDoor::new(system.clone(), services, limits);

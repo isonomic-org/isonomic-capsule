@@ -1,0 +1,27 @@
+[package]
+name = "backup"
+description = "Serves the backup interface over crates/archive: settings, saves while the engine runs, a schedule, restores and the key sealed for the recovery kit"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[dependencies]
+archive.workspace = true
+broker.workspace = true
+capsule-core.workspace = true
+isonomic-proto.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+vault.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+appdb.workspace = true
+isonomic-client.workspace = true
+supervisor.workspace = true
+registry.workspace = true
+rusqlite.workspace = true
+tempfile.workspace = true

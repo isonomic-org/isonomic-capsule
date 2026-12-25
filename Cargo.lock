@@ -41,6 +41,7 @@ dependencies = [
  "account",
  "appdb",
  "automations",
+ "backup",
  "broker",
  "cap-std",
  "capsule-core",
@@ -222,6 +223,28 @@ dependencies = [
  "tempfile",
  "test-support",
  "tokio",
+]
+
+[[package]]
+name = "backup"
+version = "0.9.0"
+dependencies = [
+ "appdb",
+ "archive",
+ "broker",
+ "capsule-core",
+ "isonomic-client",
+ "isonomic-proto",
+ "registry",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "supervisor",
+ "tempfile",
+ "tokio",
+ "vault",
+ "zeroize",
 ]
 
 [[package]]
@@ -1631,6 +1654,7 @@ dependencies = [
  "agents",
  "appdb",
  "automations",
+ "backup",
  "broker",
  "capsule-core",
  "connections",
@@ -1656,6 +1680,7 @@ dependencies = [
  "test-support",
  "tokio",
  "vault",
+ "zeroize",
 ]
 
 [[package]]

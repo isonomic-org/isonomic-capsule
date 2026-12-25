@@ -1,6 +1,6 @@
 # Backup and restore of a whole Capsule
 
-`crates/archive` saves a Capsule as encrypted packs at a destination and restores it on another computer. **The format is a draft and is not fixed:** a later build may refuse what this one wrote. The engine does not call the crate yet, and no interface of the SDK reaches it.
+`crates/archive` saves a Capsule as encrypted packs at a destination and restores it on another computer. **The format is a draft and is not fixed:** a later build may refuse what this one wrote. The engine serves it through the SDK's `backup` interface ([backup.md](backup.md)).
 
 ## What a snapshot holds
 
@@ -14,7 +14,7 @@
 
 `contents.rs` names what is in it. Anything else, including what a later build adds, is left out until it is named there. Names that are not UTF-8, and sockets and pipes, are left out too, and `Saved::left_out` lists them.
 
-A snapshot is taken while no engine runs on the Capsule: `Quiet` holds the engine's own lock. The database is copied as files, so it must have been stopped cleanly.
+A snapshot is taken of still files. `Quiet::hold` takes the engine's own lock, for a Capsule no engine runs on. `Quiet::paused` is for the engine itself, once it stopped the apps' database and the vector store: the registry it has open is then copied whole first. The database is copied as files, so it must have been stopped cleanly.
 
 ## The draft format
 
@@ -42,7 +42,7 @@ A registry that fails SQLite's check is not saved.
 ## Restoring on another computer
 
 1. `fetch` writes the snapshot into `restore/` in the new Capsule. The engine may be running. A fetch cut short goes on where it stopped.
-2. `apply` puts it in place while no engine runs. Every part moves whole, and what was there goes to `replaced/<stamp>/`. If it is cut short it must be run again **before anything opens the Capsule**; the marker is `restore/ready`.
+2. `apply` puts it in place while no engine runs, or at the engine's start before anything opens the data (`Quiet::starting`). Every part moves whole, and what was there goes to `replaced/<stamp>/`. If it is cut short it must be run again **before anything opens the Capsule**; the marker is `restore/ready`.
 
 A Capsule that holds chats, memory, automations or files is refused: a restore never merges.
 
@@ -57,13 +57,16 @@ A Capsule that holds chats, memory, automations or files is refused: a restore n
 
 `ArchiveKey` is handed in. Where it is kept, and what gives it to a new computer (another computer or a wallet), is not decided here.
 
+## Progress and stopping
+
+`save_watched` and `fetch_watched` tell a `Watch` the bytes sent or read after each pack. A fetch asks it before each pack whether to stop, and then ends with `Stopped`; a later fetch of the same snapshot goes on. A save is never stopped part-way. `discard` throws a fetched restore away; `waiting` says whether one waits.
+
 ## Destinations
 
-`Destination` has five calls: which packs are there, store one, read one, read the head, replace the head if it is still the one named. Signing, proving that a head is the newest and paying belong behind it. `Folder` is a destination on a disk and cannot prove that a head is the newest (`Freshness::NotProved`); the person must be told the snapshot's age before a restore.
+`Destination` has six calls: which packs are there, store one, read one, read the newest head, read a head by its number, replace the head if it is still the one named. A `Folder` also lists the Capsules it holds, every snapshot of one, and keeps one small note per Capsule (the engine's sealed key). Signing, proving that a head is the newest and paying belong behind it. `Folder` is a destination on a disk and cannot prove that a head is the newest (`Freshness::NotProved`); the person must be told the snapshot's age before a restore.
 
 ## Not there yet
 
-- Saving while the engine runs, and any schedule.
 - Dropping old snapshots, and packing again packs that are mostly unused.
 - A Capsule whose list is over 56 MiB: roughly 500 GB of large files, less with many small ones.
 - A new archive key: everything is sent again under it.

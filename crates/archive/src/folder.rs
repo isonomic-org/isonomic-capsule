@@ -12,7 +12,9 @@ use capsule_core::durable;
 use crate::destination::{Destination, Found, Freshness, Head, Refused};
 use crate::PackId;
 
-/// `packs/<name>`, and `heads/<capsule>/<number>.json`.
+/// `packs/<name>`, `heads/<capsule>/<number>.json`, and `notes/<capsule>`:
+/// a small file the caller keeps beside a Capsule's snapshots (the sealed
+/// key, for one).
 #[derive(Debug)]
 pub struct Folder {
     root: PathBuf,
@@ -32,33 +34,106 @@ impl Folder {
     }
 
     fn heads(&self, capsule: &str) -> Result<PathBuf, Refused> {
-        if capsule.is_empty() || !capsule.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        if !named(capsule) {
             return Err(other("not a Capsule's name"));
         }
         Ok(self.root.join("heads").join(capsule))
     }
+
+    /// Whether the folder is there: a disk that is not plugged in is not.
+    pub fn reachable(&self) -> bool {
+        self.root.is_dir()
+    }
+
+    /// The names of the Capsules with a snapshot here, in order.
+    pub fn backups(&self) -> Result<Vec<String>, Refused> {
+        let mut names = Vec::new();
+        for entry in entries(&self.root.join("heads"))? {
+            let name = entry.file_name();
+            if let Some(name) = name.to_str().filter(|n| named(n)) {
+                names.push(name.to_string());
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    /// Every snapshot of `capsule` here, newest first. A head file that
+    /// cannot be read is left out.
+    pub fn snapshots(&self, capsule: &str) -> Result<Vec<Head>, Refused> {
+        let folder = self.heads(capsule)?;
+        let mut heads: Vec<Head> = numbers(&folder)?
+            .into_iter()
+            .filter_map(|n| read_head(&folder, n).ok())
+            .collect();
+        heads.sort_by_key(|head| std::cmp::Reverse(head.number));
+        Ok(heads)
+    }
+
+    /// The note kept for `capsule`, if any.
+    pub fn note(&self, capsule: &str) -> Result<Option<Vec<u8>>, Refused> {
+        let file = self.note_file(capsule)?;
+        match std::fs::read(file) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(other(e)),
+        }
+    }
+
+    /// Keeps `bytes` as the note for `capsule`, in place of the last.
+    pub fn put_note(&self, capsule: &str, bytes: &[u8]) -> Result<(), Refused> {
+        durable::write(&self.note_file(capsule)?, bytes).map_err(other)
+    }
+
+    fn note_file(&self, capsule: &str) -> Result<PathBuf, Refused> {
+        if !named(capsule) {
+            return Err(other("not a Capsule's name"));
+        }
+        Ok(self.root.join("notes").join(capsule))
+    }
 }
 
-/// The highest number in a folder of heads.
-fn newest(folder: &Path) -> Result<Option<Head>, Refused> {
-    let entries = match std::fs::read_dir(folder) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(other(e)),
-    };
-    let mut last: Option<u64> = None;
-    for entry in entries {
-        let name = entry.map_err(other)?.file_name();
-        let number = name.to_str().and_then(|n| n.strip_suffix(".json"));
-        last = last.max(number.and_then(|n| n.parse().ok()));
+/// A Capsule's name as a destination keeps it: 1 to 128 ASCII letters and
+/// digits.
+fn named(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 128 && name.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// What is in `folder`; none when it is not there.
+fn entries(folder: &Path) -> Result<Vec<std::fs::DirEntry>, Refused> {
+    match std::fs::read_dir(folder) {
+        Ok(entries) => entries.map(|e| e.map_err(other)).collect(),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(other(e)),
     }
-    let Some(number) = last else { return Ok(None) };
+}
+
+/// The numbers of the heads in a folder of heads.
+fn numbers(folder: &Path) -> Result<Vec<u64>, Refused> {
+    Ok(entries(folder)?
+        .into_iter()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            name.to_str()?.strip_suffix(".json")?.parse().ok()
+        })
+        .collect())
+}
+
+fn read_head(folder: &Path, number: u64) -> Result<Head, Refused> {
     let text = std::fs::read(folder.join(format!("{number}.json"))).map_err(other)?;
     let head: Head = serde_json::from_slice(&text).map_err(other)?;
     if head.number != number {
         return Err(other("a head has the wrong number"));
     }
-    Ok(Some(head))
+    Ok(head)
+}
+
+/// The highest number in a folder of heads.
+fn newest(folder: &Path) -> Result<Option<Head>, Refused> {
+    match numbers(folder)?.into_iter().max() {
+        Some(number) => read_head(folder, number).map(Some),
+        None => Ok(None),
+    }
 }
 
 impl Destination for Folder {
@@ -86,6 +161,15 @@ impl Destination for Folder {
             head,
             freshness: Freshness::NotProved,
         }))
+    }
+
+    fn head_numbered(&self, capsule: &str, number: u64) -> Result<Option<Head>, Refused> {
+        let folder = self.heads(capsule)?;
+        match read_head(&folder, number) {
+            Ok(head) => Ok(Some(head)),
+            Err(_) if !folder.join(format!("{number}.json")).exists() => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     fn put_head(&self, capsule: &str, after: Option<&Head>, next: &Head) -> Result<(), Refused> {

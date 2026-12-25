@@ -16,6 +16,7 @@
 pub mod account;
 pub mod agents;
 pub mod apps;
+pub mod backup;
 pub mod blobs;
 mod conn;
 pub mod connections;
@@ -43,6 +44,7 @@ use tokio::sync::broadcast;
 pub use account::{Account, NoAccount};
 pub use agents::{Agents, AgentsAnswer, NoAgents};
 pub use apps::{Apps, TokenKey};
+pub use backup::{Backup, NoBackup};
 pub use blobs::Blobs;
 pub use connections::{Connections, NoConnections};
 pub use door::{DeviceDoor, Origin};
@@ -169,6 +171,8 @@ pub struct Services {
     pub connections: Arc<dyn connections::Connections>,
     /// The person's Isonomic Account (`account.*`, shell only).
     pub account: Arc<dyn account::Account>,
+    /// The Capsule's backup (`backup.*`, shell only).
+    pub backup: Arc<dyn backup::Backup>,
 }
 
 /// Accept connections until the task is dropped.

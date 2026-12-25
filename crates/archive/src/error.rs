@@ -46,6 +46,8 @@ pub enum Error {
     Registry(#[from] rusqlite::Error),
     #[error("{what}: {error}")]
     Io { what: String, error: std::io::Error },
+    #[error("The restore was stopped.")]
+    Stopped,
     #[error("The system gave no random numbers.")]
     Random,
 }
