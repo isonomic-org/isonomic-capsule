@@ -7,6 +7,9 @@ license = "AGPL-3.0-or-later"
 publish.workspace = true
 
 [dependencies]
+account.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 
@@ -26,3 +29,8 @@ objc2-local-authentication = { version = "0.3", default-features = false, featur
     "LAContext",
     "LAError",
 ] }
+
+[dev-dependencies]
+capsule-core.workspace = true
+identity.workspace = true
+tempfile.workspace = true

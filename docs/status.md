@@ -25,7 +25,12 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
 - [Backup and restore](archive.md): saving a whole Capsule as encrypted packs and restoring it on another computer, and [the backup interface](backup.md) the engine serves over it. The format is a draft.
-- [13 Dec](status/later-2026-12-13.md), [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
+- [23 Dec](status/later-2026-12-23.md), [13 Dec](status/later-2026-12-13.md), [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
+
+## 2026-12-25 · The built-in wallet, off the chain: first pieces
+
+- **Identity:** the recovery kit's seed is deleted from the key store once the person confirms the kit is saved, and the kit is then not shown again. Where this computer holds its keys (secure chip, keychain, memory) is written down when the key store opens, and `account.devices` says it for this computer. See [Identity](status/identity.md).
+- **New crate `wallet`:** the check that the person is present (Touch ID or the Mac's password) before a signature that moves money or changes keys, and the wallet's address, whether it is on the chain and its balance, read over JSON-RPC. Not on the wire yet, and the Mac code has not run on a Mac. See [Wallet](status/wallet.md).
 
 ## 2026-12-25 · "Only this device" from Settings
 
@@ -57,43 +62,6 @@ Newest first. This file is the engine's status from now on. The history of each 
 ## 2026-12-24 · A socket for the window
 
 - The engine also listens on `run/window.sock`, served as `run/engine.sock` is, so a window that connects to either is answered. Built on SDK 743bdb1. See [Broker](status/engine-broker.md).
-
-## 2026-12-23 · Key, microphone and typing for dictation
-
-- **Senses (new crate `senses`):** a key that works in every app with its press and release, the microphone as 20 ms frames of 16 kHz sound, and text put at the cursor of the app in front through the clipboard, which is given back. `examples/dictate` joins it to the speech runner and the text rules into one whole dictation; the engine does not use it yet. Tested with stand-ins only; **nothing has run on a real Mac or with a real speech model yet**. See [Key, microphone and typing](status/senses.md).
-
-## 2026-12-23 · Built on SDK 654392c, harness beefcda and identity baf8e07
-
-- Answering a question, an ask card or a component action now needs the person's token from the window. See [Agents](status/agents.md) for what the window and apps must send, and what is not served yet.
-
-## 2026-12-23 · Account: signing in with a wallet, and signing out, in test builds
-
-- A test build also signs the person in with their own wallet, on a page it serves on 127.0.0.1, and signs them out without a recovery kit. An ordinary build does neither. See [Account](status/account.md).
-
-## 2026-12-23 · Account: signing in with an email code, in test builds
-
-- The window can sign the person in with an email code, against a stand-in service on the same computer. Only a build with the `test-sign-in` feature can; an ordinary build has no such service and refuses one. See [Account](status/account.md).
-
-## 2026-12-23 · The components text an app sends reaches the model
-
-- **Agents:** what an app says of the components it draws (`components` on `sessions.create`) is in the model's system text, over restarts and in branches. See [Agents](status/agents.md).
-
-## 2026-12-23 · Connections: a server that goes away shows as failed, and is tried again
-
-- A tool server that stops, or a remote one that is away, is failed with the reason and tried again by itself, less and less often. See [Connections](status/connections.md).
-
-## 2026-12-23 · Settings: values kept by key, model settings, and what the window can count on
-
-- **Settings (new crate `settings`):** the engine's side of the SDK's `settings` interface: one JSON value per key for the window and for each app, in `registry.db` (schema step 9, no format change), with a live feed per scope. Not on the wire until `SDK_REF` moves. [Settings](status/settings.md) lists every setting the window shows and whether the engine serves it.
-- **Gateway:** a provider can be changed in place; the person's switch for remote models is kept over a restart and follows the SDK's rules (`remote_disabled`, models stay listed, a cut reply ends as cancelled); a download that fills the disk gives the space back. See [Remote model providers](status/providers.md) and [Gateway](status/gateway.md).
-
-## 2026-12-23 · Account sign-in: the browser flow, the wallet in the key log, the account kept
-
-- **Account (new crate `account`):** the person signs in on a web page, by an email code or a wallet of their own; the engine gives the page to open, takes the browser's return on its loopback page, checks the wallet's signature against this computer's Isonomic ID, links the wallet in the ID's key log and keeps the account across restarts. **Identity:** `Person::link_wallet` adds the entry with the identity library's version 1 binding, spending one rotation key and committing a fresh one. **Connections:** a sign-in's return can be held unanswered until it is checked (`Loopback::returned`); tool servers' sign-ins are as before. Tested against a stand-in page only. No wire interface yet, no page address set, and joining a second computer to one account waits for the identity library's join rule. See [Account](status/account.md).
-
-## 2026-12-23 · Chats across restarts, checked on the engine's own program
-
-- **Agents:** a test runs the engine's program three times on one Capsule, stopped once and killed once in the middle of a reply: chats, titles, history and the conversation the model reads are all kept. No engine change was needed. See [Agents](status/agents.md).
 
 ## 2026-12-13 · Where the engine stands: features and review findings
 
