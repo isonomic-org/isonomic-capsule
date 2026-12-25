@@ -315,12 +315,16 @@ pub(crate) async fn handle<S>(
                     Err(error) => Outcome::Error(error),
                 }
             }
-            // It waits for the person, so the connection goes on meanwhile.
-            call @ Call::AccountSignInFinish(_) => {
+            // It waits for the person, or for a save or a fetch, so the
+            // connection goes on meanwhile.
+            call @ (Call::AccountSignInFinish(_) | Call::BackupNow(_) | Call::BackupRestore(_)) => {
                 while waiting.try_join_next().is_some() {}
                 let (services, outbox) = (Arc::clone(&services), outbox.clone());
                 waiting.spawn(async move {
-                    let answered = services.account.call(call).await;
+                    let answered = match call.interface() {
+                        Interface::Backup => services.backup.call(call).await,
+                        _ => services.account.call(call).await,
+                    };
                     let outcome = answered.map_or_else(Outcome::Error, Outcome::Result);
                     let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
                 });
@@ -328,6 +332,10 @@ pub(crate) async fn handle<S>(
             }
             call if call.interface() == Interface::Account => {
                 let answered = services.account.call(call).await;
+                answered.map_or_else(Outcome::Error, Outcome::Result)
+            }
+            call if call.interface() == Interface::Backup => {
+                let answered = services.backup.call(call).await;
                 answered.map_or_else(Outcome::Error, Outcome::Result)
             }
             call if call.interface() == Interface::Agents => {

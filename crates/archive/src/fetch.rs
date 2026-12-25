@@ -14,7 +14,7 @@ use crate::destination::{Destination, Head};
 use crate::error::At;
 use crate::index::{Entry, Index, Kind};
 use crate::pack::Opened;
-use crate::{contents, registry_file, ArchiveKey, Error, PackId};
+use crate::{contents, registry_file, ArchiveKey, Error, PackId, Unwatched, Watch};
 
 /// `restore/` in the Capsule: what was fetched and how far it is.
 pub(crate) struct Staging(pub PathBuf);
@@ -69,6 +69,20 @@ pub fn fetch(
     from: &dyn Destination,
     head: &Head,
 ) -> Result<Fetched, Error> {
+    fetch_watched(paths, key, from, head, &Unwatched)
+}
+
+/// [`fetch`], telling `watch` the bytes read as each pack comes, and
+/// stopping before the next pack once `watch.stopped`: then
+/// [`Error::Stopped`], and a later fetch of the same snapshot goes on
+/// where this one ended.
+pub fn fetch_watched(
+    paths: &CapsulePaths,
+    key: &ArchiveKey,
+    from: &dyn Destination,
+    head: &Head,
+    watch: &dyn Watch,
+) -> Result<Fetched, Error> {
     let staging = Staging::of(paths.root());
     if staging.adapted().exists() {
         return Err(Error::Unfinished);
@@ -111,11 +125,29 @@ pub fn fetch(
     }
     let base = staging.files();
     lay_out(&base, &index)?;
-    fetched.packs = fill(&staging, &index, key, from)?;
+    fetched.packs = fill(&staging, &index, key, from, watch)?;
     finish(&base, &index)?;
     check_database(&base)?;
     durable::write(&staging.ready(), b"").at(&staging.0)?;
     Ok(fetched)
+}
+
+/// Throws away a fetched restore that is not being put in place. Returns
+/// whether there was one. One that [`crate::apply`] began is left: it must
+/// be finished.
+pub fn discard(paths: &CapsulePaths) -> Result<bool, Error> {
+    let staging = Staging::of(paths.root());
+    if staging.adapted().exists() {
+        return Err(Error::Unfinished);
+    }
+    let there = staging.0.exists();
+    remove(&staging.0)?;
+    Ok(there)
+}
+
+/// Whether a fetched restore waits to be put in place.
+pub fn waiting(paths: &CapsulePaths) -> bool {
+    Staging::of(paths.root()).ready().exists()
 }
 
 pub(crate) fn remove(folder: &Path) -> Result<(), Error> {
@@ -154,6 +186,7 @@ fn fill(
     index: &Index,
     key: &ArchiveKey,
     from: &dyn Destination,
+    watch: &dyn Watch,
 ) -> Result<usize, Error> {
     let base = staging.files();
     let lengths = index.lengths();
@@ -170,12 +203,24 @@ fn fill(
     }
     let done = std::fs::read_to_string(staging.done()).unwrap_or_default();
     let done: HashSet<&str> = done.lines().collect();
+    let is_done = |id: PackId| done.contains(id.to_string().as_str());
+    let total: u64 = index.packs.iter().map(|p| p.size).sum();
+    let mut moved: u64 = index
+        .packs
+        .iter()
+        .filter(|p| is_done(p.id))
+        .map(|p| p.size)
+        .sum();
+    watch.moved(moved, Some(total));
     let (mut first, mut read) = (0u32, 0);
     for pack in &index.packs {
         let start = first;
         first += pack.pieces.len() as u32;
-        if done.contains(pack.id.to_string().as_str()) {
+        if is_done(pack.id) {
             continue;
+        }
+        if watch.stopped() {
+            return Err(Error::Stopped);
         }
         let open = Opened::new(key, pack.id, from.get_pack(pack.id)?)?;
         read += 1;
@@ -201,6 +246,8 @@ fn fill(
             file.sync_all().at(&path)?;
         }
         note(&staging.done(), pack.id)?;
+        moved += pack.size;
+        watch.moved(moved, Some(total));
     }
     Ok(read)
 }

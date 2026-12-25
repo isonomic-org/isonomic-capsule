@@ -25,6 +25,12 @@ pub fn host_key(capsule_id: &str, host: &str) -> String {
     format!("capsule/{capsule_id}/host:{host}")
 }
 
+/// The key the Capsule `capsule_id`'s backups are sealed with: its number
+/// (4 bytes, big-endian) and then the key.
+pub fn backup_key(capsule_id: &str) -> String {
+    format!("capsule/{capsule_id}/backup-key")
+}
+
 /// What a second put under a taken name is refused with.
 pub(crate) fn already_kept(name: &str) -> String {
     format!("{name} is already kept")

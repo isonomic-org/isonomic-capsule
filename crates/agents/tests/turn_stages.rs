@@ -264,6 +264,7 @@ async fn rig(clock: Shared) -> (tempfile::TempDir, AppClient) {
         identity: Arc::new(identity),
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
+        backup: Arc::new(broker::NoBackup),
     };
     let system = StackSystem::new(
         Arc::new(supervisor::Stack::new(None)),

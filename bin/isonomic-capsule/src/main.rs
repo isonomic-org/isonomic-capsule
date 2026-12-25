@@ -21,6 +21,7 @@ use supervisor::postgres::{self, PostgresLayout};
 use supervisor::vector::{self, VectorLayout};
 use supervisor::ChildEnv;
 
+mod backups;
 mod catalogue;
 mod commands;
 mod failures;
@@ -56,6 +57,7 @@ async fn run() -> Result<(), AnyError> {
     let hardware: Arc<dyn HardwareSource> = Arc::new(SystemHardware);
     // Problem reports, from here on: the Capsule was not refused.
     let reporter = problems::install(paths, &marker, hardware.probe().total_memory_bytes);
+    backups::put_in_place(paths)?;
     if let Err(unfinished) = start::check_registry(paths, &reporter, &SystemClock) {
         // A stop signal during the wait is a deliberate stop: exit 0.
         return start::stop(unfinished, listener, paths, &mut signals)
@@ -192,6 +194,7 @@ async fn run() -> Result<(), AnyError> {
     // The engine's one secret store: the computer's key store, or memory
     // for a scratch Capsule and where no key store answers (said once).
     let (secrets, note) = vault::engine(marker.scratch);
+    let backup_secrets = Arc::clone(&secrets);
     if let Some(note) = note {
         log(note);
     }
@@ -375,8 +378,11 @@ async fn run() -> Result<(), AnyError> {
     // app is placed as it is set up.
     let approved = apps.manifests().unwrap_or_default();
     let account = sign_in::serve(paths.root(), identity.clone(), gateway.clone());
+    let (id, stack2) = (&marker.capsule_id, Arc::clone(&stack));
+    let backups = backups::serve(paths, id, backup_secrets, identity.clone(), stack2);
     let services = broker::Services {
         account,
+        backup: Arc::new(backups.service.clone()),
         apps,
         blobs,
         events: broker::Events::default(),
@@ -429,6 +435,7 @@ async fn run() -> Result<(), AnyError> {
         why = signals.received() => log(why),
     }
 
+    backups.stop();
     let running = lifecycle::Running {
         closing,
         server,

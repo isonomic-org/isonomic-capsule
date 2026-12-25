@@ -162,6 +162,7 @@ async fn serve_until(
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
+        backup: Arc::new(broker::NoBackup),
     };
     let services = Arc::new(services);
     let server = tokio::spawn(broker::serve_until(bound, system, services, stop));

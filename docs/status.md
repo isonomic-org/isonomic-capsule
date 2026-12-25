@@ -23,12 +23,18 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Key, microphone and typing](status/senses.md): the helper's three jobs for dictation, and what still needs a real Mac.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
-- [Backup and restore](archive.md): saving a whole Capsule as encrypted packs and restoring it on another computer. A draft the engine does not use yet.
+- [Backup and restore](archive.md): saving a whole Capsule as encrypted packs and restoring it on another computer, and [the backup interface](backup.md) the engine serves over it. The format is a draft.
 - [13 Dec](status/later-2026-12-13.md), [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
 ## 2026-12-25 · "Only this device" from Settings
 
-- The window can turn the switch (`models.remote`), read it (`models.remote_state`), test and change a provider and read what remote models used; each turn is announced as `remote_state`. Before, the engine refused these, so the switch could only be set by `ISONOMIC_REMOTE_MODELS` at start. Tested whole on Linux: a remote reply cut, remote models and the account's network side refused with nothing sent, local models answering, the choice kept over a restart. See [Remote model providers](status/providers.md).
+- The window can turn and read the switch, test or change a provider, read remote usage; each turn is sent as `remote_state`. Before, only `ISONOMIC_REMOTE_MODELS` at start could set it. Tested on Linux. See [Remote model providers](status/providers.md).
+
+## 2026-12-25 · The backup interface, and SDK b568471
+
+- `SDK_REF` moves to b568471 (the shell-only `backup` interface). The harness revision is the same.
+- New crate `backup` serves `backup.get`, `configure`, `now`, `snapshots`, `restore` and `restore_cancel`, with `backup_change` events and progress. Saves run while the engine runs, pausing the apps' database and the vector store; backups run on their own as set; a fetched restore goes in place at the next start. The key is kept in the key store, and a copy beside the snapshots is sealed for the person's recovery kit, so a computer the kit is restored on can open them. Folder destinations only. Tested on Linux with made-up data. See [the backup interface](backup.md).
+- `archive`: a folder lists its Capsules and every snapshot, a snapshot is read by its number, saves and fetches report progress, a fetch stops when asked, and a save reads a copy of the open registry.
 
 ## 2026-12-24 · Backup and restore of a whole Capsule, as a draft
 

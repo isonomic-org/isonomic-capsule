@@ -64,6 +64,14 @@ pub trait Destination {
     fn head(&self, capsule: &str) -> Result<Option<Found>, Refused>;
     /// Makes `next` the newest head, only if `after` is the newest now.
     fn put_head(&self, capsule: &str, after: Option<&Head>, next: &Head) -> Result<(), Refused>;
+
+    /// The head numbered `number` of the Capsule named `capsule`, for a
+    /// restore of an older snapshot. One that only keeps the newest finds
+    /// that one alone.
+    fn head_numbered(&self, capsule: &str, number: u64) -> Result<Option<Head>, Refused> {
+        let newest = self.head(capsule)?.map(|found| found.head);
+        Ok(newest.filter(|head| head.number == number))
+    }
 }
 
 /// Names in one [`Destination::has`].

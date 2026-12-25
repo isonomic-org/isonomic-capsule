@@ -285,6 +285,18 @@ impl Stack {
         outcome
     }
 
+    /// Holds back every start of the lazy or tier-3 service `name` until
+    /// the guard is dropped, as one start holds back another. A backup
+    /// takes it while it reads the service's files. None for a service
+    /// that is not lazy.
+    pub async fn hold_starts(&self, name: &str) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        let entry = self.services.get(name)?;
+        if !matches!(entry.tier, Tier::T2 | Tier::T3) {
+            return None;
+        }
+        Some(entry.lazy.lock.lock().await)
+    }
+
     /// Start a service again after its breaker tripped (`system.retry`):
     /// clear its restart window, then start it as its tier does, a lazy
     /// one through the RAM ledger and a tier-3 one after what it declares.

@@ -25,6 +25,28 @@ pub(crate) fn settle(db: &Path) -> Result<u32, Error> {
     Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
 }
 
+/// Copies the registry at `db`, which the engine has open, to `copy` as one
+/// whole file as it stands now. What was at `copy` goes first.
+pub(crate) fn copy_live(db: &Path, copy: &Path) -> Result<(), Error> {
+    use crate::error::At;
+    if let Some(folder) = copy.parent() {
+        capsule_core::private::create_dir_all(folder).at(folder)?;
+    }
+    match std::fs::remove_file(copy) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).at(copy),
+        _ => {}
+    }
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(db, flags)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    let target = copy.to_str().ok_or_else(|| Error::Io {
+        what: copy.display().to_string(),
+        error: std::io::Error::other("the path is not text"),
+    })?;
+    conn.execute("VACUUM INTO ?1", [target])?;
+    Ok(())
+}
+
 /// Whether the person has used the Capsule whose registry is at `db`.
 pub(crate) fn used(db: &Path) -> Result<bool, Error> {
     // Brings an older one up to this build's schema first.

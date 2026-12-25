@@ -5,8 +5,8 @@
 //!
 //! **The format is a draft** ([`DRAFT`]): a later build may refuse what this
 //! one wrote. Everything that decides it is in [`key`], [`pack`] and
-//! [`index`]; the rest works on their types. The engine does not call this
-//! crate yet. See `docs/archive.md`.
+//! [`index`]; the rest works on their types. The engine reaches it through
+//! the `backup` crate. See `docs/archive.md`.
 //!
 //! - [`save`] reads a stopped Capsule, cuts its files into pieces, seals
 //!   the pieces the last snapshot does not have into packs, and sends the
@@ -33,16 +33,18 @@ pub mod pack;
 mod quiet;
 mod registry_file;
 mod save;
+mod watch;
 
 pub use apply::{apply, Applied};
 pub use destination::{Destination, Found, Freshness, Head, Refused};
 pub use error::Error;
-pub use fetch::{fetch, Fetched};
+pub use fetch::{discard, fetch, fetch_watched, waiting, Fetched};
 pub use folder::Folder;
 pub use key::ArchiveKey;
 pub use pack::PackId;
 pub use quiet::Quiet;
-pub use save::{save, Saved};
+pub use save::{save, save_watched, sealed_by, Saved};
+pub use watch::{Unwatched, Watch};
 
 /// The draft's number, in every pack and every list. A number is never
 /// used for two formats once a person has a backup; until then this stays

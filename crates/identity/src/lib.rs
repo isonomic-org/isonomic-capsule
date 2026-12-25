@@ -11,6 +11,7 @@
 
 pub mod approvals;
 pub mod apps;
+mod backup_key;
 pub mod check;
 pub mod directory;
 mod email;
@@ -28,6 +29,7 @@ pub mod secret;
 pub mod store_choice;
 mod wallet;
 pub mod words;
+pub use backup_key::BackupSeal;
 pub mod world;
 
 use std::collections::{BTreeSet, HashMap};

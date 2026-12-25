@@ -74,7 +74,18 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
     let accounts =
         account::Accounts::open(paths.root(), None, identity.clone(), Arc::new(SystemClock));
     let account = Arc::new(account::Wire::new(accounts, None, || true));
+    // The engine's backup, with nothing to pause and no kit.
+    let backup = Arc::new(backup::BackupService::new(backup::Options {
+        paths: paths.clone(),
+        capsule_id: "00000000000000000000000000000000".into(),
+        engine: "0.9.0".into(),
+        vault: Arc::new(vault::MemoryVault::default()),
+        seal: Arc::new(backup::NoSeal),
+        pause: Arc::new(backup::NoPause),
+        clock: Arc::new(SystemClock),
+    }));
     let services = Services {
+        backup,
         apps,
         blobs: Blobs::open(&paths.blobs_dir(), &paths.registry_db()).unwrap(),
         events: Events::default(),
