@@ -1,0 +1,70 @@
+name: hosted sign-in
+
+# The engine signs in by email and by wallet against the hosted test sign-in
+# service, with made-up accounts. Started by hand, or by a pull request that
+# changes how the engine signs in. One run at a time: the service answers one
+# request at a time.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - crates/account/**
+      - bin/isonomic-capsule/src/sign_in.rs
+      - bin/isonomic-capsule/tests/hosted_sign_in.rs
+      - .github/workflows/hosted-sign-in.yml
+
+concurrency:
+  group: hosted-sign-in
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    # A pull request from a fork gets no secrets, so it has nothing to run.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: isonomic-capsule
+          persist-credentials: false
+      - name: Sibling checkouts at their pins
+        run: |
+          pin() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 "https://github.com/isonomic-org/$2" "$(tr -d '[:space:]' < "$3")"
+            git -C "$1" checkout -q FETCH_HEAD
+          }
+          pin isonomic-sdk isonomic-sdk isonomic-capsule/SDK_REF
+          pin isonomic-ui isonomic-ui-kit isonomic-capsule/UI_REF
+          pin isonomic-inference isonomic-inference isonomic-capsule/INFERENCE_REF
+          pin isonomic-id isonomic-iam isonomic-capsule/ID_REF
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master as of 2026-11-15
+        with:
+          toolchain: "1.97"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: isonomic-capsule
+          key: hosted-sign-in
+      - name: Build
+        working-directory: isonomic-capsule
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: cargo test -p isonomic-capsule --features test-sign-in --test hosted_sign_in --no-run
+      - name: Sign in against the hosted test service
+        working-directory: isonomic-capsule
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          ISONOMIC_TEST_SIGN_IN_URL: ${{ secrets.ISONOMIC_TEST_SIGN_IN_URL }}
+          ISONOMIC_TEST_SIGN_IN_KEY: ${{ secrets.ISONOMIC_TEST_SIGN_IN_KEY }}
+        run: |
+          if [ -z "$ISONOMIC_TEST_SIGN_IN_URL" ] || [ -z "$ISONOMIC_TEST_SIGN_IN_KEY" ]; then
+            echo "::error::The secrets ISONOMIC_TEST_SIGN_IN_URL and ISONOMIC_TEST_SIGN_IN_KEY are not set."
+            exit 1
+          fi
+          cargo test -p isonomic-capsule --features test-sign-in --test hosted_sign_in

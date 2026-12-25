@@ -11,6 +11,7 @@ publish.workspace = true
 # only: an engine built without it refuses one.
 test-sign-in = [
     "dep:email-login-test",
+    "email-login-test/hosted",
     "dep:id-core",
     "dep:id-eth",
     "dep:wallet-login-test",
