@@ -52,3 +52,9 @@ pub enum Error {
     #[error("WalletConnect: {0}")]
     Protocol(String),
 }
+
+/// Text from the relay or a wallet, fit to show a person: no control
+/// characters, and at most `max` characters.
+pub(crate) fn shown(text: &str, max: usize) -> String {
+    text.chars().filter(|c| !c.is_control()).take(max).collect()
+}

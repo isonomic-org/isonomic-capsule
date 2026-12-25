@@ -36,6 +36,8 @@ struct State {
     acks: usize,
     connections: usize,
     refused: usize,
+    /// Publishes with this tag are passed on, and never answered.
+    unanswered: Option<u32>,
 }
 
 /// The relay, for as long as it lives.
@@ -92,6 +94,12 @@ impl StandInRelay {
     /// How many `irn_subscription`s clients acknowledged.
     pub fn acks(&self) -> usize {
         self.state().acks
+    }
+
+    /// From now on, pass on what is published with `tag`, but never answer
+    /// the publisher, as a relay that has stalled.
+    pub fn never_answer(&self, tag: u32) {
+        self.state().unanswered = Some(tag);
     }
 
     /// Connections taken, and refused.
@@ -214,6 +222,9 @@ fn take(
                 if state.handed.insert((who, at)) {
                     let _ = sender.send(subscription(&published));
                 }
+            }
+            if state.unanswered == Some(published.tag) {
+                return None;
             }
             answer(json!(true))
         }

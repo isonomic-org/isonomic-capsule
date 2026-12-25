@@ -25,7 +25,6 @@ use std::time::Duration;
 use connections::loopback::TURNED_DOWN;
 use identity::WalletAsk;
 use tokio::sync::watch;
-use tokio::task::AbortHandle;
 use walletconnect::{Error as WcError, Metadata, Pairing, Proposal, Session};
 
 use crate::{blocking, page, waiting, Account, Accounts};
@@ -40,6 +39,10 @@ pub const CONNECT_WAIT: Duration = Duration::from_secs(20);
 
 /// How long the wallet has to sign once it is connected.
 pub const SIGN_WAIT: Duration = Duration::from_secs(300);
+
+/// How long the relay has to take the session's end, once the sign-in has
+/// ended and been told.
+pub const CLOSE_WAIT: Duration = Duration::from_secs(10);
 
 /// What the person reads when a contract wallet signs.
 pub const CONTRACT_WALLET: &str = "This looks like a smart contract wallet (such as Safe or a smart \
@@ -96,7 +99,7 @@ pub enum Purpose {
 }
 
 /// A pairing for the window to show.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PhonePairing {
     pub session: String,
     /// The `wc:` address to draw as a QR code. It holds the pairing's key:
@@ -107,6 +110,18 @@ pub struct PhonePairing {
     pub computer_name: String,
     /// This computer's key's fingerprint, as `account.devices` gives it.
     pub fingerprint: String,
+}
+
+impl std::fmt::Debug for PhonePairing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The address holds the pairing's key.
+        f.debug_struct("PhonePairing")
+            .field("session", &self.session)
+            .field("expires_at", &self.expires_at)
+            .field("computer_name", &self.computer_name)
+            .field("fingerprint", &self.fingerprint)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Where a phone wallet's sign-in stands.
@@ -154,7 +169,9 @@ struct Run {
     session: String,
     states: Vec<PhoneStatus>,
     told: usize,
-    task: Option<AbortHandle>,
+    /// Set to end the run's task; dropped, it ends it too. The task, not
+    /// an abort, ends it, so a connected wallet is told the session ended.
+    stop: watch::Sender<bool>,
     /// Cancelled: nothing is kept from here on.
     cancelled: bool,
     /// The signature is being checked and kept: it finishes on its own.
@@ -280,24 +297,24 @@ impl Accounts {
         };
         let session = connections::oauth::random(16).map_err(PhoneError::Failed)?;
 
+        let (stop, stopped) = watch::channel(false);
         let mut run = self.phone.lock();
         if let Some(old) = run.take() {
-            if let Some(task) = old.task {
-                task.abort();
-            }
+            old.stop.send_replace(true);
         }
-        let task = tokio::spawn(go(
+        tokio::spawn(go(
             Arc::downgrade(self),
             session.clone(),
             purpose,
             proposal,
             pairing.expires_at,
+            stopped,
         ));
         *run = Some(Run {
             session: session.clone(),
             states: vec![PhoneStatus::Waiting],
             told: 0,
-            task: Some(task.abort_handle()),
+            stop,
             cancelled: false,
             finishing: false,
         });
@@ -345,12 +362,15 @@ impl Accounts {
         if current.finishing || current.states.last().is_some_and(PhoneStatus::ended) {
             return;
         }
-        if let Some(task) = current.task.take() {
-            task.abort();
-        }
+        current.stop.send_replace(true);
         current.states.push(PhoneStatus::Declined);
         self.phone.changed.send_modify(|n| *n += 1);
     }
+}
+
+/// Once the run is told to stop, or is gone.
+async fn told_to_stop(mut stop: watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stop| *stop).await;
 }
 
 /// The sign-in `session` names, from the proposal to its end.
@@ -360,6 +380,7 @@ async fn go(
     purpose: Purpose,
     proposal: Proposal,
     expires_at: u64,
+    stop: watch::Receiver<bool>,
 ) {
     let Some(wait) = accounts
         .upgrade()
@@ -376,17 +397,18 @@ async fn go(
             }
             return;
         }
+        // Cancelled or replaced: no session was made, nothing to end.
+        () = told_to_stop(stop.clone()) => return,
     };
     let Some(accounts) = accounts.upgrade() else {
         return;
     };
-    let end = match settled {
+    let (end, wallet) = match settled {
         Ok(mut wallet) => {
-            let end = signed(&accounts, &session, purpose, &mut wallet, &wait).await;
-            wallet.delete().await;
-            end
+            let end = signed(&accounts, &session, purpose, &mut wallet, &wait, stop).await;
+            (end, Some(wallet))
         }
-        Err(e) => ended(e),
+        Err(e) => (ended(e), None),
     };
     let end = match end {
         PhoneStatus::Refused { why } if why == TURNED_DOWN => PhoneStatus::Declined,
@@ -397,7 +419,15 @@ async fn go(
             (window.signed_in)();
         }
     }
+    // Told first: a relay slow to take the session's end holds up nothing.
     accounts.phone.push(&session, end);
+    drop(accounts);
+    if let Some(wallet) = wallet {
+        tokio::select! {
+            () = wallet.delete() => {}
+            () = wait(CLOSE_WAIT) => {}
+        }
+    }
 }
 
 /// Ask the connected `wallet` to sign, check the signature and sign in.
@@ -407,6 +437,7 @@ async fn signed(
     purpose: Purpose,
     wallet: &mut Session,
     wait: &Wait,
+    stop: watch::Receiver<bool>,
 ) -> PhoneStatus {
     let refused = |why: &str| PhoneStatus::Refused {
         why: why.to_string(),
@@ -436,6 +467,8 @@ async fn signed(
     let proof = tokio::select! {
         proof = wallet.personal_sign(message.as_bytes(), accounts.now()) => proof,
         () = wait(SIGN_WAIT) => return PhoneStatus::Expired,
+        // Cancelled or replaced: told already; the session still ends.
+        () = told_to_stop(stop) => return PhoneStatus::Declined,
     };
     let proof = match proof {
         Ok(proof) => proof,

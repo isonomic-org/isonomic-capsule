@@ -29,6 +29,9 @@ pub enum Reply {
     Refuse,
     /// The wallet ends the session instead.
     Disconnect,
+    /// The request stays on the phone, unanswered, until the app ends the
+    /// session.
+    Never,
 }
 
 /// A phone with a wallet on it.
@@ -193,6 +196,7 @@ impl Phone {
                         .to_string();
                     let (id, ttl) = (came["id"].clone(), 900);
                     let answer = match &self.reply {
+                        Reply::Never => continue,
                         Reply::Sign(signer) => {
                             json!({"id": id, "jsonrpc": "2.0", "result": format!("0x{}", hex(&signer(&seen.message)))})
                         }

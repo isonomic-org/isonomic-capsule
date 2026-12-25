@@ -284,7 +284,7 @@ impl Settled {
         Ok(Self {
             account,
             chain,
-            name: name.chars().filter(|c| !c.is_control()).take(64).collect(),
+            name: crate::shown(name, 64),
         })
     }
 }
@@ -378,14 +378,10 @@ fn signature(answer: Result<Value, Value>) -> Result<Vec<u8>, Error> {
         Err(error) => match error["code"].as_i64() {
             // Unsupported method, chain or account (WalletConnect's and
             // EIP-1193's codes).
-            Some(5100..=5103 | 4200 | 4900 | 4901) => Err(Error::Unsupported(
-                error["message"]
-                    .as_str()
-                    .unwrap_or("not supported")
-                    .chars()
-                    .take(200)
-                    .collect(),
-            )),
+            Some(5100..=5103 | 4200 | 4900 | 4901) => Err(Error::Unsupported(crate::shown(
+                error["message"].as_str().unwrap_or("not supported"),
+                200,
+            ))),
             _ => Err(Error::Declined),
         },
     }

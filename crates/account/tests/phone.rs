@@ -372,3 +372,70 @@ async fn no_relay_no_project_id_or_only_this_device_is_said_at_once() {
     assert!(matches!(link, Err(PhoneError::NotSupported(_))));
     assert_eq!(rig.relay.connections(), (0, 0), "nothing reached the relay");
 }
+
+#[tokio::test]
+async fn cancelled_while_signing_the_wallet_is_told_the_session_ended() {
+    let (rig, computer) = (Rig::new().await, Computer::new());
+    rig.serve(&computer);
+    let key = EthKey::from_seed(&[7; 32]);
+    let pairing = computer
+        .accounts
+        .phone_begin(Purpose::SignUp)
+        .await
+        .unwrap();
+    let scanned = phone(&key, Reply::Never).scan(&rig.relay.url, PROJECT, &pairing.uri, NOW as u64);
+    loop {
+        let state = computer.accounts.phone_status(&pairing.session).await;
+        if state == PhoneStatus::Signing {
+            break;
+        }
+        assert!(
+            matches!(state, PhoneStatus::Waiting | PhoneStatus::Connected { .. }),
+            "{state:?}"
+        );
+    }
+    computer.accounts.phone_cancel(&pairing.session);
+    assert_eq!(
+        computer.accounts.phone_status(&pairing.session).await,
+        PhoneStatus::Declined
+    );
+    let seen = scanned.await.unwrap().unwrap();
+    assert!(
+        !seen.message.is_empty() && seen.deleted,
+        "asked, then ended"
+    );
+    assert_eq!(computer.accounts.account().unwrap(), None);
+}
+
+#[tokio::test]
+async fn the_end_is_told_though_the_relay_never_takes_the_sessions_end() {
+    let (rig, computer) = (Rig::new().await, Computer::new());
+    rig.serve(&computer);
+    // `wc_sessionDelete` is passed on to the phone, and never answered.
+    rig.relay.never_answer(1112);
+    let key = EthKey::from_seed(&[7; 32]);
+    let (_, states, seen) = rig
+        .run(&computer, Purpose::SignUp, phone(&key, signs([7; 32])))
+        .await;
+    assert!(
+        matches!(states.last(), Some(PhoneStatus::Done { .. })),
+        "{states:?}"
+    );
+    assert!(seen.deleted);
+}
+
+#[test]
+fn a_pairing_is_shown_in_logs_without_its_key() {
+    let pairing = PhonePairing {
+        session: "s".into(),
+        uri: "wc:abc@2?relay-protocol=irn&symKey=5ec2e7".into(),
+        expires_at: 1,
+        computer_name: "Ana's Mac".into(),
+        fingerprint: "f".into(),
+    };
+    let shown = format!("{pairing:?}");
+    assert!(
+        !shown.contains("5ec2e7") && shown.contains("Ana's Mac"),
+        "{shown}"
+    );
+}

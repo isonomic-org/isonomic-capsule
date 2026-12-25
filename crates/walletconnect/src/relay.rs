@@ -78,10 +78,15 @@ pub fn rpc_id() -> u64 {
 fn place(relay: &str) -> Result<(bool, String, u16), Error> {
     let wrong = || Error::NotSetUp(format!("the relay address {relay:?} can't be used"));
     let uri: Uri = relay.parse().map_err(|_| wrong())?;
-    let host = uri.host().ok_or_else(wrong)?.to_string();
+    // An IPv6 address comes in brackets; it is connected to without them.
+    let host = uri.host().ok_or_else(wrong)?;
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_string();
     let tls = match uri.scheme_str() {
         Some("wss") => true,
-        Some("ws") if ["127.0.0.1", "localhost", "[::1]"].contains(&host.as_str()) => false,
+        Some("ws") if ["127.0.0.1", "localhost", "::1"].contains(&host.as_str()) => false,
         _ => return Err(wrong()),
     };
     if uri.query().is_some() || relay.contains('@') {
@@ -268,7 +273,10 @@ async fn read(
             continue;
         };
         let answer = match value.get("error") {
-            Some(error) => Err(Error::Refused(format!("the relay said no ({error})"))),
+            Some(error) => Err(Error::Refused(format!(
+                "the relay said no ({})",
+                crate::shown(&error.to_string(), 200)
+            ))),
             None => Ok(value["result"].clone()),
         };
         let told = waiting
@@ -284,5 +292,32 @@ async fn read(
         let _ = told.send(Err(Error::Unreachable(
             "the relay closed the connection".into(),
         )));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::place;
+
+    #[test]
+    fn only_wss_or_ws_on_this_computer_is_taken() {
+        let at = |relay: &str| place(relay).ok();
+        assert_eq!(
+            at("wss://relay.example"),
+            Some((true, "relay.example".into(), 443))
+        );
+        assert_eq!(
+            at("ws://127.0.0.1:9000"),
+            Some((false, "127.0.0.1".into(), 9000))
+        );
+        assert_eq!(at("ws://[::1]:9000"), Some((false, "::1".into(), 9000)));
+        for wrong in [
+            "ws://relay.example",
+            "http://relay.example",
+            "wss://user@relay.example",
+            "wss://relay.example/?projectId=x",
+        ] {
+            assert_eq!(at(wrong), None, "{wrong}");
+        }
     }
 }

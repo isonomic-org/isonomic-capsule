@@ -49,7 +49,7 @@ pub fn hex(bytes: &[u8]) -> String {
 /// The bytes of hex text, with or without `0x`.
 pub fn unhex(text: &str) -> Option<Vec<u8>> {
     let text = text.strip_prefix("0x").unwrap_or(text);
-    if !text.len().is_multiple_of(2) || !text.is_ascii() {
+    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     (0..text.len())
@@ -187,4 +187,18 @@ impl Envelope {
 /// Open `text` with `key`.
 pub fn open(key: &SymKey, text: &str) -> Result<Vec<u8>, Error> {
     Envelope::read(text)?.open(key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unhex;
+
+    #[test]
+    fn hex_takes_hex_digits_only() {
+        assert_eq!(unhex("0x0aFf"), Some(vec![0x0a, 0xff]));
+        assert_eq!(unhex(""), Some(vec![]));
+        for wrong in ["+f", "0x+f0a", "0g", "abc", "é0"] {
+            assert_eq!(unhex(wrong), None, "{wrong}");
+        }
+    }
 }
