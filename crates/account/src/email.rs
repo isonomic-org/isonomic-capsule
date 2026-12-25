@@ -202,6 +202,20 @@ impl Emails {
         }
     }
 
+    /// Read the account from the service: keep its longer key log, and
+    /// give each computer that joined since the last look to `tell`. Takes
+    /// the sign-in's turn, so it never runs beside one finishing.
+    pub(crate) fn catch_up(
+        &self,
+        tell: &mut dyn FnMut(&iam_email_login::NewComputer) -> bool,
+    ) -> Result<usize, WireError> {
+        let _turn = self.accounts.chain.turn();
+        self.accounts
+            .identity
+            .email_catch_up(&mut *(self.connect)(), tell)
+            .map_err(|e| self.wire(e))
+    }
+
     fn wire(&self, e: EmailError) -> WireError {
         match e {
             EmailError::Login(e) => login(e),

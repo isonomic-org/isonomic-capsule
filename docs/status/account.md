@@ -2,6 +2,16 @@
 
 Newest first. Signing in to an Isonomic Account, and the account this computer keeps.
 
+## 2026-12-25 · A computer is told when another joins its email account
+
+**What changed.** A computer signed in with an email now reads the account from the sign-in service 5 seconds after the engine starts and every 2 minutes after that (`Wire::watch_joins`, `Wire::catch_up`). This stops while "Only this device" is on. If the service has a longer key log, it is kept here, so `account.devices` lists the new computer. Each computer that joined since the last look is told to the window once, as an `account_change` with `what: device_joined` and `device` naming it. The identity library decides what counts as news (`iam_email_login::notices`). Before this, the first computer stayed at "1 computer" and was never told. Closes #260.
+
+**Kept.** `identity/joins-shown.json` holds the joins already told, so a restart doesn't repeat them. A join that no window heard (none was listening) is told at the next look. On the first look, every computer already in the log here counts as told, so a computer that just joined is not told about the computers before it.
+
+**Not yet.** Wallet accounts. Their computers come from the chain, and nothing tells the window about a new one yet. Names and kinds of computers are still not kept.
+
+**Tests.** `crates/account/tests/joined.rs` covers: told once while running, not again after a restart, a join nobody heard told later, nothing while "Only this device" is on, and nothing for a local ID. Linux only, against the identity library's stand-in service.
+
 ## 2026-12-24 · A wallet's account on a chain, in test builds
 
 `ID_REF` moves to 03e3884. A test build (`test-sign-in`) can sign in with a wallet whose account is on a chain that runs on this computer. It is version 2 of the account format, a draft: the account is at the wallet's own address, and the contract `AccountAdmissions` there holds its computers.
@@ -90,8 +100,7 @@ While "Only this device" is on, the email calls answer `remote_disabled`.
 
 **Not done yet:**
 
-- Changing or removing the email address, and the notice that a new computer joined.
-- A computer does not fetch the account's log again after signing in, so it does not learn of one that joined later.
+- Changing or removing the email address. (The notice that a new computer joined is served from 2026-12-25, above.)
 - A recovery kit saved before the sign-in still restores the ID, but on another computer that ID can't sign in to its email account: its log and the service's part ways. A kit saved after the sign-in works.
 - A recovery kit can't be exported on a computer that joined: the kit belongs to the computer that made the account.
 
