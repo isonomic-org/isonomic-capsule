@@ -184,6 +184,31 @@ impl KeyStore for VaultKeyStore {
     }
 }
 
+/// The ID's stores in the desktop's secret service at `address`: or, with
+/// no session bus or no secret service answering there,
+/// [`crate::NO_KEY_STORE`] and why.
+#[cfg(target_os = "linux")]
+pub fn secret_service_backend(address: &str) -> Result<crate::Backend, String> {
+    use crate::NO_KEY_STORE;
+    if address.trim().is_empty() {
+        let unset = vault::BUS_ADDRESS_ENV;
+        return Err(format!(
+            "{NO_KEY_STORE} (no session bus: {unset} is not set)"
+        ));
+    }
+    let service = vault::SecretService::open_under(
+        address,
+        vault::Keychain::IDENTITY,
+        vault::Waits::default(),
+    )
+    .map_err(|e| format!("{NO_KEY_STORE} (the desktop's secret service did not answer: {e})"))?;
+    let secrets: Arc<dyn Vault> = Arc::new(service);
+    Ok(crate::Backend {
+        keys: Arc::new(VaultKeyStore::new(Arc::clone(&secrets))),
+        secrets,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
