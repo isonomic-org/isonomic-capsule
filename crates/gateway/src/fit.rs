@@ -36,6 +36,18 @@ pub struct MachineFit {
     pub slow: bool,
     /// The largest chat model a slow machine still talks to quickly enough.
     pub slow_limit_bytes: u64,
+    /// What the sentences call the machine: "Mac" on a Mac, "computer"
+    /// elsewhere.
+    pub kind: &'static str,
+}
+
+/// What the sentences call this machine.
+pub const fn machine_kind() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Mac"
+    } else {
+        "computer"
+    }
 }
 
 impl MachineFit {
@@ -48,6 +60,7 @@ impl MachineFit {
             ceiling_bytes: profile.max_model_bytes(),
             slow,
             slow_limit_bytes,
+            kind: machine_kind(),
         }
     }
 }
@@ -80,14 +93,15 @@ pub fn fit(
 ) -> (bool, String) {
     let total = machine.total_memory_bytes;
     let has = gb(total);
+    let kind = machine.kind;
     let need = running_bytes(size_bytes);
-    if total < machine.floor_bytes {
+    if !crate::meets_floor(total, machine.floor_bytes) {
         let floor = gb(machine.floor_bytes);
         return (
             false,
             format!(
-                "This Mac has {has} GB of memory. Local models need a Mac with at least \
-                 {floor} GB, so they would slow everything else down."
+                "This {kind} has {has} GB of memory. Local models need a {kind} with at \
+                 least {floor} GB, so they would slow everything else down."
             ),
         );
     }
@@ -95,8 +109,8 @@ pub fn fit(
         return (
             false,
             format!(
-                "Needs a Mac with at least {min} GB of memory to run well. This Mac has \
-                 {has} GB, so other apps would slow down."
+                "Needs a {kind} with at least {min} GB of memory to run well. This {kind} \
+                 has {has} GB, so other apps would slow down."
             ),
         );
     }
@@ -106,8 +120,8 @@ pub fn fit(
         return (
             false,
             format!(
-                "Needs about {} GB of memory while it runs. This Mac has {has} GB, so other \
-                 apps would slow down.",
+                "Needs about {} GB of memory while it runs. This {kind} has {has} GB, so \
+                 other apps would slow down.",
                 gb_up(need)
             ),
         );
@@ -117,7 +131,7 @@ pub fn fit(
             true,
             format!(
                 "A small helper model for searching your memory. It runs easily on this \
-                 Mac's {has} GB."
+                 {kind}'s {has} GB."
             ),
         );
     }
@@ -125,7 +139,7 @@ pub fn fit(
         return (
             false,
             format!(
-                "Fits in this Mac's {has} GB, but this Mac's processor would write its \
+                "Fits in this {kind}'s {has} GB, but this {kind}'s processor would write its \
                  answers slowly. A smaller model will feel much quicker."
             ),
         );
@@ -134,13 +148,13 @@ pub fn fit(
     if need * 4 <= total {
         return (
             true,
-            format!("Small enough to answer quickly on this Mac's {has} GB."),
+            format!("Small enough to answer quickly on this {kind}'s {has} GB."),
         );
     }
     (
         true,
         format!(
-            "Needs about {} GB of memory while it runs, which this Mac's {has} GB holds with \
+            "Needs about {} GB of memory while it runs, which this {kind}'s {has} GB holds with \
              room for your other apps.",
             gb_up(need)
         ),
@@ -159,6 +173,7 @@ mod tests {
             ceiling_bytes: Profile::from_total_memory(total).max_model_bytes(),
             slow,
             slow_limit_bytes: 2 * GIB,
+            kind: "Mac",
         }
     }
 
@@ -227,6 +242,49 @@ mod tests {
         // The floor and the slow rule still hold.
         assert!(!fit(&machine(8, false), GIB, true, Some(8)).0);
         assert!(!fit(&machine(16, true), 5 * GIB, true, Some(16)).0);
+    }
+
+    #[test]
+    fn a_sixteen_gigabyte_linux_computer_meets_the_floor() {
+        // MemTotal on a 16 GB Linux computer: a little under 16 GiB.
+        let total = 16_868_503_552;
+        let mut linux = machine(16, false);
+        linux.total_memory_bytes = total;
+        linux.kind = "computer";
+        let (fits, why) = fit(&linux, 2 * GIB, true, None);
+        assert!(fits, "{why}");
+        assert_eq!(
+            why,
+            "Small enough to answer quickly on this computer's 16 GB."
+        );
+        assert!(crate::meets_floor(total, crate::MEMORY_FLOOR));
+        // A 15 GB machine is still under it.
+        linux.total_memory_bytes = 15 * GIB;
+        let (fits, why) = fit(&linux, 2 * GIB, true, None);
+        assert!(!fits);
+        assert_eq!(
+            why,
+            "This computer has 15 GB of memory. Local models need a computer with at least \
+             16 GB, so they would slow everything else down."
+        );
+    }
+
+    #[test]
+    fn no_sentence_names_a_mac_off_a_mac() {
+        let mut m = machine(16, true);
+        m.kind = "computer";
+        for (size, chat, min) in [
+            (GIB / 2, false, None),
+            (2 * GIB, true, None),
+            (5 * GIB, true, None),
+            (5 * GIB, true, Some(32)),
+            (20 * GIB, true, None),
+        ] {
+            let (_, why) = fit(&m, size, chat, min);
+            assert!(!why.contains("Mac"), "{why}");
+        }
+        m.total_memory_bytes = 8 * GIB;
+        assert!(!fit(&m, GIB, true, None).1.contains("Mac"));
     }
 
     #[test]

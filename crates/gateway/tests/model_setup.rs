@@ -131,7 +131,8 @@ async fn the_catalogue_labels_every_model_for_this_machine() {
     assert!(by("nomic-embed").fits);
     assert!(!by("huge").fits);
     let reason = by("huge").fit_reason.clone().unwrap();
-    assert!(reason.contains("This Mac has 16 GB"), "{reason}");
+    let has = format!("This {} has 16 GB", gateway::machine_kind());
+    assert!(reason.contains(&has), "{reason}");
     assert!(by("qwen-small")
         .fit_reason
         .as_ref()
@@ -180,7 +181,8 @@ async fn below_the_memory_floor_nothing_is_recommended() {
     for e in entries {
         assert!(!e.fits, "{}", e.detail.info.id);
         let reason = e.fit_reason.unwrap();
-        assert!(reason.contains("This Mac has 8 GB"), "{reason}");
+        let has = format!("This {} has 8 GB", gateway::machine_kind());
+        assert!(reason.contains(&has), "{reason}");
     }
 }
 
