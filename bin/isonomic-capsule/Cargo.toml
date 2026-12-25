@@ -68,3 +68,8 @@ required-features = ["test-sign-in"]
 name = "wallet_sign_in"
 harness = false
 required-features = ["test-sign-in"]
+
+[[test]]
+name = "local_only"
+harness = false
+required-features = ["test-sign-in"]

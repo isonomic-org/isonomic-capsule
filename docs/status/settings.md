@@ -29,9 +29,9 @@ The calls marked "needs the pin" are in the SDK at `SDK_REF` since it moved on 2
 | Models | Install, progress, cancel, continue after a stop | served | `models.download`, `models.download_cancel` |
 | Models | Remove | served | `models.remove` |
 | Models | Connect or remove a provider | served | `models.provider_add`, `models.provider_remove`, `models.providers` |
-| Models | Test a provider; change its name, address or key | needs the pin | `models.provider_test`, `models.provider_edit` |
-| Models | What was sent to a provider | needs the pin | `models.usage`: totals since the start. Per month: not yet, the engine keeps no dates |
-| Models | Only this device | needs the pin | `models.remote`, `models.remote_state`. It covers remote models only, not remote tool servers |
+| Models | Test a provider; change its name, address or key | served | `models.provider_test`, `models.provider_edit` |
+| Models | What was sent to a provider | served | `models.usage`: totals since the start. Per month: not yet, the engine keeps no dates |
+| Models | Only this device | served | `models.remote`, `models.remote_state`, and `remote_state` on the status subscription. It covers remote models and the account's network side, not remote tool servers |
 | Models | Default model, per task or for chat | not yet | The engine picks the default itself. No SDK call |
 | Models | Unload idle models after | not yet | The computer's profile decides. No SDK call |
 | Models | Where models are stored | not yet | The folder is fixed inside the Capsule. No SDK call to read or move it |

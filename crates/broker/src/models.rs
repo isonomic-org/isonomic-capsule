@@ -42,6 +42,14 @@ pub trait Models: Send + Sync + 'static {
         manifest: Option<&'a Manifest>,
         call: Call,
     ) -> BoxFuture<'a, Result<ModelsAnswer, WireError>>;
+
+    /// "Only this device": whether remote models (and the account's
+    /// network side) may be used, and each later turn of it. The shell's
+    /// status subscription announces each turn as `remote_state`. `None`
+    /// when there is no switch.
+    fn remote_state(&self) -> Option<tokio::sync::watch::Receiver<bool>> {
+        None
+    }
 }
 
 /// No gateway: every call is answered `unknown_method`.

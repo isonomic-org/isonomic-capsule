@@ -26,6 +26,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Backup and restore](archive.md): saving a whole Capsule as encrypted packs and restoring it on another computer. A draft the engine does not use yet.
 - [13 Dec](status/later-2026-12-13.md), [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-25 · "Only this device" from Settings
+
+- The window can turn the switch (`models.remote`), read it (`models.remote_state`), test and change a provider and read what remote models used; each turn is announced as `remote_state`. Before, the engine refused these, so the switch could only be set by `ISONOMIC_REMOTE_MODELS` at start. Tested whole on Linux: a remote reply cut, remote models and the account's network side refused with nothing sent, local models answering, the choice kept over a restart. See [Remote model providers](status/providers.md).
+
 ## 2026-12-24 · Backup and restore of a whole Capsule, as a draft
 
 - New crate `archive`: saves a stopped Capsule as encrypted packs at a destination and restores it on another computer, which keeps its own Isonomic ID. The format is not fixed, and the engine does not use the crate yet. Tested on Linux with made-up data. See [Backup and restore](archive.md).

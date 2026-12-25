@@ -13,7 +13,7 @@ use isonomic_proto::models::{ModelDetail, ModelInfo, ModelState, StreamRequest};
 use isonomic_proto::{Call, ErrorCode, Manifest, Reply, WireError};
 use isonomic_provider::ChatStream;
 
-use crate::providers::Providers;
+use crate::providers::{ProviderEdit, Providers};
 use crate::remote_switch::turned_off;
 use crate::remote_usage::{metered, UsageBook, UsageKey, UsageTap};
 use crate::Gateway;
@@ -181,6 +181,20 @@ impl Gateway {
                 providers.remove(&remove.id)?;
                 Ok(Reply::Done {})
             }
+            Call::ModelsProviderTest(test) => providers.test(&test.id).await.map(Reply::Provider),
+            Call::ModelsProviderEdit(edit) => {
+                let edit = ProviderEdit {
+                    id: edit.id,
+                    name: edit.name,
+                    url: edit.url,
+                    secret: edit.secret,
+                };
+                providers.edit(edit).await.map(Reply::Provider)
+            }
+            Call::ModelsUsage(asked) => Ok(Reply::Usage(usage_rows(
+                &providers.usage().entries(),
+                asked.app.as_deref(),
+            ))),
             other => Err(WireError::new(
                 ErrorCode::UnknownMethod,
                 format!("{} is not a provider call", other.method()),
@@ -221,4 +235,27 @@ impl Gateway {
             }
         }
     }
+}
+
+/// `models.usage`: one row per app, project and model, the window's own
+/// without an app; only `app`'s rows when one is named.
+fn usage_rows(
+    entries: &[crate::usage_book::UsageEntry],
+    app: Option<&str>,
+) -> Vec<isonomic_proto::usage::ModelUsage> {
+    use crate::remote_usage::SHELL_APP;
+    entries
+        .iter()
+        .filter(|e| app.is_none_or(|app| e.key.app == app && app != SHELL_APP))
+        .map(|e| isonomic_proto::usage::ModelUsage {
+            app: (e.key.app != SHELL_APP).then(|| e.key.app.clone()),
+            project: e.key.project.clone(),
+            model: e.model.clone(),
+            replies: e.replies,
+            input_tokens: e.spent.input_tokens,
+            output_tokens: e.spent.output_tokens,
+            reasoning_tokens: e.spent.reasoning_tokens,
+            cached_input_tokens: e.spent.cached_input_tokens,
+        })
+        .collect()
 }

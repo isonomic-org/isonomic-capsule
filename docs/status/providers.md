@@ -2,13 +2,18 @@
 
 Newest first. The providers a person connects with their own key (`gateway::providers`, `gateway::remote`), and sessions on their models. Moved here from `docs/status.md` and from [Gateway](gateway.md).
 
+## 2026-12-25 · On the wire: the switch, provider test and edit, usage
+
+- **`models.remote`, `models.remote_state`, `models.provider_test`, `models.provider_edit` and `models.usage`** are served to the shell, as the SDK says (refused to apps). `models.remote` keeps the person's choice (`Gateway::choose_remote_models`). `models.usage` gives one row per app, project and model; the window's own replies have no `app`.
+- **Each turn of the switch** is announced on the shell's status subscription as `remote_state { on }` (`broker::Models::remote_state`), once per real change.
+- **Tests:** the SDK's `models.remote_calls` conformance check now runs (`agents/tests/conformance.rs`), and `isonomic-capsule/tests/local_only.rs` runs "Only this device" through the engine's own program.
+
 ## 2026-12-23 · A provider changed in place; the switch kept, and as the SDK says
 
 - **`Providers::edit`** changes a provider's name, address or key; its id, catalogue key and format stay. A new address or key is tried first by listing the models with it. A refused or unsaved edit changes nothing, the old key included. One edit runs at a time, and a listing begun before an edit never overwrites what the edit brought.
 - **The person's choice for remote models** (`Gateway::choose_remote_models`) is kept in `providers.json` (`remote`) before it is followed, and holds after a restart. Until they choose, remote models are on. Turning them off holds for the run even when it could not be saved, and the error says so. `ISONOMIC_REMOTE_MODELS=off` still turns them off for one run. `Gateway::remote_models_state` follows each turn. The providers are listed again at start and each time remote models are turned back on, never while they are off (`Gateway::keep_providers_listed`).
 - **While it is off,** as the SDK's contract says: a chat or a new session on a remote model is refused with `remote_disabled` (before: `model_unavailable`), remote models stay in `models.list` and `models.info` (before: left out and refused), and a reply cut by the switch ends on the wire with `cancelled` and no error (before: an error).
 - **`providers.json`** is flushed to disk before and after its rename and readable by the person only, as the usage book is.
-- **On the wire** once `SDK_REF` moves: `models.provider_edit`, `provider_test`, `usage`, `remote`, `remote_state`.
 - **Tests:** `gateway/tests/provider_edit.rs`, `gateway/tests/remote_switch.rs`.
 
 ## 2026-12-09 · The usage book at shutdown; set-aside books kept apart
