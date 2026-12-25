@@ -27,6 +27,7 @@ pub mod recovery;
 pub mod resources;
 pub mod secret;
 pub mod store_choice;
+mod vault_keys;
 mod wallet;
 pub mod words;
 pub use backup_key::BackupSeal;
@@ -47,7 +48,15 @@ pub use wallet::WalletAddress;
 pub const NO_KEY_STORE: &str =
     "Isonomic IDs are made with your computer's key store, and this computer has none Isonomic can use.";
 
+pub use vault_keys::VaultKeyStore;
+
 /// The backend the engine uses: the computer's key store, or none.
+///
+/// On Linux that is the desktop's secret service (GNOME Keyring, KWallet
+/// and the like) on the session bus the engine was started with: the
+/// ID's keys are made here and kept there ([`VaultKeyStore`]), under the
+/// same service and account names as on a Mac. It is opened when the ID
+/// is first needed, not at the engine's start.
 pub fn system_backend() -> OpenBackend {
     #[cfg(target_os = "macos")]
     {
@@ -58,10 +67,41 @@ pub fn system_backend() -> OpenBackend {
             })
         })
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        Box::new(|| {
+            let address = std::env::var(vault::BUS_ADDRESS_ENV).unwrap_or_default();
+            secret_service_backend(&address)
+        })
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         Box::new(|| Err(NO_KEY_STORE.to_string()))
     }
+}
+
+/// The ID's stores in the desktop's secret service at `address`: or, with
+/// no session bus or no secret service answering there,
+/// [`NO_KEY_STORE`] and why.
+#[cfg(target_os = "linux")]
+pub fn secret_service_backend(address: &str) -> Result<Backend, String> {
+    if address.trim().is_empty() {
+        return Err(format!(
+            "{NO_KEY_STORE} (no session bus: {} is not set)",
+            vault::BUS_ADDRESS_ENV
+        ));
+    }
+    let service = vault::SecretService::open_under(
+        address,
+        vault::Keychain::IDENTITY,
+        vault::Waits::default(),
+    )
+    .map_err(|e| format!("{NO_KEY_STORE} (the desktop's secret service did not answer: {e})"))?;
+    let secrets: Arc<dyn vault::Vault> = Arc::new(service);
+    Ok(Backend {
+        keys: Arc::new(VaultKeyStore::new(Arc::clone(&secrets))),
+        secrets,
+    })
 }
 
 /// The identity library's in-memory stores, for tests: an ID made with it

@@ -2,6 +2,13 @@
 
 Newest first. The person's Isonomic ID (R7), apps' IDs and grants, and the check on every app call. Moved here from `docs/status.md`.
 
+## 2026-12-25 · An Isonomic ID on Linux, with the desktop's secret service
+
+- **Linux has a key store** (`identity::system_backend`, `VaultKeyStore`). The ID's keys are made by the engine and kept in the desktop's secret service (GNOME Keyring, KWallet and the like) on the session bus the engine was started with, one secret per key under `key:<label>`, with the recovery seed beside them, under the same service and account names as on a Mac (`isonomic-id`, `isonomic-id:<name>`; `vault::SecretService::open_under` with `Keychain::IDENTITY`). The private key is never written anywhere else. Before, every system but macOS answered "this computer has none Isonomic can use" and first use could not go on. Closes #258.
+- **With no session bus, or no secret service answering**, the ID is still refused with that sentence, followed by why in brackets. A locked keyring is refused as locked, as for connections.
+- **Protection:** Linux keys are software keys held by the keyring (`Protection::OsKeychain`), not a secure chip, the same as a Mac's Ed25519 keys.
+- **Tests:** `vault_keys::tests` (made, signed with, found again after a restart, made once, deleted, kept only in the secret store; no bus refused in plain words); `vault/tests/secret_service.rs` (the ID's names apart from the connections'); `tests/linux_key_store.rs`, ignored by default, makes an ID against a real secret service and passed against GNOME Keyring 46 on Ubuntu 24.04 in a headless session. Not tried: a desktop session with KWallet, a keyring that asks to unlock.
+
 ## 2026-12-09 · Recovery kit: finishing a stopped restore handles more of what it finds
 
 - **A restored log that is not text or not a file** (`person/restoring.rs`). Finishing a stopped restore now looks at `identity/person.log` before opening it: anything but a plain file (a folder, a pipe, a link) is not the kit's ID written whole, and nothing opens it. A file that is not valid text counts the same. Either way this Mac's own ID is put back. Before, a file that was not text made every start, export, restore and read refuse (`IdentityError::Unfinished`), and a pipe in its place could hold the start up. Only an error reading the file, or a mark that can't be read, still refuses.
