@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use harness_core::{AppId, Block, CallId, Effect, SessionId, Value};
+#[cfg(target_os = "linux")]
+use harness_core::Block;
+use harness_core::{AppId, CallId, Effect, SessionId, Value};
 use harness_tools::{Tool, ToolCtx, ToolDone, ToolOutput};
 use sandbox_link::{Command, Policy, Running, Sandbox, SandboxError};
 
