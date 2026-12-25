@@ -105,6 +105,7 @@ async fn rig(check: bool) -> Rig {
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
+        backup: Arc::new(broker::NoBackup),
     };
     let hardware = Arc::new(FixedHardware::with_total(16 << 30));
     let system = StackSystem::new(

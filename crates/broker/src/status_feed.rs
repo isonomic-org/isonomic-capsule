@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! `system.subscribe`'s feed: service status changes, each connection's
-//! changes and the account's, forwarded to one subscriber.
+//! changes, the account's and the backup's, forwarded to one subscriber.
 //!
 //! Listening and forwarding are two steps. The feed listens before the
 //! snapshot is taken, so no change falls between the two, and forwards
@@ -12,6 +12,7 @@
 use std::sync::Arc;
 
 use isonomic_proto::account::AccountChange;
+use isonomic_proto::backup::Backup;
 use isonomic_proto::connections::Connection;
 use isonomic_proto::{Event, ServerMessage, ServiceStatus};
 use tokio::sync::broadcast;
@@ -26,6 +27,7 @@ pub(crate) struct StatusFeed {
     changes: broadcast::Receiver<ServiceStatus>,
     connections: Option<broadcast::Receiver<Connection>>,
     account: Option<broadcast::Receiver<AccountChange>>,
+    backup: Option<broadcast::Receiver<Backup>>,
 }
 
 /// The next change `from` hears; none ever once its sender is gone.
@@ -45,6 +47,7 @@ impl StatusFeed {
             changes,
             connections: services.connections.changes(),
             account: services.account.changes(),
+            backup: services.backup.changes(),
         }
     }
 
@@ -56,6 +59,7 @@ impl StatusFeed {
             mut changes,
             mut connections,
             mut account,
+            mut backup,
         } = self;
         tokio::spawn(async move {
             loop {
@@ -84,6 +88,15 @@ impl StatusFeed {
                         Err(RecvError::Lagged(_)) => continue,
                         Err(RecvError::Closed) => {
                             account = None;
+                            continue;
+                        }
+                    },
+                    change = heard(&mut backup) => match change {
+                        Ok(change) => vec![Event::BackupChange(Box::new(change))],
+                        // Each change is the whole backup: the next one is enough.
+                        Err(RecvError::Lagged(_)) => continue,
+                        Err(RecvError::Closed) => {
+                            backup = None;
                             continue;
                         }
                     },

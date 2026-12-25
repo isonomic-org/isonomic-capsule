@@ -140,6 +140,7 @@ async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
         identity: Arc::new(broker::identity::NoIdentity),
         connections: Arc::new(connections::wire::Wire(Arc::clone(&list))),
         account: Arc::new(broker::NoAccount),
+        backup: Arc::new(broker::NoBackup),
     };
     let system = StackSystem::new(
         Arc::new(supervisor::Stack::new(None)),

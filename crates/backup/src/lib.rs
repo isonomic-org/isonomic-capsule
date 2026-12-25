@@ -1,0 +1,230 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The engine's backup: the SDK's `backup` interface (shell only) served
+//! over `crates/archive`. See `docs/archive.md`.
+//!
+//! - The settings (where, whether on their own, how often) and the last
+//!   snapshot saved from here are kept in `backup/`, which is never in a
+//!   snapshot.
+//! - A save runs while the engine runs: the apps' database and the vector
+//!   store are stopped for it ([`Pause`]), and the registry is copied whole.
+//! - The key is kept in the key store, and a copy beside the snapshots is
+//!   sealed for the person's recovery kit ([`Seal`]).
+//! - A restore is fetched while the engine runs and put in place at its
+//!   next start, by [`apply_at_start`], before anything opens the data.
+//! - Every change, progress included, goes to the shell's status
+//!   subscription.
+
+mod calls;
+mod errors;
+mod kept;
+mod key;
+mod progress;
+mod schedule;
+
+use std::pin::Pin;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+
+use archive::Head;
+use capsule_core::{CapsulePaths, Clock};
+use isonomic_proto::backup::{Backup as State, Running, Snapshot, Work};
+use isonomic_proto::{Call, Reply, WireError};
+use tokio::sync::{broadcast, Notify};
+use vault::Vault;
+
+pub use key::{NoSeal, Seal};
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+/// The services a save needs still: the engine stops them for the save and
+/// starts them again after.
+pub trait Pause: Send + Sync + 'static {
+    /// Stops what must be still, cleanly. An error stops the save.
+    fn pause(&self) -> BoxFuture<'_, Result<(), String>>;
+    /// Starts again what [`pause`](Self::pause) stopped.
+    fn resume(&self) -> BoxFuture<'_, ()>;
+}
+
+/// Nothing to stop: a test engine without services.
+pub struct NoPause;
+
+impl Pause for NoPause {
+    fn pause(&self) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn resume(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+}
+
+/// What the backup works with.
+pub struct Options {
+    pub paths: CapsulePaths,
+    /// This Capsule's ID: the name its snapshots are kept under.
+    pub capsule_id: String,
+    /// This build's version, written in each snapshot.
+    pub engine: String,
+    pub vault: Arc<dyn Vault>,
+    pub seal: Arc<dyn Seal>,
+    pub pause: Arc<dyn Pause>,
+    pub clock: Arc<dyn Clock>,
+}
+
+/// The backup, shared by the broker and the schedule.
+#[derive(Clone)]
+pub struct BackupService(Arc<Inner>);
+
+pub(crate) struct Inner {
+    options: Options,
+    kept: Mutex<kept::Kept>,
+    running: Mutex<Option<Run>>,
+    changes: broadcast::Sender<State>,
+    /// The settings or the last snapshot changed: the schedule looks again.
+    wake: Notify,
+}
+
+/// A save or a fetch that runs.
+pub(crate) struct Run {
+    what: Work,
+    done: u64,
+    total: Option<u64>,
+    /// Set by `backup.restore_cancel` for a fetch.
+    stop: Arc<AtomicBool>,
+}
+
+impl BackupService {
+    pub fn new(options: Options) -> Self {
+        let kept = kept::read(options.paths.root());
+        let (changes, _) = broadcast::channel(64);
+        Self(Arc::new(Inner {
+            options,
+            kept: Mutex::new(kept),
+            running: Mutex::new(None),
+            changes,
+            wake: Notify::new(),
+        }))
+    }
+
+    /// The backup as it stands.
+    pub fn state(&self) -> State {
+        self.0.state()
+    }
+
+    /// Runs backups on their own, as the settings say, until the task is
+    /// aborted.
+    pub fn schedule(&self) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(schedule::run(Arc::clone(&self.0)))
+    }
+}
+
+impl Inner {
+    fn now(&self) -> u64 {
+        u64::try_from(self.options.clock.now_unix()).unwrap_or(0)
+    }
+
+    fn root(&self) -> &std::path::Path {
+        self.options.paths.root()
+    }
+
+    pub(crate) fn snapshot(&self, backup: &str, head: &Head) -> Snapshot {
+        Snapshot {
+            backup: backup.to_string(),
+            number: head.number,
+            made_at: head.at,
+            bytes: head.bytes,
+            computer: None,
+        }
+    }
+
+    fn state(&self) -> State {
+        let kept = self.kept.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let running = self.running.lock().unwrap_or_else(|p| p.into_inner());
+        let restore = archive::waiting(&self.options.paths)
+            .then(|| kept::read_waiting(self.root()))
+            .flatten();
+        State {
+            next_at: schedule::next_at(&kept),
+            destination: kept.destination,
+            automatic: kept.automatic,
+            every: kept.every,
+            last: kept
+                .last
+                .as_ref()
+                .map(|head| self.snapshot(&self.options.capsule_id, head)),
+            running: running.as_ref().map(|run| Running {
+                what: run.what,
+                done: run.done,
+                total: run.total,
+            }),
+            problem: kept.problem,
+            restore,
+        }
+    }
+
+    /// Sends the backup as it now stands to every subscriber.
+    pub(crate) fn changed(&self) {
+        let _ = self.changes.send(self.state());
+    }
+
+    /// Keeps `change` to the settings, then tells everyone.
+    pub(crate) fn keep(&self, change: impl FnOnce(&mut kept::Kept)) -> Result<(), WireError> {
+        {
+            let mut kept = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+            let mut next = kept.clone();
+            change(&mut next);
+            kept::write(self.root(), &next).map_err(|e| {
+                errors::code(
+                    isonomic_proto::ErrorCode::Internal,
+                    format!("the backup settings were not kept: {e}"),
+                )
+            })?;
+            *kept = next;
+        }
+        self.wake.notify_one();
+        self.changed();
+        Ok(())
+    }
+}
+
+impl broker::Backup for BackupService {
+    fn call(&self, call: Call) -> broker::agents::BoxFuture<'_, Result<Reply, WireError>> {
+        Box::pin(calls::answer(Arc::clone(&self.0), call))
+    }
+
+    fn changes(&self) -> Option<broadcast::Receiver<State>> {
+        Some(self.0.changes.subscribe())
+    }
+}
+
+/// Puts a fetched restore in place, at the engine's start, while it holds
+/// its lock and before anything opens the Capsule's data. `stamp` names
+/// the folder for what was there. Returns that folder when a restore was
+/// put in place.
+///
+/// An error means the Capsule must not be opened: a restore may be partly
+/// in place, and the next start goes on with it. A restore the person no
+/// longer wants (the Capsule was used since the fetch) is thrown away.
+pub fn apply_at_start(paths: &CapsulePaths, stamp: &str) -> Result<Option<String>, String> {
+    if !archive::waiting(paths) && !paths.root().join("restore/adapted").exists() {
+        return Ok(None);
+    }
+    let quiet = archive::Quiet::starting(paths);
+    match archive::apply(&quiet, stamp) {
+        Ok(applied) => {
+            kept::forget_waiting(paths.root());
+            Ok(applied.map(|a| a.set_aside.display().to_string()))
+        }
+        Err(archive::Error::NotFresh) => {
+            capsule_core::log::line(
+                "backup: the restore was not put in place: this computer was used since it \
+                 was fetched; it was thrown away",
+            );
+            kept::forget_waiting(paths.root());
+            archive::discard(paths).map_err(|e| e.to_string())?;
+            Ok(None)
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}

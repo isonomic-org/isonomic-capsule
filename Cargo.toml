@@ -21,6 +21,7 @@ members = [
     "crates/settings",
     "crates/account",
     "crates/archive",
+    "crates/backup",
     "crates/senses",
     "crates/test-support",
     "xtask",
@@ -54,6 +55,7 @@ automations = { path = "crates/automations" }
 settings = { path = "crates/settings" }
 account = { path = "crates/account" }
 archive = { path = "crates/archive" }
+backup = { path = "crates/backup" }
 senses = { path = "crates/senses" }
 test-support = { path = "crates/test-support" }
 bytes = "1"

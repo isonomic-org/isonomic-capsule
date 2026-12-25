@@ -77,6 +77,7 @@ mod tests {
             identity: Arc::new(crate::NoIdentity),
             connections: Arc::new(crate::NoConnections),
             account: Arc::new(crate::NoAccount),
+            backup: Arc::new(crate::NoBackup),
         })
     }
 

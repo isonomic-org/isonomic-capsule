@@ -230,7 +230,7 @@ pub fn seed_for(kit: &Kit, log: &Log, words: &[String]) -> Result<Seed, KitError
 }
 
 /// Whether the recovery key of `seed` may sign `log`'s next entry.
-fn commits(log: &Log, seed: &Seed) -> bool {
+pub(crate) fn commits(log: &Log, seed: &Seed) -> bool {
     let ours = Commitment::recovery(&recovery_public_key(seed));
     log.state().next.contains(&ours)
 }
@@ -464,6 +464,7 @@ impl crate::IdentityService {
         // The lock goes before the caches are cleared: a grant being issued
         // holds the permissions' lock while it reads the ID, which waits
         // for this lock when no ID is known.
+        self.keep_backup_seal(&seed);
         drop(kit_lock);
         self.0.forget();
         capsule_core::log::line(
