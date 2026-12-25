@@ -16,6 +16,11 @@ use account::{service, Wire};
 use gateway::Gateway;
 use identity::IdentityService;
 
+/// When the engine first looks for computers that joined the account, and
+/// how often after that.
+const JOINS_FIRST: std::time::Duration = std::time::Duration::from_secs(5);
+const JOINS_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// The account kept in the Capsule at `root`, and the ways to sign in.
 /// "Only this device" is the gateway's switch for remote models.
 pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> Arc<Wire> {
@@ -28,7 +33,8 @@ pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> A
         crate::log(note);
     }
     let emails = service.map(|service| service.emails);
-    Arc::new(Wire::new(accounts, emails, move || {
-        gateway.remote_models_on()
-    }))
+    let wire = Wire::new(accounts, emails, move || gateway.remote_models_on());
+    // A computer that joined the account elsewhere is told to the window.
+    wire.watch_joins(JOINS_FIRST, JOINS_EVERY);
+    Arc::new(wire)
 }

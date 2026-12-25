@@ -5,7 +5,7 @@
 //! changes in the key log is [`crate::Person`]'s.
 
 use iam_account::{Email, Reach};
-use iam_email_login::{Challenge, Client, Code, Held, Service, Verified};
+use iam_email_login::{Challenge, Client, Code, Held, NewComputer, Service, Verified};
 
 use crate::{EmailError, IdentityError, IdentityService};
 
@@ -68,5 +68,16 @@ impl IdentityService {
         // What was read about apps and grants was the ID's set aside.
         self.0.forget();
         Ok(id.as_str().to_string())
+    }
+
+    /// Read the email account from `service`: keep a longer key log here,
+    /// and give each computer that joined since the last look to `tell`,
+    /// which says whether it was told. Gives how many were told.
+    pub fn email_catch_up(
+        &self,
+        service: &mut dyn Service,
+        tell: &mut dyn FnMut(&NewComputer) -> bool,
+    ) -> Result<usize, EmailError> {
+        self.0.person.email_catch_up(service, tell)
     }
 }

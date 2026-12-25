@@ -35,6 +35,7 @@ use vault::Vault;
 mod account_keys;
 mod aside;
 mod email;
+mod joined;
 mod restoring;
 mod wallet;
 mod wallet_account;

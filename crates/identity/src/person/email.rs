@@ -145,7 +145,7 @@ impl Person {
         Ok(kept.is_some_and(|k| k.id == log.id().as_str()))
     }
 
-    fn keep_managed(&self, log: &Log, managed: &Digest) -> Result<(), IdentityError> {
+    pub(super) fn keep_managed(&self, log: &Log, managed: &Digest) -> Result<(), IdentityError> {
         let kept = Kept {
             version: VERSION,
             id: log.id().as_str().to_string(),
