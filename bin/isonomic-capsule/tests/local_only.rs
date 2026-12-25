@@ -217,7 +217,27 @@ async fn only_this_device_keeps_everything_on_this_computer() {
         secret: Some(ConnectionSecret::new("test-key-do-not-print")),
     };
     models.edit_provider(edit).await.unwrap();
-    let (text, stop) = read(&shell, REMOTE).await;
+    let mut stream = models
+        .stream(StreamRequest {
+            project: Some("trip".into()),
+            ..hello(REMOTE)
+        })
+        .await
+        .unwrap();
+    let (mut text, mut stop) = (String::new(), None);
+    while let Some(chunk) = tokio::time::timeout(WAIT, stream.next()).await.unwrap() {
+        let chunk = chunk.unwrap();
+        text.push_str(&chunk.text);
+        stop = chunk.stop.or(stop);
+    }
     assert_eq!((text.as_str(), stop), ("Hello", Some(StopReason::End)));
+    // Counted to the window, within the project the request named.
+    let usage = models.usage(None).await.unwrap();
+    let trip = usage.iter().find(|u| u.project.as_deref() == Some("trip"));
+    assert_eq!(
+        trip.map(|u| (u.app.as_deref(), u.replies)),
+        Some((None, 1)),
+        "{usage:?}"
+    );
     engine.stop(&shell).await;
 }

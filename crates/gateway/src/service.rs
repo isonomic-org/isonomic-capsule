@@ -177,7 +177,7 @@ impl Gateway {
                 if let Some(project) = &request.project {
                     isonomic_proto::usage::check_project(project)?;
                 }
-                let key = Some(UsageKey::of(who));
+                let key = Some(UsageKey::of_request(who, &request));
                 let (model, stream, tap) = self.chat_metered(who, request, key).await?;
                 return Ok(ModelsAnswer::Stream {
                     model,

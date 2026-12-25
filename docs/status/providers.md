@@ -4,7 +4,7 @@ Newest first. The providers a person connects with their own key (`gateway::prov
 
 ## 2026-12-25 · On the wire: the switch, provider test and edit, usage
 
-- **`models.remote`, `models.remote_state`, `models.provider_test`, `models.provider_edit` and `models.usage`** are served to the shell, as the SDK says (refused to apps). `models.remote` keeps the person's choice (`Gateway::choose_remote_models`). `models.usage` gives one row per app, project and model; the window's own replies have no `app`.
+- **`models.remote`, `models.remote_state`, `models.provider_test`, `models.provider_edit` and `models.usage`** are served to the shell, as the SDK says (refused to apps). `models.remote` keeps the person's choice (`Gateway::choose_remote_models`). `models.usage` gives one row per app, project and model; the window's own replies have no `app`. A `models.stream` now counts to the `project` it names (before, it was checked and not counted). Replies in agent sessions are still not in the book (open).
 - **Each turn of the switch** is announced on the shell's status subscription as `remote_state { on }` (`broker::Models::remote_state`), once per real change.
 - **Tests:** the SDK's `models.remote_calls` conformance check now runs (`agents/tests/conformance.rs`), and `isonomic-capsule/tests/local_only.rs` runs "Only this device" through the engine's own program.
 
