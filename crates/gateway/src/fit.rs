@@ -15,7 +15,7 @@
 //!   chat model bigger than [`crate::SLOW_CHAT_MODEL`] is not: it fits,
 //!   but answers too slowly to talk to.
 
-use capsule_core::Profile;
+use capsule_core::{whole_gb as gb, Profile};
 
 const GIB: u64 = 1 << 30;
 
@@ -71,17 +71,6 @@ pub fn running_bytes(size_bytes: u64) -> u64 {
     size_bytes + size_bytes / 5 + GIB / 2
 }
 
-/// Whole gigabytes, rounded to the nearest, as a person reads a machine's
-/// memory ("16 GB").
-fn gb(bytes: u64) -> u64 {
-    ((bytes + GIB / 2) / GIB).max(1)
-}
-
-/// Whole gigabytes, rounded up, for what a model needs.
-fn gb_up(bytes: u64) -> u64 {
-    bytes.div_ceil(GIB).max(1)
-}
-
 /// Whether a model of `size_bytes` suits the machine, and the sentence or
 /// two that says why. `chat` is false for an embedding model; `min_ram_gb`
 /// is the manifest's least machine memory for it, where it gives one.
@@ -122,7 +111,7 @@ pub fn fit(
             format!(
                 "Needs about {} GB of memory while it runs. This {kind} has {has} GB, so \
                  other apps would slow down.",
-                gb_up(need)
+                gb(need)
             ),
         );
     }
@@ -156,7 +145,7 @@ pub fn fit(
         format!(
             "Needs about {} GB of memory while it runs, which this {kind}'s {has} GB holds with \
              room for your other apps.",
-            gb_up(need)
+            gb(need)
         ),
     )
 }
@@ -267,6 +256,21 @@ mod tests {
             "This computer has 15 GB of memory. Local models need a computer with at least \
              16 GB, so they would slow everything else down."
         );
+    }
+
+    #[test]
+    fn a_thirty_two_gigabyte_linux_computer_runs_thirty_two_gigabyte_models() {
+        // MemTotal on a 32 GB Linux computer: about 31.3 GiB.
+        let mut linux = machine(32, false);
+        linux.total_memory_bytes = 32_820_000 * 1024;
+        linux.kind = "computer";
+        let (fits, why) = fit(&linux, 22 * GIB, true, Some(32));
+        assert!(fits, "{why}");
+        assert!(why.contains("this computer's 32 GB"), "{why}");
+        // A 64 GB model is still out of reach, and the sentence says 32 GB.
+        let (fits, why) = fit(&linux, 22 * GIB, true, Some(64));
+        assert!(!fits);
+        assert!(why.contains("This computer has 32 GB"), "{why}");
     }
 
     #[test]

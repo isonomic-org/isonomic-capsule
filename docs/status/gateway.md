@@ -2,9 +2,14 @@
 
 Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`. Remote model providers have their own file: [Remote model providers](providers.md).
 
+## 2026-12-26 · A 32 GB Linux computer is offered 32 GB models
+
+- **Memory reads in whole gigabytes, rounded up, everywhere** (`capsule_core::whole_gb`): a system reports a little less than it has, never more. A 32 GB Linux computer reports about 31.3 GiB (MemTotal 32 820 000 kB), which the nearest-gigabyte reading made 31 GB, so models whose manifest asks for 32 GB (`min_ram_gb`) were "Not recommended" with "This computer has 31 GB". The floor (`gateway::meets_floor`), the per-model minimum and every fit sentence now read the same whole gigabytes, and so does a problem report's `memory_gb` (which had its own copy of the old rounding). Closes #271.
+- **Tests:** `hardware::tests` (16 GB and 32 GB MemTotal read as 16 and 32, 15 GiB as 15) and `fit::tests` (a 32 GB Linux computer runs a 32 GB model and says "32 GB").
+
 ## 2026-12-25 · A 16 GB Linux computer is offered local models, and fit sentences name the computer in use
 
-- **The memory floor reads the machine's memory as a person does** (`gateway::meets_floor`): to the nearest gigabyte. A 16 GB Linux computer reports a little under 16 GiB (MemTotal 16 868 503 552 bytes, the firmware and kernel keep some), so every model was "Not recommended" and `models.recommended` answered `insufficient_memory`. It now meets the 16 GiB floor in `models.recommended`, `models.catalogue`'s `fits` and the picker's recommended model; a 15 GB machine is still under it. A test catalogue's lower floor is read the same way. Closes #257.
+- **The memory floor reads the machine's memory as a person does** (`gateway::meets_floor`): to the nearest gigabyte (since 2026-12-26 rounded up, above). A 16 GB Linux computer reports a little under 16 GiB (MemTotal 16 868 503 552 bytes, the firmware and kernel keep some), so every model was "Not recommended" and `models.recommended` answered `insufficient_memory`. It now meets the 16 GiB floor in `models.recommended`, `models.catalogue`'s `fits` and the picker's recommended model; a 15 GB machine is still under it. A test catalogue's lower floor is read the same way. Closes #257.
 - **The fit sentences say "computer" off a Mac** (`gateway::machine_kind`): "This computer has 16 GB of memory…" on Linux, "This Mac…" on a Mac, as before. Closes #259.
 - **Tests:** `fit::tests` (the Linux MemTotal meets the floor, 15 GB does not, no sentence names a Mac off a Mac) and `tests/model_setup.rs` (the reason names this machine's kind).
 

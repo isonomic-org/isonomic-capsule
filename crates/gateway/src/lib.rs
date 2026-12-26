@@ -70,14 +70,12 @@ pub use remote_usage::{UsageBook, UsageKey, UsageTap};
 pub const MEMORY_FLOOR: u64 = 16 << 30;
 
 /// Whether a machine with `total_bytes` of memory meets a memory `floor`.
-/// The total is read as a person reads it, to the nearest gigabyte: a
-/// 16 GB Linux computer reports a little less than 16 GiB (the firmware
-/// and the kernel keep some), and it is still a 16 GB computer.
+/// The total is read as a person reads it, in whole gigabytes
+/// ([`capsule_core::whole_gb`]): a 16 GB Linux computer reports a little
+/// less than 16 GiB, and it is still a 16 GB computer.
 pub fn meets_floor(total_bytes: u64, floor_bytes: u64) -> bool {
-    total_bytes.saturating_add(GIB_HALF) >= floor_bytes
+    capsule_core::whole_gb(total_bytes).saturating_mul(1 << 30) >= floor_bytes
 }
-
-const GIB_HALF: u64 = 1 << 29;
 
 /// What the gateway knows about the machine, for `models.recommended`.
 #[derive(Debug, Clone, PartialEq, Eq)]
