@@ -24,7 +24,7 @@ pub use config::EngineConfig;
 pub use env::ChildEnv;
 pub use error::CoreError;
 pub use format::{FormatError, Marker, CAPSULE_FORMAT, DATABASE_MAJOR};
-pub use hardware::{FixedHardware, Hardware, HardwareSource, Profile, SystemHardware};
+pub use hardware::{whole_gb, FixedHardware, Hardware, HardwareSource, Profile, SystemHardware};
 pub use memory::Pressure;
 pub use paths::CapsulePaths;
 pub use ram_gate::{
