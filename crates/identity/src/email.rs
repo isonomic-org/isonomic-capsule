@@ -23,6 +23,15 @@ impl IdentityService {
         self.0.person.made_at()
     }
 
+    /// The key a sign-in's first code is asked for with: on a computer in
+    /// use, one made for an account beside its own ID, so the sign-in
+    /// service never sees the own ID's key ask for an address it does not
+    /// become the account of.
+    pub fn email_sign_in_key(&self) -> Result<SignInKey, EmailError> {
+        self.person_id()?;
+        self.0.person.email_sign_in_key()
+    }
+
     /// Ask for a code to be sent to `email`, with `key`.
     pub fn email_begin(
         &self,
@@ -48,13 +57,15 @@ impl IdentityService {
         Ok(client.verify(service, challenge, code, self.0.person.now())?)
     }
 
-    /// The address is new: make the person's ID its account. Gives the ID.
+    /// The address is new: make the person's ID its account, by a code
+    /// asked for with `key`. Gives the ID. [`EmailError::OwnCode`] says
+    /// one more code is needed, asked for with [`SignInKey::Own`].
     pub fn email_create(
         &self,
         service: &mut dyn Service,
-        challenge: &Challenge,
+        asked: (&Challenge, SignInKey),
     ) -> Result<String, EmailError> {
-        let id = self.0.person.email_create(service, challenge)?;
+        let id = self.0.person.email_create(service, asked)?;
         Ok(id.as_str().to_string())
     }
 

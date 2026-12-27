@@ -4,13 +4,14 @@
 //! An email code brings a computer already in use into an account beside
 //! its own ID (`beside`). The code was asked for with the key made for the
 //! account ([`super::SignInKey::Beside`]), so the sign-in service lets that
-//! key in, and nothing of the own ID is sent or changed.
+//! key in, and nothing of the own ID is sent or changed. On such a
+//! computer every sign-in's first code is asked for with that key.
 
 use iam_account::Email;
 use iam_email_login::{Challenge, Held, Service};
 use id_core::{PrincipalId, Signer};
 
-use super::beside::{may_stand_beside, Joining, Side};
+use super::beside::{may_stand_beside, Joining, Side, SignInKey};
 use super::{EmailError, Person};
 
 impl Person {
@@ -40,5 +41,22 @@ impl Person {
         let (log, managed) = self.let_in(service, challenge, held, (side, &device))?;
         self.keep_beside(side, &own, &log, &joining(managed), &device.public_key())?;
         Ok(log.id().clone())
+    }
+
+    /// The key a sign-in's first code is asked for with: on a computer in
+    /// use whose own ID is in no email account (nor may be, an answer
+    /// having been lost), the one made for an account beside it, so the
+    /// own ID's key never asks for an address it may not become the
+    /// account of; else the own ID's.
+    pub(crate) fn email_sign_in_key(&self) -> Result<SignInKey, EmailError> {
+        let own = self.read()?;
+        let claimed = match &own {
+            Some(own) => self.email_claimed(own)?,
+            None => false,
+        };
+        match !claimed && self.in_use()? {
+            true => Ok(SignInKey::Beside),
+            false => Ok(SignInKey::Own),
+        }
     }
 }

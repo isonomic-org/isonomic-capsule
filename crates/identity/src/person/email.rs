@@ -20,6 +20,13 @@
 //! beside it, with a key of its own (`beside`): the code is then asked for
 //! with that key ([`SignInKey::Beside`]).
 //!
+//! **Which key asks** ([`Person::email_sign_in_key`]): on a computer in
+//! use whose own ID is in no email account, the first code is asked for
+//! with the key made for an account beside it, so the own ID's key asks
+//! for an address only to make it that address's account. A new address
+//! then takes one more code, asked for with the own ID's key
+//! ([`EmailError::OwnCode`]).
+//!
 //! **The address of this very ID** ([`Person::email_join`] too) signs in
 //! again when the account's record here was lost, and after the recovery
 //! kit brought the ID to this computer. The kit's entry takes the managed
@@ -80,6 +87,14 @@ pub enum EmailError {
          Ask for a new code, then type it."
     )]
     NewCode,
+    /// The address has no account, so this computer's own ID becomes
+    /// its account, and the code was asked for with a key made for an
+    /// account beside it.
+    #[error(
+        "This computer already has apps or chats of its own. Your new account keeps them, and \
+         it needs one more code to be made. Ask for a new code, then type it."
+    )]
+    OwnCode,
     /// The identity library found a key in both identities.
     #[error(
         "This computer's own Isonomic ID and that account share a key, so this computer can't \
@@ -121,6 +136,18 @@ pub enum EmailError {
     Identity(#[from] IdentityError),
 }
 
+impl EmailError {
+    /// The key the next code is to be asked for with, where this error says
+    /// the sign-in needs one more code.
+    pub fn next_code(&self) -> Option<SignInKey> {
+        match self {
+            Self::NewCode => Some(SignInKey::Beside),
+            Self::OwnCode => Some(SignInKey::Own),
+            _ => None,
+        }
+    }
+}
+
 impl From<LoginError> for EmailError {
     fn from(e: LoginError) -> Self {
         match e {
@@ -156,16 +183,21 @@ impl Person {
     }
 
     /// Make the person's ID the account of the address `challenge` was
-    /// verified for. The address has no account yet.
+    /// verified for, the code having been asked for with `with`. The
+    /// address has no account yet. [`EmailError::OwnCode`] says the code
+    /// was not asked for with the own ID's key, and one that is makes it.
     pub fn email_create(
         &self,
         service: &mut dyn Service,
-        challenge: &Challenge,
+        (challenge, with): (&Challenge, SignInKey),
     ) -> Result<PrincipalId, EmailError> {
         let (_, device) = self.signer()?;
         let _kit = self.kit_lock();
         let log = self.own_log()?;
         self.in_no_account()?;
+        if with != SignInKey::Own {
+            return Err(EmailError::OwnCode);
+        }
         self.create(service, challenge, &device, log)
     }
 

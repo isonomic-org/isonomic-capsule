@@ -67,10 +67,10 @@ pub struct Emails {
     accounts: Arc<Accounts>,
     connect: Connect,
     pending: Mutex<Option<Pending>>,
-    /// The address whose account this computer joins beside its own ID,
-    /// which apps hold data under: its next code is asked for with a key
-    /// made for the account alone. In memory only, as the sign-in is.
-    beside: Mutex<Option<Email>>,
+    /// An address whose sign-in needs one more code, and the key it is
+    /// asked for with: the own ID's, or one made for an account beside it.
+    /// In memory only, as the sign-in is.
+    next: Mutex<Option<(Email, SignInKey)>>,
 }
 
 fn error(code: ErrorCode, message: impl Into<String>) -> WireError {
@@ -168,12 +168,12 @@ impl Emails {
             accounts,
             connect,
             pending: Mutex::default(),
-            beside: Mutex::default(),
+            next: Mutex::default(),
         }
     }
 
-    fn beside(&self) -> MutexGuard<'_, Option<Email>> {
-        self.beside.lock().unwrap_or_else(|p| p.into_inner())
+    fn next(&self) -> MutexGuard<'_, Option<(Email, SignInKey)>> {
+        self.next.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     fn pending(&self) -> MutexGuard<'_, Option<Pending>> {
@@ -183,19 +183,29 @@ impl Emails {
     /// Forget the sign-in under way.
     pub(crate) fn clear(&self) {
         *self.pending() = None;
-        *self.beside() = None;
+        *self.next() = None;
     }
 
     pub(crate) fn begin(&self, email: &str) -> Result<wire::Challenge, WireError> {
         not_signed_in(&self.accounts)?;
         let email = address(email)?;
         let mut slot = self.pending();
-        let key = match self.beside().as_ref() == Some(&email) {
-            true => SignInKey::Beside,
-            false => SignInKey::Own,
-        };
+        let key = self.sign_in_key(&email)?;
         let challenge = self.send(&email, key)?;
         Ok(under_way(&mut slot, challenge, email, Purpose::SignIn(key)))
+    }
+
+    /// The key a code to `email` is asked for with, to sign in: the one a
+    /// sign-in that needs one more code said, else the identity's choice.
+    fn sign_in_key(&self, email: &Email) -> Result<SignInKey, WireError> {
+        match &*self.next() {
+            Some((next, key)) if next == email => Ok(*key),
+            _ => self
+                .accounts
+                .identity
+                .email_sign_in_key()
+                .map_err(|e| self.wire(e)),
+        }
     }
 
     /// Send a code to `email`, asked for with `key`.
@@ -278,33 +288,25 @@ impl Emails {
         let held = pick(found).map_err(|why| error(ErrorCode::BadRequest, why))?;
         let (identity, mut service) = (&self.accounts.identity, (self.connect)());
         let (challenge, key) = (&pending.challenge, pending.key());
-        if held.is_none() && key == SignInKey::Beside {
-            // Asked for to join beside, and the address has no account now:
-            // the own ID becomes the account by a code of its own.
-            (*slot, *self.beside()) = (None, None);
-            return Err(start_again());
-        }
         let id = match held {
             Some(held) => {
                 identity.email_join(&mut *service, (challenge, &pending.email, key), held)
             }
-            None => identity.email_create(&mut *service, challenge),
+            None => identity.email_create(&mut *service, (challenge, key)),
         };
         let id = match id {
             Ok(id) => id,
-            Err(EmailError::NewCode) => {
-                // The code was the own ID's: one asked for with a key of the
-                // account's own joins it.
-                *self.beside() = Some(pending.email.clone());
+            Err(e) => {
+                let Some(key) = e.next_code() else {
+                    return Err(self.wire(e));
+                };
+                // One more code, asked for with `key`, finishes it.
+                *self.next() = Some((pending.email.clone(), key));
                 *slot = None;
-                return Err(error(
-                    ErrorCode::CodeExpired,
-                    EmailError::NewCode.to_string(),
-                ));
+                return Err(error(ErrorCode::CodeExpired, e.to_string()));
             }
-            Err(e) => return Err(self.wire(e)),
         };
-        *self.beside() = None;
+        *self.next() = None;
         let kept = Record {
             version: record::VERSION,
             address: id.clone(),

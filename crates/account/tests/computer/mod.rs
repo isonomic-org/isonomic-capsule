@@ -22,14 +22,14 @@ use iam_account::Email;
 use iam_email_login::mock::MockService;
 use iam_email_login::{Service, Unreachable};
 use id_core::log::Log;
-use id_core::PrincipalId;
+use id_core::{PrincipalId, PublicKey, Signer};
 use id_eth::{owner_address, owner_message, EthKey};
 use id_keys::MemoryKeyStore;
 use identity::{Backend, IdentityService, Person, WalletAddress, WalletLogs, WalletLogsError};
 use isonomic_proto::account::{
-    Account, EmailBegin, EmailFinish, EmailOutcome, EmailVerify, GetAccount, GetMethods,
-    OneTimeCode, SignInBegin, SignInMethod, SignInMethods, SignInPage, SignInSession, SignOut,
-    SignedIn,
+    Account, EmailBegin, EmailChangeFinish, EmailFinish, EmailOutcome, EmailRemove, EmailVerify,
+    GetAccount, GetMethods, OneTimeCode, SignInBegin, SignInMethod, SignInMethods, SignInPage,
+    SignInSession, SignOut, SignedIn,
 };
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 use reqwest::Url;
@@ -80,18 +80,28 @@ impl WalletLogs for Wallets {
     }
 }
 
+/// Each call this computer sent the sign-in service, with the key that
+/// signed it.
+pub type Asked = Arc<Mutex<Vec<(iam_email_login::Call, PublicKey)>>>;
+
 /// The service, whether its answer to the last step (registering a
-/// computer or an address) gets lost, and
-/// whether it can be reached at all.
-struct Line(Arc<Mutex<MockService>>, Arc<AtomicBool>, Arc<AtomicBool>);
+/// computer or an address) gets lost, whether it can be reached at all,
+/// and what was sent it.
+struct Line(
+    Arc<Mutex<MockService>>,
+    Arc<AtomicBool>,
+    Arc<AtomicBool>,
+    Asked,
+);
 
 impl Service for Line {
     fn call(&mut self, request: &[u8]) -> Result<Vec<u8>, Unreachable> {
         if self.2.load(Ordering::SeqCst) {
             return Err(Unreachable);
         }
+        let (asked, signer) = iam_email_login::Request::open(request).unwrap();
+        self.3.lock().unwrap().push((asked.call.clone(), signer));
         let answer = self.0.lock().unwrap().call(request)?;
-        let (asked, _) = iam_email_login::Request::open(request).unwrap();
         let last = matches!(
             asked.call,
             iam_email_login::Call::Register { .. } | iam_email_login::Call::AddEmail { .. }
@@ -115,6 +125,7 @@ pub struct Computer {
     pub lose: Arc<AtomicBool>,
     /// The sign-in service can't be reached.
     pub away: Arc<AtomicBool>,
+    pub asked: Asked,
     backend: Backend,
     connect: Connect,
 }
@@ -167,9 +178,13 @@ impl Computer {
             Arc::new(AtomicBool::new(false)),
             Arc::new(AtomicBool::new(false)),
         );
+        let asked = Asked::default();
         let line = (Arc::clone(&login), Arc::clone(&lose), Arc::clone(&away));
-        let connect: Connect =
-            Arc::new(move || Box::new(Line(line.0.clone(), line.1.clone(), line.2.clone())));
+        let sent = Arc::clone(&asked);
+        let connect: Connect = Arc::new(move || {
+            let (login, lose, away) = (line.0.clone(), line.1.clone(), line.2.clone());
+            Box::new(Line(login, lose, away, Arc::clone(&sent)))
+        });
         let on = Arc::clone(&network);
         let wire = Wire::new(Arc::clone(&accounts), Some(connect.clone()), move || {
             on.load(Ordering::SeqCst)
@@ -187,7 +202,21 @@ impl Computer {
             network,
             lose,
             away,
+            asked,
         }
+    }
+
+    /// The device key of this computer's own ID.
+    pub fn own_key(&self) -> PublicKey {
+        let clock = Arc::new(ManualClock::at(NOW));
+        let person = person_of(self.dir.path(), &self.backend, &clock);
+        person.signer().unwrap().1.public_key()
+    }
+
+    /// The calls sent the sign-in service since the last look, each with
+    /// the key that signed it.
+    pub fn sent(&self) -> Vec<(iam_email_login::Call, PublicKey)> {
+        std::mem::take(&mut *self.asked.lock().unwrap())
     }
 
     pub async fn get(&self) -> Account {
@@ -361,16 +390,68 @@ impl Computer {
         self.add_email_finish(&challenge, self.code_to(email)).await
     }
 
+    /// Ask to change the wallet account's email to `email`; gives the
+    /// challenge.
+    pub async fn change_email_begin(&self, email: &str) -> Result<String, WireError> {
+        self.login.lock().unwrap().advance(31);
+        let begin = EmailBegin {
+            email: email.into(),
+        };
+        match self.wire.call(Call::AccountEmailChangeBegin(begin)).await? {
+            Reply::Challenge(sent) => {
+                assert_eq!(sent.email.as_deref(), Some(email));
+                Ok(sent.challenge)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub async fn change_email_finish(
+        &self,
+        challenge: &str,
+        code: OneTimeCode,
+        old_code: OneTimeCode,
+    ) -> Result<SignInMethods, WireError> {
+        let finish = EmailChangeFinish {
+            challenge: challenge.into(),
+            code,
+            old_code,
+        };
+        match self
+            .wire
+            .call(Call::AccountEmailChangeFinish(finish))
+            .await?
+        {
+            Reply::SignInMethods(methods) => Ok(methods),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub async fn remove_email(&self) -> Result<SignInMethods, WireError> {
+        match self
+            .wire
+            .call(Call::AccountEmailRemove(EmailRemove {}))
+            .await?
+        {
+            Reply::SignInMethods(methods) => Ok(methods),
+            other => panic!("{other:?}"),
+        }
+    }
+
     pub fn log(&self) -> String {
         std::fs::read_to_string(self.dir.path().join("identity/person.log")).unwrap()
     }
 }
 
 fn identity_of(root: &Path, backend: &Backend, clock: &Arc<ManualClock>) -> IdentityService {
+    IdentityService::new(person_of(root, backend, clock))
+}
+
+fn person_of(root: &Path, backend: &Backend, clock: &Arc<ManualClock>) -> Person {
     let (backend, clock) = (backend.clone(), Arc::clone(clock));
     let capsule = "0123456789abcdef0123456789abcdef";
     let keys = Box::new(move || Ok(backend.clone()));
-    IdentityService::new(Person::new(root, capsule, keys, clock))
+    Person::new(root, capsule, keys, clock)
 }
 
 pub fn param(page: &SignInPage, name: &str) -> String {

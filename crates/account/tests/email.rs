@@ -231,8 +231,7 @@ fn approve_an_app(root: &Path) {
 #[tokio::test]
 async fn a_new_address_keeps_the_id_and_a_restart_keeps_the_account() {
     let (login, computer) = (Login::new(), Computer::new(1));
-    // Data of its own does not stand in the way of a new account.
-    approve_an_app(computer.dir.path());
+    // A computer not in use: one code (one in use: tests/beside.rs).
     let engine = computer.engine(&login);
     let local = engine.get().await;
     assert_eq!(local.kind, AccountKind::Local);
@@ -330,21 +329,17 @@ async fn a_second_computer_joins_and_its_own_id_is_set_aside() {
 }
 
 #[tokio::test]
-async fn a_computer_with_an_app_asks_for_one_more_code_to_join_beside() {
+async fn a_computer_with_an_app_joins_beside_with_one_code() {
     let login = Login::new();
     let (first, second) = (Computer::new(1), Computer::new(2));
-    first.engine(&login).sign_in(&login).await.unwrap();
+    let account = first.engine(&login).sign_in(&login).await.unwrap();
     approve_an_app(second.dir.path());
     let engine = second.engine(&login);
     let own = engine.get().await;
-    // The code was asked for with the own ID's key: it joins with a key of
-    // the account's own, by one more code (tests/beside.rs goes on).
-    let asked = engine.sign_in(&login).await.unwrap_err();
-    assert_eq!(asked.code, ErrorCode::CodeExpired);
-    for words in ["apps or chats", "own Isonomic ID", "one more code"] {
-        assert!(asked.message.contains(words), "{}", asked.message);
-    }
-    assert_eq!(engine.get().await, own);
+    // The code was asked for with a key made for the account (tests/beside.rs
+    // goes on).
+    assert_eq!(engine.sign_in(&login).await.unwrap(), account);
+    assert_eq!(engine.identity.person_id().unwrap(), own.address);
     assert_eq!(second.entries(), 1);
 }
 

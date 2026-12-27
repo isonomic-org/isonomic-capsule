@@ -5,7 +5,8 @@
 //! own ID) joins an account that exists, by email, by a wallet on the page
 //! and by a phone wallet. Its own ID stays as it was, beside the account:
 //! the key log, the app's token and the data are untouched, after a
-//! restart and after a sign-out too.
+//! restart and after a sign-out too. The own ID's key never asks for, or
+//! checks, a code to an address it does not become the account of.
 
 mod computer;
 
@@ -15,8 +16,11 @@ use account::{PhoneStatus, Purpose};
 use broker::Account as _;
 use computer::phone::{phone, signs, Rig};
 use computer::{hex, Computer, ANA, BEN};
+use iam_email_login::Call as Sent;
 use id_eth::EthKey;
-use isonomic_proto::account::{Account, AccountKind, ChangeKind, Device, GetAccount, ListDevices};
+use isonomic_proto::account::{
+    Account, AccountKind, ChangeKind, Device, EmailFinish, GetAccount, ListDevices,
+};
 use isonomic_proto::{Call, ErrorCode, Manifest, Reply, Token};
 
 /// The data an app made here: what makes the computer one in use.
@@ -107,14 +111,52 @@ fn joined_folder(computer: &Computer, name: &str) -> bool {
     computer.dir.path().join("identity").join(name).is_dir()
 }
 
-/// The first code was the own ID's: the person is asked for one more,
-/// which the account's own key asked for, and is in then.
+/// What this computer sent the sign-in service since the last look: how
+/// many codes it asked for, and the calls its own ID's key signed.
+fn sent(computer: &Computer) -> (usize, Vec<Sent>) {
+    let own = computer.own_key();
+    let sent = computer.sent();
+    let codes = sent
+        .iter()
+        .filter(|(call, _)| matches!(call, Sent::Begin { .. }));
+    let by_own = sent.iter().filter(|(_, key)| *key == own);
+    (
+        codes.count(),
+        by_own.map(|(call, _)| call.clone()).collect(),
+    )
+}
+
+/// One code joins the address's account beside the own ID, whose key
+/// sends the sign-in service nothing.
 async fn email_beside(computer: &Computer) -> Account {
-    let first = computer.email(ANA).await.unwrap_err();
+    sent(computer);
+    let joined = computer.email(ANA).await.unwrap();
+    let (codes, by_own) = sent(computer);
+    assert_eq!(codes, 1);
+    assert!(by_own.is_empty(), "{by_own:?}");
+    joined
+}
+
+/// A new address makes the own ID its account by two codes: the first,
+/// asked for with a key made for an account beside it, finds no account
+/// and the own ID's key sends nothing; the second is the own ID's.
+async fn email_own(computer: &Computer, email: &str) -> Account {
+    sent(computer);
+    let first = computer.email(email).await.unwrap_err();
     assert_eq!(first.code, ErrorCode::CodeExpired);
     assert!(first.message.contains("one more code"), "{}", first.message);
     assert_eq!(computer.get().await.kind, AccountKind::Local);
-    computer.email(ANA).await.unwrap()
+    let (codes, by_own) = sent(computer);
+    assert_eq!(codes, 1);
+    assert!(by_own.is_empty(), "{by_own:?}");
+    let made = computer.email(email).await.unwrap();
+    let (codes, by_own) = sent(computer);
+    assert_eq!(codes, 1);
+    assert!(
+        matches!(by_own.first(), Some(Sent::Begin { .. })),
+        "{by_own:?}"
+    );
+    made
 }
 
 #[tokio::test]
@@ -175,6 +217,27 @@ async fn an_email_account_is_joined_beside_a_computer_in_use() {
     assert_eq!(three.len(), 3);
     assert!(!three.iter().any(|d| d.this && d.fingerprint == this));
     own.is_kept(&second);
+}
+
+#[tokio::test]
+async fn a_computer_in_use_by_the_time_it_joins_asks_for_one_more_code() {
+    let first = Computer::new();
+    let account = first.email(ANA).await.unwrap();
+    let second = first.another();
+    let own = Own::of(&second);
+    // Not in use when the code was asked for, with the own ID's key.
+    let (challenge, _) = second.verified(ANA).await.unwrap();
+    let data = InUse::on(second.dir.path());
+    let join = Call::AccountEmailJoin(EmailFinish { challenge });
+    let asked = second.wire.call(join).await.unwrap_err();
+    assert_eq!(asked.code, ErrorCode::CodeExpired);
+    for words in ["apps or chats", "own Isonomic ID", "one more code"] {
+        assert!(asked.message.contains(words), "{}", asked.message);
+    }
+    assert_eq!(second.get().await.kind, AccountKind::Local);
+    assert_eq!(email_beside(&second).await.address, account.address);
+    own.is_kept(&second);
+    data.still_works(second.dir.path());
 }
 
 #[tokio::test]
@@ -253,14 +316,49 @@ async fn a_computer_whose_data_cannot_be_checked_does_not_join() {
 }
 
 #[tokio::test]
-async fn a_computer_in_use_still_makes_its_own_id_an_account() {
+async fn a_computer_in_use_still_makes_its_own_id_an_account_by_two_codes() {
     let first = Computer::new();
     let data = InUse::on(first.dir.path());
     let own = Own::of(&first);
-    let account = first.email(ANA).await.unwrap();
+    let account = email_own(&first, ANA).await;
     assert_eq!(account.address, own.id);
     data.still_works(first.dir.path());
     assert!(!joined_folder(&first, "joined"));
+
+    // The own ID is that address's account now: signing in again is one
+    // code, asked for with its key.
+    first.sign_out(true).await.unwrap();
+    sent(&first);
+    assert_eq!(first.email(ANA).await.unwrap(), account);
+    let (codes, by_own) = sent(&first);
+    assert_eq!(codes, 1);
+    assert!(
+        matches!(by_own.first(), Some(Sent::Begin { .. })),
+        "{by_own:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_wallet_account_joined_beside_keeps_its_email_with_its_own_key() {
+    let first = Computer::new();
+    let wallet = EthKey::from_seed(&[7; 32]);
+    first.wallet(&wallet).await.unwrap();
+    let second = first.another();
+    let _data = InUse::on(second.dir.path());
+    second.wallet(&wallet).await.unwrap();
+    sent(&second);
+
+    second.add_email(ANA).await.unwrap();
+    let challenge = second.change_email_begin(BEN).await.unwrap();
+    let (new, old) = (second.code_to(BEN), second.code_to(ANA));
+    second
+        .change_email_finish(&challenge, new, old)
+        .await
+        .unwrap();
+    second.remove_email().await.unwrap();
+    let (codes, by_own) = sent(&second);
+    assert_eq!(codes, 3);
+    assert!(by_own.is_empty(), "{by_own:?}");
 }
 
 #[tokio::test]
@@ -329,7 +427,7 @@ async fn an_account_joined_beside_with_no_record_is_let_go_at_the_start() {
     assert_eq!(devices(&again).await.len(), 1);
     own.is_kept(&second);
     // The own ID is the one to become an account now.
-    let made = second.email(BEN).await.unwrap();
+    let made = email_own(&second, BEN).await;
     assert_eq!(made.address, own.id);
     data.still_works(second.dir.path());
 }
@@ -344,8 +442,6 @@ async fn an_account_joined_beside_whose_record_is_not_kept_is_let_go() {
     let record = second.dir.path().join("identity/account.json");
     std::fs::create_dir_all(&record).unwrap();
 
-    let first_code = second.email(ANA).await.unwrap_err();
-    assert_eq!(first_code.code, ErrorCode::CodeExpired);
     let not_kept = second.email(ANA).await.unwrap_err();
     assert_eq!(not_kept.code, ErrorCode::IdentityUnavailable);
     assert!(!joined_folder(&second, "joined"));
