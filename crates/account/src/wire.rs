@@ -18,6 +18,8 @@ use isonomic_proto::account::{
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 use tokio::sync::broadcast;
 
+mod joins;
+
 use crate::service::Connect;
 use crate::{AccountError, Accounts, Emails, Ended, Way};
 
@@ -66,10 +68,9 @@ impl Wire {
 }
 
 impl Wire {
-    /// Look for computers that joined the email account since the last
-    /// look, and tell the window of each (`device_joined`). Gives how many
-    /// were told. Nothing while "Only this device" is on, or for an
-    /// account that is not an email account.
+    /// Look for computers that joined the account since the last look, and
+    /// tell the window of each (`device_joined`). Gives how many were told.
+    /// Nothing while "Only this device" is on, or for a local ID (`joins`).
     pub async fn catch_up(&self) -> usize {
         let inner = Arc::clone(&self.0);
         tokio::task::spawn_blocking(move || inner.catch_up())
@@ -208,57 +209,6 @@ impl Inner {
         let account = self.account(address, AccountKind::Email, made);
         self.tell(ChangeKind::SignedIn, account.clone());
         Reply::Account(account)
-    }
-
-    /// [`Wire::catch_up`], blocking.
-    fn catch_up(&self) -> usize {
-        let Some(emails) = &self.emails else {
-            return 0;
-        };
-        if !(self.network)() {
-            return 0;
-        }
-        let mut tell = |joined: &iam_email_login::NewComputer| {
-            // Nobody to tell: it is kept for the next look.
-            if self.changes.receiver_count() == 0 {
-                return false;
-            }
-            let Ok(account) = self.shown() else {
-                return false;
-            };
-            let fingerprint = joined.join.computer.fingerprint().to_hex();
-            let device = self
-                .computers()
-                .ok()
-                .and_then(|all| all.into_iter().find(|d| d.fingerprint == fingerprint))
-                .unwrap_or_else(|| Device {
-                    id: fingerprint.clone(),
-                    name: "A new computer".to_string(),
-                    kind: DeviceKind::Other,
-                    added: joined.join.at,
-                    fingerprint,
-                    key_store: None,
-                    this: false,
-                    pending: false,
-                });
-            self.changes
-                .send(AccountChange {
-                    what: ChangeKind::DeviceJoined,
-                    device: Some(device),
-                    account,
-                })
-                .is_ok()
-        };
-        match emails.catch_up(&mut tell) {
-            Ok(told) => told,
-            Err(e) => {
-                capsule_core::log::line(&format!(
-                    "account: could not look for computers that joined ({})",
-                    e.message
-                ));
-                0
-            }
-        }
     }
 
     fn tell(&self, what: ChangeKind, account: Shown) {

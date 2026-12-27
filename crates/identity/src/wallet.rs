@@ -84,6 +84,18 @@ impl IdentityService {
         self.0.person.computers()
     }
 
+    /// Read the wallet account from `logs`: keep a longer key log here, and
+    /// give each computer that joined since the last look to `tell`, which
+    /// says whether it was told. Gives how many were told. May block on the
+    /// key store and on `logs`.
+    pub fn wallet_catch_up(
+        &self,
+        logs: &dyn WalletLogs,
+        tell: &mut dyn FnMut(&iam_email_login::NewComputer) -> bool,
+    ) -> Result<usize, LinkError> {
+        self.0.person.wallet_catch_up(logs, tell)
+    }
+
     /// Where this computer holds the ID's keys, if the key store has said
     /// (it is written when the store is first opened). Never opens it.
     pub fn key_place(&self) -> Option<crate::KeyPlace> {

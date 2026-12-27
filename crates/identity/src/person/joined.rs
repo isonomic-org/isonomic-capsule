@@ -1,12 +1,14 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Learning that another computer signed in to the person's email account.
+//! Learning that another computer signed in to the person's account.
 //!
-//! [`Person::email_catch_up`] reads the account from the sign-in service,
-//! keeps its longer key log here (so the computers list grows), and gives
-//! the computers that joined since this one last looked, oldest first.
-//! The identity library decides what is news (`iam_email_login::notices`).
+//! [`Person::email_catch_up`] reads an email account from the sign-in
+//! service, and [`Person::wallet_catch_up`] a wallet account from whoever
+//! keeps the logs of wallet accounts. Each keeps the account's longer key
+//! log here (so the computers list grows), and gives the computers that
+//! joined since this one last looked, oldest first. The identity library
+//! decides what is news (`iam_email_login::notices`).
 //!
 //! What has been told is kept in `identity/joins-shown.json`, so a notice
 //! is given once, across restarts. Only the joins the caller says it told
@@ -16,11 +18,12 @@
 
 use iam_account::notice::{JoinId, Shown};
 use iam_account::Reach;
-use iam_email_login::{notices, Client, NewComputer, Service};
-use id_core::Digest;
+use iam_email_login::{notices, AdmissionRecord, Client, NewComputer, Service};
+use id_core::log::Log;
+use id_core::{Digest, PublicKey};
 use serde::{Deserialize, Serialize};
 
-use super::{EmailError, IdentityError, Person};
+use super::{EmailError, IdentityError, LinkError, Person, WalletLogs};
 
 /// The version of `joins-shown.json` this build writes and reads.
 const VERSION: u32 = 1;
@@ -83,6 +86,52 @@ impl Person {
             .map_err(|e| IdentityError::Save(e.to_string()))
     }
 
+    /// What was told already of the account of `have`, the log kept here.
+    /// The first look counts every join in it as told.
+    fn shown_or_caught_up(&self, have: &Log) -> Result<Shown, IdentityError> {
+        let id = have.id().as_str();
+        if let Some(shown) = self.read_shown(id)? {
+            return Ok(shown);
+        }
+        let shown = Shown::caught_up(have);
+        self.keep_shown(id, &shown)?;
+        Ok(shown)
+    }
+
+    /// Give each join in `log` not told yet to `tell`, oldest first, and
+    /// keep those it says it told; `own` is this computer's device key.
+    /// `admissions` are the service's word on which joins an email code let
+    /// in. Gives how many were told.
+    fn tell_joins(
+        &self,
+        (mut shown, own): (Shown, &PublicKey),
+        log: &Log,
+        admissions: &[AdmissionRecord],
+        tell: &mut dyn FnMut(&NewComputer) -> bool,
+    ) -> Result<usize, IdentityError> {
+        // `notices` marks every join it gives; only those told are kept.
+        let mut looked = shown.clone();
+        let news = notices(&mut looked, log, admissions, own);
+        let mut told = 0;
+        for computer in &news {
+            if tell(computer) {
+                shown.show(&computer.join, own);
+                told += 1;
+            }
+        }
+        if told > 0 {
+            self.keep_shown(log.id().as_str(), &shown)?;
+        }
+        Ok(told)
+    }
+
+    /// Keep `log`, read from elsewhere, which goes on from the one here.
+    fn keep_longer(&self, log: &Log) -> Result<(), IdentityError> {
+        self.write(log)?;
+        let _ = self.logs.accept(log.entries());
+        Ok(())
+    }
+
     /// Read the email account from `service` and give each computer that
     /// joined it since the last look to `tell`, oldest first; `tell` says
     /// whether it was told. Nothing for an ID that is no email account.
@@ -103,38 +152,59 @@ impl Person {
         if have.id() != &id {
             return Ok(0);
         }
-        let id = id.as_str().to_string();
-        let mut shown = match self.read_shown(&id)? {
-            Some(shown) => shown,
-            None => {
-                let shown = Shown::caught_up(&have);
-                self.keep_shown(&id, &shown)?;
-                shown
-            }
-        };
+        let shown = self.shown_or_caught_up(&have)?;
         let client = Client::new(&device, Reach::default());
         let held = client.fetch(service, &have, self.now())?;
         if held.log.entries().len() > have.entries().len() {
             // Committing the same managed key: still an email account.
-            self.write(&held.log)?;
+            self.keep_longer(&held.log)?;
             self.keep_managed(&held.log, &held.managed)?;
-            let _ = self.logs.accept(held.log.entries());
         }
         let own = device_public(&device);
-        // `notices` marks every join it gives; only those told are kept.
-        let mut looked = shown.clone();
-        let news = notices(&mut looked, &held.log, &held.admissions, &own);
-        let mut told = 0;
-        for computer in &news {
-            if tell(computer) {
-                shown.show(&computer.join, &own);
-                told += 1;
+        Ok(self.tell_joins((shown, &own), &held.log, &held.admissions, tell)?)
+    }
+
+    /// Read the wallet account from `logs` and give each computer that
+    /// joined it since the last look to `tell`, as
+    /// [`Person::email_catch_up`] does. Nothing for an ID no wallet owns.
+    /// A log there that does not go on from the one here, has not this
+    /// computer in it, or is no longer the wallet's, is not kept: what is
+    /// here is told from.
+    pub(crate) fn wallet_catch_up(
+        &self,
+        logs: &dyn WalletLogs,
+        tell: &mut dyn FnMut(&NewComputer) -> bool,
+    ) -> Result<usize, LinkError> {
+        let Some((_, wallet)) = self.wallet()? else {
+            return Ok(0);
+        };
+        let (_, device) = self.signer()?;
+        let held = logs.log(&wallet)?;
+        let _kit = self.kit_lock();
+        let have = self
+            .read()?
+            .ok_or_else(|| IdentityError::Unreadable("it is gone".into()))?;
+        if id_eth::owner_address(have.state()) != Some(wallet) {
+            return Ok(0);
+        }
+        let shown = self.shown_or_caught_up(&have)?;
+        let own = device_public(&device);
+        let longer = held.filter(|held| {
+            held.id() == have.id()
+                && held.entries().len() > have.entries().len()
+                && held.entries().starts_with(have.entries())
+                && held.state().keys.contains_key(&own)
+                && id_eth::owner_address(held.state()) == Some(wallet)
+        });
+        let log = match longer {
+            Some(longer) => {
+                self.keep_longer(&longer)?;
+                longer
             }
-        }
-        if told > 0 {
-            self.keep_shown(&id, &shown)?;
-        }
-        Ok(told)
+            None => have,
+        };
+        // No email code lets a computer into a wallet account.
+        Ok(self.tell_joins((shown, &own), &log, &[], tell)?)
     }
 }
 
@@ -152,6 +222,6 @@ fn from_hex(hex: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
-fn device_public(device: &id_keys::StoredKey) -> id_core::PublicKey {
+fn device_public(device: &id_keys::StoredKey) -> PublicKey {
     id_core::Signer::public_key(device)
 }

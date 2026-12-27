@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering;
 use broker::Account as _;
 use computer::{back, param, signed, Computer, ANA};
 use id_eth::EthKey;
-use isonomic_proto::account::{AccountKind, Device, ListDevices};
+use isonomic_proto::account::{AccountKind, ChangeKind, Device, ListDevices};
 use isonomic_proto::{Call, ErrorCode, Reply};
 
 async fn devices(computer: &Computer) -> Vec<Device> {
@@ -58,6 +58,67 @@ async fn a_wallet_brings_a_new_computer_into_its_account() {
     first.wallet(&wallet).await.unwrap();
     assert_eq!(first.log(), log);
     assert_eq!(devices(&first).await[1].fingerprint, both[0].fingerprint);
+}
+
+#[tokio::test]
+async fn the_first_computer_is_told_once_when_another_joins_by_wallet() {
+    let first = Computer::new();
+    let second = first.another();
+    let wallet = EthKey::from_seed(&[7; 32]);
+    let account = first.wallet(&wallet).await.unwrap().account;
+    let mut changes = first.wire.changes().unwrap();
+    assert_eq!(first.wire.catch_up().await, 0, "nothing joined yet");
+
+    second.wallet(&wallet).await.unwrap();
+    // The joining computer is not told of itself or of the first.
+    let _second_changes = second.wire.changes().unwrap();
+    assert_eq!(second.wire.catch_up().await, 0);
+
+    // "Only this device" asks nobody.
+    first.network.store(false, Ordering::SeqCst);
+    assert_eq!(first.wire.catch_up().await, 0);
+    first.network.store(true, Ordering::SeqCst);
+    assert_eq!(devices(&first).await.len(), 1, "not looked yet");
+
+    assert_eq!(first.wire.catch_up().await, 1);
+    let change = changes.try_recv().unwrap();
+    assert_eq!(change.what, ChangeKind::DeviceJoined);
+    assert_eq!(change.account.address, account.address);
+    assert_eq!(change.account.kind, AccountKind::Wallet);
+    let joined = change.device.unwrap();
+    let both = devices(&first).await;
+    assert_eq!(both.len(), 2);
+    assert!(both[0].this && !both[1].this);
+    assert_eq!(both[1].fingerprint, joined.fingerprint);
+    assert_eq!(first.log(), second.log());
+    // Told once.
+    assert_eq!(first.wire.catch_up().await, 0);
+    assert!(changes.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_wallet_join_is_kept_for_a_window_and_the_keeper_away_changes_nothing() {
+    let first = Computer::new();
+    let second = first.another();
+    let wallet = EthKey::from_seed(&[7; 32]);
+    first.wallet(&wallet).await.unwrap();
+    second.wallet(&wallet).await.unwrap();
+
+    // The keeper of the logs can't be reached: nothing read, nothing told.
+    let log = first.log();
+    first.wallets.away.store(true, Ordering::SeqCst);
+    let mut changes = first.wire.changes().unwrap();
+    assert_eq!(first.wire.catch_up().await, 0);
+    assert_eq!(first.log(), log);
+    first.wallets.away.store(false, Ordering::SeqCst);
+
+    // No window listening: the log is kept, the join is told later.
+    drop(changes);
+    assert_eq!(first.wire.catch_up().await, 0);
+    assert_eq!(devices(&first).await.len(), 2);
+    changes = first.wire.changes().unwrap();
+    assert_eq!(first.wire.catch_up().await, 1);
+    assert_eq!(changes.try_recv().unwrap().what, ChangeKind::DeviceJoined);
 }
 
 #[tokio::test]
