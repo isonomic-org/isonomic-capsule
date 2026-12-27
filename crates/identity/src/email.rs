@@ -80,4 +80,14 @@ impl IdentityService {
     ) -> Result<usize, EmailError> {
         self.0.person.email_catch_up(service, tell)
     }
+
+    /// The address is new and the account is a wallet's: add it to the
+    /// account, so a code to it finds the account from a new computer.
+    pub fn email_add(
+        &self,
+        service: &mut dyn Service,
+        challenge: &Challenge,
+    ) -> Result<(), EmailError> {
+        self.0.person.email_add(service, challenge)
+    }
 }

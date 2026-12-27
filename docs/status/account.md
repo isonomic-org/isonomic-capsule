@@ -2,6 +2,14 @@
 
 Newest first. Signing in to an Isonomic Account, and the account this computer keeps.
 
+## 2026-12-27 · A wallet account adds an email
+
+**What changed.** `account.email_add_begin` and `account.email_add_finish` are served (`account/src/email/add.rs`, `identity` `Person::email_add`). They take the same code step as signing in. Once the code is right, the identity library's `Client::add_email` registers the address with the account at the sign-in service, and `identity/account.json` keeps it, so `account.methods` shows it and an `account_change` with `method_changed` follows. The key log does not change. A new computer that signs in with the address finds the wallet account and is told to sign in with that wallet: the code alone lets no computer in, so `managed` stays false (the SDK's text says true; the identity library keeps no key for it). Refused: a computer that isn't signed in, an email account, an account that has an email, a wallet account on a chain (its key log binds no wallet), and an address with an account of its own (the code is spent). A wrong code keeps the challenge; a sign-in's calls can't use it, and signing out ends it. `SDK_REF` moves to cf5ddd2 and `ID_REF` to 4d18aa7. Part of #261.
+
+**Not yet.** Changing or removing the email, and sending the account's longer key log to the sign-in service after it grows (`Client::update`).
+
+**Tests.** `crates/account/tests/add_email.rs`, Linux only, against the identity library's in-memory sign-in service and a stand-in wallet.
+
 ## 2026-12-27 · A computer is told when another joins its wallet account
 
 **What changed.** The look for computers that joined, every 2 minutes and 5 seconds after start, now covers wallet accounts too (`Wire::catch_up`, `account/src/wire/joins.rs`). It reads the account's key log from whoever keeps wallet accounts' logs (`identity::WalletLogs`, the test sign-in service in test builds). A longer log that goes on from the one here, still has this computer in it and is still the wallet's is kept here, so `account.devices` lists the new computer. Each join is told once, as for an email account, with the same `identity/joins-shown.json`. Before this, the first computer stayed at "1 computer" and was never told. Closes #273.

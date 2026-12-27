@@ -20,11 +20,15 @@ use crate::record::{self, Record};
 use crate::service::Connect;
 use crate::{AccountError, Accounts, Way};
 
+mod add;
+
 /// The email sign-in under way.
 struct Pending {
     challenge: Challenge,
     email: Email,
     found: Option<Verified>,
+    /// For adding the address to the account (`add`), not for signing in.
+    adding: bool,
 }
 
 /// Signing in with an email code, on `accounts`'s computer.
@@ -100,6 +104,7 @@ impl Emails {
             challenge,
             email,
             found: None,
+            adding: false,
         });
         Ok(sent)
     }
@@ -111,7 +116,7 @@ impl Emails {
         let mut pending = self.pending();
         let pending = pending
             .as_mut()
-            .filter(|p| name(&p.challenge) == challenge)
+            .filter(|p| !p.adding && name(&p.challenge) == challenge)
             .ok_or_else(start_again)?;
         let found = self
             .accounts
@@ -162,7 +167,7 @@ impl Emails {
         let mut slot = self.pending();
         let pending = slot
             .as_ref()
-            .filter(|p| name(&p.challenge) == challenge)
+            .filter(|p| !p.adding && name(&p.challenge) == challenge)
             .ok_or_else(start_again)?;
         let found = pending
             .found
