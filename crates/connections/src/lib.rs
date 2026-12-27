@@ -217,6 +217,14 @@ impl Connections {
             }
             Server::Local { .. } => {}
         }
+        // An entry listed as coming soon cannot be added, in the words it is
+        // listed with.
+        let catalogue = &self.options.catalogue;
+        if let Some(entry) = catalogue.lookup(new.key.as_deref(), &new.server) {
+            if let listing::Availability::ComingSoon { reason } = catalogue.availability(entry) {
+                return Err(reason);
+            }
+        }
         let id = self.mint();
         let had_token = new.token.is_some();
         if let Some(token) = &new.token {

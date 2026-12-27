@@ -11,7 +11,7 @@
 //! person's computer cannot keep, or signs in through a relay the engine
 //! does not have yet. Such an entry is
 //! listed so the window can show it, and adding it is refused
-//! ([`Connections::add`] already refuses its sign-in in the same words).
+//! ([`Connections::add`]) in the same words, as is its sign-in.
 //! This is the engine's half of serving the catalogue to the window, so
 //! the window keeps no copy of its own; the call that carries it is not on
 //! the wire yet.

@@ -129,7 +129,7 @@ A client secret never reaches a log, an error, an event or a `Debug` print.
 
 ## Available or coming soon
 
-`Catalogue::listing()` (and `Connections::catalogue()`) lists every entry in order, each `Available` or `ComingSoon { reason }`. An entry is coming soon when its sign-in cannot be done by this copy of the engine: its file is not checked yet, it is `app_needed`, or its registered client takes a `confidential` secret, an `installed-app` secret the build was made without, or the `https-relay` redirect. The reason is in the words the sign-in is refused with. The window is meant to render its list from this, keeping only the logos; the wire call that carries it is not in the SDK yet.
+`Catalogue::listing()` (and `Connections::catalogue()`) lists every entry in order, each `Available` or `ComingSoon { reason }`. An entry is coming soon when its sign-in cannot be done by this copy of the engine: its file is not checked yet, it is `app_needed`, or its registered client takes a `confidential` secret, an `installed-app` secret the build was made without, or the `https-relay` redirect. The reason is in the words the sign-in is refused with. Adding a coming-soon entry (`connections.add` with its key at one of its addresses) is refused in the same words; the same key at any other address is a custom connection, as before. The window is meant to render its list from this, keeping only the logos; the wire call that carries it is not in the SDK yet.
 
 ## Tokens
 
