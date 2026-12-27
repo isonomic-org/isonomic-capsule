@@ -1,0 +1,766 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "checked": false,
+  "entries": [
+    {
+      "key": "rally-mcp",
+      "name": "Rally MCP",
+      "vendor": "Rally HQ, Inc.",
+      "server": {
+        "url": "https://mcp.rallyuxr.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "courtroom5",
+      "name": "Courtroom5",
+      "vendor": "Courtroom5",
+      "server": {
+        "url": "https://mcp.courtroom5.com/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "smartling",
+      "name": "Smartling",
+      "vendor": "Smartling, Inc.",
+      "server": {
+        "url": "https://mcp.smartling.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sybill",
+      "name": "Sybill",
+      "vendor": "Sybill Inc.",
+      "server": {
+        "url": "https://mcp.sybill.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shippo",
+      "name": "Shippo",
+      "vendor": "Shippo",
+      "server": {
+        "url": "https://mcp.shippo.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "wetransfer",
+      "name": "WeTransfer",
+      "vendor": "WeTransfer",
+      "server": {
+        "url": "https://mcp-server.wetransfer.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "docuseal",
+      "name": "DocuSeal",
+      "vendor": "DocuSeal",
+      "server": {
+        "regions": [
+          {
+            "name": "Global",
+            "url": "https://docuseal.com/mcp"
+          },
+          {
+            "name": "Europe",
+            "url": "https://docuseal.eu/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mindmeister",
+      "name": "MindMeister",
+      "vendor": "MeisterLabs",
+      "server": {
+        "url": "https://mcp.mindmeister.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "flexport",
+      "name": "Flexport",
+      "vendor": "Flexport Inc",
+      "server": {
+        "url": "https://mcp.flexport.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shapes",
+      "name": "Shapes",
+      "vendor": "Shapes",
+      "server": {
+        "url": "https://mcp.shapes.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "speeda",
+      "name": "Speeda",
+      "vendor": "Uzabase, Inc.",
+      "server": {
+        "url": "https://speeda-mcp.ub-speeda.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "superme",
+      "name": "SuperMe",
+      "vendor": "Super Me Network, Inc",
+      "server": {
+        "url": "https://mcp.superme.ai/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "unstructured-transform",
+      "name": "Unstructured Transform",
+      "vendor": "Unstructured",
+      "server": {
+        "url": "https://mcp.transform.unstructured.io/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "day-ai",
+      "name": "Day AI",
+      "vendor": "Day AI",
+      "server": {
+        "url": "https://day.ai/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "goony",
+      "name": "Goony",
+      "vendor": "Goony",
+      "server": {
+        "url": "https://goonyai.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bubble",
+      "name": "Bubble",
+      "vendor": "Bubble",
+      "server": {
+        "url": "https://mcp.bubble.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "melon",
+      "name": "Melon",
+      "vendor": "Kakao Entertainment",
+      "server": {
+        "url": "https://mcp.melon.com/mcp/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "hubstaff",
+      "name": "Hubstaff",
+      "vendor": "Hubstaff",
+      "server": {
+        "url": "https://mcp.hubstaff.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "taskrabbit-booking-assistance",
+      "name": "Taskrabbit Booking Assistance",
+      "vendor": "Taskrabbit",
+      "server": {
+        "url": "https://mcp.taskrabbit.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "llamaparse",
+      "name": "LlamaParse",
+      "vendor": "LlamaIndex",
+      "server": {
+        "url": "https://mcp.llamaindex.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ideals",
+      "name": "Ideals",
+      "vendor": "Ideals",
+      "server": {
+        "url": "https://gateway.idealsvdr.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "freshbooks",
+      "name": "FreshBooks",
+      "vendor": "FreshBooks",
+      "server": {
+        "url": "https://mcp.freshbooks.com/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-people",
+      "name": "Zoho People",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://people.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://people.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://people.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://people.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://people.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://people.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://people.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://people.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://people.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://people.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "thumbtack",
+      "name": "Thumbtack",
+      "vendor": "Thumbtack",
+      "server": {
+        "url": "https://mcp.thumbtack.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "lumin",
+      "name": "Lumin",
+      "vendor": "Lumin",
+      "server": {
+        "url": "https://mcp.luminpdf.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-workdrive",
+      "name": "Zoho WorkDrive",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://workdrive.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://workdrive.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://workdrive.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://workdrive.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://workdrive.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://workdrive.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://workdrive.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://workdrive.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://workdrive.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://workdrive.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "manatal",
+      "name": "Manatal",
+      "vendor": "Manatal",
+      "server": {
+        "url": "https://mcp.manatal.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoom-whiteboard",
+      "name": "Zoom Whiteboard",
+      "vendor": "Zoom Inc.",
+      "server": {
+        "url": "https://mcp.zoom.us/mcp/whiteboard/streamable"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fever-event-discovery",
+      "name": "Fever Event Discovery",
+      "vendor": "Fever",
+      "server": {
+        "url": "https://data-search.apigw.feverup.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "titan-email",
+      "name": "Titan Email",
+      "vendor": "Titan Email",
+      "server": {
+        "regions": [
+          {
+            "name": "Global",
+            "url": "https://api.titan.email/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://api-euc1.titan.email/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "order-by-cash-app",
+      "name": "Order by Cash App",
+      "vendor": "Block, Inc.",
+      "server": {
+        "url": "https://connect.squareup.com/v2/mcp/cash-app"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "zoom-canvas",
+      "name": "Zoom Canvas",
+      "vendor": "Zoom",
+      "server": {
+        "url": "https://mcp.zoom.us/mcp/canvas/streamable"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rockhopper",
+      "name": "Rockhopper",
+      "vendor": "Rockhopper Inc.",
+      "server": {
+        "url": "https://mcp.rockhopper.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-analytics-cloud",
+      "name": "Zoho Analytics Cloud",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://analytics.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://analytics.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://analytics.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://analytics.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://analytics.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://analytics.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://analytics.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://analytics.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://analytics.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://analytics.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "wealthbox",
+      "name": "Wealthbox",
+      "vendor": "Wealthbox",
+      "server": {
+        "url": "https://mcp.crmworkspace.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "process-street",
+      "name": "Process Street",
+      "vendor": "Process Street",
+      "server": {
+        "url": "https://mcp.process.st"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "highq",
+      "name": "HighQ",
+      "vendor": "Thomson Reuters Holdings Inc.",
+      "server": {
+        "url": "https://highq-mcp.thomsonreuters.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "vani-by-zoho",
+      "name": "Vani by Zoho",
+      "vendor": "Zoho",
+      "server": {
+        "regions": [
+          {
+            "name": "United States",
+            "url": "https://app.vanihq.com/mcp"
+          },
+          {
+            "name": "Europe",
+            "url": "https://app.vanihq.eu/mcp"
+          },
+          {
+            "name": "India",
+            "url": "https://app.vanihq.in/mcp"
+          },
+          {
+            "name": "Australia",
+            "url": "https://app.vanihq.com.au/mcp"
+          },
+          {
+            "name": "Canada",
+            "url": "https://app.vanihq.ca/mcp"
+          },
+          {
+            "name": "Saudi Arabia",
+            "url": "https://app.vanihq.sa/mcp"
+          },
+          {
+            "name": "UAE",
+            "url": "https://app.vanihq.ae/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lilt",
+      "name": "LILT",
+      "vendor": "LILT",
+      "server": {
+        "url": "https://mcp.lilt.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "cargoai",
+      "name": "CargoAi",
+      "vendor": "CargoAi",
+      "server": {
+        "url": "https://api.cargoai.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "windmill-hr",
+      "name": "Windmill HR",
+      "vendor": "Windmill",
+      "server": {
+        "url": "https://mcp.gowindmill.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shiphero-mcp",
+      "name": "ShipHero MCP",
+      "vendor": "ShipHero",
+      "server": {
+        "url": "https://mcp.shiphero.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "tiller",
+      "name": "Tiller",
+      "vendor": "Tiller",
+      "server": {
+        "url": "https://ai-tools.tillermoney.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "trainual",
+      "name": "Trainual",
+      "vendor": "Trainual",
+      "server": {
+        "url": "https://mcp.trainual.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "breezy-hr-mcp",
+      "name": "Breezy HR MCP",
+      "vendor": "Breezy HR",
+      "server": {
+        "url": "https://mcp.breezy.hr/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "isolved-people-cloud",
+      "name": "isolved People Cloud",
+      "vendor": "isolved",
+      "server": {
+        "url": "https://api.myisolved.com/restmcp-prod/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "weinc",
+      "name": "WeInc",
+      "vendor": "WeInc",
+      "server": {
+        "url": "https://my.we.inc/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "unthread",
+      "name": "Unthread",
+      "vendor": "Unthread",
+      "server": {
+        "url": "https://app.unthread.io/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "richpanel-ai",
+      "name": "Richpanel AI",
+      "vendor": "Richpanel Inc",
+      "server": {
+        "url": "https://mcp.richpanel.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

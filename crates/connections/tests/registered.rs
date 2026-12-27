@@ -264,13 +264,13 @@ async fn a_client_that_cannot_be_used_says_why() {
         (r#""redirect": "https-relay""#, "cannot do yet"),
     ] {
         let (_dir, list) = open(with(catalogue(&server, REGISTERED, fields)));
-        let added = list.add(notes(server.url())).unwrap();
-        until(&list, &added.id, State::NeedsSignIn).await;
-        let error = list.sign_in(&added.id).await.unwrap_err();
+        // Listed as coming soon, so not added, in the words it is listed with.
+        let error = list.add(notes(server.url())).unwrap_err();
         assert!(
             error.starts_with("Notes ") && error.contains(words),
             "{error}"
         );
+        assert!(list.list().is_empty());
     }
 
     // An installed-app client built without its secret.
@@ -288,11 +288,51 @@ async fn a_client_that_cannot_be_used_says_why() {
         .rebased(&format!("http://127.0.0.1:{}", server.port))
         .unwrap();
     let (_dir, list) = open(with(catalogue));
-    let added = list.add(notes(server.url())).unwrap();
-    until(&list, &added.id, State::NeedsSignIn).await;
-    let error = list.sign_in(&added.id).await.unwrap_err();
+    let error = list.add(notes(server.url())).unwrap_err();
     assert!(error.contains("built without the app secret"), "{error}");
+    // The same key at another address is a custom connection, and is added.
+    assert!(list
+        .add(notes("https://elsewhere.example/tools".into()))
+        .is_ok());
     assert!(server.state().token_forms.is_empty());
+    assert_eq!(server.state().registrations, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_not_checked_or_needing_an_app_is_not_added() {
+    let server = fake::start().await;
+    let entry = |auth: &str| {
+        format!(
+            r#"{{"key": "notes", "name": "Notes", "vendor": "Notes Inc",
+            "server": {{"url": "https://notes.example/tools"}}, "transport": "http",
+            "auth": {auth}}}"#
+        )
+    };
+    for (file, words) in [
+        (
+            format!(
+                r#"{{"version": 1, "checked": false, "entries": [{}]}}"#,
+                entry(r#"{"kind": "open"}"#)
+            ),
+            "not checked with its server yet",
+        ),
+        (
+            format!(
+                r#"{{"version": 1, "entries": [{}]}}"#,
+                entry(r#"{"kind": "app_needed", "register_at": "https://notes.example/apps"}"#)
+            ),
+            "needs an app registered with Notes Inc",
+        ),
+    ] {
+        let catalogue = Catalogue::parse(&[("test.json", &file)])
+            .unwrap()
+            .rebased(&format!("http://127.0.0.1:{}", server.port))
+            .unwrap();
+        let (_dir, list) = open(with(catalogue));
+        let error = list.add(notes(server.url())).unwrap_err();
+        assert!(error.contains(words), "{error}");
+        assert!(list.list().is_empty());
+    }
     assert_eq!(server.state().registrations, 0);
 }
 

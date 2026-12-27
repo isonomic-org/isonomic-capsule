@@ -1,0 +1,310 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "checked": false,
+  "entries": [
+    {
+      "key": "gmail",
+      "name": "Gmail",
+      "vendor": "Google",
+      "server": {
+        "url": "https://gmailmcp.googleapis.com/mcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://console.cloud.google.com/auth/clients"
+      }
+    },
+    {
+      "key": "fireflies",
+      "name": "Fireflies",
+      "vendor": "Fireflies AI Corp",
+      "server": {
+        "url": "https://api.fireflies.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "resend",
+      "name": "Resend",
+      "vendor": "Resend",
+      "server": {
+        "url": "https://mcp.resend.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "twilio",
+      "name": "Twilio",
+      "vendor": "Twilio",
+      "server": {
+        "url": "https://mcp.twilio.com/docs"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "moda",
+      "name": "Moda",
+      "vendor": "Moda",
+      "server": {
+        "url": "https://agents.moda.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mailerlite",
+      "name": "MailerLite",
+      "vendor": "MailerLite",
+      "server": {
+        "url": "https://mcp.mailerlite.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fellowai",
+      "name": "Fellow.ai",
+      "vendor": "Fellow.ai",
+      "server": {
+        "url": "https://fellow.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "meltwater",
+      "name": "Meltwater",
+      "vendor": "Meltwater",
+      "server": {
+        "url": "https://api.meltwater.com/v2/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "quo",
+      "name": "Quo",
+      "vendor": "Quo",
+      "server": {
+        "url": "https://mcp.quo.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pylon",
+      "name": "Pylon",
+      "vendor": "Pylon",
+      "server": {
+        "url": "https://mcp.usepylon.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "agentmail",
+      "name": "AgentMail",
+      "vendor": "AgentMail, Inc.",
+      "server": {
+        "url": "https://mcp.agentmail.to/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "taplio",
+      "name": "Taplio",
+      "vendor": "Taplio",
+      "server": {
+        "url": "https://mcp.taplio.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "circleback",
+      "name": "Circleback",
+      "vendor": "Circleback",
+      "server": {
+        "url": "https://circleback.ai/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sent",
+      "name": "Sent",
+      "vendor": "Sent, Inc.",
+      "server": {
+        "url": "https://mcp.sent.dm/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ringcentral-chat",
+      "name": "RingCentral Chat",
+      "vendor": "RingCentral, Inc.",
+      "server": {
+        "url": "https://mcp.labs.ringcentral.com/ringex/v1.1.0/team-chat"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ringcentral-phone",
+      "name": "RingCentral Phone",
+      "vendor": "RingCentral, Inc.",
+      "server": {
+        "url": "https://mcp.labs.ringcentral.com/ringex/phone"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "onesignal",
+      "name": "OneSignal",
+      "vendor": "OneSignal",
+      "server": {
+        "url": "https://api.onesignal.com/mcp/oauth"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "thunderphone",
+      "name": "ThunderPhone",
+      "vendor": "ThunderPhone",
+      "server": {
+        "url": "https://api.thunderphone.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "allo",
+      "name": "Allo",
+      "vendor": "The Mobile-First Company",
+      "server": {
+        "url": "https://mcp.withallo.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "infobip-message",
+      "name": "Infobip Message",
+      "vendor": "Infobip",
+      "server": {
+        "url": "https://mcp.infobip.com/message"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "synthflow",
+      "name": "Synthflow",
+      "vendor": "Synthflow.ai",
+      "server": {
+        "regions": [
+          {
+            "name": "https://mcp.synthflow.ai/mcp",
+            "url": "https://mcp.synthflow.ai/mcp"
+          },
+          {
+            "name": "https://mcp.us.synthflow.ai/mcp",
+            "url": "https://mcp.us.synthflow.ai/mcp"
+          },
+          {
+            "name": "https://mcp.eu.synthflow.ai/mcp",
+            "url": "https://mcp.eu.synthflow.ai/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "infobip-documentation",
+      "name": "Infobip Documentation",
+      "vendor": "Infobip",
+      "server": {
+        "url": "https://mcp.infobip.com/search"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "polly",
+      "name": "Polly",
+      "vendor": "Polly",
+      "server": {
+        "url": "https://mcp.polly.ai/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "popcorn",
+      "name": "Popcorn",
+      "vendor": "Popcorn Labs, Inc",
+      "server": {
+        "url": "https://api.popcorn.space/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

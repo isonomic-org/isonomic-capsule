@@ -23,6 +23,9 @@ fn entry(key: &str, url: &str, auth: &str) -> String {
 
 const REGISTER: &str = r#"{"kind": "register"}"#;
 
+const APP_NEEDED: &str =
+    r#"{"kind": "app_needed", "register_at": "https://developers.notes.example/apps"}"#;
+
 #[test]
 fn every_built_in_file_parses_with_unique_keys() {
     for (name, text) in FILES {
@@ -57,6 +60,23 @@ fn every_data_file_is_built_in() {
 }
 
 #[test]
+fn the_files_that_give_an_order_come_first() {
+    let named: Vec<&str> = FILES.iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        named[..4],
+        [
+            "work-and-docs.json",
+            "developer-and-data.json",
+            "analytics-meetings-and-money.json",
+            "finance-and-science.json"
+        ]
+    );
+    let mut rest = named[4..].to_vec();
+    rest.sort_unstable();
+    assert_eq!(rest, named[4..], "the rest come by name");
+}
+
+#[test]
 fn every_built_in_address_is_https_without_credentials() {
     for entry in Catalogue::builtin().entries() {
         // One address, or each regional one; no built-in entry is a
@@ -66,7 +86,6 @@ fn every_built_in_address_is_https_without_credentials() {
             Address::Regions(regions) => regions.iter().map(|r| &r.url).collect(),
             Address::Template(_) => panic!("{}: a template", entry.key),
         };
-        assert_eq!(entry.transport, Transport::Http);
         for url in urls {
             assert!(url.starts_with("https://"), "{}: {url}", entry.key);
             let parsed = Url::parse(url).unwrap();
@@ -308,6 +327,7 @@ fn only_a_register_entry_is_signed_in_to_in_the_browser() {
         (REGISTER, None),
         (token, Some("Settings")),
         (r#"{"kind": "open"}"#, Some("no sign-in")),
+        (APP_NEEDED, Some("needs an app registered with Notes Inc")),
     ];
     for (auth, refusal) in cases {
         let list = one(&entry("notes", "https://notes.example/mcp", auth)).unwrap();
@@ -343,6 +363,28 @@ fn a_registered_entry_names_a_known_client() {
     assert!(error.contains("no such registered client"), "{error}");
     // The built-in clients do not have it either.
     assert!(one(&entry("notes", "https://notes.example/mcp", auth)).is_err());
+}
+
+#[test]
+fn an_entry_that_needs_an_app_says_where_one_is_registered() {
+    let list = one(&entry("notes", "https://notes.example/mcp", APP_NEEDED)).unwrap();
+    let Auth::AppNeeded { register_at } = &list.get("notes").unwrap().auth else {
+        panic!("not an app_needed entry");
+    };
+    assert_eq!(register_at, "https://developers.notes.example/apps");
+    for page in [
+        "http://developers.notes.example/apps",
+        "https://u:p@developers.notes.example/apps",
+        "apps",
+    ] {
+        let auth = format!(r#"{{"kind": "app_needed", "register_at": "{page}"}}"#);
+        assert!(
+            one(&entry("notes", "https://notes.example/mcp", &auth)).is_err(),
+            "{page}"
+        );
+    }
+    let without = r#"{"kind": "app_needed"}"#;
+    assert!(one(&entry("notes", "https://notes.example/mcp", without)).is_err());
 }
 
 #[test]

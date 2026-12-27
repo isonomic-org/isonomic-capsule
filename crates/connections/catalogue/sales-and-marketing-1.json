@@ -1,0 +1,760 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "checked": false,
+  "entries": [
+    {
+      "key": "metricool-social-media-management",
+      "name": "Metricool Social Media Management",
+      "vendor": "Metricool",
+      "server": {
+        "url": "https://ai.metricool.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "windsorai",
+      "name": "Windsor.ai",
+      "vendor": "Windsor.ai",
+      "server": {
+        "url": "https://mcp.windsor.ai/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "apolloio",
+      "name": "Apollo.io",
+      "vendor": "Apollo.io",
+      "server": {
+        "url": "https://mcp.apollo.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoominfo",
+      "name": "ZoomInfo",
+      "vendor": "ZoomInfo Technologies Inc.",
+      "server": {
+        "url": "https://mcp.zoominfo.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ahrefs",
+      "name": "Ahrefs",
+      "vendor": "Ahrefs Pte. Ltd.",
+      "server": {
+        "url": "https://api.ahrefs.com/mcp/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "windsorai-for-social-media",
+      "name": "Windsor.ai for Social Media",
+      "vendor": "Windsor.ai",
+      "server": {
+        "url": "https://mcp.windsor.ai/social_media"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "clay",
+      "name": "Clay",
+      "vendor": "Clay",
+      "server": {
+        "url": "https://api.clay.com/v3/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "opusclip",
+      "name": "OpusClip",
+      "vendor": "Opusclip Inc.",
+      "server": {
+        "url": "https://api.opus.pro/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ai-producer-by-opusclip",
+      "name": "AI Producer by OpusClip",
+      "vendor": "OpusClip Inc.",
+      "server": {
+        "url": "https://producer.opus.pro/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "adobe-cx-enterprise-coworker",
+      "name": "Adobe CX Enterprise Coworker",
+      "vendor": "Adobe Inc.",
+      "server": {
+        "url": "https://mcp.coworker.experience.adobe.io"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "outreach",
+      "name": "Outreach",
+      "vendor": "Outreach",
+      "server": {
+        "url": "https://api.outreach.io/mcp/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "openseo",
+      "name": "OpenSEO",
+      "vendor": "OpenSEO",
+      "server": {
+        "url": "https://app.openseo.so/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "customerio",
+      "name": "Customer.io",
+      "vendor": "Customer.io",
+      "server": {
+        "url": "https://mcp.customer.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "articulate",
+      "name": "Articulate",
+      "vendor": "Articulate",
+      "server": {
+        "regions": [
+          {
+            "name": "https://mcp.articulate.com/mcp",
+            "url": "https://mcp.articulate.com/mcp"
+          },
+          {
+            "name": "https://mcp.eu.articulate.com/mcp",
+            "url": "https://mcp.eu.articulate.com/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "adspirer-social-ads",
+      "name": "Adspirer Social Ads",
+      "vendor": "Adspirer",
+      "server": {
+        "url": "https://mcp.adspirer.com/social-ads"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "profound",
+      "name": "Profound",
+      "vendor": "Profound",
+      "server": {
+        "url": "https://mcp.tryprofound.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "adobe-journey-optimizer",
+      "name": "Adobe Journey Optimizer",
+      "vendor": "Adobe",
+      "server": {
+        "url": "https://ajo-mcp.adobe.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "g2",
+      "name": "G2",
+      "vendor": "G2",
+      "server": {
+        "url": "https://mcp.g2.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "euler",
+      "name": "EULER",
+      "vendor": "Euler Software Inc",
+      "server": {
+        "url": "https://mcp.eulerapp.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "salesloft",
+      "name": "Salesloft",
+      "vendor": "Salesloft",
+      "server": {
+        "url": "https://mcp.salesloft.com/sse"
+      },
+      "transport": "sse",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "frontify",
+      "name": "Frontify",
+      "vendor": "Frontify",
+      "server": {
+        "url": "https://mcp.frontify-integrations.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "activecampaign",
+      "name": "ActiveCampaign",
+      "vendor": "ActiveCampaign",
+      "server": {
+        "url": "https://mcp.app-us1.com/http"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rocketreach",
+      "name": "RocketReach",
+      "vendor": "RocketReach",
+      "server": {
+        "url": "https://mcp.rocketreach.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "common-room",
+      "name": "Common Room",
+      "vendor": "Common Room",
+      "server": {
+        "url": "https://mcp.commonroom.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "close",
+      "name": "Close",
+      "vendor": "Close",
+      "server": {
+        "url": "https://mcp.close.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mychatbot",
+      "name": "MyChatBot",
+      "vendor": "MyChatBot Corp",
+      "server": {
+        "url": "https://connector.mychatbot.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "highspot-by-seismic",
+      "name": "Highspot by Seismic",
+      "vendor": "Highspot",
+      "server": {
+        "url": "https://mcp.highspot.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://engage.highspot.com/viewer/b5e7f88cbce41d93deb6aa291a94f961"
+      }
+    },
+    {
+      "key": "fullenrich",
+      "name": "FullEnrich",
+      "vendor": "FullEnrich",
+      "server": {
+        "url": "https://mcp.fullenrich.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "couplerio",
+      "name": "Coupler.io",
+      "vendor": "Coupler.io",
+      "server": {
+        "url": "https://mcp.coupler.io/mcp/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "windsorai-for-paid-media",
+      "name": "Windsor.ai for Paid Media",
+      "vendor": "Windsor.ai",
+      "server": {
+        "url": "https://mcp.windsor.ai/paid_media"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "send",
+      "name": "Send",
+      "vendor": "Send",
+      "server": {
+        "url": "https://www.send.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "local-falcon",
+      "name": "Local Falcon",
+      "vendor": "Local Falcon",
+      "server": {
+        "url": "https://mcp.localfalcon.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "attention",
+      "name": "Attention",
+      "vendor": "Attention",
+      "server": {
+        "url": "https://api.attention.tech/mcp"
+      },
+      "transport": "sse",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "seamless",
+      "name": "Seamless",
+      "vendor": "Seamless",
+      "server": {
+        "url": "https://mcp.seamless.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sumble",
+      "name": "Sumble",
+      "vendor": "Sumble, Inc",
+      "server": {
+        "url": "https://mcp.sumble.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ordinal",
+      "name": "Ordinal",
+      "vendor": "Ordinal",
+      "server": {
+        "url": "https://app.tryordinal.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "omnisend-mcp",
+      "name": "Omnisend MCP",
+      "vendor": "Omnisend",
+      "server": {
+        "url": "https://mcp.omnisend.com/v2/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "getty-images",
+      "name": "Getty Images",
+      "vendor": "Getty Images",
+      "server": {
+        "url": "https://mcp.gettyimages.com/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jasper",
+      "name": "Jasper",
+      "vendor": "Jasper",
+      "server": {
+        "url": "https://mcp.jasper.ai/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rampify",
+      "name": "Rampify",
+      "vendor": "Rampify",
+      "server": {
+        "url": "https://www.rampify.dev/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "leadfeeder",
+      "name": "Leadfeeder",
+      "vendor": "Leadfeeder",
+      "server": {
+        "url": "https://mcp.leadfeeder.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "claap",
+      "name": "Claap",
+      "vendor": "Claap",
+      "server": {
+        "url": "https://api.claap.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "athenahq",
+      "name": "AthenaHQ",
+      "vendor": "AthenaHQ",
+      "server": {
+        "url": "https://api.athenahq.ai/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "helena-by-enrich-labs",
+      "name": "Helena by Enrich Labs",
+      "vendor": "Enrich Labs",
+      "server": {
+        "url": "https://agent.enrichlabs.ai/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "livestorm",
+      "name": "Livestorm",
+      "vendor": "Livestorm",
+      "server": {
+        "url": "https://mcp.livestorm.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lena",
+      "name": "Lena",
+      "vendor": "Extuitive, Inc.",
+      "server": {
+        "url": "https://www.letlena.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "insider-one",
+      "name": "Insider One",
+      "vendor": "Insider One",
+      "server": {
+        "url": "https://mcp.insiderone.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://academy.insiderone.com/docs/set-up-insider-one-mcp"
+      }
+    },
+    {
+      "key": "sprouts-data-intelligence",
+      "name": "Sprouts Data Intelligence",
+      "vendor": "Sprouts.ai",
+      "server": {
+        "url": "https://sprouts-mcp-server.kartikay-dhar.workers.dev"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bigin-by-zoho-crm",
+      "name": "Bigin by Zoho CRM",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "https://bigin.zohomcp.com/mcp/message",
+            "url": "https://bigin.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "https://bigin.zohomcp.eu/mcp/message",
+            "url": "https://bigin.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "https://bigin.zohomcp.in/mcp/message",
+            "url": "https://bigin.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "https://bigin.zohomcp.com.au/mcp/message",
+            "url": "https://bigin.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "https://bigin.zohomcp.ca/mcp/message",
+            "url": "https://bigin.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "https://bigin.zohomcp.sa/mcp/message",
+            "url": "https://bigin.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "https://bigin.zohomcp.jp/mcp/message",
+            "url": "https://bigin.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "https://bigin.zohomcp.ae/mcp/message",
+            "url": "https://bigin.zohomcp.ae/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lightfield",
+      "name": "Lightfield",
+      "vendor": "Lightfield",
+      "server": {
+        "url": "https://mcp.lightfield.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "reprise",
+      "name": "Reprise",
+      "vendor": "Reprise",
+      "server": {
+        "url": "https://app.getreprise.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "unify",
+      "name": "Unify",
+      "vendor": "Unify",
+      "server": {
+        "url": "https://mcp.unifygtm.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "abency",
+      "name": "Abency",
+      "vendor": "Additiu Marketing Digital SL",
+      "server": {
+        "url": "https://app.abency.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "leandata-mcp",
+      "name": "LeanData MCP",
+      "vendor": "LeanData",
+      "server": {
+        "url": "https://mcp.leandata.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "onfire",
+      "name": "Onfire",
+      "vendor": "Onfire",
+      "server": {
+        "url": "https://mcp.onfire.ai/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "salesflare",
+      "name": "Salesflare",
+      "vendor": "Salesflare",
+      "server": {
+        "url": "https://mcp.salesflare.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "supersei-crm",
+      "name": "Supersei CRM",
+      "vendor": "Supersei",
+      "server": {
+        "url": "https://api.supersei.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "actively",
+      "name": "Actively",
+      "vendor": "Taurus Labs, Inc.",
+      "server": {
+        "url": "https://api.actively.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "nutshell-crm",
+      "name": "Nutshell CRM",
+      "vendor": "Nutshell",
+      "server": {
+        "url": "https://app.nutshell.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

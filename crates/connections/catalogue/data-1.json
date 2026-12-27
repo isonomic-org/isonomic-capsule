@@ -1,0 +1,806 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "checked": false,
+  "entries": [
+    {
+      "key": "box",
+      "name": "Box",
+      "vendor": "Box",
+      "server": {
+        "url": "https://mcp.box.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://app.box.com/developers/console"
+      }
+    },
+    {
+      "key": "vidiq",
+      "name": "vidIQ",
+      "vendor": "vidIQ",
+      "server": {
+        "url": "https://mcp.vidiq.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "google-cloud-bigquery",
+      "name": "Google Cloud BigQuery",
+      "vendor": "Google",
+      "server": {
+        "url": "https://bigquery.googleapis.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://console.cloud.google.com/auth/clients"
+      }
+    },
+    {
+      "key": "consensus",
+      "name": "Consensus",
+      "vendor": "Consensus",
+      "server": {
+        "url": "https://mcp.consensus.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "supermetrics-marketing-analytics",
+      "name": "Supermetrics Marketing Analytics",
+      "vendor": "Supermetrics",
+      "server": {
+        "url": "https://mcp.supermetrics.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "openalex",
+      "name": "OpenAlex",
+      "vendor": "OurResearch",
+      "server": {
+        "url": "https://mcp.openalex.org/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "motion-creative-analytics",
+      "name": "Motion Creative Analytics",
+      "vendor": "Motion Creative Analytics",
+      "server": {
+        "url": "https://projects.motionapp.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "open-targets",
+      "name": "Open Targets",
+      "vendor": "OpenTargets",
+      "server": {
+        "url": "https://mcp.platform.opentargets.org/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "tavily",
+      "name": "Tavily",
+      "vendor": "Tavily",
+      "server": {
+        "url": "https://mcp.tavily.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "alphaxiv",
+      "name": "alphaXiv",
+      "vendor": "alphaXiv",
+      "server": {
+        "url": "https://api.alphaxiv.org/mcp/v1"
+      },
+      "transport": "sse",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "omni-analytics",
+      "name": "Omni Analytics",
+      "vendor": "Omni Analytics",
+      "server": {
+        "url": "https://callbacks.omniapp.co/callback/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "hevy",
+      "name": "Hevy",
+      "vendor": "Hevy Studios S.L.",
+      "server": {
+        "url": "https://mcp.hevy.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bitly",
+      "name": "Bitly",
+      "vendor": "Bitly",
+      "server": {
+        "url": "https://api-ssl.bitly.com/v4/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ubersuggest",
+      "name": "Ubersuggest",
+      "vendor": "Ubersuggest",
+      "server": {
+        "url": "https://ubersuggest-mcp.neilpatelapi.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fullstory",
+      "name": "Fullstory",
+      "vendor": "Fullstory",
+      "server": {
+        "url": "https://api.fullstory.com/mcp/fullstory"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "peec-ai",
+      "name": "Peec AI",
+      "vendor": "Peec AI",
+      "server": {
+        "url": "https://api.peec.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "nimble",
+      "name": "Nimble",
+      "vendor": "Nimble",
+      "server": {
+        "url": "https://mcp.nimbleway.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "clickhouse",
+      "name": "ClickHouse",
+      "vendor": "ClickHouse",
+      "server": {
+        "url": "https://mcp.clickhouse.cloud/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "adobe-customer-journey-analytics",
+      "name": "Adobe Customer Journey Analytics",
+      "vendor": "Adobe",
+      "server": {
+        "url": "https://cja-mcp.adobe.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "new-relic",
+      "name": "New Relic",
+      "vendor": "New Relic",
+      "server": {
+        "url": "https://mcp.newrelic.com/mcp/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "tomtom-maps",
+      "name": "TomTom Maps",
+      "vendor": "TomTom",
+      "server": {
+        "url": "https://mcp.tomtom.com/maps"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "triple-whale",
+      "name": "Triple Whale",
+      "vendor": "Triple Whale",
+      "server": {
+        "url": "https://mcp.triplewhale.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "crustdata",
+      "name": "Crustdata",
+      "vendor": "Crustdata",
+      "server": {
+        "url": "https://mcp.crustdata.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "contentsquare",
+      "name": "Contentsquare",
+      "vendor": "Contentsquare",
+      "server": {
+        "url": "https://api.contentsquare.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "honeycomb",
+      "name": "Honeycomb",
+      "vendor": "honeycomb.io",
+      "server": {
+        "url": "https://mcp.honeycomb.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "cdata-connect-ai",
+      "name": "CData Connect AI",
+      "vendor": "CData",
+      "server": {
+        "url": "https://mcp.cloud.cdata.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "product-hunt",
+      "name": "Product Hunt",
+      "vendor": "Product Hunt, Inc.",
+      "server": {
+        "url": "https://mcp.producthunt.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "funnel",
+      "name": "Funnel",
+      "vendor": "Funnel",
+      "server": {
+        "regions": [
+          {
+            "name": "US",
+            "url": "https://mcp.ai.funnel.io/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://mcp.eu.ai.funnel.io/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "coralogix",
+      "name": "Coralogix",
+      "vendor": "Coralogix",
+      "server": {
+        "regions": [
+          {
+            "name": "EU2",
+            "url": "https://api.eu2.coralogix.com/mgmt/api/v1/mcp"
+          },
+          {
+            "name": "US1",
+            "url": "https://api.us1.coralogix.com/mgmt/api/v1/mcp"
+          },
+          {
+            "name": "US2",
+            "url": "https://api.us2.coralogix.com/mgmt/api/v1/mcp"
+          },
+          {
+            "name": "US3",
+            "url": "https://api.us3.coralogix.com/mgmt/api/v1/mcp"
+          },
+          {
+            "name": "EU1",
+            "url": "https://api.eu1.coralogix.com/mgmt/api/v1/mcp"
+          },
+          {
+            "name": "AP1",
+            "url": "https://api.ap1.coralogix.com/mgmt/api/v1/mcp"
+          },
+          {
+            "name": "AP2",
+            "url": "https://api.ap2.coralogix.com/mgmt/api/v1/mcp"
+          },
+          {
+            "name": "AP3",
+            "url": "https://api.ap3.coralogix.com/mgmt/api/v1/mcp"
+          },
+          {
+            "name": "Proofpoint",
+            "url": "https://api.proofpoint.coralogix.com/mgmt/api/v1/mcp"
+          },
+          {
+            "name": "FactSet",
+            "url": "https://api.factset.coralogix.com/mgmt/api/v1/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "oxford-economics",
+      "name": "Oxford Economics",
+      "vendor": "Oxford Economics",
+      "server": {
+        "url": "https://services.oxfordeconomics.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mcpbetterstackcom",
+      "name": "mcp.betterstack.com",
+      "vendor": "Better Stack, Inc.",
+      "server": {
+        "url": "https://mcp.betterstack.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "adspirer-marketing-analytics-and-attribution",
+      "name": "Adspirer Marketing Analytics & Attribution",
+      "vendor": "Adspirer",
+      "server": {
+        "url": "https://mcp.adspirer.com/analytics"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "statsig",
+      "name": "Statsig",
+      "vendor": "Statsig",
+      "server": {
+        "url": "https://api.statsig.com/v3/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "conductor",
+      "name": "Conductor",
+      "vendor": "Conductor Inc.",
+      "server": {
+        "url": "https://mcp-universal.conductor.com/mcp/v3"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "motherduck",
+      "name": "MotherDuck",
+      "vendor": "MotherDuck Corporation",
+      "server": {
+        "url": "https://api.motherduck.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lacuna-research",
+      "name": "Lacuna Research",
+      "vendor": "Tiptree Systems",
+      "server": {
+        "url": "https://lacuna.tiptreesystems.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "monte-carlo",
+      "name": "Monte Carlo",
+      "vendor": "Monte Carlo",
+      "server": {
+        "url": "https://mcp.getmontecarlo.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "autosheet",
+      "name": "Autosheet",
+      "vendor": "Talarian",
+      "server": {
+        "url": "https://mcp.autosheet.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "aleph",
+      "name": "Aleph",
+      "vendor": "Aleph",
+      "server": {
+        "url": "https://mcp.getaleph.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "enterpret",
+      "name": "Enterpret",
+      "vendor": "Enterpret Inc",
+      "server": {
+        "url": "https://wisdom-api.enterpret.com/server/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "datahub",
+      "name": "DataHub",
+      "vendor": "Acryl Data, Inc.",
+      "server": {
+        "url": "https://mcp.datahub.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "samsara",
+      "name": "Samsara",
+      "vendor": "Samsara",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region",
+            "url": "https://mcp.samsara.com/v2/mcp"
+          },
+          {
+            "name": "EU Region",
+            "url": "https://mcp.eu.samsara.com/v2/mcp"
+          },
+          {
+            "name": "CA Region",
+            "url": "https://mcp.ca.samsara.com/v2/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "felt-maps",
+      "name": "Felt Maps",
+      "vendor": "Felt Maps",
+      "server": {
+        "url": "https://felt.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rippit",
+      "name": "Rippit",
+      "vendor": "rippit",
+      "server": {
+        "url": "https://mcp.rippit.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "botify-mcp",
+      "name": "Botify MCP",
+      "vendor": "Botify",
+      "server": {
+        "url": "https://mcp.botify.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "yardi-matrix",
+      "name": "Yardi Matrix",
+      "vendor": "Yardi Systems Inc",
+      "server": {
+        "url": "https://matrixmcp.virtuoso.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "coinversa-pulse",
+      "name": "Coinversa Pulse",
+      "vendor": "Coinversaa Incorporated",
+      "server": {
+        "url": "https://mcp.coinversa.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "vaisala-xweather",
+      "name": "Vaisala Xweather",
+      "vendor": "Vaisala Xweather",
+      "server": {
+        "url": "https://mcp.api.xweather.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "gainsight-customer-communities",
+      "name": "Gainsight (Customer Communities)",
+      "vendor": "Gainsight",
+      "server": {
+        "url": "https://mcp.insided.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "macrobond-assist",
+      "name": "Macrobond Assist",
+      "vendor": "Macrobond Financial AB",
+      "server": {
+        "url": "https://platform.macrobond.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bitsight",
+      "name": "Bitsight",
+      "vendor": "Bitsight",
+      "server": {
+        "url": "https://mcp.bitsighttech.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "corraldata",
+      "name": "CorralData",
+      "vendor": "CorralData",
+      "server": {
+        "url": "https://mcp.corraldata.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "phoenix-by-hg-insights",
+      "name": "Phoenix by HG Insights",
+      "vendor": "HG Insights",
+      "server": {
+        "url": "https://phoenix.hginsights.com/api/ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "polar-analytics",
+      "name": "Polar Analytics",
+      "vendor": "Polar Analytics",
+      "server": {
+        "url": "https://api.polaranalytics.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "unwrap",
+      "name": "Unwrap",
+      "vendor": "Unwrap AI",
+      "server": {
+        "url": "https://nlp.api.production.unwrap.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "morning-consult",
+      "name": "Morning Consult",
+      "vendor": "Morning Consult",
+      "server": {
+        "url": "https://api.morningconsult.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "wingify",
+      "name": "Wingify",
+      "vendor": "Wingify Software Pvt. Ltd",
+      "server": {
+        "regions": [
+          {
+            "name": "https://mcp.wingify.ai/mcp",
+            "url": "https://mcp.wingify.ai/mcp"
+          },
+          {
+            "name": "https://mcp-eu.wingify.ai/mcp",
+            "url": "https://mcp-eu.wingify.ai/mcp"
+          },
+          {
+            "name": "https://mcp-as.wingify.ai/mcp",
+            "url": "https://mcp-as.wingify.ai/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "chartmogul",
+      "name": "ChartMogul",
+      "vendor": "ChartMogul",
+      "server": {
+        "url": "https://mcp.chartmogul.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "blackbaud",
+      "name": "Blackbaud",
+      "vendor": "Blackbaud",
+      "server": {
+        "url": "https://mcp.sky.blackbaud.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "usafacts-government-data-connector",
+      "name": "USAFacts Government Data Connector",
+      "vendor": "USAFacts",
+      "server": {
+        "url": "https://data.mcp.usafacts.org/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    }
+  ]
+}

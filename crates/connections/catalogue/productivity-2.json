@@ -1,0 +1,838 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "checked": false,
+  "entries": [
+    {
+      "key": "tldraw",
+      "name": "tldraw",
+      "vendor": "tldraw",
+      "server": {
+        "url": "https://tldraw-mcp-app.tldraw.workers.dev/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "greenhouse",
+      "name": "Greenhouse",
+      "vendor": "Greenhouse Software, Inc.",
+      "server": {
+        "url": "https://mcp.greenhouse.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zendesk-mcp-bridge",
+      "name": "Zendesk MCP Bridge",
+      "vendor": "Zendesk, Inc",
+      "server": {
+        "url": "https://mcp.zendesk.com/integrations/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "audible",
+      "name": "Audible",
+      "vendor": "Audible",
+      "server": {
+        "url": "https://mcp.audible.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "braze",
+      "name": "Braze",
+      "vendor": "Braze Inc",
+      "server": {
+        "regions": [
+          {
+            "name": "https://mcp.braze.com/mcp",
+            "url": "https://mcp.braze.com/mcp"
+          },
+          {
+            "name": "https://mcp.braze.eu/mcp",
+            "url": "https://mcp.braze.eu/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "instacart",
+      "name": "Instacart",
+      "vendor": "Instacart",
+      "server": {
+        "url": "https://fig-mcp.instacart.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "deepl",
+      "name": "DeepL",
+      "vendor": "DeepL",
+      "server": {
+        "url": "https://mcp.deepl.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "evernote",
+      "name": "Evernote",
+      "vendor": "Evernote",
+      "server": {
+        "url": "https://mcp.evernote.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "imanage-work",
+      "name": "iManage Work",
+      "vendor": "iManage LLC",
+      "server": {
+        "url": "https://cloudimanage.com/mcp/work"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "tl-dv",
+      "name": "tl;dv",
+      "vendor": "tldx solutions GmbH",
+      "server": {
+        "url": "https://mcp.tldv.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "udemy-business",
+      "name": "Udemy Business",
+      "vendor": "Udemy, Inc.",
+      "server": {
+        "url": "https://api.udemy.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "teamtailor",
+      "name": "Teamtailor",
+      "vendor": "Teamtailor",
+      "server": {
+        "url": "https://mcp.teamtailor.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "dovetail",
+      "name": "Dovetail",
+      "vendor": "Dovetail",
+      "server": {
+        "url": "https://dovetail.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-mail",
+      "name": "Zoho Mail",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://mail.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://mail.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://mail.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://mail.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://mail.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://mail.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://mail.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://mail.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://mail.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://mail.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "crossbeam",
+      "name": "Crossbeam",
+      "vendor": "Crossbeam",
+      "server": {
+        "url": "https://mcp.crossbeam.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "drata",
+      "name": "Drata",
+      "vendor": "Drata Inc.",
+      "server": {
+        "url": "https://mcp.drata.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "anythingmcp",
+      "name": "AnythingMCP",
+      "vendor": "helpcode.ai",
+      "server": {
+        "url": "https://cloud.anythingmcp.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "guru",
+      "name": "Guru",
+      "vendor": "Guru",
+      "server": {
+        "url": "https://mcp.api.getguru.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "aws-marketplace",
+      "name": "AWS Marketplace",
+      "vendor": "AWS Marketplace",
+      "server": {
+        "url": "https://marketplace-mcp.us-east-1.api.aws/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "scriptivox",
+      "name": "Scriptivox",
+      "vendor": "Scriptivox",
+      "server": {
+        "url": "https://platform.scriptivox.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "tella",
+      "name": "Tella",
+      "vendor": "Tella",
+      "server": {
+        "url": "https://api.tella.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "contentful-mcp",
+      "name": "Contentful MCP",
+      "vendor": "Contentful Inc.",
+      "server": {
+        "url": "https://mcp.contentful.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "metaview",
+      "name": "Metaview",
+      "vendor": "Metaview",
+      "server": {
+        "url": "https://mcp.metaview.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "craft",
+      "name": "Craft",
+      "vendor": "Craft Docs Ltd",
+      "server": {
+        "url": "https://mcp.craft.do/my/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "medidata",
+      "name": "Medidata",
+      "vendor": "Medidata Solutions",
+      "server": {
+        "url": "https://mcp.imedidata.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "workable",
+      "name": "Workable",
+      "vendor": "Workable",
+      "server": {
+        "url": "https://mcp.workable.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "productboard",
+      "name": "Productboard",
+      "vendor": "Productboard",
+      "server": {
+        "url": "https://mcp.productboard.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "wolfram",
+      "name": "Wolfram",
+      "vendor": "Wolfram Research",
+      "server": {
+        "url": "https://agenttools.wolfram.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "krisp",
+      "name": "Krisp",
+      "vendor": "Krisp",
+      "server": {
+        "url": "https://mcp.krisp.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "turkish-airlines",
+      "name": "Turkish Airlines",
+      "vendor": "Turkish Airlines",
+      "server": {
+        "url": "https://mcp-app.turkishtechlab.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "ifttt",
+      "name": "IFTTT",
+      "vendor": "IFTTT, Inc.",
+      "server": {
+        "url": "https://ifttt.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "nooks",
+      "name": "Nooks",
+      "vendor": "Nooks",
+      "server": {
+        "url": "https://mcp.nooks.in/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "play-sheet-music",
+      "name": "Play Sheet Music",
+      "vendor": "Model Context Protocol Community",
+      "server": {
+        "url": "https://example-server.modelcontextprotocol.io/sheet-music/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "harvest",
+      "name": "Harvest",
+      "vendor": "Harvest",
+      "server": {
+        "url": "https://api.harvestapp.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "brighthire",
+      "name": "BrightHire",
+      "vendor": "BrightHire",
+      "server": {
+        "url": "https://app.brighthire.ai/mcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "otto-travel",
+      "name": "Otto Travel",
+      "vendor": "Otto Trip, Inc.",
+      "server": {
+        "url": "https://api.ottotheagent.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "webex-meetings",
+      "name": "Webex Meetings",
+      "vendor": "Cisco Systems, Inc",
+      "server": {
+        "url": "https://mcp.webexapis.com/mcp/webex-meeting"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "grain",
+      "name": "Grain",
+      "vendor": "Grain",
+      "server": {
+        "url": "https://api.grain.com/_/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "codewords",
+      "name": "CodeWords",
+      "vendor": "Agemo",
+      "server": {
+        "url": "https://runtime.codewords.ai/run/devx_mcp/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "juicebox",
+      "name": "Juicebox",
+      "vendor": "Juicebox",
+      "server": {
+        "url": "https://mcp.juicebox.ai/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "idiolect",
+      "name": "Idiolect",
+      "vendor": "Moshpit",
+      "server": {
+        "url": "https://idiolect.app/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "website-generator-by-b12",
+      "name": "Website Generator by B12",
+      "vendor": "B12",
+      "server": {
+        "url": "https://mcp.b12.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "crunchbase",
+      "name": "Crunchbase",
+      "vendor": "Crunchbase",
+      "server": {
+        "url": "https://mcp.crunchbase.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "kit",
+      "name": "Kit",
+      "vendor": "Kit, Inc.",
+      "server": {
+        "url": "https://app.kit.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "eddie-ai",
+      "name": "Eddie AI",
+      "vendor": "Press Play Labs, Inc.",
+      "server": {
+        "url": "https://mcp.heyeddie.ai/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "within",
+      "name": "Within",
+      "vendor": "Within",
+      "server": {
+        "url": "https://api.within.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lawve-ai",
+      "name": "Lawve AI",
+      "vendor": "Lawve AI",
+      "server": {
+        "url": "https://mcp.lawve.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "airops",
+      "name": "AirOps",
+      "vendor": "AirOps",
+      "server": {
+        "url": "https://app.airops.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "midpage-legal-research",
+      "name": "Midpage Legal Research",
+      "vendor": "Midpage",
+      "server": {
+        "url": "https://app.midpage.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mem",
+      "name": "Mem",
+      "vendor": "Mem Labs, Inc.",
+      "server": {
+        "url": "https://mcp.mem.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "usertesting",
+      "name": "UserTesting",
+      "vendor": "UserTesting Inc",
+      "server": {
+        "url": "https://ai.usertesting.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "menti",
+      "name": "Menti",
+      "vendor": "Mentimeter",
+      "server": {
+        "url": "https://ai.mentimeter.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "gem",
+      "name": "Gem",
+      "vendor": "Gem",
+      "server": {
+        "url": "https://mcp.gem.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "viator",
+      "name": "Viator",
+      "vendor": "Viator",
+      "server": {
+        "url": "https://exp-app-mcp.prod.ep.viator.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "gainsight-staircase-ai",
+      "name": "Gainsight (Staircase AI)",
+      "vendor": "Gainsight",
+      "server": {
+        "url": "https://mcp.staircase.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "stubhub",
+      "name": "StubHub",
+      "vendor": "StubHub",
+      "server": {
+        "url": "https://open-ai-app.stubhub.net/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "cognito-forms",
+      "name": "Cognito Forms",
+      "vendor": "Cognito Forms",
+      "server": {
+        "url": "https://mcp.cognitoforms.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shortcut",
+      "name": "Shortcut",
+      "vendor": "Shortcut Software Company",
+      "server": {
+        "url": "https://mcp.shortcut.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "readwise",
+      "name": "Readwise",
+      "vendor": "Readwise Inc.",
+      "server": {
+        "url": "https://mcp2.readwise.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "o-reilly",
+      "name": "O’Reilly",
+      "vendor": "O’Reilly Media",
+      "server": {
+        "url": "https://api.oreilly.com/api/content-discovery/v1/mcp/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jetpost",
+      "name": "Jetpost",
+      "vendor": "Jetpost",
+      "server": {
+        "url": "https://www.jetpost.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "magic-patterns",
+      "name": "Magic Patterns",
+      "vendor": "Magic Patterns",
+      "server": {
+        "url": "https://mcp.magicpatterns.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pocketsmith-complete-access",
+      "name": "PocketSmith Complete Access",
+      "vendor": "PocketSmith Ltd",
+      "server": {
+        "url": "https://mcp.pocketsmith.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "webex",
+      "name": "Webex",
+      "vendor": "Cisco Systems, Inc.",
+      "server": {
+        "url": "https://mcp.webexapis.com/mcp/webex-suite"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pitch",
+      "name": "Pitch",
+      "vendor": "Pitch",
+      "server": {
+        "url": "https://mcp.pitch.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

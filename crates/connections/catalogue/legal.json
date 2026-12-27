@@ -1,0 +1,489 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "checked": false,
+  "entries": [
+    {
+      "key": "brightflag",
+      "name": "Brightflag",
+      "vendor": "Brightflag",
+      "server": {
+        "regions": [
+          {
+            "name": "https://mcp-us.brightflag.com/mcp",
+            "url": "https://mcp-us.brightflag.com/mcp"
+          },
+          {
+            "name": "https://mcp-eu.brightflag.com/mcp",
+            "url": "https://mcp-eu.brightflag.com/mcp"
+          },
+          {
+            "name": "https://mcp-au.brightflag.com/mcp",
+            "url": "https://mcp-au.brightflag.com/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "spotdraft",
+      "name": "SpotDraft",
+      "vendor": "SpotDraft",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region",
+            "url": "https://mcp.us.spotdraft.com/mcp"
+          },
+          {
+            "name": "IN Region",
+            "url": "https://mcp.in.spotdraft.com/mcp"
+          },
+          {
+            "name": "ME Region",
+            "url": "https://mcp.me.spotdraft.com/mcp"
+          },
+          {
+            "name": "EU Region",
+            "url": "https://mcp.eu.spotdraft.com/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "clio",
+      "name": "Clio",
+      "vendor": "Themis Solutions Inc. (DBA Clio)",
+      "server": {
+        "url": "https://mcp.api.clio.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "general-legal",
+      "name": "General Legal",
+      "vendor": "General Legal",
+      "server": {
+        "url": "https://mcp.general.legal/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "paxton-legal-research",
+      "name": "Paxton Legal Research",
+      "vendor": "Paxton",
+      "server": {
+        "url": "https://paxton-mcp-connector-xmfvvq3waa-uc.a.run.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lawvu",
+      "name": "LawVu",
+      "vendor": "LawVu Limited",
+      "server": {
+        "url": "https://mcp.lawvu.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "filevine",
+      "name": "Filevine",
+      "vendor": "Filevine",
+      "server": {
+        "url": "https://api.filevineapp.com/mcp/api-v2"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lawstronaut",
+      "name": "Lawstronaut",
+      "vendor": "Lawstronaut",
+      "server": {
+        "url": "https://mcp.lawstronaut.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "iubenda",
+      "name": "iubenda",
+      "vendor": "iubenda",
+      "server": {
+        "url": "https://mcp-server.iubenda.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "8am-mycase",
+      "name": "8am MyCase",
+      "vendor": "8am",
+      "server": {
+        "url": "https://mcp.mycase.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "superlawyer",
+      "name": "SuperLawyer",
+      "vendor": "Law&Company",
+      "server": {
+        "url": "https://mcp.superlawyer.co.kr/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "legora",
+      "name": "Legora",
+      "vendor": "Legora",
+      "server": {
+        "url": "https://mcp.legora.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jus-ai-by-jus-mundi-light-mode",
+      "name": "Jus AI by Jus Mundi (Light Mode)",
+      "vendor": "Jus Mundi",
+      "server": {
+        "url": "https://mcp.jusmundi.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "patlytics",
+      "name": "Patlytics",
+      "vendor": "Patlytics",
+      "server": {
+        "url": "https://mcp.patlytics.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "gleanmark",
+      "name": "GleanMark",
+      "vendor": "GleanMark",
+      "server": {
+        "url": "https://gleanmark.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "linksquares",
+      "name": "LinkSquares",
+      "vendor": "LinkSquares, Inc.",
+      "server": {
+        "url": "https://ai-chat-service.linksquares.com/v1/mcp/external"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "chamelio",
+      "name": "Chamelio",
+      "vendor": "Chamelio",
+      "server": {
+        "url": "https://mcp.chamelio.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "haloo-trademark-clearance",
+      "name": "Haloo Trademark Clearance",
+      "vendor": "Haloo Inc",
+      "server": {
+        "url": "https://connect.haloo.ai/trademark-search/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lois",
+      "name": "LOIS",
+      "vendor": "Filevine",
+      "server": {
+        "url": "https://prod-us.lois-connector.filevine.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ip-author",
+      "name": "IP Author",
+      "vendor": "IP Author, Inc.",
+      "server": {
+        "url": "https://mcp.ipauthor.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "clerq-mcp",
+      "name": "Clerq MCP",
+      "vendor": "Clerq",
+      "server": {
+        "url": "https://mcp.us.clerq-ip.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lightbringer",
+      "name": "Lightbringer",
+      "vendor": "Lightbringer",
+      "server": {
+        "url": "https://mcp.lightbringer.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "aptusai",
+      "name": "Aptus.AI",
+      "vendor": "Aptus.AI",
+      "server": {
+        "url": "https://legalmcp.next.aptus.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "neimo",
+      "name": "neimo.",
+      "vendor": "k-ID",
+      "server": {
+        "url": "https://mcp.neimo.ai/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pointone",
+      "name": "PointOne",
+      "vendor": "PointOne Technologies Inc.",
+      "server": {
+        "url": "https://mcp.pointone.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "smarter-drafter",
+      "name": "Smarter Drafter",
+      "vendor": "Tensis",
+      "server": {
+        "regions": [
+          {
+            "name": "https://mcp.smarterdrafter.com/",
+            "url": "https://mcp.smarterdrafter.com/"
+          },
+          {
+            "name": "https://mcp.smarterdrafter.co.uk/",
+            "url": "https://mcp.smarterdrafter.co.uk/"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "revax",
+      "name": "Revax",
+      "vendor": "Revax Technologies Limited",
+      "server": {
+        "url": "https://tallia-mcp-6fbccdmdna-ew.a.run.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sandstone",
+      "name": "Sandstone",
+      "vendor": "Sandstone",
+      "server": {
+        "url": "https://api.sandstone.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mary",
+      "name": "Mary",
+      "vendor": "Mary",
+      "server": {
+        "regions": [
+          {
+            "name": "https://mcp.us.marytechnology.com/mcp",
+            "url": "https://mcp.us.marytechnology.com/mcp"
+          },
+          {
+            "name": "https://mcp.au.marytechnology.com/mcp",
+            "url": "https://mcp.au.marytechnology.com/mcp"
+          },
+          {
+            "name": "https://mcp.eu.marytechnology.com/mcp",
+            "url": "https://mcp.eu.marytechnology.com/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "legistry",
+      "name": "Legistry",
+      "vendor": "Legistry GmbH",
+      "server": {
+        "url": "https://legistry.de/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "epiq-ai",
+      "name": "Epiq AI",
+      "vendor": "Epiq",
+      "server": {
+        "url": "https://mcp.epiqai.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ex-parte",
+      "name": "Ex Parte",
+      "vendor": "ExParte Inc",
+      "server": {
+        "url": "https://mcp.exparte.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "epiq-discover",
+      "name": "Epiq Discover",
+      "vendor": "Epiq",
+      "server": {
+        "url": "https://orchestrate-mcp-eqd.epiqglobal.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "deepip",
+      "name": "DeepIP",
+      "vendor": "DeepIP",
+      "server": {
+        "regions": [
+          {
+            "name": "US region",
+            "url": "https://app.deepip.ai/mcp"
+          },
+          {
+            "name": "EU region",
+            "url": "https://app.eu.deepip.ai/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "epiq-access",
+      "name": "Epiq Access",
+      "vendor": "Epiq",
+      "server": {
+        "url": "https://access.epiqglobal.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

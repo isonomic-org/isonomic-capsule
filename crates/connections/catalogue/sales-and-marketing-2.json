@@ -1,0 +1,326 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "checked": false,
+  "entries": [
+    {
+      "key": "zoho-sign",
+      "name": "Zoho Sign",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://sign.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://sign.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://sign.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://sign.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://sign.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://sign.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://sign.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://sign.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://sign.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://sign.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pursuit",
+      "name": "Pursuit",
+      "vendor": "Pursuit Markets Inc",
+      "server": {
+        "url": "https://api.pursuit.us/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "d-and-b-hoovers",
+      "name": "D&B Hoovers",
+      "vendor": "Dun & Bradstreet",
+      "server": {
+        "url": "https://mcp.hoovers.dnb.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bonsai",
+      "name": "Bonsai",
+      "vendor": "Bonsai by Zoom",
+      "server": {
+        "url": "https://mcp.hellobonsai.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "clickfunnels",
+      "name": "ClickFunnels",
+      "vendor": "ClickFunnels",
+      "server": {
+        "url": "https://agents.myclickfunnels.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "civic-iq",
+      "name": "Civic IQ",
+      "vendor": "Civic IQ Inc.",
+      "server": {
+        "url": "https://mcp.civiciq.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "productised",
+      "name": "Productised",
+      "vendor": "Productised",
+      "server": {
+        "url": "https://mcp.productised.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "toffu",
+      "name": "Toffu",
+      "vendor": "Toffu AI",
+      "server": {
+        "url": "https://mcp.toffu.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "migma",
+      "name": "Migma",
+      "vendor": "Migma",
+      "server": {
+        "url": "https://migma.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "autorfpai",
+      "name": "AutoRFP.ai",
+      "vendor": "AutoRFP.ai",
+      "server": {
+        "regions": [
+          {
+            "name": "https://api.app.autorfp.ai/mcp",
+            "url": "https://api.app.autorfp.ai/mcp"
+          },
+          {
+            "name": "https://api.us.autorfp.ai/mcp",
+            "url": "https://api.us.autorfp.ai/mcp"
+          },
+          {
+            "name": "https://api.eu.autorfp.ai/mcp",
+            "url": "https://api.eu.autorfp.ai/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "revealed",
+      "name": "Revealed",
+      "vendor": "Assure AI, Inc (dba Revealed)",
+      "server": {
+        "url": "https://mcp.revealed.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "linkly",
+      "name": "Linkly",
+      "vendor": "Linkly",
+      "server": {
+        "url": "https://mcp.linklyhq.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "revnu",
+      "name": "Revnu",
+      "vendor": "Revnu",
+      "server": {
+        "url": "https://mcp.revnu.com/lite"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "validity-engage",
+      "name": "Validity Engage",
+      "vendor": "Validity Inc.",
+      "server": {
+        "url": "https://engage-api.vfe-prod.validityhq.net/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "notra",
+      "name": "Notra",
+      "vendor": "Notra, Inc.",
+      "server": {
+        "url": "https://mcp.usenotra.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "enrichley",
+      "name": "Enrichley",
+      "vendor": "Enrichley",
+      "server": {
+        "url": "https://mcp.enrichley.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "openlens",
+      "name": "OpenLens",
+      "vendor": "Bread Technologies",
+      "server": {
+        "url": "https://openlens.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pushwoosh-manymoney",
+      "name": "Pushwoosh ManyMoney",
+      "vendor": "Pushwoosh",
+      "server": {
+        "url": "https://manymoney.pushwoosh.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "draup-for-sales",
+      "name": "Draup for Sales",
+      "vendor": "Draup, Inc",
+      "server": {
+        "url": "https://mcp.draup.com/mcp/sales"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "d-and-b-digital-audiences",
+      "name": "D&B Digital Audiences",
+      "vendor": "Dun & Bradstreet",
+      "server": {
+        "url": "https://mcp.atportal.dnb.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "growsurf",
+      "name": "GrowSurf",
+      "vendor": "GrowSurf",
+      "server": {
+        "url": "https://mcp.growsurf.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bluefish",
+      "name": "Bluefish",
+      "vendor": "Bluefish",
+      "server": {
+        "url": "https://platform.bluefishai.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

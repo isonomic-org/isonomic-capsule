@@ -43,6 +43,11 @@ fn catalogue() -> Catalogue {
         ),
         entry("docs", "Docs", r#"{"kind": "register"}"#),
         entry(
+            "files",
+            "Files",
+            r#"{"kind": "app_needed", "register_at": "https://developers.files.example/apps"}"#,
+        ),
+        entry(
             "data",
             "Data",
             r#"{"kind": "token", "header": "x-api-key", "how_to_get": "Settings, then Keys."}"#,
@@ -57,7 +62,7 @@ fn catalogue() -> Catalogue {
 fn every_entry_is_listed_in_order_and_says_whether_it_can_be_added() {
     let listed = catalogue().listing();
     let keys: Vec<_> = listed.iter().map(|l| l.entry.key.as_str()).collect();
-    assert_eq!(keys, ["notes", "mail", "chat", "docs", "data"]);
+    assert_eq!(keys, ["notes", "mail", "chat", "docs", "files", "data"]);
     let available = |key: &str| {
         listed
             .iter()
@@ -76,10 +81,54 @@ fn every_entry_is_listed_in_order_and_says_whether_it_can_be_added() {
         assert!(reason.starts_with(name), "{reason}");
         assert!(reason.contains("cannot do yet"), "{reason}");
     }
+    let Availability::ComingSoon { reason } = available("files") else {
+        panic!("files should be coming soon");
+    };
+    let files = catalogue();
+    let refused = files.get("files").unwrap().may_sign_in().unwrap_err();
+    assert_eq!(reason, refused, "the same words a sign-in is refused with");
+    assert!(
+        reason.contains("needs an app registered with Someone"),
+        "{reason}"
+    );
 }
 
 #[test]
 fn every_built_in_entry_is_listed() {
     let built = Catalogue::builtin();
-    assert_eq!(built.listing().len(), built.entries().len());
+    let listed = built.listing();
+    assert_eq!(listed.len(), built.entries().len());
+    // The files that give an order come first, by it: the curated groups
+    // ahead of the directory ones.
+    assert_eq!(listed[0].entry.key, "notion");
+}
+
+#[test]
+fn an_entry_from_a_file_not_checked_yet_is_coming_soon() {
+    let text = format!(
+        r#"{{"version": 1, "checked": false, "entries": [{}]}}"#,
+        entry("docs", "Docs", r#"{"kind": "register"}"#)
+    );
+    let list = Catalogue::parse(&[("unchecked.json", &text)]).unwrap();
+    let docs = list.get("docs").unwrap();
+    let Availability::ComingSoon { reason } = list.availability(docs) else {
+        panic!("docs should be coming soon");
+    };
+    assert!(
+        reason.contains("not checked with its server yet"),
+        "{reason}"
+    );
+    assert_eq!(docs.may_sign_in().unwrap_err(), reason);
+    // A file that says nothing is checked.
+    let list = catalogue();
+    assert!(!list.get("docs").unwrap().unchecked);
+}
+
+#[test]
+fn only_the_directory_files_are_not_checked_yet() {
+    let built = Catalogue::builtin();
+    for key in ["notion", "github", "datadog", "morningstar"] {
+        assert!(!built.get(key).unwrap().unchecked, "{key}");
+    }
+    assert!(built.entries().iter().any(|e| e.unchecked));
 }

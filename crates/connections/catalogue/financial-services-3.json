@@ -1,0 +1,452 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "checked": false,
+  "entries": [
+    {
+      "key": "superbooks",
+      "name": "SuperBooks",
+      "vendor": "Devino Solutions",
+      "server": {
+        "url": "https://app.superbooks.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pliant",
+      "name": "Pliant",
+      "vendor": "Pliant",
+      "server": {
+        "url": "https://mcp.getpliant.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bitpanda",
+      "name": "Bitpanda",
+      "vendor": "Bitpanda",
+      "server": {
+        "url": "https://mcp.public.bitpanda.com/read"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sequence",
+      "name": "Sequence",
+      "vendor": "Sequence",
+      "server": {
+        "url": "https://eu.sequencehq.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "omega-point",
+      "name": "Omega Point",
+      "vendor": "Omega Point",
+      "server": {
+        "url": "https://mcp.ompnt.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "checkoutcom",
+      "name": "Checkout.com",
+      "vendor": "Checkout.com",
+      "server": {
+        "url": "https://mcp.checkout.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "finaloop",
+      "name": "Finaloop",
+      "vendor": "Finaloop, Inc.",
+      "server": {
+        "url": "https://mcp.finaloop.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ncino-mortgage-lo-mcp",
+      "name": "nCino Mortgage LO MCP",
+      "vendor": "nCino",
+      "server": {
+        "url": "https://ncinomortgage.com/mcp/lo"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "citellm",
+      "name": "CiteLLM",
+      "vendor": "Superdocs",
+      "server": {
+        "url": "https://mcp.citellm.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "archera",
+      "name": "Archera",
+      "vendor": "Archera.ai",
+      "server": {
+        "url": "https://mcp.archera.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "dualentry",
+      "name": "DualEntry",
+      "vendor": "DualEntry",
+      "server": {
+        "url": "https://api.dualentry.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "summ",
+      "name": "Summ",
+      "vendor": "Summ",
+      "server": {
+        "url": "https://mcp.summ.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ncino-mcp",
+      "name": "nCino MCP",
+      "vendor": "nCino",
+      "server": {
+        "url": "https://mcp.ncino.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bajaj-finance",
+      "name": "Bajaj Finance",
+      "vendor": "Bajaj Finance Ltd",
+      "server": {
+        "url": "https://context.bajajfinserv.in/mcp/sa"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "monk",
+      "name": "Monk",
+      "vendor": "Monk",
+      "server": {
+        "url": "https://app.monk.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "caisey",
+      "name": "CAISey",
+      "vendor": "CAIS",
+      "server": {
+        "url": "https://mcp.caisgroup.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "melio",
+      "name": "Melio",
+      "vendor": "Melio",
+      "server": {
+        "url": "https://mcp.melio.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "hanover-park",
+      "name": "Hanover Park",
+      "vendor": "Hanover Park",
+      "server": {
+        "url": "https://app.hanoverpark.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "quickstart",
+      "name": "QuickStart",
+      "vendor": "Oracle NetSuite",
+      "server": {
+        "url": "https://my.quickstartapi.netsuite.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "breezing",
+      "name": "Breezing",
+      "vendor": "Breezing SA",
+      "server": {
+        "url": "https://mcp.breezing.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "flourish-financial",
+      "name": "Flourish Financial",
+      "vendor": "Flourish",
+      "server": {
+        "url": "https://www.flourish.com/api/mcp/v2.0"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pine-labs-payments-assistant",
+      "name": "Pine Labs Payments Assistant",
+      "vendor": "Pine Labs",
+      "server": {
+        "url": "https://mcp.pinelabs.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "capital-group",
+      "name": "Capital Group",
+      "vendor": "The Capital Group Companies, Inc.",
+      "server": {
+        "url": "https://mcp.capitalgroup.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "invesco-for-advisors",
+      "name": "Invesco for Advisors",
+      "vendor": "Invesco",
+      "server": {
+        "url": "https://financial-professional-mcp.invesco.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "franklin-templeton-funds-and-insights",
+      "name": "Franklin Templeton Funds and Insights",
+      "vendor": "Franklin Templeton",
+      "server": {
+        "url": "https://api.frk.com/mcp/v1/ft-funds-insights/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "arag-spain-insurance-products",
+      "name": "ARAG Spain Insurance Products",
+      "vendor": "InfiniteWatch",
+      "server": {
+        "url": "https://arag.mcp-platform.infinitewatch.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "paycor-wise-assistant",
+      "name": "Paycor WISE Assistant",
+      "vendor": "Paycor",
+      "server": {
+        "url": "https://apis.paycor.com/mcp/wise-assistant/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "clear-street-studio",
+      "name": "Clear Street Studio",
+      "vendor": "Clear Street Technologies LLC",
+      "server": {
+        "url": "https://mcp.clearstreet.io/v1/studio/toolsets/public-api-read"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "nevis",
+      "name": "Nevis",
+      "vendor": "Nevis Inc.",
+      "server": {
+        "url": "https://app.neviswealth.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "conquest-mcp-server",
+      "name": "Conquest MCP Server",
+      "vendor": "Conquest",
+      "server": {
+        "url": "https://api.conquest-cloud.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "finny",
+      "name": "FINNY",
+      "vendor": "FINNY AI Inc.",
+      "server": {
+        "url": "https://mcp.finny.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "creparser-deal-review",
+      "name": "CREparser Deal Review",
+      "vendor": "Superdocs",
+      "server": {
+        "url": "https://mcp.creparser.com/deals/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "numbersgame-mcp-square",
+      "name": "NumbersGame MCP Square",
+      "vendor": "Numbers Game B.V.",
+      "server": {
+        "url": "https://square.numbersgame.xyz/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "numbersgame-ramp",
+      "name": "NumbersGame Ramp",
+      "vendor": "Numbers Game B.V.",
+      "server": {
+        "url": "https://ramp.numbersgame.xyz/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "advisorworld-reference-data",
+      "name": "AdvisorWorld Reference Data",
+      "vendor": "AdvisorWorld.com",
+      "server": {
+        "url": "https://api.advisorworld.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "ceviche",
+      "name": "Ceviche",
+      "vendor": "Ceviche",
+      "server": {
+        "url": "https://app.ceviche.ai/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "taokeh",
+      "name": "Taokeh",
+      "vendor": "Taokeh",
+      "server": {
+        "url": "https://taokeh.my/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

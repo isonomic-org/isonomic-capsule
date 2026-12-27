@@ -2,6 +2,15 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-27 · Every connector the public directories offer
+
+- **990 more servers** in the catalogue, now 1,035 entries in 30 data files ([the catalogue](../mcp/catalogue.md)): the remote servers of the public connector directories that the engine did not know, grouped by subject. 871 are signed in to by registration, 101 need no sign-in, and 18 need an app registered ahead of time with their vendor.
+- **`app_needed`, a new auth profile** (`catalogue::Auth::AppNeeded`), for those 18: Google's servers, Slack, Figma, Asana, Box, Microsoft and the ones whose vendor asks for a client of one's own. Each names the vendor's page for registering the app. It is listed as coming soon (`Catalogue::listing`) and a sign-in is refused, both in the words "<name> needs an app registered with <vendor> first, and this version of Isonomic does not have one yet." Once the app is registered and in `oauth-clients.json`, the entry becomes `registered`.
+- **A coming-soon entry is not added** (`Connections::add`): adding it with its key at its address is refused in the words it is listed with, for every reason an entry is coming soon. Before, it was added and only its sign-in was refused.
+- **Every file under `crates/connections/catalogue/` is compiled in** by the build script, so a new data file needs no list to be edited. Files that give an `order` come first (the four curated ones), the rest by name; directory entries keep the directory's popularity order.
+- **Not checked against their servers yet, so all 990 are listed as coming soon:** `cargo xtask connectors-check` needs the network, and the build machine did not reach these hosts. Each new file says `"checked": false` (`Entry::unchecked`), and its entries are coming soon with a sign-in refused until the check passes and the line is removed. The check now flags every entry whose server does not answer as the entry says: unreachable, another transport (an `sse` entry is asked for its event stream), an `open` entry asking for a sign-in, an `app_needed` entry with no sign-in metadata or one that takes registrations, as well as a `register` entry that takes none (`xtask` unit test).
+- **Tests:** `catalogue::tests` (an `app_needed` entry's page must be `https://` without credentials, and its sign-in is refused) and `listing::tests` (it is listed as coming soon, in the words its sign-in is refused with; so is every entry of a file not checked yet, and only the directory files are). The check that every built-in entry is HTTP is gone, since some directory servers speak the event-stream transport.
+
 ## 2026-12-23 · A server that goes away shows as failed, and is tried again
 
 - **A ready connection whose session ends is failed at once** (`connections::recover`), with the reason, no tools and a published change: a local server that stopped, an event stream that broke off, a session the server over HTTP no longer knows. Before, it stayed ready and only its calls failed.
@@ -44,26 +53,3 @@ Newest first. The person's tool servers (`crates/connections`): kept, signed in 
 
 - `Connections::add` keeps the token, then saves the list; a list that could not be saved now takes the token away again, so the vault holds nothing no connection names. Test: `connections/tests/add_kept.rs`.
 
-## 2026-12-09 · Finance and science data servers
-
-- **Seven more servers** in the catalogue, in a new data file (`crates/connections/catalogue/finance-and-science.json`, listed in [the catalogue](../mcp/catalogue.md)): market and company data, scholarly literature and life-science datasets. Each is over HTTP at one address and signed in to by registration; the person's own subscription decides what each returns. `cargo xtask connectors-check` confirmed each address, its transport and that its sign-in server takes registrations, and each address is the one its resource metadata names.
-- **Tests:** `catalogue::tests` cover the new file (it is compiled in, parses and its keys are unique, and its addresses are `https://` without credentials).
-
-## 2026-12-09 · Analytics, meetings and money servers
-
-- **Eleven more servers** in the catalogue, in a new data file (`crates/connections/catalogue/analytics-meetings-and-money.json`, listed in [the catalogue](../mcp/catalogue.md)): analytics, monitoring, scheduling, payments and spend, automation, media and files. Each is over HTTP and signed in to by registration; four have one address per region (two, three or six). `cargo xtask connectors-check` confirmed each address, region by region, its transport and that its sign-in server takes registrations. Where a server offers both transports, the entry uses the HTTP one its resource metadata names.
-- **A region for an existing entry:** one work-and-docs server now lists its EU address beside its main one, both confirmed by the check.
-- **Tests:** `catalogue::tests` cover the new file (it is compiled in, parses and its keys are unique), and the check that every built-in address is `https://` without credentials and is found for its entry's key now runs on each regional address too.
-
-## 2026-12-09 · Sign-in addresses and refreshes after a remove
-
-- **Addresses a server names** for a sign-in (the resource metadata named in a refusal, the sign-in server, its sign-in page, token and registration endpoints) are checked before anything is sent there or opened (`connections::discovered`): `https://` only, no name or password in the address, and no loopback, private, shared (100.64/10), link-local, unique-local, unspecified, broadcast or multicast IP literal (an IPv4 address inside an IPv6 one included) and no `localhost` name. A tool server on this computer may name this computer, over plain `http` too; a tool server on the local network may name its own host. Names other than `localhost` are not looked up, so the check is on the address as written. A kept sign-in whose token endpoint fails the check is not refreshed. Redirects were never followed, and still are not.
-- **A refresh that finishes after its connection is removed** writes nothing to the vault and its token is not used (`connections::kept`): each connection's sign-in has a generation, from one count that never repeats; a refresh writes only while its generation is current, under the lock that removing a connection and keeping a new sign-in take. A refresh that finishes after the person signed in again does not overwrite the new sign-in either. A sign-in that finishes after a remove still keeps nothing, now checked before the write instead of deleted after it.
-- **Tests:** `tests/addresses.rs` (a sign-in server or endpoint named at plain http, private, link-local, unique-local and unspecified addresses, or with a password, refused before anything is sent; a server on loopback still signs in on loopback), `discovered::tests`, `kept::tests`, and in `tests/refresh.rs` a remove while the fake token endpoint holds a refresh. All on loopback; no network, no real timers.
-
-## 2026-12-09 · Developer and data servers
-
-- **Fourteen more servers** in the catalogue, in a new data file (`crates/connections/catalogue/developer-and-data.json`, listed in [the catalogue](../mcp/catalogue.md)): each over HTTP at one address, signed in to by registration. `cargo xtask connectors-check` confirmed each address, its transport and that its sign-in server takes registrations; three of them also answer without a sign-in, and their tools all say they only read.
-- **Tests:** `catalogue::tests` checks that every data file under `crates/connections/catalogue/` is compiled in, so the per-entry checks (parsing, unique keys, `https://` addresses without credentials, lookup by key and address) cover each file.
-
-Earlier entries: [Connections, earlier](connections-earlier.md).

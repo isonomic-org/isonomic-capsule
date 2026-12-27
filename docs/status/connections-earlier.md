@@ -2,6 +2,30 @@
 
 Newest first. Older entries of [Connections](connections.md), moved here to keep that file small.
 
+## 2026-12-09 · Finance and science data servers
+
+- **Seven more servers** in the catalogue, in a new data file (`crates/connections/catalogue/finance-and-science.json`, listed in [the catalogue](../mcp/catalogue.md)): market and company data, scholarly literature and life-science datasets. Each is over HTTP at one address and signed in to by registration; the person's own subscription decides what each returns. `cargo xtask connectors-check` confirmed each address, its transport and that its sign-in server takes registrations, and each address is the one its resource metadata names.
+- **Tests:** `catalogue::tests` cover the new file (it is compiled in, parses and its keys are unique, and its addresses are `https://` without credentials).
+
+## 2026-12-09 · Analytics, meetings and money servers
+
+- **Eleven more servers** in the catalogue, in a new data file (`crates/connections/catalogue/analytics-meetings-and-money.json`, listed in [the catalogue](../mcp/catalogue.md)): analytics, monitoring, scheduling, payments and spend, automation, media and files. Each is over HTTP and signed in to by registration; four have one address per region (two, three or six). `cargo xtask connectors-check` confirmed each address, region by region, its transport and that its sign-in server takes registrations. Where a server offers both transports, the entry uses the HTTP one its resource metadata names.
+- **A region for an existing entry:** one work-and-docs server now lists its EU address beside its main one, both confirmed by the check.
+- **Tests:** `catalogue::tests` cover the new file (it is compiled in, parses and its keys are unique), and the check that every built-in address is `https://` without credentials and is found for its entry's key now runs on each regional address too.
+
+## 2026-12-09 · Sign-in addresses and refreshes after a remove
+
+- **Addresses a server names** for a sign-in (the resource metadata named in a refusal, the sign-in server, its sign-in page, token and registration endpoints) are checked before anything is sent there or opened (`connections::discovered`): `https://` only, no name or password in the address, and no loopback, private, shared (100.64/10), link-local, unique-local, unspecified, broadcast or multicast IP literal (an IPv4 address inside an IPv6 one included) and no `localhost` name. A tool server on this computer may name this computer, over plain `http` too; a tool server on the local network may name its own host. Names other than `localhost` are not looked up, so the check is on the address as written. A kept sign-in whose token endpoint fails the check is not refreshed. Redirects were never followed, and still are not.
+- **A refresh that finishes after its connection is removed** writes nothing to the vault and its token is not used (`connections::kept`): each connection's sign-in has a generation, from one count that never repeats; a refresh writes only while its generation is current, under the lock that removing a connection and keeping a new sign-in take. A refresh that finishes after the person signed in again does not overwrite the new sign-in either. A sign-in that finishes after a remove still keeps nothing, now checked before the write instead of deleted after it.
+- **Tests:** `tests/addresses.rs` (a sign-in server or endpoint named at plain http, private, link-local, unique-local and unspecified addresses, or with a password, refused before anything is sent; a server on loopback still signs in on loopback), `discovered::tests`, `kept::tests`, and in `tests/refresh.rs` a remove while the fake token endpoint holds a refresh. All on loopback; no network, no real timers.
+
+## 2026-12-09 · Developer and data servers
+
+- **Fourteen more servers** in the catalogue, in a new data file (`crates/connections/catalogue/developer-and-data.json`, listed in [the catalogue](../mcp/catalogue.md)): each over HTTP at one address, signed in to by registration. `cargo xtask connectors-check` confirmed each address, its transport and that its sign-in server takes registrations; three of them also answer without a sign-in, and their tools all say they only read.
+- **Tests:** `catalogue::tests` checks that every data file under `crates/connections/catalogue/` is compiled in, so the per-entry checks (parsing, unique keys, `https://` addresses without credentials, lookup by key and address) cover each file.
+
+Earlier entries: [Connections, earlier](connections-earlier.md).
+
 ## 2026-12-09 · The event-stream transport, regional and account addresses
 
 - **The older event-stream transport** (`connections::sse`, see [the catalogue](../mcp/catalogue.md)), for catalogue entries marked `sse` only. A GET stream whose first `endpoint` event names where to POST; answers come back on the stream by id, and a server's ping is answered. The endpoint must be on the stream's own origin and is refused otherwise, before anything is sent. The HTTP transport's rules hold: no redirects, answers capped at 8 MB, the token on the stream and every POST, a refusal refreshed once or asking for a sign-in. A stream that ends fails the waiting requests and the later ones. It sits behind `rpc::Transport`, so sessions, approvals and events are unchanged.

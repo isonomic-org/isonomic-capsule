@@ -27,25 +27,11 @@ use crate::clients::{Client, Clients};
 pub use crate::template::{Kind, Part, Template};
 use crate::{http, oauth, Server, ToolInfo};
 
-/// The built-in data files, one per group of connectors.
-const FILES: [(&str, &str); 4] = [
-    (
-        "work-and-docs.json",
-        include_str!("../catalogue/work-and-docs.json"),
-    ),
-    (
-        "developer-and-data.json",
-        include_str!("../catalogue/developer-and-data.json"),
-    ),
-    (
-        "analytics-meetings-and-money.json",
-        include_str!("../catalogue/analytics-meetings-and-money.json"),
-    ),
-    (
-        "finance-and-science.json",
-        include_str!("../catalogue/finance-and-science.json"),
-    ),
-];
+// The built-in data files, one per group of connectors
+// (`FILES: [(&str, &str); N]`, each its name and text), written by the
+// build script from every file under `catalogue/`: the files that give an
+// `order` first, by it, then the rest by name.
+include!(concat!(env!("OUT_DIR"), "/catalogue_files.rs"));
 
 /// Where an entry's server is.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -119,6 +105,11 @@ pub enum Auth {
     Token { header: String, how_to_get: String },
     /// Nothing to sign in to.
     Open,
+    /// A browser sign-in that needs an app registered ahead of time with
+    /// the vendor, and none is registered yet: listed as coming soon, and
+    /// a sign-in is refused. `register_at` is the vendor's page where the
+    /// app is registered. Once it is, the entry becomes `Registered`.
+    AppNeeded { register_at: String },
 }
 
 /// One known tool server.
@@ -137,6 +128,10 @@ pub struct Entry {
     /// Tools taken to act even when their server says they only read.
     #[serde(default)]
     pub acts: Vec<String>,
+    /// Its file says its server has not been checked yet (`"checked":
+    /// false`): listed as coming soon, and a sign-in is refused.
+    #[serde(skip)]
+    pub unchecked: bool,
 }
 
 #[derive(Deserialize)]
@@ -149,7 +144,20 @@ struct File {
     #[allow(dead_code)]
     license: Option<String>,
     version: u32,
+    /// Where the file comes in the listing, before files without one
+    /// (read by the build script).
+    #[serde(default)]
+    #[allow(dead_code)]
+    order: Option<u32>,
+    /// False when the file's servers have not been through
+    /// `cargo xtask connectors-check` yet.
+    #[serde(default = "yes")]
+    checked: bool,
     entries: Vec<Entry>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// The entries the engine knows.
@@ -199,7 +207,8 @@ impl Catalogue {
             if file.version != 1 {
                 return Err(format!("{name}: version {} is not 1", file.version));
             }
-            for entry in file.entries {
+            for mut entry in file.entries {
+                entry.unchecked = !file.checked;
                 check(&entry, &clients).map_err(|e| format!("{name}: {}: {e}", entry.key))?;
                 if entries.iter().any(|e| e.key == entry.key) {
                     return Err(format!("{name}: {}: the key is listed twice", entry.key));
@@ -291,6 +300,9 @@ impl Entry {
     /// Refused in plain words when the entry is not signed in to in the
     /// browser.
     pub(crate) fn may_sign_in(&self) -> Result<(), String> {
+        if self.unchecked {
+            return Err(self.not_checked());
+        }
         match &self.auth {
             Auth::Register | Auth::Registered { .. } | Auth::MetadataDocument { .. } => Ok(()),
             Auth::Token { how_to_get, .. } => Err(format!(
@@ -298,7 +310,28 @@ impl Entry {
                 self.name
             )),
             Auth::Open => Err(format!("{} needs no sign-in.", self.name)),
+            Auth::AppNeeded { .. } => Err(self.app_needed()),
         }
+    }
+
+    /// Why an entry whose server has not been checked yet is not offered,
+    /// in the words its sign-in is refused with.
+    pub(crate) fn not_checked(&self) -> String {
+        format!(
+            "{} is not checked with its server yet, so this version of Isonomic \
+             does not offer it.",
+            self.name
+        )
+    }
+
+    /// Why an entry that needs an app registered ahead of time cannot be
+    /// signed in to yet, in the words its sign-in is refused with.
+    pub(crate) fn app_needed(&self) -> String {
+        format!(
+            "{} needs an app registered with {} first, and this version of Isonomic \
+             does not have one yet.",
+            self.name, self.vendor
+        )
     }
 
     /// The scopes a sign-in asks for, in place of the server's own list:
@@ -396,6 +429,7 @@ fn check(entry: &Entry, clients: &Clients) -> Result<(), String> {
             return Err(format!("{client}: no such registered client"));
         }
         Auth::MetadataDocument { url } => check_address(url)?,
+        Auth::AppNeeded { register_at } => check_address(register_at)?,
         _ => {}
     }
     if entry.scopes.iter().any(|s| s.is_empty() || s.contains(' ')) {

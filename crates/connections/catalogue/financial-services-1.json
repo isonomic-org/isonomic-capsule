@@ -1,0 +1,818 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "checked": false,
+  "entries": [
+    {
+      "key": "xero",
+      "name": "Xero",
+      "vendor": "Xero Limited",
+      "server": {
+        "url": "https://mcp.xero.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "interactive-brokers-ibkr",
+      "name": "Interactive Brokers (IBKR)",
+      "vendor": "Interactive Brokers",
+      "server": {
+        "url": "https://api.ibkr.com/v1/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pitchbook-premium",
+      "name": "PitchBook Premium",
+      "vendor": "PitchBook",
+      "server": {
+        "url": "https://premium.mcp.pitchbook.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "factset-ai-ready-data",
+      "name": "FactSet AI-Ready Data",
+      "vendor": "FactSet Research Systems",
+      "server": {
+        "url": "https://mcp.factset.com/content/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "gemini",
+      "name": "Gemini",
+      "vendor": "Gemini Space Station, LLC",
+      "server": {
+        "url": "https://api.gemini.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "alpha-vantage-mcp-server",
+      "name": "Alpha Vantage MCP Server",
+      "vendor": "Alpha Vantage Inc",
+      "server": {
+        "url": "https://mcp.alphavantage.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "carta",
+      "name": "Carta",
+      "vendor": "Carta",
+      "server": {
+        "url": "https://mcp.app.carta.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "intuit-accountant-suite",
+      "name": "Intuit Accountant Suite",
+      "vendor": "Intuit QuickBooks",
+      "server": {
+        "url": "https://mcp.quickbooks.intuit.com/mcp/accountant"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "datasite",
+      "name": "Datasite",
+      "vendor": "Datasite",
+      "server": {
+        "url": "https://mcp.global.datasite.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fmp",
+      "name": "FMP",
+      "vendor": "Financial Modeling Prep",
+      "server": {
+        "url": "https://financialmodelingprep.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "intuit-quickbooks",
+      "name": "Intuit QuickBooks",
+      "vendor": "Intuit QuickBooks",
+      "server": {
+        "url": "https://mcp.quickbooks.intuit.com/mcp/smb"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "bigdatacom",
+      "name": "Bigdata.com",
+      "vendor": "RavenPack",
+      "server": {
+        "url": "https://mcp.bigdata.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "cryptocom",
+      "name": "Crypto.com",
+      "vendor": "Crypto.com",
+      "server": {
+        "url": "https://mcp.crypto.com/market-data/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "affinity",
+      "name": "Affinity",
+      "vendor": "Affinity",
+      "server": {
+        "url": "https://mcp.affinity.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lseg",
+      "name": "LSEG",
+      "vendor": "LSEG",
+      "server": {
+        "url": "https://api.analytics.lseg.com/lfa/mcp/server-cl"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "brex",
+      "name": "Brex",
+      "vendor": "Brex",
+      "server": {
+        "url": "https://api.brex.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "twelve-data",
+      "name": "Twelve Data",
+      "vendor": "Twelve Data",
+      "server": {
+        "url": "https://mcp.twelvedata.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "financial-datasets",
+      "name": "Financial Datasets",
+      "vendor": "Financial Datasets, Inc.",
+      "server": {
+        "url": "https://mcp.financialdatasets.ai/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "era-context",
+      "name": "Era Context",
+      "vendor": "Tinwell Labs Inc, DBA Era",
+      "server": {
+        "url": "https://context.era.app"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zip",
+      "name": "Zip",
+      "vendor": "Zip",
+      "server": {
+        "url": "https://mcp.zip.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "expensify",
+      "name": "Expensify",
+      "vendor": "Expensify, Inc.",
+      "server": {
+        "url": "https://www.expensify.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "deel",
+      "name": "Deel",
+      "vendor": "Deel",
+      "server": {
+        "url": "https://api.letsdeel.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "intuit-turbotax",
+      "name": "Intuit TurboTax",
+      "vendor": "Intuit",
+      "server": {
+        "url": "https://ai-inc.turbotax.intuit.com/358A1C1B-F73B-46A7-B130-4B14916E6843/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mercury",
+      "name": "Mercury",
+      "vendor": "Mercury",
+      "server": {
+        "url": "https://mcp.mercury.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "cb-insights",
+      "name": "CB Insights",
+      "vendor": "CB Insights",
+      "server": {
+        "url": "https://mcp.cbinsights.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pennylane",
+      "name": "Pennylane",
+      "vendor": "Pennylane",
+      "server": {
+        "url": "https://mcp.pennylane.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "qonto",
+      "name": "Qonto",
+      "vendor": "Qonto",
+      "server": {
+        "url": "https://mcp.qonto.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "quartr",
+      "name": "Quartr",
+      "vendor": "Quartr",
+      "server": {
+        "url": "https://mcp.quartr.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "msci-connector",
+      "name": "MSCI Connector",
+      "vendor": "MSCI Inc",
+      "server": {
+        "url": "https://mcp.msci.com/mcp/v1.0/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "coingecko",
+      "name": "CoinGecko",
+      "vendor": "Gecko Labs Pte Ltd",
+      "server": {
+        "url": "https://mcp.coingecko.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "third-bridge",
+      "name": "Third Bridge",
+      "vendor": "Third Bridge Group",
+      "server": {
+        "url": "https://ai.thirdbridge.com/mcp/sse"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "webull",
+      "name": "Webull",
+      "vendor": "Webull",
+      "server": {
+        "url": "https://api.webull.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "yardi-virtuoso",
+      "name": "Yardi Virtuoso",
+      "vendor": "Yardi",
+      "server": {
+        "url": "https://mcp.virtuoso.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bill",
+      "name": "BILL",
+      "vendor": "BILL",
+      "server": {
+        "url": "https://gateway.prod.bill.com/ai-mcp-server/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "coindesk",
+      "name": "CoinDesk",
+      "vendor": "CoinDesk",
+      "server": {
+        "url": "https://mcp.coindesk.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "text-to-quant",
+      "name": "TEXT TO QUANT",
+      "vendor": "Spekule",
+      "server": {
+        "url": "https://www.texttoquant.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lunarcrush",
+      "name": "LunarCrush",
+      "vendor": "LunarCrush",
+      "server": {
+        "url": "https://lunarcrush.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "meridian-connector-for-quickbooks",
+      "name": "Meridian Connector for QuickBooks",
+      "vendor": "Pilot.com, Inc.",
+      "server": {
+        "url": "https://qbo-connector.meridian.pilot.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "coinmarketcap",
+      "name": "CoinMarketCap",
+      "vendor": "CoinMarketCap",
+      "server": {
+        "url": "https://mcp.coinmarketcap.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "guidepoint",
+      "name": "Guidepoint",
+      "vendor": "Guidepoint",
+      "server": {
+        "url": "https://clapi.guidepoint.io/mcp-server/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "etoro",
+      "name": "etoro",
+      "vendor": "etoro",
+      "server": {
+        "url": "https://mcp-readonly.public-api.etoro.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "moody-s-credit-mcp",
+      "name": "Moody's Credit MCP",
+      "vendor": "Moody's Analytics",
+      "server": {
+        "url": "https://mcp.moodys.com/genai-ready-data/Credit/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fiscalai",
+      "name": "Fiscal.ai",
+      "vendor": "Fiscal.ai",
+      "server": {
+        "url": "https://api.fiscal.ai/mcp/sse"
+      },
+      "transport": "sse",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "glg",
+      "name": "GLG",
+      "vendor": "Gerson Lehrman Group",
+      "server": {
+        "url": "https://mcp.glgresearch.com/myglg/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-books",
+      "name": "Zoho Books",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://books.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://books.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://books.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://books.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://books.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://books.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://books.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://books.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://books.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://books.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "chargebee",
+      "name": "Chargebee",
+      "vendor": "Chargebee Inc",
+      "server": {
+        "regions": [
+          {
+            "name": "United States",
+            "url": "https://mcp.chargebee.com/"
+          },
+          {
+            "name": "Europe",
+            "url": "https://mcp.eu.chargebee.com/"
+          },
+          {
+            "name": "Australia",
+            "url": "https://mcp.au.chargebee.com/"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "vanguard-advisor-tools",
+      "name": "Vanguard Advisor Tools",
+      "vendor": "Vanguard",
+      "server": {
+        "url": "https://mcp.vanguard.com/advisors"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "chronograph",
+      "name": "Chronograph",
+      "vendor": "Chronograph",
+      "server": {
+        "url": "https://ai.chronograph.pe/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "payhawk",
+      "name": "Payhawk",
+      "vendor": "Payhawk",
+      "server": {
+        "url": "https://mcp.payhawk.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "plaid-developer-tools",
+      "name": "Plaid Developer Tools",
+      "vendor": "Plaid",
+      "server": {
+        "url": "https://api.dashboard.plaid.com/mcp/sse"
+      },
+      "transport": "sse",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "airwallex",
+      "name": "Airwallex",
+      "vendor": "Airwallex",
+      "server": {
+        "url": "https://mcp.airwallex.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "aiera",
+      "name": "Aiera",
+      "vendor": "Aiera",
+      "server": {
+        "url": "https://mcp-pub.aiera.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "docsend",
+      "name": "DocSend",
+      "vendor": "Dropbox DocSend",
+      "server": {
+        "url": "https://docsend.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "justworks-official-mcp-server",
+      "name": "Justworks Official MCP Server",
+      "vendor": "Justworks",
+      "server": {
+        "url": "https://mcp.justworks.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ibisworld",
+      "name": "IBISWorld",
+      "vendor": "IBISWorld",
+      "server": {
+        "url": "https://mcp.ibisworld.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rillet",
+      "name": "Rillet",
+      "vendor": "Rillet",
+      "server": {
+        "url": "https://api.rillet.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "canary-data",
+      "name": "Canary Data",
+      "vendor": "Canary Data",
+      "server": {
+        "url": "https://api.canary-data.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "datarails-financeos",
+      "name": "Datarails FinanceOS",
+      "vendor": "Datarails",
+      "server": {
+        "url": "https://mcp.datarails.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mt-newswires",
+      "name": "MT Newswires",
+      "vendor": "MT Newswires",
+      "server": {
+        "url": "https://mcp.mtnewswires.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "scalable-capital",
+      "name": "Scalable Capital",
+      "vendor": "Scalable Capital",
+      "server": {
+        "url": "https://mcp.scalable.capital/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "blockscout",
+      "name": "Blockscout",
+      "vendor": "Blockscout",
+      "server": {
+        "url": "https://mcp.blockscout.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "ticket-tailor",
+      "name": "Ticket Tailor",
+      "vendor": "Ticket Tailor",
+      "server": {
+        "url": "https://mcp.tickettailor.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "campfire",
+      "name": "Campfire",
+      "vendor": "Campfire",
+      "server": {
+        "url": "https://api.meetcampfire.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

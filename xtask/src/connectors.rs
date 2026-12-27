@@ -17,8 +17,14 @@
 //! - revision: the protocol revision the server agreed to, when it answered
 //!   without a sign-in.
 //!
-//! An entry whose auth is `register` and whose server takes no
-//! registrations is flagged, and the command fails.
+//! An entry is flagged, and the command fails, when its server does not
+//! answer as the entry says: it could not be reached or answered with
+//! something else; its transport is not the entry's (an `sse` entry is
+//! asked with a GET for its event stream); an `open` entry's server asks
+//! for a sign-in; a `register` entry's sign-in server takes no
+//! registrations; or an `app_needed` entry's sign-in server gives no
+//! metadata, or takes registrations (it needs no app, so it can be
+//! `register`).
 
 use std::io::Read;
 use std::path::Path;
@@ -57,6 +63,7 @@ pub fn check(root: &Path) -> Result<(), String> {
         for entry in entries {
             let key = entry["key"].as_str().unwrap_or("?");
             let auth = entry["auth"]["kind"].as_str().unwrap_or("?");
+            let sse = entry["transport"].as_str() == Some("sse");
             let server = &entry["server"];
             // One address, or one per region; a template's are the
             // person's own, so there is nothing to ask.
@@ -72,8 +79,8 @@ pub fn check(root: &Path) -> Result<(), String> {
                 println!("{key}: a template; the address is the person's own");
             }
             for (label, url) in addresses {
-                let r = probe(&agent, url);
-                let mismatch = auth == "register" && !r.takes_registration;
+                let r = probe(&agent, url, sse);
+                let mismatch = mismatch(auth, &r);
                 println!(
                     "{label}: transport={} revision={} registration={} auth={auth}{}",
                     r.transport,
@@ -92,6 +99,20 @@ pub fn check(root: &Path) -> Result<(), String> {
     } else {
         Err(format!("entries to correct: {}", flagged.join(", ")))
     }
+}
+
+/// Whether the server's answers differ from what the entry says.
+fn mismatch(auth: &str, r: &Report) -> bool {
+    let answered = r.transport.starts_with("http") || r.transport.starts_with("sse");
+    let asks = r.transport.ends_with("(asks for a sign-in)");
+    let metadata = r.takes_registration || r.registration.starts_with("metadata document");
+    !answered
+        || match auth {
+            "open" => asks,
+            "register" => !r.takes_registration,
+            "app_needed" => r.takes_registration || !(asks || metadata),
+            _ => false,
+        }
 }
 
 /// An answer's status, headers we need and body, error statuses included.
@@ -172,7 +193,25 @@ fn revision(body: &str) -> Option<String> {
     })
 }
 
-fn probe(agent: &ureq::Agent, url: &str) -> Report {
+/// How an `sse` server answers a GET for its event stream.
+fn stream(agent: &ureq::Agent, url: &str) -> String {
+    let got = agent.get(url).set("accept", "text/event-stream").call();
+    let (status, content_type) = match got {
+        Ok(r) => (
+            r.status(),
+            r.header("content-type").unwrap_or("").to_string(),
+        ),
+        Err(ureq::Error::Status(code, _)) => (code, String::new()),
+        Err(_) => return "unreachable".into(),
+    };
+    match status {
+        200 if content_type.starts_with("text/event-stream") => "sse (event stream)".into(),
+        401 | 403 => "sse (asks for a sign-in)".into(),
+        other => format!("other ({other})"),
+    }
+}
+
+fn probe(agent: &ureq::Agent, url: &str, sse: bool) -> Report {
     let hello = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {},
         "clientInfo": {"name": "Isonomic", "version": "check"}}});
@@ -205,6 +244,10 @@ fn probe(agent: &ureq::Agent, url: &str) -> Report {
             report.revision = "after sign-in".into();
         }
         hint = got.challenge.as_deref().and_then(resource_metadata);
+    }
+    if sse {
+        report.transport = stream(agent, url);
+        report.revision = "-".into();
     }
     let mut candidates: Vec<String> = hint.into_iter().collect();
     candidates.extend(well_known(url, "oauth-protected-resource"));
@@ -243,4 +286,44 @@ fn probe(agent: &ureq::Agent, url: &str) -> Report {
     }
     .into();
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report(transport: &str, registration: &str, takes: bool) -> Report {
+        Report {
+            transport: transport.into(),
+            revision: "-".into(),
+            registration: registration.into(),
+            takes_registration: takes,
+        }
+    }
+
+    #[test]
+    fn an_entry_is_flagged_when_its_server_answers_otherwise() {
+        let asks = "http (asks for a sign-in)";
+        let none = "no sign-in server metadata";
+        let cases = [
+            ("open", report("http (json)", none, false), false),
+            ("open", report(asks, "registration", true), true),
+            ("open", report("unreachable", "-", false), true),
+            ("register", report(asks, "registration", true), false),
+            ("register", report(asks, "neither", false), true),
+            ("app_needed", report(asks, "neither", false), false),
+            ("app_needed", report(asks, "registration", true), true),
+            ("app_needed", report("unreachable", "-", false), true),
+            ("app_needed", report("other (404)", none, false), true),
+            ("open", report("sse (event stream)", none, false), false),
+            (
+                "open",
+                report("sse (asks for a sign-in)", none, false),
+                true,
+            ),
+        ];
+        for (auth, r, flagged) in cases {
+            assert_eq!(mismatch(auth, &r), flagged, "{auth} {}", r.transport);
+        }
+    }
 }

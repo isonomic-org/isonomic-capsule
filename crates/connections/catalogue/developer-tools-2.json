@@ -1,0 +1,266 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "checked": false,
+  "entries": [
+    {
+      "key": "control-plane",
+      "name": "Control Plane",
+      "vendor": "Control Plane Corporation",
+      "server": {
+        "url": "https://mcp.cpln.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "webmcp-evaluator",
+      "name": "WebMCP Evaluator",
+      "vendor": "John Williams at Sun Business Group",
+      "server": {
+        "url": "https://mcp.webmcp-eval.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sprites",
+      "name": "Sprites",
+      "vendor": "Fly.io",
+      "server": {
+        "url": "https://sprites.dev/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bolna",
+      "name": "bolna",
+      "vendor": "Bolna",
+      "server": {
+        "url": "https://mcp.bolna.ai/api/connector/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pi-security",
+      "name": "Pi Security",
+      "vendor": "Pi Security",
+      "server": {
+        "url": "https://mcp.pi.security/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "honeybadger",
+      "name": "Honeybadger",
+      "vendor": "Honeybadger",
+      "server": {
+        "regions": [
+          {
+            "name": "US",
+            "url": "https://mcp.honeybadger.io/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://eu-mcp.honeybadger.io/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "extend",
+      "name": "Extend",
+      "vendor": "Extend",
+      "server": {
+        "url": "https://mcp.extend.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "caffeine",
+      "name": "Caffeine",
+      "vendor": "Caffeine Labs AG",
+      "server": {
+        "url": "https://mcp.caffeine.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "nimbus-land",
+      "name": "Nimbus Land",
+      "vendor": "102238904 Saskatchewan Inc.",
+      "server": {
+        "url": "https://nimbusland.ca/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "onchaindiligence",
+      "name": "OnChainDiligence",
+      "vendor": "OnChainDiligence",
+      "server": {
+        "url": "https://mcp.onchaindiligence.com/public/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "qlane",
+      "name": "Qlane",
+      "vendor": "Qlane",
+      "server": {
+        "url": "https://mcp.qlane.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "raindrop",
+      "name": "Raindrop",
+      "vendor": "Raindrop",
+      "server": {
+        "url": "https://mcp.raindrop.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bronto",
+      "name": "Bronto",
+      "vendor": "Bronto",
+      "server": {
+        "regions": [
+          {
+            "name": "https://mcp.eu.bronto.io/mcp",
+            "url": "https://mcp.eu.bronto.io/mcp"
+          },
+          {
+            "name": "https://mcp.us.bronto.io/mcp",
+            "url": "https://mcp.us.bronto.io/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mend-appsec-mcp",
+      "name": "Mend AppSec MCP",
+      "vendor": "Mend",
+      "server": {
+        "url": "https://mcp.mend.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "muumuu-domain-bygmo-pepabo",
+      "name": "MuuMuu Domain byGMO Pepabo",
+      "vendor": "GMO Pepabo, Inc.",
+      "server": {
+        "url": "https://mcp.muumuu-domain.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mcpjam",
+      "name": "MCPJam",
+      "vendor": "MCPJam Inc.",
+      "server": {
+        "url": "https://mcp.mcpjam.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "steadybit",
+      "name": "Steadybit",
+      "vendor": "Steadybit",
+      "server": {
+        "url": "https://platform.steadybit.com/mcp/demo"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "testchimp-mcp",
+      "name": "TestChimp MCP",
+      "vendor": "Aware Labs Pvt Ltd",
+      "server": {
+        "url": "https://mcp.testchimp.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "revyl",
+      "name": "Revyl",
+      "vendor": "Revyl",
+      "server": {
+        "url": "https://backend.revyl.ai/api/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ironflock",
+      "name": "IronFlock",
+      "vendor": "IronFlock",
+      "server": {
+        "url": "https://api.ironflock.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}
