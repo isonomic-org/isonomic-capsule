@@ -18,7 +18,6 @@
     "manage categories, tags, media alt text",
     "delete content (posts and pages go to trash)"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth 2.1 in the browser. Turn on 'Enable MCP access' at my.wordpress.com/me/preferences/mcp; per-site exceptions. Local bridge: npx -y @automattic/mcp-wpcom-remote.",
   "plan_needed": "free",
   "links": {

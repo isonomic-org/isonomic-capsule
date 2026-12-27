@@ -22,7 +22,6 @@
     "start Insights Agent runs",
     "send feedback"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth with per-organisation or per-database scopes; service tokens for headless use. Insights-only address: https://mcp.pscale.dev/mcp/planetscale-insights-only. The local pscale mcp server was removed.",
   "links": {
     "website": "https://planetscale.com",

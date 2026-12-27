@@ -20,7 +20,6 @@
     "upload assets",
     "publish sites"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth; one workspace per authorisation. EU workspaces use mcp.eu.webflow.com/mcp.",
   "links": {
     "website": "https://webflow.com",

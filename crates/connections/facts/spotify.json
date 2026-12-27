@@ -18,7 +18,6 @@
     "start and control playback",
     "create playlists (Premium)"
   ],
-  "sign_in": "browser",
   "sign_in_note": "Link a Spotify Free or Premium account. Spotify's pages give no server address; the engine's address could not be confirmed.",
   "plan_needed": "free",
   "links": {

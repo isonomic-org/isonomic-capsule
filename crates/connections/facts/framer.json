@@ -19,7 +19,6 @@
     "change supported settings",
     "publish"
   ],
-  "sign_in": "browser",
   "links": {
     "website": "https://www.framer.com"
   },

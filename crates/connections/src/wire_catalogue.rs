@@ -8,7 +8,7 @@
 use isonomic_proto::connections as wire;
 use isonomic_proto::makers;
 
-use crate::catalogue::{Address, Transport};
+use crate::catalogue::{Address, Auth, Transport};
 use crate::facts::{ConnectorFacts, Facts, Logo, Maker, Permission};
 use crate::listing::{Availability, Listed};
 
@@ -24,8 +24,18 @@ pub(crate) fn connector(listed: Listed) -> wire::CatalogueConnector {
     let mut connector =
         wire::CatalogueConnector::new(listed.entry.key, listed.entry.name, server, availability);
     connector.transport = Some(transport(listed.entry.transport).into());
-    connector.facts = facts(listed.facts);
+    connector.facts = facts(listed.facts, &listed.entry.auth);
     connector
+}
+
+/// How the person signs in, as the entry's auth has it done.
+fn sign_in(auth: &Auth) -> &'static str {
+    match auth {
+        Auth::Register | Auth::MetadataDocument { .. } => "browser",
+        Auth::Registered { .. } | Auth::AppNeeded { .. } => "browser-registered-app",
+        Auth::Token { .. } => "token",
+        Auth::Open => "none",
+    }
 }
 
 /// Where a person connects it: the address, or a region's first one. A
@@ -46,7 +56,8 @@ fn transport(transport: Transport) -> &'static str {
     }
 }
 
-fn facts(facts: ConnectorFacts) -> wire::ConnectorFacts {
+/// The entry's facts, with how it is signed in to from its own auth.
+fn facts(facts: ConnectorFacts, auth: &Auth) -> wire::ConnectorFacts {
     wire::ConnectorFacts {
         links: facts
             .links
@@ -60,7 +71,7 @@ fn facts(facts: ConnectorFacts) -> wire::ConnectorFacts {
         description: Some(facts.description),
         reads: facts.reads,
         changes: facts.changes,
-        sign_in: facts.sign_in,
+        sign_in: Some(sign_in(auth).into()),
         sign_in_note: facts.sign_in_note,
         plan_needed: facts.plan_needed,
         licence: facts.licence,

@@ -10,7 +10,8 @@
 //! Only an entry with facts is listed ([`crate::listing`]), so the window
 //! never shows a connector it cannot describe. Every fact but the maker,
 //! kind, category, line and description is optional; one that could not be
-//! confirmed is left out.
+//! confirmed is left out. What the entry itself says (its name, address,
+//! transport and how it signs in) is never repeated here.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -43,15 +44,6 @@ const CATEGORIES: [&str; 15] = [
     "Automation",
     "Media",
     "Web3",
-];
-
-/// How a person signs in.
-const SIGN_INS: [&str; 5] = [
-    "browser",
-    "browser-registered-app",
-    "token",
-    "account-address",
-    "none",
 ];
 
 const STATUSES: [&str; 4] = ["generally available", "beta", "preview", "archived"];
@@ -131,8 +123,8 @@ pub struct ConnectorFacts {
     pub reads: Vec<String>,
     #[serde(default)]
     pub changes: Vec<String>,
-    #[serde(default)]
-    pub sign_in: Option<String>,
+    /// A sentence on signing in. How the person signs in is the entry's
+    /// own `auth`, never a fact, so the two cannot disagree.
     #[serde(default)]
     pub sign_in_note: Option<String>,
     #[serde(default)]
@@ -263,9 +255,6 @@ fn check(facts: &ConnectorFacts, makers: &BTreeMap<String, Maker>) -> Result<(),
     }
     one_of("kind", &facts.kind, &KINDS)?;
     one_of("category", &facts.category, &CATEGORIES)?;
-    if let Some(sign_in) = &facts.sign_in {
-        one_of("sign_in", sign_in, &SIGN_INS)?;
-    }
     if let Some(status) = &facts.status {
         one_of("status", status, &STATUSES)?;
     }

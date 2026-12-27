@@ -14,7 +14,6 @@
     "route distance and duration",
     "weather and air quality"
   ],
-  "sign_in": "token",
   "sign_in_note": "API key in the X-Goog-Api-Key header, or OAuth with the maps-platform.mapstools scope. Production needs a Cloud project with billing and the API enabled; a demo key works for prototypes with daily limits.",
   "plan_needed": "Google Maps Platform billing account (free monthly allowance, then per 1,000 requests)",
   "links": {

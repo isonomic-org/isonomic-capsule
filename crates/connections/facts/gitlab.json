@@ -21,7 +21,6 @@
     "update work items",
     "update vulnerabilities (Ultimate)"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth with dynamic registration (mcp scope) or a fine-grained personal access token; legacy tokens are rejected. Self-managed: https://<your-gitlab>/api/v4/mcp.",
   "plan_needed": "free",
   "links": {

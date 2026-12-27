@@ -21,7 +21,6 @@
     "create, pause or restore projects",
     "create or delete branches"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth with dynamic registration; a personal access token works for CI. Add read_only=true and project_ref=<id> to the address to limit it.",
   "plan_needed": "free",
   "links": {

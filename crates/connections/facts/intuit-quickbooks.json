@@ -19,7 +19,6 @@
     "payment links",
     "add customers and products"
   ],
-  "sign_in": "browser",
   "sign_in_note": "Sign in with an Intuit account and approve. Some features need QuickBooks Payments; US only for the newer sales features. QuickBooks Desktop not supported. Local early-preview server: github.com/intuit/quickbooks-online-mcp-server (sandbox only, own app client ID and secret).",
   "plan_needed": "paid plan: QuickBooks Online",
   "links": {

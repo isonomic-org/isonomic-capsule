@@ -20,7 +20,6 @@
     "add comments",
     "upload files up to 20 MiB"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth in the browser on every plan. Business and Enterprise workspace owners can instead make an MCP token in the developer portal. An SSE address (/sse) remains for older clients. The old local open-source server is no longer maintained.",
   "plan_needed": "free",
   "links": {

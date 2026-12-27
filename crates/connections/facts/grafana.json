@@ -19,7 +19,6 @@
     "create incidents",
     "raw data source queries (opt-in)"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth 2.1 per user; needs a Grafana Cloud stack with Grafana Assistant. Local option: uvx mcp-grafana with GRAFANA_URL and a service account token (Apache-2.0, github.com/grafana/mcp-grafana).",
   "plan_needed": "Grafana Cloud with Grafana Assistant",
   "links": {

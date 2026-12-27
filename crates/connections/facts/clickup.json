@@ -20,7 +20,6 @@
     "post comments",
     "post chat messages"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth 2.1 with PKCE only (client ID metadata documents or dynamic registration); personal API keys are not accepted. Daily caps without the AI add-on: Free 100, Unlimited 300, Business 1,000 calls.",
   "plan_needed": "free",
   "links": {

@@ -22,7 +22,6 @@
     "plan focus time",
     "archive items"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth 2.0; pick workspaces on the consent screen. No API token sign-in. Admins can toggle read and write in Atlassian Administration.",
   "plan_needed": "free",
   "links": {

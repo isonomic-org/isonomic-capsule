@@ -22,7 +22,6 @@
     "build and publish interfaces",
     "create, update and delete switched-off automations"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth with dynamic client registration, choosing which bases to share. A personal access token also works for scripts and servers.",
   "plan_needed": "free",
   "links": {

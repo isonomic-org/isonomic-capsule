@@ -13,7 +13,6 @@
     "file search",
     "file content"
   ],
-  "sign_in": "browser",
   "sign_in_note": "Microsoft has no separate MCP server for this product today; it is reached through Microsoft's Work IQ server, which covers all of Microsoft 365. Delegated Entra ID sign-in only (scope WorkIQAgent.Ask); a global admin must consent for the tenant and turn on usage billing. All writes are blocked by tenant policy until an admin allows them. A local version runs with npx -y @microsoft/workiq mcp (proprietary, EULA). Older per-product Agent 365 servers exist but Microsoft marks them legacy preview, not for new work.",
   "plan_needed": "Microsoft 365 work tenant with Work IQ usage-based billing (Microsoft metered credits)",
   "links": {

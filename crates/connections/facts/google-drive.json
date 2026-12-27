@@ -22,7 +22,6 @@
     "reply to and resolve comments",
     "move files to trash"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "Needs a Google Cloud project with the product's API and MCP enabled, and an OAuth client marked for AI-agent use; personal Google accounts work through a quick-setup path. Admins can limit OAuth apps and audit agent use. Scopes: drive.readonly, drive.file.",
   "plan_needed": "free",
   "links": {

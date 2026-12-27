@@ -14,7 +14,6 @@
   "changes": [
     "actions in connected apps"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "Developers use Pipedream OAuth client credentials plus project, environment, external-user and app headers; end users connect app accounts through Connect links. A local npx @pipedream/mcp package supports SSE only.",
   "links": {
     "website": "https://pipedream.com",

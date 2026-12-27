@@ -17,7 +17,6 @@
   "changes": [
     "create and update customers, orders, items and other Square records"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth with your Square account, choosing scopes. Local option: npx square-mcp-server start with ACCESS_TOKEN; DISALLOW_WRITES=true makes it read-only; SANDBOX for test data.",
   "plan_needed": "free",
   "links": {

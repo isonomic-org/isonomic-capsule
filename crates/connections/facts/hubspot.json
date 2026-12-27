@@ -18,7 +18,6 @@
     "create and update contacts, companies, deals, tickets, line items, products",
     "log calls, meetings, notes, tasks, emails"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "OAuth 2.1 with PKCE. Create an app under Development > MCP Auth Apps in HubSpot to get a client ID and secret for the client.",
   "plan_needed": "free",
   "links": {

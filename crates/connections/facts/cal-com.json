@@ -20,7 +20,6 @@
     "edit event types",
     "edit availability"
   ],
-  "sign_in": "browser",
   "sign_in_note": "Hosted: OAuth 2.1. Local package (npx @calcom/cal-mcp@latest) uses CAL_API_KEY from Cal.com settings.",
   "links": {
     "website": "https://cal.com",

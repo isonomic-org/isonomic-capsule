@@ -16,7 +16,6 @@
   "changes": [
     "create, update and resolve incidents and related records (full tool group)"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "OAuth 2.1 via CIMD or a registered OAuth app; no DCR. EU address: https://mcp.eu.pagerduty.com/mcp. Some tool groups need PagerDuty Advance.",
   "plan_needed": "PagerDuty account; some tools need PagerDuty Advance",
   "links": {

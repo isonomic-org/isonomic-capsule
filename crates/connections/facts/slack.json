@@ -25,7 +25,6 @@
     "upload files",
     "edit lists and to-dos"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "Confidential OAuth with a registered Slack app's client id and secret (PKCE for desktop); no dynamic registration, no SSE. The app must be a Marketplace or internal app; workspace admins may need to approve it.",
   "links": {
     "website": "https://slack.com",

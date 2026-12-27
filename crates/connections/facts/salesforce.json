@@ -16,7 +16,6 @@
     "create, update and delete records",
     "run Apex actions, flows and named queries exposed as tools"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "Per-user OAuth with PKCE. An admin registers the agent in the Headless Toolkit App (creates an External Client App). Sandbox address: api.salesforce.com/platform/mcp/v1/sandbox/platform/headless. Needs API v68.0+.",
   "plan_needed": "paid plan: usage-based billing on production orgs",
   "links": {

@@ -15,7 +15,6 @@
   "changes": [
     "write actions as the Fireflies user (varies by plan)"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth by default; an API key from Settings > Developer Settings also works as a bearer token. The old SSE transport is retired.",
   "links": {
     "website": "https://fireflies.ai",

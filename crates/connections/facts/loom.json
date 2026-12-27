@@ -20,7 +20,6 @@
     "create folders, move and rename videos",
     "upload and publish recordings"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth 2.1 with READ_LOOM and WRITE_LOOM permissions, or API token. Served by Atlassian's Rovo MCP server for Cloud sites. OAuth 2.1 sign-in, API tokens optional. Admins can limit users to one site and turn read or write off. Some search tools spend Rovo credits. v1 address (/v1/mcp) moves to v2 tools on March 1, 2027.",
   "links": {
     "docs": "https://support.atlassian.com/loom/docs/loom-mcp-tools/"

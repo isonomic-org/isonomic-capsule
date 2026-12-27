@@ -15,7 +15,6 @@
   "changes": [
     "Ramp actions the user is allowed to take (full-access connections only)"
   ],
-  "sign_in": "browser",
   "sign_in_note": "Browser sign-in, choose the Ramp account and full or read-only access. Custom clients need their exact redirect URI allowlisted by Ramp. Sandbox: demo-mcp.ramp.com/mcp.",
   "links": {
     "website": "https://ramp.com",

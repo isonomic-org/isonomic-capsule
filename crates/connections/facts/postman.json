@@ -21,7 +21,6 @@
     "create specs",
     "manage mocks and monitors"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth with dynamic registration, or a Postman API key as a bearer token. Full set: https://mcp.postman.com/mcp; EU: https://mcp.eu.postman.com/minimal (API key only). Local: npm @postman/postman-mcp-server.",
   "links": {
     "website": "https://www.postman.com",

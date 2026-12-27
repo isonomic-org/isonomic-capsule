@@ -17,7 +17,6 @@
     "create, update, delete Alchemy apps, webhooks, gas policies, allowlists",
     "testnet faucet drips"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth 2.1 with PKCE using an Alchemy account; select_app picks the app key for RPC and data calls.",
   "links": {
     "website": "https://www.alchemy.com",

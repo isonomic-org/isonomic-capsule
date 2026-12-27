@@ -17,7 +17,6 @@
     "add tasks",
     "update tasks and projects"
   ],
-  "sign_in": "browser",
   "sign_in_note": "Hosted: OAuth with the Todoist account. Local package @todoist/mcp (formerly @doist/todoist-mcp) uses TODOIST_API_KEY.",
   "links": {
     "website": "https://www.todoist.com",

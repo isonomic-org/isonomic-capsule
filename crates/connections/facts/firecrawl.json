@@ -19,7 +19,6 @@
     "click and type on pages",
     "create page monitors"
   ],
-  "sign_in": "token",
   "sign_in_note": "Firecrawl API key as a Bearer header; OAuth address /v2/mcp-oauth and search-only address /v2/mcp-search also exist. Local: npx -y firecrawl-mcp with FIRECRAWL_API_KEY; can point at a self-hosted Firecrawl.",
   "plan_needed": "free",
   "links": {

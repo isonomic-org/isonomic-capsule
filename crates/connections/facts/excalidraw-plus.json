@@ -16,7 +16,6 @@
     "create diagrams, charts, tables, slides, boards",
     "update, move, align and restack content"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth (pick a workspace) or an Excalidraw+ API key as bearer token.",
   "plan_needed": "paid plan: Excalidraw+",
   "links": {

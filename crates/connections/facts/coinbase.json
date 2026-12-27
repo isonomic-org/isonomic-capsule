@@ -19,7 +19,6 @@
     "transfer between own portfolios",
     "x402 payments from USDC on Base"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "OAuth with a Coinbase account; Coinbase must allowlist the client, even with dynamic registration. Spend limits at coinbase.com/settings/agents.",
   "plan_needed": "free",
   "links": {

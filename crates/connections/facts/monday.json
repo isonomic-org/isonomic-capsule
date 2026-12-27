@@ -21,7 +21,6 @@
     "run API queries",
     "WorkForms operations"
   ],
-  "sign_in": "browser",
   "sign_in_note": "Hosted: OAuth through monday's MCP marketplace app (dynamic registration or your own OAuth app). Local package (npx @mondaydotcomorg/monday-api-mcp@latest) uses a personal API token in MONDAY_TOKEN and has a --read-only flag.",
   "links": {
     "website": "https://monday.com",

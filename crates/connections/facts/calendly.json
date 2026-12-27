@@ -19,7 +19,6 @@
     "update availability",
     "create single-use links"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth 2.1 with PKCE and dynamic client registration; clients that need a pasted client id and secret, or personal tokens, are not supported.",
   "links": {
     "website": "https://calendly.com",

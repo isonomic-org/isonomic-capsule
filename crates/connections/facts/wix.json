@@ -19,7 +19,6 @@
     "upload images",
     "site and account changes through APIs"
   ],
-  "sign_in": "browser",
   "sign_in_note": "Signs in to the Wix account by default; or an API key plus account ID. Local: npm package @wix/mcp via npx (Node 19.9+).",
   "links": {
     "website": "https://www.wix.com",

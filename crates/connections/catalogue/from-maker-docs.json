@@ -138,7 +138,8 @@
       },
       "transport": "http",
       "auth": {
-        "kind": "register"
+        "kind": "app_needed",
+        "register_at": "https://learn.microsoft.com/graph/mcp-server/get-started"
       }
     },
     {
@@ -150,7 +151,8 @@
       },
       "transport": "http",
       "auth": {
-        "kind": "register"
+        "kind": "app_needed",
+        "register_at": "https://learn.microsoft.com/graph/mcp-server/get-started"
       }
     },
     {
@@ -188,7 +190,8 @@
       },
       "transport": "http",
       "auth": {
-        "kind": "register"
+        "kind": "app_needed",
+        "register_at": "https://learn.microsoft.com/graph/mcp-server/get-started"
       }
     },
     {
@@ -200,7 +203,8 @@
       },
       "transport": "http",
       "auth": {
-        "kind": "register"
+        "kind": "app_needed",
+        "register_at": "https://learn.microsoft.com/graph/mcp-server/get-started"
       }
     },
     {

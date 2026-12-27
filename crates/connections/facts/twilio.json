@@ -12,7 +12,6 @@
     "Twilio API operations and docs",
     "parameter and response schemas"
   ],
-  "sign_in": "none",
   "plan_needed": "free",
   "links": {
     "website": "https://www.twilio.com",

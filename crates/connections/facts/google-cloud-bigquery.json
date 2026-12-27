@@ -16,7 +16,6 @@
   "changes": [
     "run SQL that can change data or tables (execute_sql)"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "OAuth with the bigquery scope; the account needs the MCP Tool User, BigQuery Job User and Data Viewer roles. Works in the BigQuery sandbox without a card. IAM deny policies can block the write tool.",
   "plan_needed": "free",
   "links": {

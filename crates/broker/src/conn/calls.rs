@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 use isonomic_proto::{Call, ErrorCode, Outcome, Reply, WireError};
 
+use isonomic_proto::makers::Maker;
+
 use crate::limits::Shared;
 use crate::models::ModelsAnswer;
 use crate::Services;
@@ -36,9 +38,10 @@ pub(super) async fn identity(services: &Services, call: Call) -> Outcome {
     answered.map_or_else(Outcome::Error, Outcome::Result)
 }
 
-/// `makers.get` (shell only: `authorize` has run): one maker list across
-/// both catalogues. The connector catalogue's record first, then the model
-/// catalogue's, which `models.maker` also answers.
+/// `makers.get` (shell only: `authorize` has run): one maker across both
+/// catalogues. Held by both, the connector catalogue's record leads and
+/// the model catalogue's (which `models.maker` also answers) fills what it
+/// lacks.
 pub(super) async fn makers(services: &Services, call: Call) -> Outcome {
     let Call::MakersGet(get) = call else {
         return Outcome::Error(WireError::new(
@@ -46,23 +49,63 @@ pub(super) async fn makers(services: &Services, call: Call) -> Outcome {
             format!("this engine does not serve {} yet", call.method()),
         ));
     };
-    match services
+    let id = get.id.clone();
+    let connectors = services
         .connections
         .call(Call::MakersGet(get.clone()))
-        .await
-    {
-        // Not a connector's maker, or no connections service.
-        Err(error) if matches!(error.code, ErrorCode::NotFound | ErrorCode::Unsupported) => {}
-        answered => return answered.map_or_else(Outcome::Error, Outcome::Result),
-    }
-    match services.models.answer(None, Call::ModelsMaker(get)).await {
-        Ok(ModelsAnswer::Reply(reply)) => Outcome::Result(reply),
-        Ok(_) => Outcome::Error(WireError::new(
+        .await;
+    let models = match services.models.answer(None, Call::ModelsMaker(get)).await {
+        Ok(ModelsAnswer::Reply(reply)) => Ok(reply),
+        Ok(_) => Err(WireError::new(
             ErrorCode::Internal,
             "the model catalogue answered a maker with a stream",
         )),
+        Err(error) => Err(error),
+    };
+    let answered = held(connectors).and_then(|first| Ok((first, held(models)?)));
+    match answered {
+        Ok((Some(first), Some(second))) => Outcome::Result(Reply::Maker(merged(first, second))),
+        Ok((Some(maker), None)) | Ok((None, Some(maker))) => Outcome::Result(Reply::Maker(maker)),
+        Ok((None, None)) => Outcome::Error(WireError::new(
+            ErrorCode::NotFound,
+            format!("no maker {id}"),
+        )),
         Err(error) => Outcome::Error(error),
     }
+}
+
+/// A catalogue's maker, `None` when it holds none: not found, or no such
+/// service in this engine.
+fn held(answer: Result<Reply, WireError>) -> Result<Option<Maker>, WireError> {
+    match answer {
+        Ok(Reply::Maker(maker)) => Ok(Some(maker)),
+        Ok(_) => Err(WireError::new(
+            ErrorCode::Internal,
+            "a catalogue answered a maker with something else",
+        )),
+        Err(error)
+            if matches!(
+                error.code,
+                ErrorCode::NotFound | ErrorCode::Unsupported | ErrorCode::UnknownMethod
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// `first`, with what it lacks taken from `second`: its parent, its logo,
+/// and each link of a type `first` has none of.
+fn merged(mut first: Maker, second: Maker) -> Maker {
+    first.parent = first.parent.or(second.parent);
+    first.logo = first.logo.or(second.logo);
+    for link in second.links {
+        if !first.links.iter().any(|l| l.link_type == link.link_type) {
+            first.links.push(link);
+        }
+    }
+    first
 }
 
 /// A `blobs.*` call for `app`. At most `Limits::blob_calls` run at once,
@@ -93,7 +136,7 @@ mod tests {
     use super::*;
     use crate::agents::BoxFuture;
     use crate::limits::Limits;
-    use isonomic_proto::makers::{GetMaker, Maker};
+    use isonomic_proto::makers::{GetMaker, Link};
     use isonomic_proto::{Bytes, Manifest};
 
     fn services(dir: &std::path::Path) -> Arc<Services> {
@@ -114,17 +157,23 @@ mod tests {
         })
     }
 
-    /// Makers by id, named after where they were found.
+    /// Holds one maker id: the first as connections, the second as
+    /// models. Each maker found is named after where.
     struct Named(&'static str, &'static str);
 
     fn named(found: &str, id: &str, held: &str) -> Result<Reply, WireError> {
-        match id == held {
-            true => Ok(Reply::Maker(Maker::new(id, found))),
-            false => Err(WireError::new(
+        if id != held {
+            return Err(WireError::new(
                 ErrorCode::NotFound,
                 format!("no maker {id}"),
-            )),
+            ));
         }
+        let mut maker = Maker::new(id, found);
+        maker.links = vec![
+            Link::new("website", format!("https://{found}.example")),
+            Link::new(format!("{found}-only"), "https://only.example"),
+        ];
+        Ok(Reply::Maker(maker))
     }
 
     impl crate::connections::Connections for Named {
@@ -150,7 +199,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_maker_is_the_connectors_then_the_models() {
+    async fn a_maker_is_the_connectors_filled_from_the_models() {
         let dir = tempfile::tempdir().unwrap();
         let mut both = Arc::into_inner(services(dir.path())).unwrap();
         both.connections = Arc::new(Named("lab", "-"));
@@ -160,8 +209,14 @@ mod tests {
             Outcome::Result(Reply::Maker(maker)) => maker.name,
             other => panic!("{other:?}"),
         };
-        // Held by both: the connectors' record.
-        assert_eq!(found(makers(&both, get("lab")).await), "connectors");
+        // Held by both: the connectors' record, with the links it lacks.
+        let Outcome::Result(Reply::Maker(lab)) = makers(&both, get("lab")).await else {
+            panic!("lab is held by both");
+        };
+        assert_eq!(lab.name, "connectors");
+        let links: Vec<_> = lab.links.iter().map(|l| l.link_type.as_str()).collect();
+        assert_eq!(links, ["website", "connectors-only", "models-only"]);
+        assert_eq!(lab.links[0].url, "https://connectors.example");
         both.connections = Arc::new(Named("-", "-"));
         assert_eq!(found(makers(&both, get("lab")).await), "models");
         // With no connections service at all, still the models'.

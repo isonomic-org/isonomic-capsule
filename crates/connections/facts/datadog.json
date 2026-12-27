@@ -20,7 +20,6 @@
     "create and edit notebooks",
     "other write tools per toolset"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth 2.0 recommended; personal or service access tokens as bearer tokens. Region addresses: mcp.us3/us5/ap1/ap2/uk1.datadoghq.com, mcp.datadoghq.eu; not on US government sites.",
   "links": {
     "website": "https://www.datadoghq.com",

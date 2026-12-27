@@ -21,7 +21,6 @@
     "create refunds (approval needed)",
     "Treasury money sends and transfers (approval needed)"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth in the browser; or an agent API key as bearer token. From Jan 11 2027 full secret keys and non-agent restricted keys stop working. OAuth sessions end after 14 days. Admins can turn MCP off per account.",
   "plan_needed": "free",
   "links": {

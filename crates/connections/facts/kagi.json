@@ -12,7 +12,6 @@
     "web, news and media search results",
     "full pages by address"
   ],
-  "sign_in": "token",
   "sign_in_note": "Kagi API key as a Bearer token (no OAuth yet). Local: uvx kagimcp with KAGI_API_KEY.",
   "plan_needed": "pay-as-you-go API ($12 per 1,000 searches)",
   "links": {

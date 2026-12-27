@@ -20,7 +20,6 @@
     "run writes and schema changes",
     "manage roles, endpoints and snapshots"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth, or a Neon API key as a bearer token. Add ?readonly=true for read-only. The old local npm package is deprecated.",
   "links": {
     "website": "https://neon.com",

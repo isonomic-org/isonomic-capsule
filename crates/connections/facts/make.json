@@ -20,7 +20,6 @@
     "edit scenarios and related items (paid)",
     "edit teams and organisations (paid)"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth at mcp.make.com/v2. Token use: an API key as bearer on https://<zone>/mcp/v2. Management tools need a paid plan.",
   "plan_needed": "free",
   "links": {

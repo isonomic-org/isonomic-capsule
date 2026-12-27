@@ -18,7 +18,6 @@
   "changes": [
     "add or remove notes in folders (Enterprise setting)"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth 2.0 with automatic client registration; Enterprise can use its identity provider. Follows the workspace active in the Granola app.",
   "plan_needed": "free",
   "links": {

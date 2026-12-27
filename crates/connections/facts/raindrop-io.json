@@ -20,7 +20,6 @@
     "edit and delete tags",
     "create, edit and delete highlights"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth 2.1 in the browser; or a test token from Settings > Integrations > For Developers as a bearer token (full account access).",
   "plan_needed": "free",
   "links": {

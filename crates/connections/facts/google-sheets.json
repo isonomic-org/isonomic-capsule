@@ -20,7 +20,6 @@
     "copy a sheet to another spreadsheet",
     "change spreadsheet properties"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "Needs a Google Cloud project with the product's API and MCP enabled, and an OAuth client marked for AI-agent use; personal Google accounts work through a quick-setup path. Admins can limit OAuth apps and audit agent use. Scopes include spreadsheets and drive.file.",
   "plan_needed": "free",
   "links": {

@@ -23,7 +23,6 @@
     "merge pull requests",
     "manage labels and notifications"
   ],
-  "sign_in": "token",
   "sign_in_note": "A personal access token in the Authorization header works from any client; OAuth sign-in works in hosts that GitHub has an OAuth app for. Org policy on business plans must allow MCP servers; EMU accounts need PATs enabled by an admin.",
   "plan_needed": "free",
   "links": {

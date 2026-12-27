@@ -18,7 +18,6 @@
     "manual journals, bank transactions, items",
     "approve or change payroll timesheets"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "Xero OAuth 2.0 with PKCE under your own Xero app; each organisation consents. Free app tiers reach only the demo organisation. Local: npx -y @xeroapi/xero-mcp-server@latest with a custom connection client ID/secret or a bearer token.",
   "plan_needed": "paid plan: paid Xero developer app tier for real organisations",
   "links": {

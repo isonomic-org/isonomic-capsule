@@ -20,7 +20,6 @@
     "install or remove extensions",
     "manage forms"
   ],
-  "sign_in": "browser",
   "sign_in_note": "Browser sign-in to Netlify; a personal access token (NETLIFY_PERSONAL_ACCESS_TOKEN) can be used if sign-in fails. Local option: npx -y @netlify/mcp.",
   "links": {
     "website": "https://www.netlify.com",

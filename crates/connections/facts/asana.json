@@ -19,7 +19,6 @@
     "update tasks",
     "manage projects"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "OAuth through an app registered in the Asana developer console (client id, secret and exact redirect URL); dynamic client registration is not supported. Enterprise admins can allow or block MCP clients.",
   "links": {
     "website": "https://asana.com",

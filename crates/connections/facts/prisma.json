@@ -23,7 +23,6 @@
     "manage storage buckets and keys",
     "set Compute environment variables"
   ],
-  "sign_in": "browser",
   "sign_in_note": "Sign in with a Prisma account, pick a workspace and approve.",
   "links": {
     "website": "https://www.prisma.io",

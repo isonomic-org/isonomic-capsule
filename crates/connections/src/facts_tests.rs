@@ -102,7 +102,7 @@ fn the_windows_keys_name_the_products() {
 
 #[test]
 fn a_well_formed_file_reads_with_its_maker() {
-    let extra = r#", "sign_in": "browser", "links": {"docs": "https://lab.example/docs"},
+    let extra = r#", "sign_in_note": "Sign in with a lab account.", "links": {"docs": "https://lab.example/docs"},
         "product_logo": {"permission": "granted"}"#;
     let facts = Facts::parse(&[("docs.json", &facts("docs", extra))], MAKERS_TEXT).unwrap();
     let docs = facts.of("docs").unwrap();
@@ -128,7 +128,7 @@ fn a_malformed_file_is_refused() {
             facts("docs", "").replace("\"lab\"", "\"nobody\""),
             "no such maker",
         ),
-        (facts("docs", r#", "sign_in": "telepathy""#), "sign_in"),
+        (facts("docs", r#", "sign_in": "browser""#), "unknown field"),
         (facts("docs", r#", "status": "maybe""#), "status"),
         (facts("docs", r#", "reads": [" "]"#), "never blank"),
         (

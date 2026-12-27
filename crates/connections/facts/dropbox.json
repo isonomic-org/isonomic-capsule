@@ -24,7 +24,6 @@
     "edit Paper docs",
     "send signature requests"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "OAuth; dynamic registration only for a trusted set of clients. Other clients need a Dropbox app made in the App Console. Team admins can block app registration.",
   "links": {
     "website": "https://www.dropbox.com",

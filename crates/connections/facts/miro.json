@@ -17,7 +17,6 @@
     "generate diagrams",
     "act on comments"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth 2.1 with dynamic client registration. On Enterprise plans an admin must enable the server first.",
   "plan_needed": "free",
   "links": {

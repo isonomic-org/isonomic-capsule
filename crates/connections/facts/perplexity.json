@@ -14,7 +14,6 @@
     "answers with sources",
     "research reports"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth with a Perplexity account (dynamic registration), or an API key as a Bearer header. Local: npx -y @perplexity-ai/mcp-server with PERPLEXITY_API_KEY. Needs an API organisation that can pay.",
   "plan_needed": "pay-as-you-go API credit",
   "links": {

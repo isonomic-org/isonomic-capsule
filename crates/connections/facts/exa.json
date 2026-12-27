@@ -12,7 +12,6 @@
     "web search results with page text",
     "full pages by address"
   ],
-  "sign_in": "none",
   "sign_in_note": "Anonymous use is rate limited; for more, sign in with OAuth or send an Exa API key (exaApiKey parameter, Bearer or x-api-key header).",
   "plan_needed": "free",
   "links": {

@@ -18,7 +18,6 @@
     "delete events",
     "reply to invitations"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "Needs a Google Cloud project with the product's API and MCP enabled, and an OAuth client marked for AI-agent use; personal Google accounts work through a quick-setup path. Admins can limit OAuth apps and audit agent use. Scopes: calendarlist.readonly, events.freebusy, events.readonly, events.",
   "plan_needed": "free",
   "links": {

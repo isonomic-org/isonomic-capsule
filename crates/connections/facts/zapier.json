@@ -15,7 +15,6 @@
     "actions in connected apps (send, create, update)",
     "build Zaps (early access)"
   ],
-  "sign_in": "token",
   "sign_in_note": "Listed clients sign in with OAuth and get a default server. Other clients use a long-lived connection token as a bearer header on the address above. Docs disagree on billing: one page says two tasks per successful call, another says calls are free for a limited time.",
   "links": {
     "website": "https://zapier.com",

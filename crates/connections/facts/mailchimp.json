@@ -19,7 +19,6 @@
     "send test emails",
     "schedule campaigns (with confirmation)"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth with the Mailchimp login; clients without dynamic registration need a pre-registered OAuth app. Viewer role gets read only.",
   "plan_needed": "free",
   "links": {

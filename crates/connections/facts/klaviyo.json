@@ -16,7 +16,6 @@
     "create and edit campaigns, templates, images",
     "profiles, events, segments, subscriptions"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth (CIMD or dynamic registration). Owner, Admin, Manager or Integrations roles; first connection in a company needs an Admin to approve the app. Local: uvx klaviyo-mcp-server@latest with a private API key and listed scopes.",
   "links": {
     "website": "https://www.klaviyo.com",

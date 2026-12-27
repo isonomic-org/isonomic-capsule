@@ -16,7 +16,6 @@
   "changes": [
     "anything the granted API permissions allow"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth with a permissions consent screen; an API token can be sent as a bearer token for automation. Add ?codemode=false for one tool per API call.",
   "links": {
     "website": "https://www.cloudflare.com",

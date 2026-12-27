@@ -19,7 +19,6 @@
     "manage key-value stores",
     "manage runs, tasks, schedules and builds"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth in the browser, or an Apify API token as a bearer header. Local: npx -y @apify/actors-mcp-server with APIFY_TOKEN. Discovery tools work without signing in.",
   "plan_needed": "free",
   "links": {

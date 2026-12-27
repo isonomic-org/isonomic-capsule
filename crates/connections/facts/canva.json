@@ -20,7 +20,6 @@
     "create folders and comments",
     "export designs"
   ],
-  "sign_in": "browser",
   "sign_in_note": "Sign in to Canva in the browser. Developer apps instead use api.canva.com/connect/v1/mcp with their own OAuth client.",
   "plan_needed": "free",
   "links": {

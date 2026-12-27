@@ -17,7 +17,6 @@
     "file and folder changes within scope",
     "Doc Gen documents (Enterprise Advanced)"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "OAuth with a client id and secret that a Box admin generates when adding the server in the Admin Console.",
   "plan_needed": "Box Business or higher",
   "links": {

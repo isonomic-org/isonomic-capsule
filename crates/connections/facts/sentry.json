@@ -18,7 +18,6 @@
     "triage issues",
     "manage projects"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth for the hosted server; a Sentry token can be sent as 'Sentry-Bearer'. Local mode: 'sentry mcp' after 'sentry auth login' (legacy npm package @sentry/mcp-server).",
   "links": {
     "website": "https://sentry.io",

@@ -21,7 +21,6 @@
     "draft emails",
     "track tasks"
   ],
-  "sign_in": "browser-registered-app",
   "sign_in_note": "OAuth 2.0 with PKCE through a General app you create in the Zoom App Marketplace (client id and secret, callback URL); no dynamic registration. Regional gateways exist (e.g. mcp-eu.zoom.us). Separate product servers exist for Meetings, Whiteboard and Docs.",
   "plan_needed": "Zoom Workplace Pro or higher (licensed user); some tools need extra licences",
   "links": {

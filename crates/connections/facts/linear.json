@@ -19,7 +19,6 @@
     "create and update projects",
     "add comments"
   ],
-  "sign_in": "browser",
   "sign_in_note": "OAuth with dynamic registration; a Linear API key can be sent as a bearer token instead. Read-only address: https://mcp.linear.app/mcp/readonly.",
   "links": {
     "website": "https://linear.app",
