@@ -84,6 +84,11 @@ fn wallet_catch_up(
     let Some(logs) = &accounts.logs else {
         return Ok(0);
     };
+    // Its computers are read from the chain, under the same turn as here.
+    let record = crate::record::read(&accounts.root).ok().flatten();
+    if record.is_some_and(|record| record.on_chain) {
+        return Ok(0);
+    }
     let _turn = accounts.chain.turn();
     let looked = accounts.identity.wallet_catch_up(logs.as_ref(), tell);
     looked.map_err(|e| e.to_string())
