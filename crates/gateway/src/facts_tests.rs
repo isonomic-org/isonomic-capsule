@@ -48,7 +48,11 @@ fn every_built_in_model_has_its_kind_jobs_maker_links_and_licence() {
             // The limit is what the window shows before the download.
             Some(limit) => {
                 assert_ne!(terms.commercial, Commercial::Yes, "{id}");
-                assert_eq!(terms.conditions.as_ref(), Some(limit), "{id}");
+                let said = terms.conditions.as_deref().unwrap_or_default();
+                assert!(said.starts_with(limit.as_str()), "{id}: {said}");
+                if let Some(asks) = &licence.conditions {
+                    assert!(said.ends_with(asks.as_str()), "{id}: {said}");
+                }
             }
             None => assert_eq!(terms.conditions, licence.conditions, "{id}"),
         }

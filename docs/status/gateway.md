@@ -6,7 +6,8 @@ Newest first. The model gateway: local models through isonomic-inference, the ca
 
 - **Pins:** `INFERENCE_REF` `f0b92f3`: maker logos and monograms, fuller links, more chat and search models, models whose licences have limits (each with its limit in one sentence), and the sd-server runner (not ready yet).
 - **`models.maker` sends a logo only where the library draws one** (`Maker::mark()`: a public build may show it and this build has the file); otherwise no logo, and the window draws the maker's letters.
-- **A licence's limit goes out as `licence_terms.conditions`**, beside `commercial: limits` and any excluded regions, so the window shows it before the download. A free licence still names what it asks in return.
+- **A licence's limit goes out as `licence_terms.conditions`**, first, then what the licence asks in return, beside `commercial: limits` and any excluded regions, so the window shows it before the download.
+- **Only the window downloads a model whose licence has limits** (`models.download` from an app is `capability_denied`), so the person sees the limit first. An installed one is used like any other. The library refuses a licence that grants no rights in the US; the engine does not check where the person is.
 - **A model of several files waits** (`Catalogue::entries`): the engine downloads and loads one file per model, so the 13 built-in models split into several files or made of parts (all drafts today) are left out of `models.catalogue`, `models.info` and `models.download` until downloads fetch every file. The defaults are one file.
 - **Not on the wire yet:** the SDK carries neither a maker's hand-set monogram nor its logo file, so the window keeps its own images and draws a first letter.
 

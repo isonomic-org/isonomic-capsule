@@ -142,8 +142,13 @@ fn licence_terms(licence: &library::Licence) -> LicenceTerms {
     let mut terms = LicenceTerms::new(&licence.name, commercial);
     terms.url = Some(licence.url.clone());
     // A licence with limits states them in one sentence, shown before the
-    // download; a free one names what it asks in return.
-    terms.conditions = licence.limit.clone().or_else(|| licence.conditions.clone());
+    // download, then what it asks in return.
+    let said: Vec<&str> = [&licence.limit, &licence.conditions]
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect();
+    terms.conditions = (!said.is_empty()).then(|| said.join(" "));
     terms.excluded_regions = licence.excluded_regions.clone();
     terms
 }

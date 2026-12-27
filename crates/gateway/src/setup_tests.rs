@@ -96,3 +96,38 @@ async fn an_unknown_maker_is_not_found() {
         .iter()
         .all(|e| e.facts.maker.is_none()));
 }
+
+#[tokio::test]
+async fn no_app_downloads_a_model_whose_licence_has_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let gateway = gateway(dir.path());
+    let limited = gateway
+        .catalogue()
+        .entries()
+        .iter()
+        .find(|e| !e.meta.license.is_free())
+        .expect("a built-in model whose licence has limits")
+        .meta
+        .id
+        .to_string();
+    let app = isonomic_proto::Manifest {
+        id: "notes".into(),
+        name: "Notes".into(),
+        version: "0.0.1".into(),
+        icon: "note".into(),
+        capabilities: isonomic_proto::manifest::Capabilities {
+            models: Some(isonomic_proto::manifest::ModelAccess {
+                any: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        schemas: vec![],
+    };
+    let call = Call::ModelsDownload(isonomic_proto::models::DownloadModel { model: limited });
+    let Err(error) = gateway.answer(Some(&app), call).await else {
+        panic!("an app started the download")
+    };
+    assert_eq!(error.code, ErrorCode::CapabilityDenied, "{}", error.message);
+    assert!(error.message.contains("limits"), "{}", error.message);
+}
