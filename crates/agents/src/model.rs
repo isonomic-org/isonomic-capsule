@@ -425,8 +425,8 @@ mod caps_tests {
     }
 
     fn model(context: u32) -> (tempfile::TempDir, GatewayModel) {
-        let hash = "0".repeat(64);
         let entry = |id: &str, ctx: u32| {
+            let hash = test_support::fake_sha256(id);
             format!(
                 r#"{{"id":"{id}","name":"{id}","file_name":"{id}.gguf","source_url":"https://example.invalid/{id}","sha256":"{hash}","size_bytes":1,"context_length":{ctx},"capabilities":["chat"],"license":{{"name":"Apache-2.0","commercial_use":true,"url":"https://example.invalid"}}}}"#
             )

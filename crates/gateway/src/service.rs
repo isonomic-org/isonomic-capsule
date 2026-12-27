@@ -192,11 +192,7 @@ impl Gateway {
                 if !self.answers_here(entry) {
                     return Err(crate::cannot_answer_here(&d.model));
                 }
-                let installed = self.catalogue().installed(entry);
-                if !installed && !self.catalogue().facts().picked(entry) {
-                    return Err(crate::facts::licence_has_limits(&d.model));
-                }
-                let (total_bytes, start) = if installed {
+                let (total_bytes, start) = if self.catalogue().installed(entry) {
                     crate::downloads::already_installed(entry)
                 } else {
                     let dir = self.catalogue().dir().to_path_buf();

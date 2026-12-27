@@ -7,11 +7,9 @@ use std::sync::Arc;
 
 use broker::{Models, ModelsAnswer};
 use capsule_core::{RamDenial, RamGate};
-use isonomic_model_library::model_catalogue::CatalogueFiles;
-use isonomic_model_library::Catalogue as Records;
 use isonomic_model_library::Manifest;
 use isonomic_proto::models::GetCatalogue;
-use isonomic_proto::models::{DownloadModel, GetMaker};
+use isonomic_proto::models::GetMaker;
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 use isonomic_provider::ReasoningPolicy;
 
@@ -97,30 +95,4 @@ async fn an_unknown_maker_is_not_found() {
         .catalogue_entries()
         .iter()
         .all(|e| e.facts.maker.is_none()));
-}
-
-#[tokio::test]
-async fn a_model_whose_licence_has_limits_is_neither_offered_nor_downloaded() {
-    let builtin = CatalogueFiles::builtin();
-    let licences = builtin
-        .licences
-        .replace(r#""commercial": "yes""#, r#""commercial": "limits""#);
-    let files = CatalogueFiles {
-        licences: &licences,
-        ..builtin
-    };
-    let facts = Facts::from_records(Records::from_files(files).unwrap());
-    let dir = tempfile::tempdir().unwrap();
-    let gateway = gateway(dir.path()).with_facts(facts);
-    assert!(gateway.catalogue_entries().is_empty());
-    let model = Manifest::builtin().default_chat().meta.id.to_string();
-    let call = Call::ModelsDownload(DownloadModel {
-        model: model.clone(),
-    });
-    let error = match gateway.answer(None, call).await {
-        Err(error) => error,
-        Ok(_) => panic!("{model} was downloaded"),
-    };
-    assert_eq!(error.code, ErrorCode::Unsupported);
-    assert!(error.message.contains("limits"), "{}", error.message);
 }

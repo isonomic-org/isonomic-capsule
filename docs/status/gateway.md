@@ -2,6 +2,14 @@
 
 Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`. Remote model providers have their own file: [Remote model providers](providers.md).
 
+## 2026-12-27 · Built on the catalogue's new kinds, ready for when their engines run
+
+- **Pins:** `INFERENCE_REF` `dcbc3d0`: the catalogue knows image, video, voice and music, packages made of several parts, and the audio.cpp worker. Their engines (sd-server, audio.cpp) are not ready yet, so the built-in list still holds text, search and speech only; a kind reaches `models.catalogue` as soon as the library offers a model of it, with no engine change here.
+- **Licence limits are the library's rule now:** it refuses a model whose licence sets limits, so the engine's own check is gone.
+- **Kinds are passed on as the library's word**, so a new kind needs no list here.
+- **A worker may listen on a socket** (`WorkerAddress`): the slot check asks only a worker on a port.
+- **Test catalogues give each model its own checksum** (`test_support::fake_sha256`): the library refuses two entries with the same weights.
+
 ## 2026-12-27 · The catalogue's 36 models, with makers, licences and links
 
 - **Pins:** `INFERENCE_REF` `87a857a` (the catalogue records: 36 models, 27 text, 7 search, 2 speech, from 14 makers, in 37 downloads) with `SDK_REF` at `cf5ddd2` (`ModelFacts` and `models.maker` came in `553b152`); the harness stays at `beefcda`, as that SDK pins it.

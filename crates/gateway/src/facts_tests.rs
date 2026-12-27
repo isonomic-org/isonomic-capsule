@@ -39,13 +39,20 @@ fn every_built_in_model_has_its_kind_jobs_maker_links_and_licence() {
         let terms = of.licence_terms.expect(id);
         assert_eq!(terms.name, entry.meta.license.name, "{id}");
         assert!(terms.url.is_some(), "{id}");
-        assert!(
-            facts.picked(entry),
-            "{id}: every built-in licence is a picked one"
+        assert_eq!(
+            terms.commercial,
+            Commercial::Yes,
+            "{id}: only free licences are built in"
         );
     }
-    let kinds: Vec<_> = kinds.iter().map(String::as_str).collect();
-    assert_eq!(kinds, ["search", "speech", "text"]);
+    // The kinds an app sees are the library's own: those with a model
+    // whose engine runs here.
+    let expected: std::collections::BTreeSet<_> = Records::builtin()
+        .kinds()
+        .into_iter()
+        .filter_map(kind_word)
+        .collect();
+    assert_eq!(kinds, expected);
 }
 
 #[test]
@@ -55,7 +62,6 @@ fn an_entry_that_is_not_the_built_in_package_has_no_facts() {
     assert!(facts.of(&entry).maker.is_some());
     entry.meta.size_bytes += 1;
     assert_eq!(facts.of(&entry), ModelFacts::default());
-    assert!(facts.picked(&entry), "judged by its own licence");
 
     let none = Facts::none();
     let entry = Manifest::builtin().default_chat().clone();
@@ -99,22 +105,4 @@ fn a_logo_carries_its_permission_and_terms() {
     let logo = facts.maker("baai").unwrap().logo.unwrap();
     assert_eq!(logo.permission, LogoPermission::NotAsked);
     assert_eq!(logo.terms.as_deref(), Some("https://baai.example/brand"));
-}
-
-#[test]
-fn a_licence_with_limits_is_kept_off_the_picked_list_but_described() {
-    let facts = edited(str::to_string, |licences| {
-        licences.replacen(r#""commercial": "yes""#, r#""commercial": "limits""#, 1)
-    });
-    let manifest = Manifest::builtin();
-    let limited: Vec<_> = manifest
-        .entries()
-        .iter()
-        .filter(|e| !facts.picked(e))
-        .collect();
-    assert!(!limited.is_empty());
-    for entry in limited {
-        let terms = facts.of(entry).licence_terms.unwrap();
-        assert_eq!(terms.commercial, Commercial::Limits);
-    }
 }

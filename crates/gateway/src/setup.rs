@@ -35,18 +35,17 @@ impl Gateway {
     /// installed or not, each with its state, its label for this machine
     /// and what the catalogue records of it. The manifest is the only
     /// source of local models, so an installed model is always one of its
-    /// entries. A model whose licence sets limits on commercial use is not
-    /// offered; one already installed stays listed, so it can be removed.
+    /// entries. The library holds no model whose licence sets limits on
+    /// commercial use: those are left to a search of the model hub.
     pub fn catalogue_entries(&self) -> Vec<CatalogueEntry> {
         let machine = self.machine_fit();
         let recommended = self.recommended_id();
         self.catalogue()
             .entries()
             .iter()
-            // A model that could not answer on this machine, or whose
-            // licence sets limits, is not offered; one already on it stays
-            // listed, so it can be removed.
-            .filter(|e| self.offered(e) || self.state(e) != ModelState::NotInstalled)
+            // A model that could not answer on this machine is not offered;
+            // one already on it stays listed, so it can be removed.
+            .filter(|e| self.answers_here(e) || self.state(e) != ModelState::NotInstalled)
             .map(|e| {
                 let id = e.meta.id.as_str();
                 let chat = e.meta.supports(Capability::Chat);
@@ -65,12 +64,6 @@ impl Gateway {
                 entry
             })
             .collect()
-    }
-
-    /// Whether `models.catalogue` offers `entry` to install: it can answer
-    /// here and its licence is one for the picked list.
-    fn offered(&self, entry: &ModelEntry) -> bool {
-        self.answers_here(entry) && self.catalogue().facts().picked(entry)
     }
 
     /// `models.remove`: delete an installed model's file. A model whose

@@ -56,7 +56,7 @@ async fn server_on(
         }
     });
     let endpoint = Endpoint {
-        addr,
+        addr: isonomic_llama::WorkerAddress::Tcp(addr),
         api_key: Some("launch-key".into()),
     };
     (endpoint, asked)

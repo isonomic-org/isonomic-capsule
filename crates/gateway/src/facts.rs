@@ -69,7 +69,7 @@ impl Facts {
         };
         let model = package.model;
         ModelFacts {
-            kind: Some(kind_word(model.kind()).to_string()),
+            kind: kind_word(model.kind()),
             jobs: model.jobs.iter().map(|j| j.as_str().to_string()).collect(),
             maker: Some(package.maker.id.clone()),
             links: model_links(&model.links),
@@ -77,17 +77,6 @@ impl Facts {
             languages: model.languages.clone(),
             released: model.released.clone(),
         }
-    }
-
-    /// Whether `entry` may be on the picked list: its licence allows
-    /// commercial use without limits. A licence with limits is left for the
-    /// person to weigh where they choose a model themselves. An entry the
-    /// catalogue does not hold has no terms to read beyond its `license`,
-    /// which says only whether commercial use is allowed; the library
-    /// refuses an entry where it is not, so such an entry is picked.
-    pub fn picked(&self, entry: &ModelEntry) -> bool {
-        self.package(entry)
-            .is_none_or(|p| p.licence.commercial == LibCommercial::Yes)
     }
 
     /// `models.maker`: who trained a model, by the id its facts name.
@@ -111,20 +100,12 @@ impl Facts {
     }
 }
 
-/// What `models.download` answers for a model not on the picked list.
-pub(crate) fn licence_has_limits(id: &str) -> isonomic_proto::WireError {
-    isonomic_proto::WireError::new(
-        isonomic_proto::ErrorCode::Unsupported,
-        format!("{id} is not offered: its licence sets limits on commercial use"),
-    )
-}
-
-/// The wire's word for a kind, as the SDK lists them.
-fn kind_word(kind: library::Kind) -> &'static str {
-    match kind {
-        library::Kind::Text => "text",
-        library::Kind::Search => "search",
-        library::Kind::Speech => "speech",
+/// The wire's word for a kind: the library's own, so a kind it adds is
+/// passed on without a list here to keep in step.
+fn kind_word(kind: library::Kind) -> Option<String> {
+    match serde_json::to_value(kind) {
+        Ok(serde_json::Value::String(word)) => Some(word),
+        _ => None,
     }
 }
 

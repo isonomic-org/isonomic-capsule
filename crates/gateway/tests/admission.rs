@@ -32,8 +32,8 @@ const BIG: u64 = 32;
 const SMALL: u64 = 16;
 
 fn catalogue_json() -> String {
-    let hash = "0".repeat(64);
     let model = |id: &str, file: &str, size: u64, can: &str| {
+        let hash = test_support::fake_sha256(id);
         format!(
             r#"{{"id":"{id}","name":"{id}","file_name":"{file}","source_url":"https://example.invalid/{file}","sha256":"{hash}","size_bytes":{size},"context_length":4096,"capabilities":["{can}"],"license":{{"name":"Apache-2.0","commercial_use":true,"url":"https://example.invalid"}}}}"#
         )

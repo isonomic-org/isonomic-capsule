@@ -57,7 +57,10 @@ pub async fn wait_idle(endpoint: &Endpoint, limit: Duration) -> SlotWait {
 /// [`wait_idle`], measuring the wait on `clock`'s monotonic time.
 pub async fn wait_idle_by(endpoint: &Endpoint, limit: Duration, clock: &dyn Clock) -> SlotWait {
     let client = reqwest::Client::new();
-    let url = format!("{}/slots", endpoint.base_url());
+    let Some(base) = endpoint.base_url() else {
+        return SlotWait::Unavailable("the worker listens on a socket, not a port".into());
+    };
+    let url = format!("{base}/slots");
     let started = clock.monotonic();
     let elapsed = || clock.monotonic().saturating_sub(started);
     loop {
