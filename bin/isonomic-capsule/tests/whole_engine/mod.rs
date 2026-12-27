@@ -244,6 +244,17 @@ pub fn chat_manifest() -> isonomic_proto::Manifest {
 }
 
 /// Write the test catalogue, whose model this test serves.
+/// A scratch Capsule in a folder of its own, with the bundle and the test
+/// catalogue, and no chats. Removed when dropped.
+#[allow(dead_code)]
+pub async fn fresh_capsule() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    bundle(dir.path());
+    write_catalogue(dir.path()).await;
+    scratch(dir.path());
+    dir
+}
+
 pub async fn write_catalogue(root: &Path) {
     let text = catalogue(file_server().await);
     std::fs::write(root.join("models.json"), text).unwrap();

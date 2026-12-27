@@ -6,7 +6,7 @@
 //! The real one does not exist yet, so an ordinary build has none and does
 //! not serve the calls that sign in. A build with the `test-sign-in` feature asks
 //! the stand-in on this computer, a program for test accounts that protects
-//! nothing. An ordinary build refuses the stand-in whatever its
+//! nothing, or a hosted test service that says it is in test mode. An ordinary build refuses the stand-in whatever its
 //! environment says: its code is not in it.
 
 use std::path::Path;
@@ -23,6 +23,14 @@ use wallet_login_test::{Chain, ChainError, LocalChain};
 /// The variable that names the stand-in's port on 127.0.0.1, when it is
 /// not the usual one. Read only by a build with `test-sign-in`.
 pub const ENV_TEST_PORT: &str = "ISONOMIC_TEST_SIGN_IN_PORT";
+
+/// The variable that names a hosted test sign-in service, `https://` and a
+/// host, in place of the stand-in. Read only by a build with `test-sign-in`,
+/// and only with [`ENV_TEST_KEY`].
+pub const ENV_TEST_URL: &str = "ISONOMIC_TEST_SIGN_IN_URL";
+
+/// The variable that holds that service's test key. Never logged.
+pub const ENV_TEST_KEY: &str = "ISONOMIC_TEST_SIGN_IN_KEY";
 
 /// The variable that names the file `devnet.json` of a chain on this
 /// computer. A test build then signs in with wallets whose accounts are on
@@ -79,13 +87,63 @@ pub fn open(
 /// The service for this build, given the values of [`ENV_TEST_PORT`] and
 /// [`ENV_TEST_CHAIN`], and the line to log, if any.
 pub fn choose(port: Option<&str>, chain: Option<&str>) -> (Option<Service>, Option<String>) {
+    choose_from(port, chain, None, None)
+}
+
+/// As [`choose`], with the values of [`ENV_TEST_URL`] and [`ENV_TEST_KEY`]
+/// too. A hosted service is asked whether it is in test mode first.
+pub fn choose_from(
+    port: Option<&str>,
+    chain: Option<&str>,
+    url: Option<&str>,
+    key: Option<&str>,
+) -> (Option<Service>, Option<String>) {
     let set = |value: Option<&'_ str>| {
         value
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(String::from)
     };
+    if let Some(url) = set(url) {
+        return hosted(&url, set(key).as_deref(), set(chain).as_deref());
+    }
     pick(set(port).as_deref(), set(chain).as_deref())
+}
+
+#[cfg(feature = "test-sign-in")]
+fn hosted(url: &str, key: Option<&str>, chain: Option<&str>) -> (Option<Service>, Option<String>) {
+    if chain.is_some() {
+        let note =
+            format!("sign-in: {ENV_TEST_URL} and {ENV_TEST_CHAIN} together; signing in is off");
+        return (None, Some(note));
+    }
+    let Some(key) = key else {
+        let note = format!("sign-in: {ENV_TEST_URL} without {ENV_TEST_KEY}; signing in is off");
+        return (None, Some(note));
+    };
+    let at = match email_login_test::HostedService::connect(url, key) {
+        Ok(at) => at,
+        Err(e) => {
+            let note =
+                format!("sign-in: the hosted test service is not taken ({e}); signing in is off");
+            return (None, Some(note));
+        }
+    };
+    let emails = at.clone();
+    let service = Service {
+        emails: Arc::new(move || Box::new(emails.clone())),
+        wallets: Arc::new(crate::test_logs::TestLogs::Hosted(at)),
+        chain: None,
+    };
+    let note = "sign-in: TEST BUILD, test accounts only, asking a hosted test service";
+    (Some(service), Some(note.to_string()))
+}
+
+#[cfg(not(feature = "test-sign-in"))]
+fn hosted(_: &str, _: Option<&str>, _: Option<&str>) -> (Option<Service>, Option<String>) {
+    let note =
+        format!("sign-in: {ENV_TEST_URL} refused: this build takes no stand-in sign-in service");
+    (None, Some(note))
 }
 
 #[cfg(feature = "test-sign-in")]
@@ -100,7 +158,7 @@ fn pick(port: Option<&str>, chain: Option<&str>) -> (Option<Service>, Option<Str
     };
     let service = Service {
         emails: Arc::new(move || Box::new(email_login_test::LocalService::new(port))),
-        wallets: Arc::new(crate::test_logs::TestLogs(port)),
+        wallets: Arc::new(crate::test_logs::TestLogs::Local(port)),
         chain: chain.map(|file| {
             let file = std::path::PathBuf::from(file);
             // Opened for each use: the chain may start after the engine.
@@ -164,5 +222,21 @@ mod tests {
         for wrong in ["0", "70000", "example.com:80"] {
             assert!(choose(Some(wrong), None).0.is_none(), "{wrong}");
         }
+    }
+
+    #[cfg(feature = "test-sign-in")]
+    #[test]
+    fn a_hosted_service_needs_its_key_and_no_chain_and_says_why_not() {
+        let url = Some("https://login.example.com");
+        let (service, note) = choose_from(None, None, url, None);
+        assert!(service.is_none());
+        assert!(note.unwrap().contains(ENV_TEST_KEY));
+        let (service, note) = choose_from(None, Some("/tmp/devnet.json"), url, Some("k"));
+        assert!(service.is_none());
+        assert!(note.unwrap().contains(ENV_TEST_CHAIN));
+        // Nothing answers there, so it is not taken.
+        let (service, note) = choose_from(None, None, Some("http://127.0.0.1:1"), Some("k"));
+        assert!(service.is_none());
+        assert!(note.unwrap().contains("not taken"));
     }
 }

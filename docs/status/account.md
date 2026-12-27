@@ -2,6 +2,14 @@
 
 Newest first. Signing in to an Isonomic Account, and the account this computer keeps.
 
+## 2026-12-27 · Signing in against a hosted test service, in test builds
+
+A build with `test-sign-in` takes `ISONOMIC_TEST_SIGN_IN_URL` and `ISONOMIC_TEST_SIGN_IN_KEY` in place of the stand-in on this computer, for email and for wallet accounts' key logs. The service must say it is in test mode, or signing in stays off and the log says why. The key is never logged. A URL with `ISONOMIC_TEST_CHAIN`, or without a key, is refused. An ordinary build takes no test service.
+
+**Tests.** `bin/isonomic-capsule/tests/hosted_sign_in.rs`, skipped without the two variables: a new email address signs in with the code from the service's test mail, keeps it over a restart and signs out; a new wallet signs in, keeps it over a restart, and a second Capsule joins its account. Passed on Linux against the hosted test service on 2026-12-27, run from the shared cloud test workflow.
+
+**Not tested:** a Mac, the window, a real wallet.
+
 ## 2026-12-25 · A phone wallet by QR code, through WalletConnect (engine side)
 
 **What changed.** The engine can sign a person in with a phone wallet, with no browser: the app side of WalletConnect's Sign protocol, version 2, in the new crate `walletconnect`, and the glue in `account::phone`. Only version 1 is asked: one `personal_sign` of exactly what the page has a wallet sign today, the owner message for a new account or the identity library's join message for a computer joining one. The signature is checked offline and the computer signs in the same way as on the page (`Accounts::sign_in_with`), and the window is told the same way. Then the session is deleted; nothing stays connected.

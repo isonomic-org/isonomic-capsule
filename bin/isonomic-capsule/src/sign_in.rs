@@ -27,7 +27,14 @@ pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> A
     let clock = Arc::new(capsule_core::SystemClock);
     let port = std::env::var(service::ENV_TEST_PORT).ok();
     let chain = std::env::var(service::ENV_TEST_CHAIN).ok();
-    let (service, note) = service::choose(port.as_deref(), chain.as_deref());
+    let url = std::env::var(service::ENV_TEST_URL).ok();
+    let key = std::env::var(service::ENV_TEST_KEY).ok();
+    let (service, note) = service::choose_from(
+        port.as_deref(),
+        chain.as_deref(),
+        url.as_deref(),
+        key.as_deref(),
+    );
     let (accounts, no_page) = service::open(root, service.as_ref(), identity, clock);
     for note in [note, no_page].into_iter().flatten() {
         crate::log(note);

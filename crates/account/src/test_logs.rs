@@ -4,12 +4,15 @@
 //! The key logs of wallet accounts, as the stand-in sign-in service keeps
 //! them. Test builds only.
 
-use email_login_test::{LocalService, WalletLogError, TEST_CHAIN};
+use email_login_test::{HostedService, LocalService, WalletLogError, TEST_CHAIN};
 use id_core::log::Log;
 use identity::{WalletAddress, WalletLogs, WalletLogsError};
 
-/// The stand-in at this port on 127.0.0.1.
-pub(crate) struct TestLogs(pub u16);
+/// The stand-in at this port on 127.0.0.1, or a hosted test service.
+pub(crate) enum TestLogs {
+    Local(u16),
+    Hosted(HostedService),
+}
 
 fn error(e: WalletLogError) -> WalletLogsError {
     match e {
@@ -24,13 +27,19 @@ fn error(e: WalletLogError) -> WalletLogsError {
 
 impl WalletLogs for TestLogs {
     fn log(&self, wallet: &WalletAddress) -> Result<Option<Log>, WalletLogsError> {
-        LocalService::new(self.0).wallet_log(wallet).map_err(error)
+        match self {
+            TestLogs::Local(port) => LocalService::new(*port).wallet_log(wallet),
+            TestLogs::Hosted(at) => at.clone().wallet_log(wallet),
+        }
+        .map_err(error)
     }
 
     fn keep(&self, log: &Log) -> Result<(), WalletLogsError> {
-        LocalService::new(self.0)
-            .keep_wallet_log(log)
-            .map_err(error)
+        match self {
+            TestLogs::Local(port) => LocalService::new(*port).keep_wallet_log(log),
+            TestLogs::Hosted(at) => at.clone().keep_wallet_log(log),
+        }
+        .map_err(error)
     }
 
     fn chain(&self) -> u64 {
