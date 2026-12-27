@@ -379,7 +379,9 @@ async fn run() -> Result<(), AnyError> {
     let approved = apps.manifests().unwrap_or_default();
     let account = sign_in::serve(paths.root(), identity.clone(), gateway.clone());
     let (id, stack2) = (&marker.capsule_id, Arc::clone(&stack));
-    let backups = backups::serve(paths, id, backup_secrets, identity.clone(), stack2);
+    let remote = Arc::clone(&gateway);
+    let remote = Arc::new(move || remote.remote_models_on());
+    let backups = backups::serve(paths, id, backup_secrets, identity.clone(), stack2, remote);
     let services = broker::Services {
         account,
         backup: Arc::new(backups.service.clone()),

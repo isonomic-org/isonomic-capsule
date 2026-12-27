@@ -1,0 +1,175 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Where snapshots are kept: a folder, or the account's Cloud Vault. A
+//! save, a list and a restore each open the place they name the same way
+//! and then work on it alone, through [`Store`].
+
+use std::sync::Arc;
+
+use archive::{Folder, Found, Head, PackId, Refused};
+use isonomic_proto::backup::{Destination, Vault};
+use isonomic_proto::{ErrorCode, WireError};
+
+use crate::errors::{self, code};
+use crate::Inner;
+
+/// A place that keeps snapshots: what a save, a list and a restore need of
+/// it beyond [`archive::Destination`].
+pub trait Store: archive::Destination + Send + Sync {
+    /// The names of the Capsules with a snapshot here, in order.
+    fn backups(&self) -> Result<Vec<String>, Refused>;
+    /// Every snapshot of `capsule` here, newest first.
+    fn snapshots(&self, capsule: &str) -> Result<Vec<Head>, Refused>;
+    /// The note kept beside `capsule`'s snapshots (the key's sealed copy).
+    fn note(&self, capsule: &str) -> Result<Option<Vec<u8>>, Refused>;
+    /// Keep `bytes` as that note, in place of the last.
+    fn put_note(&self, capsule: &str, bytes: &[u8]) -> Result<(), Refused>;
+}
+
+impl Store for Folder {
+    fn backups(&self) -> Result<Vec<String>, Refused> {
+        Folder::backups(self)
+    }
+    fn snapshots(&self, capsule: &str) -> Result<Vec<Head>, Refused> {
+        Folder::snapshots(self, capsule)
+    }
+    fn note(&self, capsule: &str) -> Result<Option<Vec<u8>>, Refused> {
+        Folder::note(self, capsule)
+    }
+    fn put_note(&self, capsule: &str, bytes: &[u8]) -> Result<(), Refused> {
+        Folder::put_note(self, capsule, bytes)
+    }
+}
+
+/// The account's Cloud Vault, as this engine reaches it. It keeps the same
+/// snapshots a folder does, encrypted with the same key, and never opens
+/// them. Every call may block on the network.
+pub trait CloudVault: Send + Sync {
+    /// A way to the account's Vault now, or why the network doesn't reach
+    /// it, in plain words.
+    fn open(&self) -> Result<Arc<dyn Store>, String>;
+    /// The plan and the bytes used, as last heard from it. Never blocks:
+    /// `backup.get` and every change ask it.
+    fn usage(&self) -> Option<Vault>;
+}
+
+/// The remote switch as a store sees it.
+type Remote = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// A store reached over the network, which stops reaching it as soon as
+/// "Only this device" is turned on: a save or a fetch under way then fails
+/// at its next call, before anything more is sent or read.
+struct Switched {
+    store: Arc<dyn Store>,
+    remote: Remote,
+}
+
+impl Switched {
+    fn allowed(&self) -> Result<&dyn Store, Refused> {
+        match (self.remote)() {
+            true => Ok(&*self.store),
+            false => Err(Refused::Other(ONLY_THIS_DEVICE.into())),
+        }
+    }
+}
+
+const ONLY_THIS_DEVICE: &str = "Only this device was turned on, so Cloud Vault was not reached";
+
+impl archive::Destination for Switched {
+    fn has(&self, ids: &[PackId]) -> Result<Vec<bool>, Refused> {
+        self.allowed()?.has(ids)
+    }
+    fn put_pack(&self, id: PackId, bytes: &[u8]) -> Result<(), Refused> {
+        self.allowed()?.put_pack(id, bytes)
+    }
+    fn get_pack(&self, id: PackId) -> Result<Vec<u8>, Refused> {
+        self.allowed()?.get_pack(id)
+    }
+    fn head(&self, capsule: &str) -> Result<Option<Found>, Refused> {
+        self.allowed()?.head(capsule)
+    }
+    fn put_head(&self, capsule: &str, after: Option<&Head>, next: &Head) -> Result<(), Refused> {
+        self.allowed()?.put_head(capsule, after, next)
+    }
+    fn head_numbered(&self, capsule: &str, number: u64) -> Result<Option<Head>, Refused> {
+        self.allowed()?.head_numbered(capsule, number)
+    }
+}
+
+impl Store for Switched {
+    fn backups(&self) -> Result<Vec<String>, Refused> {
+        self.allowed()?.backups()
+    }
+    fn snapshots(&self, capsule: &str) -> Result<Vec<Head>, Refused> {
+        self.allowed()?.snapshots(capsule)
+    }
+    fn note(&self, capsule: &str) -> Result<Option<Vec<u8>>, Refused> {
+        self.allowed()?.note(capsule)
+    }
+    fn put_note(&self, capsule: &str, bytes: &[u8]) -> Result<(), Refused> {
+        self.allowed()?.put_note(capsule, bytes)
+    }
+}
+
+impl Inner {
+    /// Open `place`, or say why it can't be used now. Blocks on the
+    /// network for Vault.
+    pub(crate) fn open(&self, place: &Destination) -> Result<Arc<dyn Store>, WireError> {
+        match place {
+            Destination::Folder { path } => {
+                let folder = Folder::new(path);
+                if !folder.reachable() {
+                    return Err(errors::unreachable(path));
+                }
+                Ok(Arc::new(folder))
+            }
+            Destination::Vault {} => {
+                if !(self.options.remote)() {
+                    return Err(code(
+                        ErrorCode::RemoteDisabled,
+                        "Turn off Only this device to use Cloud Vault.",
+                    ));
+                }
+                let Some(cloud) = &self.options.cloud else {
+                    return Err(code(
+                        ErrorCode::BackupUnreachable,
+                        "This version of Isonomic can't reach Cloud Vault yet. Choose a folder \
+                         for now.",
+                    ));
+                };
+                let store = cloud.open().map_err(|why| {
+                    code(
+                        ErrorCode::BackupUnreachable,
+                        format!("Isonomic can't reach Cloud Vault ({why}). Try again in a moment."),
+                    )
+                })?;
+                let remote = Arc::clone(&self.options.remote);
+                Ok(Arc::new(Switched { store, remote }))
+            }
+            _ => Err(code(
+                ErrorCode::BadRequest,
+                "this engine cannot back up there",
+            )),
+        }
+    }
+
+    /// [`Inner::open`] off the runtime.
+    pub(crate) async fn open_off(
+        self: &Arc<Self>,
+        place: &Destination,
+    ) -> Result<Arc<dyn Store>, WireError> {
+        let (inner, place) = (Arc::clone(self), place.clone());
+        tokio::task::spawn_blocking(move || inner.open(&place))
+            .await
+            .map_err(|e| code(ErrorCode::Internal, e.to_string()))?
+    }
+
+    /// What the account's Vault said last, while it is the destination.
+    pub(crate) fn vault_usage(&self, destination: Option<&Destination>) -> Option<Vault> {
+        match destination {
+            Some(Destination::Vault {}) => self.options.cloud.as_ref()?.usage(),
+            _ => None,
+        }
+    }
+}

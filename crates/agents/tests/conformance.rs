@@ -89,6 +89,8 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
         seal: Arc::new(backup::NoSeal),
         pause: Arc::new(backup::NoPause),
         clock: Arc::new(SystemClock),
+        cloud: None,
+        remote: Arc::new(|| true),
     }));
     let services = Services {
         backup,

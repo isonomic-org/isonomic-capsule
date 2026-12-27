@@ -53,6 +53,8 @@ async fn a_long_save_leaves_the_connection_free_and_its_changes_reach_the_shell(
         seal: Arc::new(NoSeal),
         pause: Arc::clone(&gate) as Arc<dyn Pause>,
         clock: Arc::new(SystemClock),
+        cloud: None,
+        remote: Arc::new(|| true),
     });
     let apps = Arc::new(Apps::new(
         GrantStore::open(&paths.registry_db()).unwrap(),

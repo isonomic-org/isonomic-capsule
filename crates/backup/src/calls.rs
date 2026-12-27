@@ -1,50 +1,56 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Each `backup.*` call. Folders and names were checked by `proto::auth`
-//! before they come here.
+//! Each `backup.*` call. Places and names were checked by `proto::auth`
+//! before they come here; each call opens its place ([`crate::place`]) and
+//! works on it alone.
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use archive::{Destination as _, Folder, Head};
+use archive::Head;
 use isonomic_proto::backup::{
-    Backup as State, Configure, Destination, Problem, Restore, RestoreReady, Snapshot, Snapshots,
-    Work,
+    Backup as State, Configure, Destination, ListSnapshots, Problem, Restore, RestoreReady,
+    Snapshot, Snapshots, Work,
 };
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 
 use crate::errors::{self, code};
+use crate::place::Store;
 use crate::progress::Progress;
 use crate::{kept, key, Inner};
 
 pub(crate) async fn answer(inner: Arc<Inner>, call: Call) -> Result<Reply, WireError> {
     match call {
         Call::BackupGet(_) => Ok(Reply::Backup(Box::new(inner.state()))),
-        Call::BackupConfigure(change) => {
-            configure(&inner, change).map(|b| Reply::Backup(Box::new(b)))
-        }
+        Call::BackupConfigure(change) => configure(&inner, change)
+            .await
+            .map(|b| Reply::Backup(Box::new(b))),
         Call::BackupNow(now) => save(&inner, now.after).await.map(Reply::Snapshot),
-        Call::BackupSnapshots(list) => snapshots(&inner, list.folder).await.map(Reply::Snapshots),
+        Call::BackupSnapshots(list) => snapshots(&inner, list).await.map(Reply::Snapshots),
         Call::BackupRestore(restore) => fetch(&inner, restore).await.map(Reply::RestoreReady),
         Call::BackupRestoreCancel(_) => cancel(&inner).map(|()| Reply::Done {}),
         other => Err(broker::account::not_served(&other)),
     }
 }
 
-fn folder_of(destination: &Destination) -> Option<&str> {
-    match destination {
-        Destination::Folder { path } => Some(path),
-        _ => None,
+async fn configure(inner: &Arc<Inner>, change: Configure) -> Result<State, WireError> {
+    let _turn = inner.configuring.lock().await;
+    // Vault is reached before it is kept as the destination; what runs
+    // and what is kept are read after that wait.
+    let leaving = |kept: &kept::Kept| {
+        change
+            .destination
+            .as_ref()
+            .is_some_and(|to| Some(to) != kept.destination.as_ref())
+    };
+    if let Some(to @ Destination::Vault {}) = change.destination.as_ref() {
+        if leaving(&inner.kept.lock().unwrap_or_else(|p| p.into_inner())) {
+            inner.open_off(to).await?;
+        }
     }
-}
-
-fn configure(inner: &Arc<Inner>, change: Configure) -> Result<State, WireError> {
     let kept = inner.kept.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    let moves = change
-        .destination
-        .as_ref()
-        .is_some_and(|to| Some(to) != kept.destination.as_ref());
+    let moves = leaving(&kept);
     if moves
         && inner
             .running
@@ -62,7 +68,7 @@ fn configure(inner: &Arc<Inner>, change: Configure) -> Result<State, WireError> 
     inner.keep(|kept| {
         if moves {
             kept.destination = change.destination;
-            // The next save there starts from what that folder holds.
+            // The next save there starts from what that place holds.
             kept.last = None;
             kept.problem = None;
         }
@@ -87,11 +93,11 @@ pub(crate) async fn save(inner: &Arc<Inner>, after: Option<u64>) -> Result<Snaps
         .destination
         .clone()
         .ok_or_else(errors::no_destination)?;
-    let path = folder_of(&destination)
-        .ok_or_else(|| code(ErrorCode::BackupFailed, "this engine cannot back up there"))?
-        .to_string();
     let progress = Arc::new(Progress::start(inner, Work::Saving).ok_or_else(errors::running)?);
-    let saved = saving(inner, &path, kept.last, after, Arc::clone(&progress)).await;
+    let saved = match inner.open_off(&destination).await {
+        Ok(to) => saving(inner, to, kept.last, after, Arc::clone(&progress)).await,
+        Err(e) => Err(e),
+    };
     let now = inner.now();
     // Kept only for the destination it was saved to: the person may have
     // chosen another meanwhile.
@@ -125,7 +131,7 @@ pub(crate) async fn save(inner: &Arc<Inner>, after: Option<u64>) -> Result<Snaps
     Ok(inner.snapshot(&inner.options.capsule_id, &head))
 }
 
-/// A conflict or a folder that went back, found before anything is
+/// A conflict or a place that went back, found before anything is
 /// stopped. `archive::save` finds them again, in case one came since.
 fn check(stored: Option<&Head>, last: Option<&Head>) -> Result<(), archive::Error> {
     match (stored, last) {
@@ -140,19 +146,15 @@ fn check(stored: Option<&Head>, last: Option<&Head>) -> Result<(), archive::Erro
 
 async fn saving(
     inner: &Arc<Inner>,
-    path: &str,
+    to: Arc<dyn Store>,
     last: Option<Head>,
     after: Option<u64>,
     progress: Arc<Progress>,
 ) -> Result<Head, WireError> {
-    if !Folder::new(path).reachable() {
-        return Err(errors::unreachable(path));
-    }
     let failed = |e: String| code(ErrorCode::BackupFailed, e);
-    let (looking, folder) = (Arc::clone(inner), path.to_string());
+    let (looking, at) = (Arc::clone(inner), Arc::clone(&to));
     let looked = tokio::task::spawn_blocking(move || {
-        let id = &looking.options.capsule_id;
-        let to = Folder::new(folder);
+        let (id, to) = (&looking.options.capsule_id, &*at);
         let refused = |e: archive::Refused| failed(e.to_string());
         let stored = to.head(id).map_err(refused)?.map(|found| found.head);
         let epoch = stored.as_ref().map(|head| head.epoch);
@@ -173,7 +175,7 @@ async fn saving(
         // was lost, or a folder chosen again. It goes on from there.
         let last = match &stored {
             Some(head) if after.is_none() && last.as_ref() != Some(head) => {
-                match archive::sealed_by(&key, &to, head) {
+                match archive::sealed_by(&key, to, head) {
                     true => Some(head.clone()),
                     false => last,
                 }
@@ -188,16 +190,16 @@ async fn saving(
         .await
         .map_err(|e| code(ErrorCode::Internal, e.to_string()))??;
 
-    let (saving, folder) = (Arc::clone(inner), path.to_string());
+    let saving = Arc::clone(inner);
     let (answer, answered) = tokio::sync::oneshot::channel();
     let work: crate::Still = Box::new(move || {
-        let to = Folder::new(folder);
+        let to = &*to;
         let saved = archive::Quiet::paused(&saving.options.paths).and_then(|quiet| {
             let (now, engine) = (saving.now(), &saving.options.engine);
-            archive::save_watched(&quiet, &key, &to, last.as_ref(), engine, now, &*progress)
+            archive::save_watched(&quiet, &key, to, last.as_ref(), engine, now, &*progress)
         });
         if saved.is_ok() {
-            keep_note(&saving, &to, &saving.options.capsule_id, &key);
+            keep_note(&saving, to, &saving.options.capsule_id, &key);
         }
         let _ = answer.send(saved);
     });
@@ -212,7 +214,7 @@ async fn saving(
 
 /// The key's copy for the person's kit, beside the snapshots. A save
 /// without one still counts: only a restore elsewhere needs it.
-fn keep_note(inner: &Inner, to: &Folder, id: &str, key: &archive::ArchiveKey) {
+fn keep_note(inner: &Inner, to: &dyn Store, id: &str, key: &archive::ArchiveKey) {
     let Some((kit, seal)) = inner.options.seal.current() else {
         capsule_core::log::line(
             "backup: no recovery kit on this computer yet, so the key was not left beside the \
@@ -231,23 +233,20 @@ fn keep_note(inner: &Inner, to: &Folder, id: &str, key: &archive::ArchiveKey) {
     }
 }
 
-async fn snapshots(inner: &Arc<Inner>, folder: Option<String>) -> Result<Snapshots, WireError> {
-    let (path, only) = match folder {
-        Some(path) => (path, None),
+async fn snapshots(inner: &Arc<Inner>, list: ListSnapshots) -> Result<Snapshots, WireError> {
+    let (place, only) = match list.place()? {
+        Some(place) => (place, None),
         None => {
             let kept = inner.kept.lock().unwrap_or_else(|p| p.into_inner()).clone();
-            match kept.destination.as_ref().and_then(folder_of) {
-                Some(path) => (path.to_string(), Some(inner.options.capsule_id.clone())),
+            match kept.destination {
+                Some(own) => (own, Some(inner.options.capsule_id.clone())),
                 None => return Ok(Snapshots::default()),
             }
         }
     };
     let inner = Arc::clone(inner);
     let listed = tokio::task::spawn_blocking(move || {
-        let to = Folder::new(&path);
-        if !to.reachable() {
-            return Err(errors::unreachable(&path));
-        }
+        let to = inner.open(&place)?;
         let failed = |e: archive::Refused| code(ErrorCode::BackupFailed, e.to_string());
         let names = match only {
             Some(own) => vec![own],
@@ -260,7 +259,8 @@ async fn snapshots(inner: &Arc<Inner>, folder: Option<String>) -> Result<Snapsho
             }
         }
         items.sort_by_key(|s| std::cmp::Reverse((s.made_at, s.number)));
-        // A folder cannot prove which is the newest: no `as_of`.
+        // Neither a folder nor Vault proves which is the newest yet: no
+        // `as_of`.
         Ok(Snapshots { items, as_of: None })
     });
     listed
@@ -290,42 +290,38 @@ async fn fetching(
     restore: &Restore,
     progress: Arc<Progress>,
 ) -> Result<RestoreReady, WireError> {
-    let to = Folder::new(&restore.folder);
-    if !to.reachable() {
-        return Err(errors::unreachable(&restore.folder));
-    }
-    let failed = |e: archive::Refused| code(ErrorCode::BackupFailed, e.to_string());
-    let head = to
-        .head_numbered(&restore.backup, restore.number)
-        .map_err(failed)?
-        .ok_or_else(|| {
-            code(
-                ErrorCode::NotFound,
-                "there is no such snapshot in that folder",
-            )
-        })?;
-    let key = open_key(inner, &to, &restore.backup, &head)?;
-    let (fetching, folder, at) = (Arc::clone(inner), restore.folder.clone(), head.clone());
-    let fetched = tokio::task::spawn_blocking(move || {
-        let to = Folder::new(folder);
-        archive::fetch_watched(&fetching.options.paths, &key, &to, &at, &*progress)
+    let place = restore.place()?;
+    let (fetching, restore) = (Arc::clone(inner), restore.clone());
+    // Opening, finding the head and its key, and fetching may each block
+    // on the network: all off the runtime.
+    tokio::task::spawn_blocking(move || {
+        let to = fetching.open(&place)?;
+        let failed = |e: archive::Refused| code(ErrorCode::BackupFailed, e.to_string());
+        let head = to
+            .head_numbered(&restore.backup, restore.number)
+            .map_err(failed)?
+            .ok_or_else(|| code(ErrorCode::NotFound, "there is no such snapshot there"))?;
+        let key = open_key(&fetching, &*to, &restore.backup, &head)?;
+        let fetched =
+            archive::fetch_watched(&fetching.options.paths, &key, &*to, &head, &*progress)
+                .map_err(errors::of_fetch)?;
+        let ready = RestoreReady {
+            snapshot: fetching.snapshot(&restore.backup, &head),
+            files: fetched.files as u64,
+        };
+        kept::write_waiting(fetching.root(), &ready)
+            .map_err(|e| code(ErrorCode::BackupFailed, e))?;
+        Ok(ready)
     })
     .await
     .map_err(|e| code(ErrorCode::Internal, e.to_string()))?
-    .map_err(errors::of_fetch)?;
-    let ready = RestoreReady {
-        snapshot: inner.snapshot(&restore.backup, &head),
-        files: fetched.files as u64,
-    };
-    kept::write_waiting(inner.root(), &ready).map_err(|e| code(ErrorCode::BackupFailed, e))?;
-    Ok(ready)
 }
 
 /// The key of `backup`: this Capsule's own, or the copy beside the
 /// snapshots, opened with the person's kit.
 fn open_key(
     inner: &Inner,
-    to: &Folder,
+    to: &dyn Store,
     backup: &str,
     head: &Head,
 ) -> Result<archive::ArchiveKey, WireError> {
