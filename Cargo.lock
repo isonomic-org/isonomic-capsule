@@ -834,10 +834,8 @@ dependencies = [
  "iam-email-login",
  "id-core",
  "id-eth",
- "rustls",
  "serde",
  "serde_json",
- "ureq 3.5.2",
 ]
 
 [[package]]
@@ -1436,8 +1434,11 @@ dependencies = [
  "id-eth",
  "id-keys",
  "ring",
+ "rustls",
  "serde",
  "serde_bytes",
+ "serde_json",
+ "ureq 3.5.2",
 ]
 
 [[package]]
@@ -1572,6 +1573,8 @@ dependencies = [
  "p256",
  "ring",
  "security-framework 3.7.0",
+ "sha3",
+ "zeroize",
 ]
 
 [[package]]

@@ -55,6 +55,15 @@ pub enum EmailError {
     OtherAccount,
     #[error("This computer's Isonomic ID is linked to a wallet. Sign in with that wallet.")]
     Wallet,
+    /// Only an account a wallet owns adds an email this way.
+    #[error("Only an account you sign in to with a wallet can add an email here.")]
+    NoWallet,
+    /// The address belongs to an account a wallet owns.
+    #[error(
+        "This email belongs to an account you sign in to with a wallet. Sign in with that \
+         wallet."
+    )]
+    WalletAccount,
     #[error(
         "This computer already has apps or chats of its own, so it can't join your account yet. \
          Nothing was changed."
@@ -93,6 +102,7 @@ impl From<LoginError> for EmailError {
     fn from(e: LoginError) -> Self {
         match e {
             LoginError::OwnerWallet => Self::Wallet,
+            LoginError::WalletAccount(_) => Self::WalletAccount,
             e => Self::Login(e),
         }
     }

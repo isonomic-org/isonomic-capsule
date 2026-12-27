@@ -226,6 +226,14 @@ impl Gateway {
                 shell_only(manifest, "models.catalogue")?;
                 Reply::Catalogue(self.catalogue_entries())
             }
+            // The catalogue names no maker yet, so none is known.
+            Call::ModelsMaker(m) => {
+                shell_only(manifest, "models.maker")?;
+                return Err(WireError::new(
+                    ErrorCode::NotFound,
+                    format!("no model in the catalogue is made by {}", m.id),
+                ));
+            }
             Call::ModelsRemove(r) => {
                 shell_only(manifest, "models.remove")?;
                 self.local_only(who, &r.id, "there is no file to remove")?;

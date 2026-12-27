@@ -198,6 +198,17 @@ impl Inner {
                 let kept = emails.join(&finish.challenge)?;
                 Ok(self.signed_in(kept.address))
             }
+            Call::AccountEmailAddBegin(begin) => {
+                emails.add_begin(&begin.email).map(Reply::Challenge)
+            }
+            Call::AccountEmailAddFinish(add) => {
+                emails.add_finish(&add.challenge, add.code.reveal())?;
+                let methods = self.methods()?;
+                if let Ok(account) = self.shown() {
+                    self.tell(ChangeKind::MethodChanged, account);
+                }
+                Ok(Reply::SignInMethods(methods))
+            }
             other => Err(not_served(&other)),
         }
     }
@@ -294,7 +305,9 @@ impl Inner {
             Call::AccountEmailBegin(_)
             | Call::AccountEmailVerify(_)
             | Call::AccountEmailCreate(_)
-            | Call::AccountEmailJoin(_) => self.emails.is_some(),
+            | Call::AccountEmailJoin(_)
+            | Call::AccountEmailAddBegin(_)
+            | Call::AccountEmailAddFinish(_) => self.emails.is_some(),
             Call::AccountSignInBegin(_)
             | Call::AccountSignInFinish(_)
             | Call::AccountSignInCancel(_) => self.accounts.has_page(),
