@@ -24,6 +24,7 @@ fn wire(e: RecoveryError) -> WireError {
         RecoveryError::NotAsked
         | RecoveryError::NoId
         | RecoveryError::NotExported
+        | RecoveryError::Saved
         | RecoveryError::Kit(_) => ErrorCode::RecoveryRefused,
         RecoveryError::Identity(_)
         | RecoveryError::Save(_)

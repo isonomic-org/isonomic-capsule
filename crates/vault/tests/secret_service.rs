@@ -41,6 +41,42 @@ fn a_secret_set_is_got_back_and_kept_as_an_item() {
 }
 
 #[test]
+fn the_ids_secrets_are_kept_under_the_identity_names_apart_from_the_connections() {
+    let fake = Fake::start();
+    let id =
+        SecretService::open_under(&fake.address(), vault::Keychain::IDENTITY, Waits::default())
+            .unwrap();
+    let connections = open(&fake);
+    id.set("seed", b"id").unwrap();
+    connections.set("seed", b"connections").unwrap();
+    assert_eq!(id.get("seed").unwrap().as_deref(), Some(&b"id"[..]));
+    assert_eq!(
+        connections.get("seed").unwrap().as_deref(),
+        Some(&b"connections"[..])
+    );
+    let state = fake.state();
+    let found = state
+        .items
+        .iter()
+        .find(|i| i.attributes.get("service").map(String::as_str) == Some("isonomic-id"));
+    let attributes: Vec<_> = found
+        .expect("an item under isonomic-id")
+        .attributes
+        .iter()
+        .collect();
+    assert_eq!(
+        format!("{attributes:?}"),
+        r#"[("account", "isonomic-id:seed"), ("service", "isonomic-id")]"#
+    );
+    drop(state);
+    id.delete("seed").unwrap();
+    assert_eq!(
+        connections.get("seed").unwrap().as_deref(),
+        Some(&b"connections"[..])
+    );
+}
+
+#[test]
 fn a_secret_outlives_the_connection_that_kept_it() {
     let fake = Fake::start();
     open(&fake).set("a", b"kept").unwrap();

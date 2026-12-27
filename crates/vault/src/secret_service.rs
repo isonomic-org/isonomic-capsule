@@ -125,6 +125,8 @@ impl Worker {
 /// The desktop's secret service at one bus address.
 pub struct SecretService {
     address: String,
+    /// The service and account names secrets are kept under.
+    keychain: Keychain,
     waits: Waits,
     jobs: Mutex<mpsc::Sender<Job>>,
     /// Until when calls fail at once: the service did not answer in time.
@@ -156,6 +158,17 @@ impl SecretService {
 
     /// [`SecretService::open`], waiting as long as `waits` says.
     pub fn open_with(address: &str, waits: Waits) -> Result<SecretService, String> {
+        Self::open_under(address, Keychain::CONNECTIONS, waits)
+    }
+
+    /// The secret service at `address`, keeping secrets under `keychain`'s
+    /// service and account names rather than the connections' (the ID's
+    /// keys and seed are under [`Keychain::IDENTITY`], as on a Mac).
+    pub fn open_under(
+        address: &str,
+        keychain: Keychain,
+        waits: Waits,
+    ) -> Result<SecretService, String> {
         let (jobs, queue) = mpsc::channel::<Job>();
         let (opened, open) = mpsc::sync_channel::<Result<(), Error>>(1);
         let mut worker = Worker {
@@ -190,6 +203,7 @@ impl SecretService {
         }
         Ok(SecretService {
             address: address.to_owned(),
+            keychain,
             waits,
             jobs: Mutex::new(jobs),
             quiet_until: Mutex::new(None),
@@ -277,30 +291,32 @@ fn move_on(turn: &AtomicU8, to: u8) -> bool {
 
 impl Vault for SecretService {
     fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
-        let name = name.to_owned();
+        let (kc, name) = (self.keychain, name.to_owned());
         // Cleared when dropped: an answer nobody waits for any more is.
-        let value = self.with(move |session| session.get(&name))?;
+        let value = self.with(move |session| session.get(kc, &name))?;
         Ok(value.map(|mut value| std::mem::take(&mut *value)))
     }
 
     fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
         let (name, value) = (name.to_owned(), Zeroizing::new(value.to_vec()));
-        self.with(move |session| session.set(&name, &value))
+        let kc = self.keychain;
+        self.with(move |session| session.set(kc, &name, &value))
     }
 
     fn delete(&self, name: &str) -> Result<(), String> {
-        let name = name.to_owned();
-        self.with(move |session| session.delete(&name))
+        let (kc, name) = (self.keychain, name.to_owned());
+        self.with(move |session| session.delete(kc, &name))
     }
 
     fn put_once(&self, name: &str, value: &[u8]) -> Result<(), String> {
         let (name, value) = (name.to_owned(), Zeroizing::new(value.to_vec()));
+        let kc = self.keychain;
         // One call for the look and the put.
         self.with(move |session| {
-            if !session.items(&name)?.is_empty() {
+            if !session.items(kc, &name)?.is_empty() {
                 return Err(Error::Failed(names::already_kept(&name)));
             }
-            session.set(&name, &value)
+            session.set(kc, &name, &value)
         })
     }
 }
@@ -328,9 +344,8 @@ fn odd(what: &str) -> Error {
     ))
 }
 
-/// The attributes an item for `name` is kept and found by.
-fn attributes(name: &str) -> Value {
-    let keychain = Keychain::CONNECTIONS;
+/// The attributes an item for `name` under `keychain` is kept and found by.
+fn attributes(keychain: Keychain, name: &str) -> Value {
     let entry = |key: &str, value: &str| Value::entry(Value::str(key), Value::str(value));
     Value::Array(
         "{ss}".into(),
@@ -369,8 +384,8 @@ impl Session {
     /// The items kept for `name`, unlocked. A locked one is unlocked when
     /// the service does that without asking the person; otherwise the
     /// key store is refused as locked.
-    fn items(&mut self, name: &str) -> Result<Vec<String>, Error> {
-        let found = self.service("SearchItems", vec![attributes(name)])?;
+    fn items(&mut self, kc: Keychain, name: &str) -> Result<Vec<String>, Error> {
+        let found = self.service("SearchItems", vec![attributes(kc, name)])?;
         let lists = (
             found.first().and_then(Value::texts),
             found.get(1).and_then(Value::texts),
@@ -390,8 +405,8 @@ impl Session {
         Ok(unlocked)
     }
 
-    fn get(&mut self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
-        let items = self.items(name)?;
+    fn get(&mut self, kc: Keychain, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
+        let items = self.items(kc, name)?;
         if items.is_empty() {
             return Ok(None);
         }
@@ -420,7 +435,7 @@ impl Session {
         Ok(None)
     }
 
-    fn set(&mut self, name: &str, value: &[u8]) -> Result<(), Error> {
+    fn set(&mut self, kc: Keychain, name: &str, value: &[u8]) -> Result<(), Error> {
         let alias = self.service("ReadAlias", vec![Value::str("default")])?;
         let collection = match alias.first().and_then(Value::as_str) {
             Some(NONE) => DEFAULT_COLLECTION.to_owned(),
@@ -434,7 +449,7 @@ impl Session {
             "{sv}".into(),
             vec![
                 property(LABEL, Value::Str(label)),
-                property(ATTRIBUTES, attributes(name)),
+                property(ATTRIBUTES, attributes(kc, name)),
             ],
         );
         let secret = Value::Struct(vec![
@@ -455,8 +470,8 @@ impl Session {
         }
     }
 
-    fn delete(&mut self, name: &str) -> Result<(), Error> {
-        for item in self.items(name)? {
+    fn delete(&mut self, kc: Keychain, name: &str) -> Result<(), Error> {
+        for item in self.items(kc, name)? {
             let deleted = self
                 .bus
                 .call(DESTINATION, &item, ITEM, "Delete", Vec::new());

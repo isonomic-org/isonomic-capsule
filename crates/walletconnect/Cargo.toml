@@ -1,0 +1,28 @@
+[package]
+name = "walletconnect"
+description = "The app side of WalletConnect's Sign protocol, version 2: pairing, the relay, and one personal_sign"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[features]
+# A relay and a phone wallet on this computer, for tests only.
+stand-in = []
+
+[dependencies]
+base64 = "0.22"
+futures-util.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+# The WebSocket framing only; the TCP and TLS connection are made here.
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize"] }
+
+[dev-dependencies]
+id-eth.workspace = true

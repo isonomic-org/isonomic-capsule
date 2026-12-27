@@ -93,7 +93,7 @@ async fn message(accounts: &Weak<Accounts>, target: &str) -> Option<String> {
         found.map(|(_, v)| v.into_owned())
     };
     let (state, wallet) = (param("state")?, param("wallet")?);
-    let wallet = page::hex(&wallet)?.try_into().ok()?;
+    let wallet = page::parse_address(&wallet)?;
     let accounts = accounts.upgrade()?;
     let asked = crate::blocking(move || accounts.message(&state, &wallet)).await?;
     let told = match asked {

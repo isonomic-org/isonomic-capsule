@@ -71,7 +71,12 @@ pub struct Kit {
 
 /// The `recovery` field for `seed`.
 pub fn fingerprint(seed: &[u8; 32]) -> String {
-    recovery_public_key(seed).fingerprint().to_hex()[..16].to_string()
+    key_fingerprint(&recovery_public_key(seed))
+}
+
+/// The `recovery` field for the recovery key `key`.
+pub(crate) fn key_fingerprint(key: &id_core::PublicKey) -> String {
+    key.fingerprint().to_hex()[..16].to_string()
 }
 
 /// Why a kit or its words were refused, in words a person can act on.
@@ -318,6 +323,9 @@ pub enum KitStep {
     Unmarked,
     /// A read of the ID found none known, and waits for the kit's lock.
     ReadWaits,
+    /// The person said the kit is saved: the status says so, and the
+    /// seed is about to be deleted from the key store.
+    SavedNoted,
 }
 
 impl crate::IdentityService {
@@ -335,6 +343,11 @@ impl crate::IdentityService {
         let Some(log) = person.read()? else {
             return Err(RecoveryError::NoId);
         };
+        // A kit the person said they saved is not shown again: its seed is
+        // deleted, or deleted now if a stop left it.
+        if self.kit_was_saved(&log)? {
+            return Err(RecoveryError::Saved);
+        }
         // An account this computer joined has its kit on the computer that
         // made it: the seed kept here, if any, is not that kit's.
         let seed = person.recovery_seed()?;
@@ -449,6 +462,7 @@ impl crate::IdentityService {
         let reset = KitStatus {
             exported_at: Some(now),
             saved_at: None,
+            recovery: None,
         };
         // The ID is restored and the old kit spent whatever comes next, so
         // the reply gives the new kit even if its status is not kept, and
@@ -478,23 +492,6 @@ impl crate::IdentityService {
             kit_made: kit.made,
             note,
         })
-    }
-
-    /// The person said they saved the kit last exported.
-    pub fn kit_saved(&self) -> Result<(), RecoveryError> {
-        let person = &self.0.person;
-        let _kit = person.kit_lock();
-        let mut kept = status(person.root());
-        if kept.exported_at.is_none() {
-            return Err(RecoveryError::NotExported);
-        }
-        kept.saved_at = Some(person.now());
-        set_status(person.root(), kept).map_err(|e| RecoveryError::Save(e.to_string()))
-    }
-
-    /// When the kit was last exported and saved.
-    pub fn kit_status(&self) -> KitStatus {
-        status(self.0.person.root())
     }
 
     /// Whether an export or a restore holds the kit's lock now, for tests

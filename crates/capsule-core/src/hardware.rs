@@ -18,6 +18,15 @@ use std::time::Duration;
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
+/// Memory in whole gigabytes, rounded up: how a person reads a machine
+/// ("32 GB") and what a model needs. Memory is fitted in whole gigabytes,
+/// and a system reports a little less than it has, never more (the
+/// firmware, the kernel and the graphics keep some): a 32 GB Linux computer
+/// reports about 31.3 GiB, and it is still a 32 GB computer.
+pub const fn whole_gb(bytes: u64) -> u64 {
+    bytes.div_ceil(GIB)
+}
+
 /// What the probe actually measured.
 ///
 /// RAM only, deliberately. Every value in the profile table is driven by
@@ -226,6 +235,16 @@ mod tests {
         assert_eq!(Profile::from_total_memory(just_under_16), Profile::Standard);
         let just_under_32 = 32 * GIB - 400 * 1024 * 1024;
         assert_eq!(Profile::from_total_memory(just_under_32), Profile::High);
+    }
+
+    #[test]
+    fn memory_reads_in_whole_gigabytes_rounded_up() {
+        // MemTotal on 16 GB and 32 GB Linux computers.
+        assert_eq!(whole_gb(16_868_503_552), 16);
+        assert_eq!(whole_gb(32_820_000 * 1024), 32);
+        assert_eq!(whole_gb(8 * GIB), 8);
+        assert_eq!(whole_gb(15 * GIB), 15);
+        assert_eq!(whole_gb(GIB / 2), 1);
     }
 
     #[test]

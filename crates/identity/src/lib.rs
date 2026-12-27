@@ -11,6 +11,7 @@
 
 pub mod approvals;
 pub mod apps;
+mod backends;
 mod backup_key;
 pub mod check;
 pub mod directory;
@@ -19,6 +20,7 @@ mod files;
 pub mod kit;
 mod kit_calls;
 mod kit_reply;
+mod kit_saved;
 mod kit_status;
 mod misses;
 pub mod permissions;
@@ -27,6 +29,7 @@ pub mod recovery;
 pub mod resources;
 pub mod secret;
 pub mod store_choice;
+mod vault_keys;
 mod wallet;
 pub mod words;
 pub use backup_key::BackupSeal;
@@ -39,43 +42,15 @@ use broker::agents::BoxFuture;
 use isonomic_proto::identity::Identity;
 use isonomic_proto::{ErrorCode, WireError};
 
+pub use id_keys::Protection;
 pub use person::{AccountKeys, WalletAsk, WalletLogs, WalletLogsError};
-pub use person::{Backend, EmailError, IdentityError, LinkError, OpenBackend, Person};
+pub use person::{Backend, EmailError, IdentityError, KeyPlace, LinkError, OpenBackend, Person};
 pub use wallet::WalletAddress;
 
-/// What a person reads when this computer cannot make an ID.
-pub const NO_KEY_STORE: &str =
-    "Isonomic IDs are made with your computer's key store, and this computer has none Isonomic can use.";
-
-/// The backend the engine uses: the computer's key store, or none.
-pub fn system_backend() -> OpenBackend {
-    #[cfg(target_os = "macos")]
-    {
-        Box::new(|| {
-            Ok(Backend {
-                keys: Arc::new(id_keys::MacKeyStore::new()),
-                secrets: Arc::new(vault::Keychain::IDENTITY),
-            })
-        })
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Box::new(|| Err(NO_KEY_STORE.to_string()))
-    }
-}
-
-/// The identity library's in-memory stores, for tests: an ID made with it
-/// lasts only while the process does, though its log stays in the Capsule.
-pub fn memory_backend() -> OpenBackend {
-    let keys: Arc<dyn id_keys::KeyStore> = Arc::new(id_keys::MemoryKeyStore::new());
-    let secrets: Arc<dyn vault::Vault> = Arc::new(vault::MemoryVault::default());
-    Box::new(move || {
-        Ok(Backend {
-            keys: Arc::clone(&keys),
-            secrets: Arc::clone(&secrets),
-        })
-    })
-}
+pub use backends::{memory_backend, system_backend, NO_KEY_STORE};
+#[cfg(target_os = "linux")]
+pub use vault_keys::secret_service_backend;
+pub use vault_keys::VaultKeyStore;
 
 /// The person's Isonomic ID, and apps' IDs and grants, for the broker.
 #[derive(Clone)]

@@ -62,7 +62,7 @@ pub fn install(paths: &CapsulePaths, marker: &Marker, total_memory_bytes: u64) -
     let system = System {
         os_version: reports::system::macos_version(),
         profile: None,
-        memory_gb: Some(reports::system::memory_gb(total_memory_bytes)),
+        memory_gb: Some(capsule_core::whole_gb(total_memory_bytes)),
         capsule_format: Some(marker.format),
     };
     let home = std::env::var("HOME").ok().filter(|h| h.len() > 1);

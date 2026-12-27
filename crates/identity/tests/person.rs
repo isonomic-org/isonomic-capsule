@@ -39,6 +39,7 @@ fn shared() -> (
             Ok(Backend {
                 keys: Arc::clone(&k),
                 secrets: s.clone() as Arc<dyn Vault>,
+                p256: identity::Protection::Memory,
             })
         })
     };
@@ -152,6 +153,7 @@ fn a_refused_key_store_is_said_in_plain_words() {
         Ok(Backend {
             keys: Arc::new(id_keys::MemoryKeyStore::new()),
             secrets: Arc::new(Locked),
+            p256: identity::Protection::Memory,
         })
     });
     let refused = person(dir.path(), locked).get().unwrap_err().to_string();

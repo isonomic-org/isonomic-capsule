@@ -93,7 +93,11 @@ async fn the_kits_status_keeps_every_change_when_calls_come_at_once() {
                 at_once.wait();
                 for _ in 0..20 {
                     if i % 2 == 0 {
-                        service.kit_export(true).map(|_| ()).unwrap();
+                        // Once saved, the kit is not shown again.
+                        match service.kit_export(true) {
+                            Ok(_) | Err(RecoveryError::Saved) => {}
+                            Err(e) => panic!("{e}"),
+                        }
                     } else {
                         service.kit_saved().unwrap();
                     }

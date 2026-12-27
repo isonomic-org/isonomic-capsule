@@ -143,6 +143,7 @@ impl Computer {
         let backend = Backend {
             keys: Arc::new(MemoryKeyStore::new()),
             secrets: Arc::new(MemoryVault::default()),
+            p256: identity::Protection::Memory,
         };
         let clock = Arc::new(ManualClock::at(NOW));
         let capsule = "0123456789abcdef0123456789abcdef";

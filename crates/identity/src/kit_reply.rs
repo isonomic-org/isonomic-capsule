@@ -83,6 +83,12 @@ pub enum RecoveryError {
     NoId,
     #[error("There is no recovery kit to confirm yet: show the recovery kit first.")]
     NotExported,
+    /// The kit was confirmed saved, and its seed is no longer kept.
+    #[error(
+        "Your recovery kit is saved, and this Mac no longer keeps its words, so it can't show \
+         them again. Keep the kit you saved somewhere safe."
+    )]
+    Saved,
     #[error(transparent)]
     Kit(#[from] KitError),
     #[error(transparent)]

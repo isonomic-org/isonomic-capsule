@@ -94,7 +94,7 @@ impl Answer {
             return None;
         }
         Some(Self {
-            wallet: hex(&sent.wallet)?.try_into().ok()?,
+            wallet: parse_address(&sent.wallet)?,
             proof: hex(&sent.proof).filter(|p| p.len() == 65)?,
         })
     }
@@ -113,8 +113,13 @@ pub(crate) fn hex(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// `address` as text, `0x…` in lower case.
-pub(crate) fn show(address: &WalletAddress) -> String {
+/// The chain address in `0x…` text (40 digits, in either case).
+pub fn parse_address(text: &str) -> Option<WalletAddress> {
+    hex(text)?.try_into().ok()
+}
+
+/// `address` as text, `0x…` in lower case: what JSON-RPC takes.
+pub fn show(address: &WalletAddress) -> String {
     let digits: String = address.iter().map(|b| format!("{b:02x}")).collect();
     format!("0x{digits}")
 }
@@ -162,5 +167,25 @@ mod tests {
         assert!(answer(2, "wallet", &wallet, "0x01").is_none());
         assert!(answer(2, "wallet", &wallet.replace("aB", "+1"), &proof).is_none());
         assert!(Answer::read("good").is_none());
+    }
+
+    #[test]
+    fn an_address_reads_in_either_case_and_shows_in_lowercase() {
+        let text = "0x52908400098527886E0F7030069857D2E4169EE7";
+        let address = parse_address(text).unwrap();
+        assert_eq!(show(&address), text.to_lowercase());
+        let non_ascii = format!("0x{}é", "0".repeat(38));
+        let not_hex = format!("0x{}", "g".repeat(40));
+        for bad in [
+            "",
+            "0x",
+            "52908400098527886e0f7030069857d2e4169ee7",
+            "0x5290",
+            "isonomic:person:ab12",
+            &non_ascii,
+            &not_hex,
+        ] {
+            assert_eq!(parse_address(bad), None, "{bad}");
+        }
     }
 }

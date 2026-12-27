@@ -6,7 +6,8 @@
 //! out. The rest answer `unknown_method`, as an engine without them does; so
 //! do the calls of a way to sign in that this engine has not.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use broker::account::not_served;
 use broker::agents::BoxFuture;
@@ -64,6 +65,39 @@ impl Wire {
     }
 }
 
+impl Wire {
+    /// Look for computers that joined the email account since the last
+    /// look, and tell the window of each (`device_joined`). Gives how many
+    /// were told. Nothing while "Only this device" is on, or for an
+    /// account that is not an email account.
+    pub async fn catch_up(&self) -> usize {
+        let inner = Arc::clone(&self.0);
+        tokio::task::spawn_blocking(move || inner.catch_up())
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Look [`Wire::catch_up`] every `every`, the first time after `first`,
+    /// for as long as this service lasts. Needs a Tokio runtime; without
+    /// one nothing is started.
+    pub fn watch_joins(&self, first: Duration, every: Duration) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let inner: Weak<Inner> = Arc::downgrade(&self.0);
+        runtime.spawn(async move {
+            tokio::time::sleep(first).await;
+            loop {
+                let Some(alive) = inner.upgrade() else {
+                    return;
+                };
+                let _ = tokio::task::spawn_blocking(move || alive.catch_up()).await;
+                tokio::time::sleep(every).await;
+            }
+        });
+    }
+}
+
 fn unavailable(e: impl std::fmt::Display) -> WireError {
     WireError::new(ErrorCode::IdentityUnavailable, e.to_string())
 }
@@ -112,6 +146,8 @@ impl Inner {
     /// people give them yet, so each is told apart by its place.
     fn computers(&self) -> Result<Vec<Device>, WireError> {
         let found = self.accounts.computers().map_err(unavailable)?;
+        // Only this computer's own keys are known to be where it says.
+        let here = self.accounts.key_place().and_then(key_store);
         let numbered = found.into_iter().zip(1..);
         let mut shown: Vec<Device> = numbered
             .map(|((fingerprint, added, this), number)| Device {
@@ -123,7 +159,7 @@ impl Inner {
                 kind: DeviceKind::Other,
                 added,
                 fingerprint,
-                key_store: None,
+                key_store: here.filter(|_| this),
                 this,
                 pending: false,
             })
@@ -172,6 +208,57 @@ impl Inner {
         let account = self.account(address, AccountKind::Email, made);
         self.tell(ChangeKind::SignedIn, account.clone());
         Reply::Account(account)
+    }
+
+    /// [`Wire::catch_up`], blocking.
+    fn catch_up(&self) -> usize {
+        let Some(emails) = &self.emails else {
+            return 0;
+        };
+        if !(self.network)() {
+            return 0;
+        }
+        let mut tell = |joined: &iam_email_login::NewComputer| {
+            // Nobody to tell: it is kept for the next look.
+            if self.changes.receiver_count() == 0 {
+                return false;
+            }
+            let Ok(account) = self.shown() else {
+                return false;
+            };
+            let fingerprint = joined.join.computer.fingerprint().to_hex();
+            let device = self
+                .computers()
+                .ok()
+                .and_then(|all| all.into_iter().find(|d| d.fingerprint == fingerprint))
+                .unwrap_or_else(|| Device {
+                    id: fingerprint.clone(),
+                    name: "A new computer".to_string(),
+                    kind: DeviceKind::Other,
+                    added: joined.join.at,
+                    fingerprint,
+                    key_store: None,
+                    this: false,
+                    pending: false,
+                });
+            self.changes
+                .send(AccountChange {
+                    what: ChangeKind::DeviceJoined,
+                    device: Some(device),
+                    account,
+                })
+                .is_ok()
+        };
+        match emails.catch_up(&mut tell) {
+            Ok(told) => told,
+            Err(e) => {
+                capsule_core::log::line(&format!(
+                    "account: could not look for computers that joined ({})",
+                    e.message
+                ));
+                0
+            }
+        }
     }
 
     fn tell(&self, what: ChangeKind, account: Shown) {
@@ -300,5 +387,16 @@ impl broker::Account for Wire {
 
     fn changes(&self) -> Option<broadcast::Receiver<AccountChange>> {
         Some(self.0.changes.subscribe())
+    }
+}
+
+/// The wire's name for where this computer's keys are. Keys in memory
+/// (tests, a scratch Capsule) are in neither, so none is said.
+fn key_store(place: identity::KeyPlace) -> Option<isonomic_proto::account::KeyStore> {
+    use isonomic_proto::account::KeyStore;
+    match place {
+        identity::KeyPlace::SecureEnclave => Some(KeyStore::SecureChip),
+        identity::KeyPlace::Keychain => Some(KeyStore::System),
+        identity::KeyPlace::Memory => None,
     }
 }

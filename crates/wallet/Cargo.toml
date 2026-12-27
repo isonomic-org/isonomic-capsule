@@ -1,0 +1,36 @@
+[package]
+name = "wallet"
+description = "The Isonomic wallet in the engine: the person's account shown as a wallet, and the check that the person is present before money moves or keys change"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[dependencies]
+account.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+# Asking for Touch ID or the Mac's password. Only what is used: each of
+# these can load a whole system framework.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSError",
+    "NSString",
+] }
+objc2-local-authentication = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "LAContext",
+    "LAError",
+] }
+
+[dev-dependencies]
+capsule-core.workspace = true
+identity.workspace = true
+tempfile.workspace = true

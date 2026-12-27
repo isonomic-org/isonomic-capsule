@@ -21,6 +21,8 @@ account.workspace = true
 backup.workspace = true
 gateway.workspace = true
 isonomic-model-library.workspace = true
+# This computer's name, for a phone wallet's sign-in.
+libc.workspace = true
 agents.workspace = true
 automations.workspace = true
 appdb.workspace = true

@@ -48,6 +48,7 @@ impl Computer {
             Ok(Backend {
                 keys: Arc::clone(&keys),
                 secrets: Arc::clone(&secrets),
+                p256: identity::Protection::Memory,
             })
         }))
     }
