@@ -2,6 +2,10 @@
 
 Newest first. Signing in to an Isonomic Account, and the account this computer keeps.
 
+## 2026-12-27 · A refused join says what to do next
+
+**What changed.** When this computer can't join an account because its apps or chats would be left behind (an email or a wallet sign-in), the refusal now gives the next step: keep using this computer on its own, or sign in with an email or wallet that has no account yet to give it an account of its own (`identity::EmailError::InUse`). Before, it gave the reason only (Desktop #284). The window's own title over it ("That didn't work.") is Desktop's. Test: `crates/account/tests/email.rs` `a_computer_with_an_app_does_not_join`.
+
 ## 2026-12-27 · Signing in with a wallet inside the window: the wire calls
 
 **What changed.** The SDK's calls for a wallet with no browser are served, in ordinary builds too (the sign-in page's calls stay for test builds). `SDK_REF` stays at fe6b95e.

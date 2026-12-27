@@ -64,9 +64,12 @@ pub enum EmailError {
          wallet."
     )]
     WalletAccount,
+    /// Joining would leave the apps' data behind, so the next step is one
+    /// that keeps it: this computer on its own, or an account of its own.
     #[error(
-        "This computer already has apps or chats of its own, so it can't join your account yet. \
-         Nothing was changed."
+        "This computer already has apps or chats of its own, so it can't join that account. \
+         Nothing was changed. Keep using this computer on its own, or sign in with an email or \
+         wallet that has no account yet to give it an account of its own."
     )]
     InUse,
     #[error(
