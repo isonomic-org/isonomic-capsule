@@ -1,0 +1,26 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "context7",
+  "maker": "upstash",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Pull current docs and code examples for any library into a chat",
+  "description": "Upstash's Context7 serves up-to-date library documentation. An assistant looks up a library by name, then asks questions of its docs. The server code is open but the index behind it is private; a free API key raises rate limits.",
+  "reads": [
+    "library documentation",
+    "code examples"
+  ],
+  "sign_in": "none",
+  "sign_in_note": "Works without a key; a free key from context7.com/dashboard, sent as a bearer token, raises limits. Local: npm @upstash/context7-mcp.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://context7.com",
+    "source": "https://github.com/upstash/context7"
+  },
+  "licence": "MIT",
+  "product_logo": {
+    "permission": "granted"
+  }
+}

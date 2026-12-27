@@ -1,0 +1,28 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "salesforce",
+  "maker": "salesforce",
+  "kind": "official",
+  "category": "Sales and marketing",
+  "about": "Find, read and change Salesforce records and run org actions",
+  "description": "Salesforce's hosted server reaches an org through six tools that discover skills, describe them and run them, with a read-only variant. Calls run as the signed-in user with sharing and field rules. Production orgs need usage-based billing; sandboxes can try it free.",
+  "reads": [
+    "records and org metadata",
+    "skills and their specs"
+  ],
+  "changes": [
+    "create, update and delete records",
+    "run Apex actions, flows and named queries exposed as tools"
+  ],
+  "sign_in": "browser-registered-app",
+  "sign_in_note": "Per-user OAuth with PKCE. An admin registers the agent in the Headless Toolkit App (creates an External Client App). Sandbox address: api.salesforce.com/platform/mcp/v1/sandbox/platform/headless. Needs API v68.0+.",
+  "plan_needed": "paid plan: usage-based billing on production orgs",
+  "links": {
+    "website": "https://www.salesforce.com",
+    "docs": "https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/salesforce-mcp.html",
+    "source": "https://github.com/forcedotcom/mcp-hosted"
+  },
+  "licence": "hosted, closed"
+}

@@ -1,0 +1,26 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "perplexity",
+  "maker": "perplexity",
+  "kind": "official",
+  "category": "Search and web",
+  "about": "Search the web and get cited answers or deep research reports",
+  "description": "Perplexity's own server for its API. It runs web searches, reads pages by address, gives quick cited answers, and runs longer research and reasoning jobs that can take minutes. Every call is billed to a Perplexity API account.",
+  "reads": [
+    "web search results",
+    "pages by address",
+    "answers with sources",
+    "research reports"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth with a Perplexity account (dynamic registration), or an API key as a Bearer header. Local: npx -y @perplexity-ai/mcp-server with PERPLEXITY_API_KEY. Needs an API organisation that can pay.",
+  "plan_needed": "pay-as-you-go API credit",
+  "links": {
+    "website": "https://www.perplexity.ai",
+    "docs": "https://docs.perplexity.ai/guides/mcp-server",
+    "source": "https://github.com/perplexityai/modelcontextprotocol"
+  },
+  "licence": "MIT"
+}

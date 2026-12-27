@@ -1,0 +1,33 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "notion",
+  "maker": "notion",
+  "kind": "official",
+  "category": "Productivity",
+  "about": "Search, read and edit pages, databases and comments in Notion",
+  "description": "Notion's hosted server. It can search a workspace, read pages and databases, create and update pages, add comments and upload small files. Only workspace members can connect (guests cannot), and admins can block it.",
+  "reads": [
+    "pages",
+    "databases and data sources",
+    "comments",
+    "workspace search results"
+  ],
+  "changes": [
+    "create pages",
+    "update pages",
+    "add comments",
+    "upload files up to 20 MiB"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth in the browser on every plan. Business and Enterprise workspace owners can instead make an MCP token in the developer portal. An SSE address (/sse) remains for older clients. The old local open-source server is no longer maintained.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.notion.com",
+    "docs": "https://developers.notion.com/guides/mcp/get-started-with-mcp",
+    "source": "https://github.com/makenotion/notion-mcp-server"
+  },
+  "licence": "hosted, closed",
+  "status": "generally available"
+}

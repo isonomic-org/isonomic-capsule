@@ -1,0 +1,33 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "supabase",
+  "maker": "supabase",
+  "kind": "official",
+  "category": "Data and databases",
+  "about": "Query and manage Supabase databases, functions and projects",
+  "description": "Supabase's hosted server. An assistant can list tables, run SQL, apply migrations, read logs, deploy Edge Functions and manage projects. It runs with your developer rights, so Supabase advises scoping it to one project, using read-only mode and keeping it away from production data.",
+  "reads": [
+    "tables and schema",
+    "logs and advisors",
+    "project keys and URL",
+    "Supabase docs"
+  ],
+  "changes": [
+    "run SQL",
+    "apply migrations",
+    "deploy Edge Functions",
+    "create, pause or restore projects",
+    "create or delete branches"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth with dynamic registration; a personal access token works for CI. Add read_only=true and project_ref=<id> to the address to limit it.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://supabase.com",
+    "docs": "https://supabase.com/docs/guides/ai-tools/mcp",
+    "source": "https://github.com/supabase/mcp"
+  },
+  "licence": "Apache-2.0"
+}

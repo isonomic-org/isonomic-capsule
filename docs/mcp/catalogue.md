@@ -59,42 +59,45 @@ Whatever the profile, the scopes a sign-in asks for are the entry's `scopes`, el
 
 ## The built-in entries
 
-1035 entries in 30 files. Each file is the list for its group; open it for the keys, names, vendors and addresses.
+1061 entries in 31 files. Each file is the list for its group; open it for the keys, names, vendors and addresses.
 
 | File | Entries | `register` | `open` | `app_needed` | `token` |
 | --- | --- | --- | --- | --- | --- |
-| `analytics-meetings-and-money.json` | 11 | 11 | 0 | 0 | 0 |
+| `analytics-meetings-and-money.json` | 7 | 7 | 0 | 0 | 0 |
 | `communication.json` | 24 | 21 | 2 | 1 | 0 |
 | `creative.json` | 14 | 12 | 1 | 1 | 0 |
-| `data-1.json` | 59 | 56 | 1 | 2 | 0 |
-| `data-2.json` | 56 | 50 | 5 | 1 | 0 |
-| `developer-and-data.json` | 16 | 15 | 0 | 0 | 1 |
-| `developer-tools-1.json` | 62 | 50 | 9 | 3 | 0 |
-| `developer-tools-2.json` | 18 | 16 | 2 | 0 | 0 |
+| `data-1.json` | 60 | 53 | 5 | 2 | 0 |
+| `data-2.json` | 55 | 53 | 1 | 1 | 0 |
+| `developer-and-data.json` | 14 | 13 | 0 | 0 | 1 |
+| `developer-tools-1.json` | 60 | 46 | 10 | 3 | 1 |
+| `developer-tools-2.json` | 20 | 19 | 1 | 0 | 0 |
 | `education.json` | 14 | 13 | 1 | 0 | 0 |
 | `finance-and-science.json` | 7 | 7 | 0 | 0 | 0 |
-| `financial-services-1.json` | 67 | 57 | 8 | 2 | 0 |
-| `financial-services-2.json` | 67 | 65 | 2 | 0 | 0 |
-| `financial-services-3.json` | 28 | 25 | 2 | 1 | 0 |
+| `financial-services-1.json` | 63 | 57 | 5 | 1 | 0 |
+| `financial-services-2.json` | 62 | 54 | 5 | 3 | 0 |
+| `financial-services-3.json` | 37 | 35 | 2 | 0 | 0 |
+| `from-maker-docs.json` | 28 | 16 | 1 | 6 | 5 |
 | `health-and-life-sciences.json` | 40 | 34 | 6 | 0 | 0 |
 | `legal.json` | 35 | 34 | 1 | 0 | 0 |
 | `media-entertainment.json` | 11 | 10 | 1 | 0 | 0 |
 | `nonprofit.json` | 9 | 5 | 4 | 0 | 0 |
 | `other.json` | 13 | 10 | 3 | 0 | 0 |
-| `productivity-1.json` | 65 | 55 | 9 | 1 | 0 |
-| `productivity-2.json` | 67 | 60 | 5 | 2 | 0 |
-| `productivity-3.json` | 66 | 62 | 3 | 1 | 0 |
-| `productivity-4.json` | 66 | 58 | 7 | 1 | 0 |
-| `productivity-5.json` | 67 | 56 | 11 | 0 | 0 |
-| `productivity-6.json` | 12 | 12 | 0 | 0 | 0 |
-| `productivity-7.json` | 5 | 5 | 0 | 0 | 0 |
-| `sales-and-marketing-1.json` | 63 | 61 | 0 | 2 | 0 |
-| `sales-and-marketing-2.json` | 18 | 18 | 0 | 0 | 0 |
+| `productivity-1.json` | 67 | 48 | 15 | 4 | 0 |
+| `productivity-2.json` | 65 | 56 | 9 | 0 | 0 |
+| `productivity-3.json` | 58 | 56 | 2 | 0 | 0 |
+| `productivity-4.json` | 49 | 45 | 4 | 0 | 0 |
+| `productivity-5.json` | 49 | 46 | 3 | 0 | 0 |
+| `productivity-6.json` | 49 | 48 | 1 | 0 | 0 |
+| `productivity-7.json` | 11 | 9 | 1 | 1 | 0 |
+| `sales-and-marketing-1.json` | 59 | 57 | 0 | 2 | 0 |
+| `sales-and-marketing-2.json` | 22 | 22 | 0 | 0 | 0 |
 | `shopping.json` | 28 | 20 | 8 | 0 | 0 |
 | `travel.json` | 16 | 6 | 10 | 0 | 0 |
-| `work-and-docs.json` | 11 | 11 | 0 | 0 | 0 |
+| `work-and-docs.json` | 15 | 15 | 0 | 0 | 0 |
 
 The groups named by subject (`communication.json`, `data-1.json` and the like) hold the remote servers of the public connector directories that the engine did not know yet, grouped by the directory's category and split where a file would pass 18 KB. They were added from the directory's own records: its address (or one per region), its transport, and whether it needs a sign-in. A server that needs none is `open`. One whose vendor only lets apps registered ahead of time sign in (Google's servers, Slack, Figma, Asana, Box, Microsoft and the ones whose directory record asks for a client of one's own) is `app_needed`, so it is listed as coming soon. Every other one is `register`. Unlike the first four files, these addresses have not been through `cargo xtask connectors-check` yet: it needs the network, which the build machine did not have. So each of these files says `"checked": false`, and every entry in them is listed as coming soon until the check has run and the line is removed. The check fails on any entry its server does not answer as the entry says (below).
+
+`from-maker-docs.json` (`"checked": false` too) holds the servers whose address the makers' own documents give differently from before (Cloudflare, Netlify, Datadog, Zapier, PayPal, Ramp, moved out of the curated files until the check runs) and the popular servers neither the directories nor the curated files had (AWS Knowledge, Microsoft's Work IQ for Outlook, Teams, OneDrive and SharePoint, Google Docs and Sheets, HubSpot, Salesforce, Perplexity and others). Jira, Confluence, Bitbucket and Loom are entries of their own at the Atlassian server, beside `atlassian`.
 
 Not added from the directories: servers that run on the person's computer as desktop extensions, servers whose address is the person's own (a template not written yet), addresses that carry a query, and servers whose address or name is tied to one assistant product.
 
@@ -129,7 +132,7 @@ A client secret never reaches a log, an error, an event or a `Debug` print.
 
 ## Available or coming soon
 
-`Catalogue::listing()` (and `Connections::catalogue()`) lists every entry in order, each `Available` or `ComingSoon { reason }`. An entry is coming soon when its sign-in cannot be done by this copy of the engine: its file is not checked yet, it is `app_needed`, or its registered client takes a `confidential` secret, an `installed-app` secret the build was made without, or the `https-relay` redirect. The reason is in the words the sign-in is refused with. Adding a coming-soon entry (`connections.add` with its key at one of its addresses) is refused in the same words; the same key at any other address is a custom connection, as before. The window is meant to render its list from this, keeping only the logos; the wire call that carries it is not in the SDK yet.
+`Catalogue::listing()` (and `Connections::catalogue()`) lists every entry that has facts ([facts.md](facts.md)) in order, each `Available` or `ComingSoon { reason }`. An entry is coming soon when its sign-in cannot be done by this copy of the engine: its file is not checked yet, it is `app_needed`, or its registered client takes a `confidential` secret, an `installed-app` secret the build was made without, or the `https-relay` redirect. The reason is in the words the sign-in is refused with. Adding a coming-soon entry (`connections.add` with its key at one of its addresses) is refused in the same words; the same key at any other address is a custom connection, as before. An entry without facts is kept, so a connection to it works as before, but it is not listed. The window reads the list with `connections.catalogue`, keeping only the logos.
 
 ## Tokens
 

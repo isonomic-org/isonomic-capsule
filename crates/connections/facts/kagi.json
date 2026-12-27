@@ -1,0 +1,24 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "kagi",
+  "maker": "kagi",
+  "kind": "official",
+  "category": "Search and web",
+  "about": "Search the web, news and media with Kagi, and read pages as text",
+  "description": "Kagi's own server for its search API. It searches the web, news, videos, podcasts and images with Kagi's filters and lenses, and fetches full pages as Markdown. The API is paid per use and needs a Kagi account.",
+  "reads": [
+    "web, news and media search results",
+    "full pages by address"
+  ],
+  "sign_in": "token",
+  "sign_in_note": "Kagi API key as a Bearer token (no OAuth yet). Local: uvx kagimcp with KAGI_API_KEY.",
+  "plan_needed": "pay-as-you-go API ($12 per 1,000 searches)",
+  "links": {
+    "website": "https://kagi.com",
+    "docs": "https://github.com/kagisearch/kagi-mcp",
+    "source": "https://github.com/kagisearch/kagi-mcp"
+  },
+  "licence": "MIT"
+}

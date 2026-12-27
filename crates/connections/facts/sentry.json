@@ -1,0 +1,28 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "sentry",
+  "maker": "sentry",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Search errors, triage issues and check performance in Sentry",
+  "description": "Sentry's own server, hosted or run locally through the Sentry command-line tool. An assistant can search errors, look into performance, triage issues and read Sentry docs. Addresses can be scoped to one organisation or project; self-hosted Sentry works through the local mode.",
+  "reads": [
+    "errors and issues",
+    "performance data",
+    "projects",
+    "Sentry docs"
+  ],
+  "changes": [
+    "triage issues",
+    "manage projects"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth for the hosted server; a Sentry token can be sent as 'Sentry-Bearer'. Local mode: 'sentry mcp' after 'sentry auth login' (legacy npm package @sentry/mcp-server).",
+  "links": {
+    "website": "https://sentry.io",
+    "docs": "https://mcp.sentry.dev/",
+    "source": "https://github.com/getsentry/sentry-mcp"
+  }
+}

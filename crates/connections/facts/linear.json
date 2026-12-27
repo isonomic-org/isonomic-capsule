@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "linear",
+  "maker": "linear",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Find, create and update Linear issues, projects and comments",
+  "description": "Linear's hosted server for its issue tracker. An assistant can look up and file issues, update projects and add comments. A separate read-only address exists; standard sign-ins must be renewed after about 25 days.",
+  "reads": [
+    "issues",
+    "projects",
+    "comments",
+    "teams and workspace data"
+  ],
+  "changes": [
+    "create and update issues",
+    "create and update projects",
+    "add comments"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth with dynamic registration; a Linear API key can be sent as a bearer token instead. Read-only address: https://mcp.linear.app/mcp/readonly.",
+  "links": {
+    "website": "https://linear.app",
+    "docs": "https://linear.app/docs/mcp"
+  },
+  "licence": "hosted, closed"
+}

@@ -1,0 +1,31 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "grafana",
+  "maker": "grafana-labs",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Search dashboards, query metrics and logs, manage alerts in Grafana",
+  "description": "Grafana Labs' hosted server for Grafana Cloud. An assistant can read dashboards, alerts, incidents, metrics, logs, traces and profiles, and with write access create or change dashboards, alerts and incidents. Each connected user counts as a Grafana Assistant user for billing; an open source local server works with self-managed Grafana.",
+  "reads": [
+    "dashboards",
+    "alerts and incidents",
+    "metrics, logs, traces, profiles"
+  ],
+  "changes": [
+    "create, change and delete dashboards",
+    "create and change alerts",
+    "create incidents",
+    "raw data source queries (opt-in)"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth 2.1 per user; needs a Grafana Cloud stack with Grafana Assistant. Local option: uvx mcp-grafana with GRAFANA_URL and a service account token (Apache-2.0, github.com/grafana/mcp-grafana).",
+  "plan_needed": "Grafana Cloud with Grafana Assistant",
+  "links": {
+    "website": "https://grafana.com",
+    "docs": "https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp/",
+    "source": "https://github.com/grafana/mcp-grafana"
+  },
+  "licence": "hosted, closed"
+}

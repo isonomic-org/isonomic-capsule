@@ -1,0 +1,22 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "microsoft-learn",
+  "maker": "microsoft",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Search and read Microsoft's official docs and code samples",
+  "description": "Microsoft's hosted, public MCP server over Microsoft Learn. It searches official documentation, fetches pages as markdown and finds code samples. No account or key is needed; Microsoft says tool names may change, so clients should list tools each time.",
+  "reads": [
+    "Microsoft documentation",
+    "code samples"
+  ],
+  "sign_in": "none",
+  "plan_needed": "free",
+  "links": {
+    "docs": "https://learn.microsoft.com/en-us/training/support/mcp-developer-reference",
+    "source": "https://github.com/MicrosoftDocs/mcp"
+  },
+  "licence": "hosted, closed"
+}

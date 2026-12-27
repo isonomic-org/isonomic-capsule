@@ -89,6 +89,23 @@ impl broker::Connections for Wire {
                         Err(message) => Err(WireError::new(ErrorCode::Internal, message)),
                     }
                 }
+                Call::ConnectionsCatalogue(_) => Ok(Reply::Connectors(
+                    self.0
+                        .catalogue()
+                        .into_iter()
+                        .map(crate::wire_catalogue::connector)
+                        .collect(),
+                )),
+                Call::MakersGet(get) => {
+                    let facts = self.0.options.catalogue.facts();
+                    match crate::wire_catalogue::maker(facts, &get.id) {
+                        Some(maker) => Ok(Reply::Maker(maker)),
+                        None => Err(WireError::new(
+                            ErrorCode::NotFound,
+                            format!("no maker {}", get.id),
+                        )),
+                    }
+                }
                 Call::ConnectionsTools(tools) => {
                     self.known(&tools.id)?;
                     match self.0.tools(&tools.id) {

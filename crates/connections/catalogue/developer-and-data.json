@@ -41,30 +41,6 @@
       }
     },
     {
-      "key": "cloudflare",
-      "name": "Cloudflare",
-      "vendor": "Cloudflare",
-      "server": {
-        "url": "https://bindings.mcp.cloudflare.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "netlify",
-      "name": "Netlify",
-      "vendor": "Netlify",
-      "server": {
-        "url": "https://netlify-mcp.netlify.app/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
       "key": "supabase",
       "name": "Supabase",
       "vendor": "Supabase",
@@ -90,7 +66,7 @@
     },
     {
       "key": "prisma",
-      "name": "Prisma Postgres",
+      "name": "Prisma",
       "vendor": "Prisma",
       "server": {
         "url": "https://mcp.prisma.io/mcp"
@@ -101,7 +77,7 @@
       }
     },
     {
-      "key": "huggingface",
+      "key": "hugging-face",
       "name": "Hugging Face",
       "vendor": "Hugging Face",
       "server": {

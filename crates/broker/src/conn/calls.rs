@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Calls a connection answers in one step: the person's ID and recovery
-//! kit, and blob calls, which run on the blocking pool a few at a time.
+//! kit, a maker, and blob calls, which run on the blocking pool a few at a
+//! time.
 
 use std::sync::Arc;
 
 use isonomic_proto::{Call, ErrorCode, Outcome, Reply, WireError};
 
 use crate::limits::Shared;
+use crate::models::ModelsAnswer;
 use crate::Services;
 
 /// An `identity.*` call (shell only: `authorize` has run). The recovery
@@ -32,6 +34,35 @@ pub(super) async fn identity(services: &Services, call: Call) -> Outcome {
         )),
     };
     answered.map_or_else(Outcome::Error, Outcome::Result)
+}
+
+/// `makers.get` (shell only: `authorize` has run): one maker list across
+/// both catalogues. The connector catalogue's record first, then the model
+/// catalogue's, which `models.maker` also answers.
+pub(super) async fn makers(services: &Services, call: Call) -> Outcome {
+    let Call::MakersGet(get) = call else {
+        return Outcome::Error(WireError::new(
+            ErrorCode::UnknownMethod,
+            format!("this engine does not serve {} yet", call.method()),
+        ));
+    };
+    match services
+        .connections
+        .call(Call::MakersGet(get.clone()))
+        .await
+    {
+        // Not a connector's maker, or no connections service.
+        Err(error) if matches!(error.code, ErrorCode::NotFound | ErrorCode::Unsupported) => {}
+        answered => return answered.map_or_else(Outcome::Error, Outcome::Result),
+    }
+    match services.models.answer(None, Call::ModelsMaker(get)).await {
+        Ok(ModelsAnswer::Reply(reply)) => Outcome::Result(reply),
+        Ok(_) => Outcome::Error(WireError::new(
+            ErrorCode::Internal,
+            "the model catalogue answered a maker with a stream",
+        )),
+        Err(error) => Outcome::Error(error),
+    }
 }
 
 /// A `blobs.*` call for `app`. At most `Limits::blob_calls` run at once,
@@ -60,8 +91,10 @@ pub(super) async fn blobs(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::BoxFuture;
     use crate::limits::Limits;
-    use isonomic_proto::Bytes;
+    use isonomic_proto::makers::{GetMaker, Maker};
+    use isonomic_proto::{Bytes, Manifest};
 
     fn services(dir: &std::path::Path) -> Arc<Services> {
         Arc::new(Services {
@@ -79,6 +112,65 @@ mod tests {
             account: Arc::new(crate::NoAccount),
             backup: Arc::new(crate::NoBackup),
         })
+    }
+
+    /// Makers by id, named after where they were found.
+    struct Named(&'static str, &'static str);
+
+    fn named(found: &str, id: &str, held: &str) -> Result<Reply, WireError> {
+        match id == held {
+            true => Ok(Reply::Maker(Maker::new(id, found))),
+            false => Err(WireError::new(
+                ErrorCode::NotFound,
+                format!("no maker {id}"),
+            )),
+        }
+    }
+
+    impl crate::connections::Connections for Named {
+        fn call(&self, call: Call) -> BoxFuture<'_, Result<Reply, WireError>> {
+            let Call::MakersGet(get) = call else {
+                panic!("not a maker call: {call:?}");
+            };
+            Box::pin(async move { named("connectors", &get.id, self.0) })
+        }
+    }
+
+    impl crate::Models for Named {
+        fn answer<'a>(
+            &'a self,
+            _: Option<&'a Manifest>,
+            call: Call,
+        ) -> BoxFuture<'a, Result<ModelsAnswer, WireError>> {
+            let Call::ModelsMaker(get) = call else {
+                panic!("not models.maker: {call:?}");
+            };
+            Box::pin(async move { named("models", &get.id, self.1).map(ModelsAnswer::Reply) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_maker_is_the_connectors_then_the_models() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut both = Arc::into_inner(services(dir.path())).unwrap();
+        both.connections = Arc::new(Named("lab", "-"));
+        both.models = Arc::new(Named("-", "lab"));
+        let get = |id: &str| Call::MakersGet(GetMaker { id: id.into() });
+        let found = |outcome: Outcome| match outcome {
+            Outcome::Result(Reply::Maker(maker)) => maker.name,
+            other => panic!("{other:?}"),
+        };
+        // Held by both: the connectors' record.
+        assert_eq!(found(makers(&both, get("lab")).await), "connectors");
+        both.connections = Arc::new(Named("-", "-"));
+        assert_eq!(found(makers(&both, get("lab")).await), "models");
+        // With no connections service at all, still the models'.
+        both.connections = Arc::new(crate::NoConnections);
+        assert_eq!(found(makers(&both, get("lab")).await), "models");
+        let Outcome::Error(error) = makers(&both, get("nobody")).await else {
+            panic!("an unknown maker was found");
+        };
+        assert_eq!(error.code, ErrorCode::NotFound);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

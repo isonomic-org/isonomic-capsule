@@ -1,0 +1,27 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "framer",
+  "maker": "framer",
+  "kind": "official",
+  "category": "Design",
+  "about": "Build and edit Framer sites: canvas, components and CMS",
+  "description": "Framer's hosted server works on any project the account can reach, with no open editor needed. Changes stay in the project or a branch until published.",
+  "reads": [
+    "projects, canvas, components",
+    "CMS collections",
+    "project settings"
+  ],
+  "changes": [
+    "edit canvas and components",
+    "edit CMS content",
+    "change supported settings",
+    "publish"
+  ],
+  "sign_in": "browser",
+  "links": {
+    "website": "https://www.framer.com"
+  },
+  "licence": "hosted, closed"
+}

@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "calendly",
+  "maker": "calendly",
+  "kind": "official",
+  "category": "Productivity",
+  "about": "Find open times, share links and book or cancel Calendly events",
+  "description": "Calendly's hosted server. It can list event types, find open slots, give scheduling links, update availability, and book or cancel events. It cannot be self-hosted.",
+  "reads": [
+    "event types",
+    "available times",
+    "scheduled events"
+  ],
+  "changes": [
+    "book events",
+    "cancel events",
+    "update availability",
+    "create single-use links"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth 2.1 with PKCE and dynamic client registration; clients that need a pasted client id and secret, or personal tokens, are not supported.",
+  "links": {
+    "website": "https://calendly.com",
+    "docs": "https://developer.calendly.com/calendly-mcp-server"
+  },
+  "licence": "hosted, closed"
+}

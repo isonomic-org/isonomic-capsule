@@ -1,0 +1,30 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "hubspot",
+  "maker": "hubspot",
+  "kind": "official",
+  "category": "Sales and marketing",
+  "about": "Search and update HubSpot contacts, companies, deals, tickets and activities",
+  "description": "HubSpot's hosted server acts as the signed-in user within their permissions. It reads CRM, marketing content and activities, and writes core CRM records and activities. Activity objects are blocked when the account's sensitive data setting is on.",
+  "reads": [
+    "contacts, companies, deals, tickets",
+    "quotes, invoices, orders, products, subscriptions, segments",
+    "campaigns, landing pages, blog posts",
+    "calls, meetings, notes, tasks, emails"
+  ],
+  "changes": [
+    "create and update contacts, companies, deals, tickets, line items, products",
+    "log calls, meetings, notes, tasks, emails"
+  ],
+  "sign_in": "browser-registered-app",
+  "sign_in_note": "OAuth 2.1 with PKCE. Create an app under Development > MCP Auth Apps in HubSpot to get a client ID and secret for the client.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.hubspot.com",
+    "docs": "https://developers.hubspot.com/docs/build-with-ai/remote-mcp-server"
+  },
+  "licence": "hosted, closed",
+  "status": "generally available"
+}

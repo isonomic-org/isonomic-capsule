@@ -1,0 +1,22 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "wolfram",
+  "maker": "wolfram",
+  "kind": "official",
+  "category": "Knowledge and research",
+  "about": "Compute answers and facts with Wolfram|Alpha and the Wolfram Language",
+  "description": "Wolfram's hosted server gives an assistant Wolfram|Alpha's knowledge and computation and runs Wolfram Language code, one request at a time. It is free for limited personal use. A local version (Wolfram/AgentTools) runs on an installed Wolfram Engine, Wolfram|One or Mathematica and adds sessions and local files.",
+  "reads": [
+    "Wolfram|Alpha answers and data",
+    "results of Wolfram Language code"
+  ],
+  "sign_in_note": "Wolfram's pages do not say whether the hosted server needs sign-in. Local: Wolfram/AgentTools paclet, built into Wolfram Language 15, needs a licensed Wolfram product.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.wolfram.com/artificial-intelligence/mcp/",
+    "docs": "https://www.wolfram.com/artificial-intelligence/mcp-service/wolfram-mcp-cloud.md"
+  },
+  "licence": "hosted, closed"
+}

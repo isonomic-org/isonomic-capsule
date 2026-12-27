@@ -1,0 +1,33 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "airtable",
+  "maker": "airtable",
+  "kind": "official",
+  "category": "Data and databases",
+  "about": "Read and change Airtable bases, records, interfaces and automations",
+  "description": "Airtable's hosted server. It can list bases, read schemas and records, and create or change tables, fields, records, comments, interfaces and automations. What it may change follows the person's role in each base.",
+  "reads": [
+    "bases and schemas",
+    "records",
+    "interface pages",
+    "comments",
+    "automations"
+  ],
+  "changes": [
+    "create and edit tables and fields",
+    "create and edit records",
+    "add comments",
+    "build and publish interfaces",
+    "create, update and delete switched-off automations"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth with dynamic client registration, choosing which bases to share. A personal access token also works for scripts and servers.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.airtable.com",
+    "docs": "https://airtable.com/developers/agents/mcp/getting-started"
+  },
+  "licence": "hosted, closed"
+}

@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "google-maps",
+  "maker": "google",
+  "kind": "official",
+  "category": "Search and web",
+  "about": "Look up places, routes and weather from Google Maps",
+  "description": "Google's hosted MCP server for Maps data, formerly called Maps Grounding Lite. It searches places, finds places along a route, gives route distance and time, weather and air quality, and turns names or Maps links into place IDs. Answers must credit Google Maps next to the content, and Maps data may not be cached or used for training.",
+  "reads": [
+    "places and place summaries",
+    "places along a route",
+    "route distance and duration",
+    "weather and air quality"
+  ],
+  "sign_in": "token",
+  "sign_in_note": "API key in the X-Goog-Api-Key header, or OAuth with the maps-platform.mapstools scope. Production needs a Cloud project with billing and the API enabled; a demo key works for prototypes with daily limits.",
+  "plan_needed": "Google Maps Platform billing account (free monthly allowance, then per 1,000 requests)",
+  "links": {
+    "docs": "https://developers.google.com/maps/ai/grounding-lite",
+    "source": "https://developers.google.com/maps/ai/grounding-lite/reference/mcp"
+  },
+  "licence": "hosted, closed",
+  "product_logo": {
+    "permission": "granted",
+    "terms": "https://partnermarketinghub.withgoogle.com/brands/google/use-cases/product-co-branding/"
+  }
+}

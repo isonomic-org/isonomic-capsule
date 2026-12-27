@@ -1,0 +1,30 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "asana",
+  "maker": "asana",
+  "kind": "official",
+  "category": "Productivity",
+  "about": "Find, create and update Asana tasks and projects",
+  "description": "Asana's V2 hosted server. It can read workspace data and create and manage tasks and projects, and help build status reports. The older beta server at /sse was due to shut down on 11 May 2026.",
+  "reads": [
+    "tasks",
+    "projects",
+    "workspace data",
+    "reports"
+  ],
+  "changes": [
+    "create tasks",
+    "update tasks",
+    "manage projects"
+  ],
+  "sign_in": "browser-registered-app",
+  "sign_in_note": "OAuth through an app registered in the Asana developer console (client id, secret and exact redirect URL); dynamic client registration is not supported. Enterprise admins can allow or block MCP clients.",
+  "links": {
+    "website": "https://asana.com",
+    "docs": "https://developers.asana.com/docs/using-asanas-mcp-server"
+  },
+  "licence": "hosted, closed",
+  "status": "generally available"
+}

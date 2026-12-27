@@ -1,0 +1,31 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "clickup",
+  "maker": "clickup",
+  "kind": "official",
+  "category": "Productivity",
+  "about": "Search and manage ClickUp tasks, docs, comments and time",
+  "description": "ClickUp's hosted server. It can search tasks, docs and comments, manage tasks, log time and post comments or chat updates. It has no delete tools, and calls are capped per person per day unless the workspace has ClickUp's AI add-on.",
+  "reads": [
+    "tasks",
+    "docs",
+    "comments",
+    "chat"
+  ],
+  "changes": [
+    "create and update tasks",
+    "log time",
+    "post comments",
+    "post chat messages"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth 2.1 with PKCE only (client ID metadata documents or dynamic registration); personal API keys are not accepted. Daily caps without the AI add-on: Free 100, Unlimited 300, Business 1,000 calls.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://clickup.com",
+    "docs": "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server"
+  },
+  "licence": "hosted, closed"
+}

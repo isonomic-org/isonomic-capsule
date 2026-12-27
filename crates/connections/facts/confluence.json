@@ -1,0 +1,32 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "confluence",
+  "maker": "atlassian",
+  "kind": "official",
+  "category": "Knowledge and research",
+  "about": "Search, read and write Confluence pages",
+  "description": "Confluence is served by Atlassian's hosted Rovo MCP server. It searches and reads spaces and pages and can create and update pages and add comments. Cloud only.",
+  "reads": [
+    "spaces and pages",
+    "search results",
+    "comments"
+  ],
+  "changes": [
+    "create and update pages",
+    "add comments"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "Served by Atlassian's Rovo MCP server for Cloud sites. OAuth 2.1 sign-in, API tokens optional. Admins can limit users to one site and turn read or write off. Some search tools spend Rovo credits. v1 address (/v1/mcp) moves to v2 tools on March 1, 2027.",
+  "links": {
+    "docs": "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/",
+    "source": "https://github.com/atlassian/atlassian-mcp-server"
+  },
+  "licence": "hosted, closed",
+  "status": "generally available",
+  "product_logo": {
+    "permission": "granted",
+    "terms": "https://www.atlassian.com/legal/trademark"
+  }
+}

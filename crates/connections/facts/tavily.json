@@ -1,0 +1,26 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "tavily",
+  "maker": "tavily",
+  "kind": "official",
+  "category": "Search and web",
+  "about": "Search the web, extract pages, map and crawl sites",
+  "description": "Tavily's hosted server for its search API. It runs live web searches, pulls clean content from pages, maps a site's structure and crawls sites. A free Tavily account is enough to start.",
+  "reads": [
+    "web search results",
+    "page content",
+    "site maps and crawled pages"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth sign-in with a Tavily account, or a Tavily API key as tavilyApiKey in the address or a Bearer header. Local: npx -y tavily-mcp@latest.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.tavily.com",
+    "docs": "https://github.com/tavily-ai/tavily-mcp",
+    "source": "https://github.com/tavily-ai/tavily-mcp"
+  },
+  "licence": "MIT",
+  "status": "generally available"
+}

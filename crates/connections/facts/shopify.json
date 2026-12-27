@@ -1,0 +1,26 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "shopify",
+  "maker": "shopify",
+  "kind": "official",
+  "category": "Sales and marketing",
+  "about": "Set up a new Shopify store, theme and products from a conversation",
+  "description": "Shopify's hosted server runs Admin API queries and changes for a merchant. The direct connection only creates and sets up new stores; managing an existing store goes through hosted connectors. It is early access, partner access by request, and tool names may change.",
+  "reads": [
+    "store data through the Admin API"
+  ],
+  "changes": [
+    "create a store",
+    "set up and customise a theme",
+    "add and manage products"
+  ],
+  "sign_in_note": "Sign-in method not described on the page; partner access by request.",
+  "links": {
+    "website": "https://www.shopify.com",
+    "docs": "https://shopify.dev/docs/api/shopify-mcp"
+  },
+  "licence": "hosted, closed",
+  "status": "preview"
+}

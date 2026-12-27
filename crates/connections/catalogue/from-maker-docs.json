@@ -1,0 +1,385 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "checked": false,
+  "entries": [
+    {
+      "key": "cloudflare",
+      "name": "Cloudflare",
+      "vendor": "Cloudflare",
+      "server": {
+        "url": "https://mcp.cloudflare.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "netlify",
+      "name": "Netlify",
+      "vendor": "Netlify",
+      "server": {
+        "url": "https://mcp.netlify.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zapier",
+      "name": "Zapier",
+      "vendor": "Zapier",
+      "server": {
+        "url": "https://mcp.zapier.com/api/v1/connect"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "token",
+        "header": "authorization",
+        "how_to_get": "Listed clients sign in with OAuth and get a default server. Other clients use a long-lived connection token as a bearer header on the address above. Docs disagree on billing: one page says two tasks per successful call, another says calls are free for a limited time."
+      }
+    },
+    {
+      "key": "paypal",
+      "name": "PayPal",
+      "vendor": "PayPal",
+      "server": {
+        "url": "https://mcp.paypal.com/http"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "token",
+        "header": "authorization",
+        "how_to_get": "Remote: send a PayPal access token built from your app's client ID and secret as a bearer header. Local: npx -y @paypal/mcp --tools=all with PAYPAL_ACCESS_TOKEN. Sandbox at mcp.sandbox.paypal.com. SSE also offered at /sse."
+      }
+    },
+    {
+      "key": "ramp",
+      "name": "Ramp",
+      "vendor": "Ramp",
+      "server": {
+        "url": "https://mcp.ramp.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "datadog",
+      "name": "Datadog",
+      "vendor": "Datadog",
+      "server": {
+        "regions": [
+          {
+            "name": "US1",
+            "url": "https://mcp.datadoghq.com/v1/mcp"
+          },
+          {
+            "name": "US3",
+            "url": "https://mcp.us3.datadoghq.com/v1/mcp"
+          },
+          {
+            "name": "US5",
+            "url": "https://mcp.us5.datadoghq.com/v1/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://mcp.datadoghq.eu/v1/mcp"
+          },
+          {
+            "name": "AP1",
+            "url": "https://mcp.ap1.datadoghq.com/v1/mcp"
+          },
+          {
+            "name": "AP2",
+            "url": "https://mcp.ap2.datadoghq.com/v1/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "aws-knowledge",
+      "name": "AWS Knowledge",
+      "vendor": "Amazon Web Services",
+      "server": {
+        "url": "https://knowledge-mcp.global.api.aws"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "cal-com",
+      "name": "Cal.com",
+      "vendor": "Cal.com",
+      "server": {
+        "url": "https://mcp.cal.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "teams",
+      "name": "Microsoft Teams",
+      "vendor": "Microsoft",
+      "server": {
+        "url": "https://workiq.svc.cloud.microsoft/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "outlook",
+      "name": "Outlook",
+      "vendor": "Microsoft",
+      "server": {
+        "url": "https://workiq.svc.cloud.microsoft/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "google-docs",
+      "name": "Google Docs",
+      "vendor": "Google",
+      "server": {
+        "url": "https://docsmcp.googleapis.com/mcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://console.cloud.google.com/auth/clients"
+      }
+    },
+    {
+      "key": "google-sheets",
+      "name": "Google Sheets",
+      "vendor": "Google",
+      "server": {
+        "url": "https://sheetsmcp.googleapis.com/mcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://console.cloud.google.com/auth/clients"
+      }
+    },
+    {
+      "key": "onedrive",
+      "name": "OneDrive",
+      "vendor": "Microsoft",
+      "server": {
+        "url": "https://workiq.svc.cloud.microsoft/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sharepoint",
+      "name": "SharePoint",
+      "vendor": "Microsoft",
+      "server": {
+        "url": "https://workiq.svc.cloud.microsoft/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "excalidraw-plus",
+      "name": "Excalidraw+",
+      "vendor": "Excalidraw",
+      "server": {
+        "url": "https://api.excalidraw.com/api/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "hubspot",
+      "name": "HubSpot",
+      "vendor": "HubSpot",
+      "server": {
+        "url": "https://mcp.hubspot.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://developers.hubspot.com/docs/build-with-ai/remote-mcp-server"
+      }
+    },
+    {
+      "key": "klaviyo",
+      "name": "Klaviyo",
+      "vendor": "Klaviyo",
+      "server": {
+        "url": "https://mcp.klaviyo.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mailchimp",
+      "name": "Mailchimp",
+      "vendor": "Intuit",
+      "server": {
+        "url": "https://mcp.mailchimp.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "salesforce",
+      "name": "Salesforce",
+      "vendor": "Salesforce",
+      "server": {
+        "url": "https://api.salesforce.com/platform/mcp/v1/platform/headless"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/salesforce-mcp.html"
+      }
+    },
+    {
+      "key": "apify",
+      "name": "Apify",
+      "vendor": "Apify",
+      "server": {
+        "url": "https://mcp.apify.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "google-maps",
+      "name": "Google Maps",
+      "vendor": "Google",
+      "server": {
+        "url": "https://mapstools.googleapis.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "token",
+        "header": "x-goog-api-key",
+        "how_to_get": "API key in the X-Goog-Api-Key header, or OAuth with the maps-platform.mapstools scope. Production needs a Cloud project with billing and the API enabled; a demo key works for prototypes with daily limits."
+      }
+    },
+    {
+      "key": "kagi",
+      "name": "Kagi Search",
+      "vendor": "Kagi",
+      "server": {
+        "url": "https://mcp.kagi.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "token",
+        "header": "authorization",
+        "how_to_get": "Kagi API key as a Bearer token (no OAuth yet). Local: uvx kagimcp with KAGI_API_KEY."
+      }
+    },
+    {
+      "key": "perplexity",
+      "name": "Perplexity",
+      "vendor": "Perplexity",
+      "server": {
+        "url": "https://api.perplexity.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "composio",
+      "name": "Composio",
+      "vendor": "Composio",
+      "server": {
+        "url": "https://connect.composio.dev/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "token",
+        "header": "x-consumer-api-key",
+        "how_to_get": "Generic clients send a consumer API key in the x-consumer-api-key header; some directory clients sign in through the browser. Free tier: 10,000 tool calls a month."
+      }
+    },
+    {
+      "key": "pipedream",
+      "name": "Pipedream",
+      "vendor": "Pipedream",
+      "server": {
+        "url": "https://remote.mcp.pipedream.net"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://pipedream.com/docs/connect/mcp/developers"
+      }
+    },
+    {
+      "key": "raindrop-io",
+      "name": "Raindrop.io",
+      "vendor": "Raindrop.io",
+      "server": {
+        "url": "https://api.raindrop.io/rest/v2/ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "alchemy",
+      "name": "Alchemy",
+      "vendor": "Alchemy",
+      "server": {
+        "url": "https://mcp.alchemy.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "coinbase",
+      "name": "Coinbase for Agents",
+      "vendor": "Coinbase",
+      "server": {
+        "url": "https://agents.coinbase.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://docs.cdp.coinbase.com/coinbase-for-agents/overview"
+      }
+    }
+  ]
+}

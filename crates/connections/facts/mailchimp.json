@@ -1,0 +1,34 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "mailchimp",
+  "maker": "intuit",
+  "kind": "official",
+  "category": "Sales and marketing",
+  "about": "Report on campaigns and audiences, build segments and draft campaigns",
+  "description": "Mailchimp's hosted server reads campaign and audience data and can draft, test and schedule campaigns. Write and Send rights are off until turned on at sign-in, and changes are previewed for confirmation. The user's Mailchimp role caps what it can do.",
+  "reads": [
+    "campaign reports, opens, clicks",
+    "audiences, segments, contacts",
+    "products and orders from a connected store"
+  ],
+  "changes": [
+    "create and update segments",
+    "import draft campaigns",
+    "send test emails",
+    "schedule campaigns (with confirmation)"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth with the Mailchimp login; clients without dynamic registration need a pre-registered OAuth app. Viewer role gets read only.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://mailchimp.com",
+    "docs": "https://mailchimp.com/developer/mcp"
+  },
+  "licence": "hosted, closed",
+  "product_logo": {
+    "permission": "granted",
+    "terms": "https://intuit.com/legal/trademark"
+  }
+}

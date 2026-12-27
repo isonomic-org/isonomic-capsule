@@ -1,0 +1,31 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "planetscale",
+  "maker": "planetscale",
+  "kind": "official",
+  "category": "Data and databases",
+  "about": "Inspect PlanetScale databases, run queries and read insights",
+  "description": "PlanetScale's hosted server for its Postgres and Vitess databases. An assistant can list databases and branches, read schemas, insights and metrics, and run read or write queries; risky writes and DDL need confirmation. Some tools touch billing or start paid Insights runs.",
+  "reads": [
+    "organisations, databases and branches",
+    "schemas",
+    "insights, logs and metrics",
+    "backups",
+    "invoices",
+    "docs"
+  ],
+  "changes": [
+    "run write queries and DDL",
+    "update payment method or billing email",
+    "start Insights Agent runs",
+    "send feedback"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth with per-organisation or per-database scopes; service tokens for headless use. Insights-only address: https://mcp.pscale.dev/mcp/planetscale-insights-only. The local pscale mcp server was removed.",
+  "links": {
+    "website": "https://planetscale.com",
+    "docs": "https://planetscale.com/docs/connect/mcp"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "excalidraw-plus",
+  "maker": "excalidraw",
+  "kind": "official",
+  "category": "Design",
+  "about": "Create and edit diagrams, charts and boards in an Excalidraw+ workspace",
+  "description": "Excalidraw's hosted server for Excalidraw+ creates editable scenes and searches, moves and restyles existing content. Each write reports layout problems like overflowing text or overlaps, and it can render screenshots.",
+  "reads": [
+    "scenes in the workspace",
+    "rendered screenshots"
+  ],
+  "changes": [
+    "create diagrams, charts, tables, slides, boards",
+    "update, move, align and restack content"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth (pick a workspace) or an Excalidraw+ API key as bearer token.",
+  "plan_needed": "paid plan: Excalidraw+",
+  "links": {
+    "website": "https://plus.excalidraw.com",
+    "docs": "https://plus.excalidraw.com/docs/mcp"
+  },
+  "licence": "hosted, closed"
+}

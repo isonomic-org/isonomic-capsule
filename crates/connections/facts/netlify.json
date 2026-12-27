@@ -1,0 +1,30 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "netlify",
+  "maker": "netlify",
+  "kind": "official",
+  "category": "Cloud and infrastructure",
+  "about": "Create, deploy and manage Netlify sites, settings and forms",
+  "description": "Netlify's server, hosted or run locally. An assistant can create and deploy projects, manage environment variables and access controls, install extensions and handle form submissions. The hosted address moved; the old one still works.",
+  "reads": [
+    "projects and deploys",
+    "environment variables",
+    "form submissions"
+  ],
+  "changes": [
+    "create and deploy projects",
+    "set environment variables and secrets",
+    "change access controls",
+    "install or remove extensions",
+    "manage forms"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "Browser sign-in to Netlify; a personal access token (NETLIFY_PERSONAL_ACCESS_TOKEN) can be used if sign-in fails. Local option: npx -y @netlify/mcp.",
+  "links": {
+    "website": "https://www.netlify.com",
+    "docs": "https://docs.netlify.com/welcome/build-with-ai/netlify-mcp-server",
+    "source": "https://github.com/netlify/netlify-mcp"
+  }
+}

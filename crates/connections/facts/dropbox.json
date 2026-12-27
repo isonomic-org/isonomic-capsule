@@ -1,0 +1,35 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "dropbox",
+  "maker": "dropbox",
+  "kind": "official",
+  "category": "Files and documents",
+  "about": "Browse, search, read and organise Dropbox files and links",
+  "description": "Dropbox's hosted server. It can browse and search files, extract text, check revisions and storage, and create folders and text files, move, copy or delete files, and make shared links and file requests. It also covers Paper docs and Dropbox Sign requests; it is in open beta.",
+  "reads": [
+    "folders and file metadata",
+    "file text and transcripts",
+    "search results",
+    "shared links and file requests",
+    "revision history",
+    "storage usage"
+  ],
+  "changes": [
+    "create folders and text files",
+    "copy, move and delete files",
+    "restore revisions",
+    "create shared links and file requests",
+    "edit Paper docs",
+    "send signature requests"
+  ],
+  "sign_in": "browser-registered-app",
+  "sign_in_note": "OAuth; dynamic registration only for a trusted set of clients. Other clients need a Dropbox app made in the App Console. Team admins can block app registration.",
+  "links": {
+    "website": "https://www.dropbox.com",
+    "docs": "https://help.dropbox.com/integrations/connect-dropbox-mcp-server"
+  },
+  "licence": "hosted, closed",
+  "status": "beta"
+}

@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "vercel",
+  "maker": "vercel",
+  "kind": "official",
+  "category": "Cloud and infrastructure",
+  "about": "Manage Vercel projects and deployments, read logs and analytics",
+  "description": "Vercel's hosted server. An assistant can search Vercel docs, manage projects and deployments, read deployment logs and query Web Analytics. Vercel only accepts clients it has reviewed or that identify themselves with a client metadata document, so a new app may need to register.",
+  "reads": [
+    "Vercel docs",
+    "teams and projects",
+    "deployments and logs",
+    "Web Analytics"
+  ],
+  "changes": [
+    "manage projects",
+    "manage deployments"
+  ],
+  "sign_in": "browser-registered-app",
+  "sign_in_note": "OAuth; the client must be on Vercel's reviewed list or use a Client ID Metadata Document (CIMD). Access matches the user's Vercel account.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://vercel.com",
+    "docs": "https://vercel.com/docs/agent-resources/vercel-mcp"
+  },
+  "licence": "hosted, closed"
+}

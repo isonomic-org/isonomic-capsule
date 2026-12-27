@@ -1,0 +1,32 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "gitlab",
+  "maker": "gitlab",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Read and update GitLab issues, merge requests, code and pipelines",
+  "description": "GitLab's built-in server, on GitLab.com and on self-managed or Dedicated instances. An assistant can read projects, work items, merge requests, repositories and CI, and create or update them within your permissions. A header can limit it to read-only tools.",
+  "reads": [
+    "projects",
+    "issues and work items",
+    "merge requests",
+    "repository files",
+    "CI pipelines",
+    "vulnerabilities (Ultimate)"
+  ],
+  "changes": [
+    "create and update merge requests",
+    "update work items",
+    "update vulnerabilities (Ultimate)"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth with dynamic registration (mcp scope) or a fine-grained personal access token; legacy tokens are rejected. Self-managed: https://<your-gitlab>/api/v4/mcp.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://about.gitlab.com",
+    "docs": "https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server"
+  },
+  "status": "generally available"
+}

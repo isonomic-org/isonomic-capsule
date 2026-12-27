@@ -1,0 +1,31 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "figma",
+  "maker": "figma",
+  "kind": "official",
+  "category": "Design",
+  "about": "Read Figma designs for code, and draw on the canvas in Design and FigJam",
+  "description": "Figma's hosted server gives design context, variables, components, FigJam boards and comments to coding tools. It can also write to the canvas in Design, FigJam and Slides. Writing outside drafts needs a Full seat.",
+  "reads": [
+    "frames and design context",
+    "variables and components",
+    "FigJam and Make files",
+    "comments",
+    "Code Connect mappings"
+  ],
+  "changes": [
+    "write to the canvas in Design, FigJam, Slides",
+    "send code-built UI to the canvas (select clients)",
+    "write Specs (open beta)"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "Signs in with a Figma account. Seat and file permissions apply; rate limits on the Plans, access and permissions page.",
+  "links": {
+    "website": "https://www.figma.com",
+    "docs": "https://developers.figma.com/docs/figma-mcp-server/",
+    "source": "https://github.com/figma/mcp-server-guide"
+  },
+  "licence": "hosted, closed"
+}

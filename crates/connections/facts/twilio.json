@@ -1,0 +1,24 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "twilio",
+  "maker": "twilio",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Search Twilio API operations, docs and schemas while coding",
+  "description": "Twilio's hosted server only searches its docs and OpenAPI schemas; it does not connect to an account or send messages. Account-connected tools are planned. Public beta, outside Twilio's support terms and SLA.",
+  "reads": [
+    "Twilio API operations and docs",
+    "parameter and response schemas"
+  ],
+  "sign_in": "none",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.twilio.com",
+    "docs": "https://www.twilio.com/docs/ai/mcp",
+    "source": "https://github.com/twilio/ai"
+  },
+  "licence": "hosted, closed",
+  "status": "beta"
+}

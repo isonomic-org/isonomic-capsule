@@ -1,0 +1,26 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "cloudflare",
+  "maker": "cloudflare",
+  "kind": "official",
+  "category": "Cloud and infrastructure",
+  "about": "Work with the whole Cloudflare API and docs from one server",
+  "description": "Cloudflare's main hosted server covers its full API and developer docs through a small set of search-and-run tools. Cloudflare also runs optional servers for docs, containers, browser rendering and more. What the assistant can change depends on the permissions picked at sign-in.",
+  "reads": [
+    "account and zone settings",
+    "Workers, storage and other resources",
+    "Cloudflare docs"
+  ],
+  "changes": [
+    "anything the granted API permissions allow"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth with a permissions consent screen; an API token can be sent as a bearer token for automation. Add ?codemode=false for one tool per API call.",
+  "links": {
+    "website": "https://www.cloudflare.com",
+    "docs": "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare",
+    "source": "https://github.com/cloudflare/mcp"
+  }
+}

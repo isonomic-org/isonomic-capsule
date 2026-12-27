@@ -1,0 +1,35 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "github",
+  "maker": "github",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Work with repos, issues, pull requests and Actions on GitHub",
+  "description": "GitHub's hosted MCP server. It reads code, issues, pull requests, Actions and security alerts, and can open and edit issues and pull requests, commit files and merge. Toolsets can be chosen and a read-only mode is offered; it does not reach GitHub Enterprise Server.",
+  "reads": [
+    "repositories and code",
+    "issues and pull requests",
+    "Actions runs",
+    "security alerts",
+    "notifications",
+    "discussions and projects"
+  ],
+  "changes": [
+    "create and edit issues and pull requests",
+    "comment and review",
+    "create branches and commit files",
+    "merge pull requests",
+    "manage labels and notifications"
+  ],
+  "sign_in": "token",
+  "sign_in_note": "A personal access token in the Authorization header works from any client; OAuth sign-in works in hosts that GitHub has an OAuth app for. Org policy on business plans must allow MCP servers; EMU accounts need PATs enabled by an admin.",
+  "plan_needed": "free",
+  "links": {
+    "docs": "https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp/set-up-the-github-mcp-server",
+    "source": "https://github.com/github/github-mcp-server",
+    "licence": "https://github.com/github/github-mcp-server/blob/main/LICENSE"
+  },
+  "licence": "MIT"
+}

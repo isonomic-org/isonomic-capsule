@@ -1,0 +1,28 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "teams",
+  "maker": "microsoft",
+  "kind": "official",
+  "category": "Communication",
+  "about": "Read Teams chat messages through Microsoft 365",
+  "description": "Teams is reached through Microsoft's Work IQ MCP server. It can read chat messages (ten per request) and search Teams messages. Posting to Teams is not documented on Microsoft's pages, so treat it as read-only for now.",
+  "reads": [
+    "chat messages",
+    "search over Teams messages"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "Microsoft has no separate MCP server for this product today; it is reached through Microsoft's Work IQ server, which covers all of Microsoft 365. Delegated Entra ID sign-in only (scope WorkIQAgent.Ask); a global admin must consent for the tenant and turn on usage billing. All writes are blocked by tenant policy until an admin allows them. A local version runs with npx -y @microsoft/workiq mcp (proprietary, EULA). Older per-product Agent 365 servers exist but Microsoft marks them legacy preview, not for new work.",
+  "plan_needed": "Microsoft 365 work tenant with Work IQ usage-based billing (Microsoft metered credits)",
+  "links": {
+    "docs": "https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview",
+    "source": "https://github.com/microsoft/work-iq-mcp"
+  },
+  "licence": "hosted, closed",
+  "status": "generally available",
+  "product_logo": {
+    "permission": "granted",
+    "terms": "https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks"
+  }
+}

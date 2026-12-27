@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "granola",
+  "maker": "granola",
+  "kind": "official",
+  "category": "Communication",
+  "about": "Search and read Granola meeting notes and transcripts",
+  "description": "Granola's hosted server for meeting notes. It can search and list meetings, read notes and attachments, and on paid plans read folders and transcripts. Free accounts see only the last 30 days.",
+  "reads": [
+    "meeting notes",
+    "meeting attachments",
+    "folders (paid)",
+    "transcripts (paid)",
+    "account info"
+  ],
+  "changes": [
+    "add or remove notes in folders (Enterprise setting)"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth 2.0 with automatic client registration; Enterprise can use its identity provider. Follows the workspace active in the Granola app.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.granola.ai",
+    "docs": "https://docs.granola.ai/help-center/sharing/integrations/mcp"
+  },
+  "licence": "hosted, closed"
+}

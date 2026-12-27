@@ -41,6 +41,54 @@
       }
     },
     {
+      "key": "jira",
+      "name": "Jira",
+      "vendor": "Atlassian",
+      "server": {
+        "url": "https://mcp.atlassian.com/v2/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "confluence",
+      "name": "Confluence",
+      "vendor": "Atlassian",
+      "server": {
+        "url": "https://mcp.atlassian.com/v2/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bitbucket",
+      "name": "Bitbucket",
+      "vendor": "Atlassian",
+      "server": {
+        "url": "https://mcp.atlassian.com/v2/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "loom",
+      "name": "Loom",
+      "vendor": "Atlassian",
+      "server": {
+        "url": "https://mcp.atlassian.com/v2/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
       "key": "canva",
       "name": "Canva",
       "vendor": "Canva",

@@ -1,0 +1,25 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "zapier",
+  "maker": "zapier",
+  "kind": "official",
+  "category": "Automation",
+  "about": "Run actions in thousands of apps through one Zapier connection",
+  "description": "Zapier's hosted server. It exposes actions from thousands of connected apps as tools, either chosen by the person or added as needed, and can build Zaps in early access. Calls draw on the Zapier plan's task allowance.",
+  "reads": [
+    "data from connected apps via chosen actions"
+  ],
+  "changes": [
+    "actions in connected apps (send, create, update)",
+    "build Zaps (early access)"
+  ],
+  "sign_in": "token",
+  "sign_in_note": "Listed clients sign in with OAuth and get a default server. Other clients use a long-lived connection token as a bearer header on the address above. Docs disagree on billing: one page says two tasks per successful call, another says calls are free for a limited time.",
+  "links": {
+    "website": "https://zapier.com",
+    "docs": "https://docs.zapier.com/mcp/home"
+  },
+  "licence": "hosted, closed"
+}

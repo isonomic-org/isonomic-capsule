@@ -1,0 +1,24 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "pipedream",
+  "maker": "pipedream",
+  "kind": "official",
+  "category": "Automation",
+  "about": "Call thousands of app APIs through Pipedream-managed accounts",
+  "description": "Pipedream's server gives tools for more than 2,700 app APIs, with each person connecting their own accounts. It is aimed at developers embedding it in their own app (project credentials and headers); end users can set servers up at mcp.pipedream.com with a separate account. In beta.",
+  "reads": [
+    "data from connected apps"
+  ],
+  "changes": [
+    "actions in connected apps"
+  ],
+  "sign_in": "browser-registered-app",
+  "sign_in_note": "Developers use Pipedream OAuth client credentials plus project, environment, external-user and app headers; end users connect app accounts through Connect links. A local npx @pipedream/mcp package supports SSE only.",
+  "links": {
+    "website": "https://pipedream.com",
+    "docs": "https://pipedream.com/docs/connect/mcp/developers"
+  },
+  "status": "beta"
+}

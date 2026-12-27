@@ -1,0 +1,33 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "prisma",
+  "maker": "prisma",
+  "kind": "official",
+  "category": "Data and databases",
+  "about": "Create Prisma Postgres databases, run SQL, manage backups and storage",
+  "description": "Prisma's hosted server for its cloud products. An assistant can create databases, run SQL, restore backups, manage object storage and access keys, and set Compute environment variables. Prisma warns these actions can lose data or interrupt live traffic.",
+  "reads": [
+    "databases",
+    "SQL results",
+    "backups",
+    "object storage",
+    "Compute deployments and logs",
+    "Prisma docs"
+  ],
+  "changes": [
+    "create databases",
+    "run SQL",
+    "restore backups",
+    "manage storage buckets and keys",
+    "set Compute environment variables"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "Sign in with a Prisma account, pick a workspace and approve.",
+  "links": {
+    "website": "https://www.prisma.io",
+    "docs": "https://www.prisma.io/docs/ai/tools/mcp-server",
+    "source": "https://github.com/prisma/mcp"
+  }
+}

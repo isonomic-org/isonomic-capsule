@@ -1,0 +1,31 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "postman",
+  "maker": "postman",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Manage Postman workspaces, collections, environments and specs",
+  "description": "Postman's hosted server, in minimal, code and full (100+ tools) versions. An assistant can manage workspaces, collections, environments, specs, mocks and monitors, and generate client code. The EU address takes an API key only.",
+  "reads": [
+    "workspaces",
+    "collections",
+    "environments",
+    "API specs",
+    "mocks and monitors"
+  ],
+  "changes": [
+    "create and update collections",
+    "manage environments and variables",
+    "create specs",
+    "manage mocks and monitors"
+  ],
+  "sign_in": "browser",
+  "sign_in_note": "OAuth with dynamic registration, or a Postman API key as a bearer token. Full set: https://mcp.postman.com/mcp; EU: https://mcp.eu.postman.com/minimal (API key only). Local: npm @postman/postman-mcp-server.",
+  "links": {
+    "website": "https://www.postman.com",
+    "docs": "https://learning.postman.com/docs/reference/postman-api/postman-mcp-server/postman-mcp-remote-server",
+    "source": "https://github.com/postmanlabs/postman-mcp-server"
+  }
+}
