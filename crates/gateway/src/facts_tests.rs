@@ -106,3 +106,20 @@ fn a_logo_carries_its_permission_and_terms() {
     assert_eq!(logo.permission, LogoPermission::NotAsked);
     assert_eq!(logo.terms.as_deref(), Some("https://baai.example/brand"));
 }
+
+/// The engine keeps no licence check of its own: the library refuses a
+/// record whose licence sets limits, so no such model is offered or
+/// downloaded. This holds the library to it.
+#[test]
+fn the_library_refuses_a_licence_with_limits() {
+    let builtin = CatalogueFiles::builtin();
+    let licences =
+        builtin
+            .licences
+            .replacen(r#""commercial": "yes""#, r#""commercial": "limits""#, 1);
+    let files = CatalogueFiles {
+        licences: &licences,
+        ..builtin
+    };
+    assert!(Records::from_files(files).is_err());
+}
