@@ -2,6 +2,14 @@
 
 Newest first. Signing in to an Isonomic Account, and the account this computer keeps.
 
+## 2026-12-27 · A computer is told when another joins its wallet account
+
+**What changed.** The look for computers that joined, every 2 minutes and 5 seconds after start, now covers wallet accounts too (`Wire::catch_up`, `account/src/wire/joins.rs`). It reads the account's key log from whoever keeps wallet accounts' logs (`identity::WalletLogs`, the test sign-in service in test builds). A longer log that goes on from the one here, still has this computer in it and is still the wallet's is kept here, so `account.devices` lists the new computer. Each join is told once, as for an email account, with the same `identity/joins-shown.json`. Before this, the first computer stayed at "1 computer" and was never told. Closes #273.
+
+**Not yet.** A wallet account on a chain (`ISONOMIC_TEST_CHAIN`) reads its computers from the chain when asked, so its count grows, but nothing tells the window of a new one. Names and kinds of computers are still not kept.
+
+**Tests.** `crates/account/tests/wallet_second.rs`: told once, nothing while "Only this device" is on, nothing read while the keeper of logs can't be reached, and a join no window heard told at the next look. Linux only, against an in-memory keeper of logs and a stand-in wallet.
+
 ## 2026-12-27 · Signing in against a hosted test service, in test builds
 
 A build with `test-sign-in` takes `ISONOMIC_TEST_SIGN_IN_URL` and `ISONOMIC_TEST_SIGN_IN_KEY` in place of the stand-in on this computer, for email and for wallet accounts' key logs. The service must say it is in test mode, or signing in stays off and the log says why. The key is never logged. A URL with `ISONOMIC_TEST_CHAIN`, or without a key, is refused. An ordinary build takes no test service.
@@ -41,7 +49,7 @@ Nothing was invented in its place.
 
 **Kept.** `identity/joins-shown.json` holds the joins already told, so a restart doesn't repeat them. A join that no window heard (none was listening) is told at the next look. On the first look, every computer already in the log here counts as told, so a computer that just joined is not told about the computers before it.
 
-**Not yet.** Wallet accounts. Their computers come from the chain, and nothing tells the window about a new one yet. Names and kinds of computers are still not kept.
+**Not yet.** Wallet accounts (since added, see 2026-12-27). Names and kinds of computers are still not kept.
 
 **Tests.** `crates/account/tests/joined.rs` covers: told once while running, not again after a restart, a join nobody heard told later, nothing while "Only this device" is on, and nothing for a local ID. Linux only, against the identity library's stand-in service.
 
