@@ -2,6 +2,14 @@
 
 Newest first. Signing in to an Isonomic Account, and the account this computer keeps.
 
+## 2026-12-27 · Signing in against a hosted test service, in test builds
+
+A build with `test-sign-in` takes `ISONOMIC_TEST_SIGN_IN_URL` and `ISONOMIC_TEST_SIGN_IN_KEY` in place of the stand-in on this computer, for email and for wallet accounts' key logs. The service must say it is in test mode, or signing in stays off and the log says why. The key is never logged. A URL with `ISONOMIC_TEST_CHAIN`, or without a key, is refused. An ordinary build takes no test service.
+
+**Tests.** `bin/isonomic-capsule/tests/hosted_sign_in.rs`, skipped without the two variables: a new email address signs in with the code from the service's test mail, keeps it over a restart and signs out; a new wallet signs in, keeps it over a restart, and a second Capsule joins its account. Passed on Linux against the hosted test service on 2026-12-27, run from the shared cloud test workflow.
+
+**Not tested:** a Mac, the window, a real wallet.
+
 ## 2026-12-24 · A wallet's account on a chain, in test builds
 
 `ID_REF` moves to 03e3884. A test build (`test-sign-in`) can sign in with a wallet whose account is on a chain that runs on this computer. It is version 2 of the account format, a draft: the account is at the wallet's own address, and the contract `AccountAdmissions` there holds its computers.
