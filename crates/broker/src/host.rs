@@ -129,9 +129,12 @@ impl StackSystem {
                 }
                 if room.has_room(then) {
                     capsule_core::log::line(&format!("{name}: there is room again, starting it"));
-                    // Ended first: a start that fails at once may wait again.
-                    room.end(&name, true);
-                    let _ = system.start_again(&name);
+                    // Ended before the start: one that fails at once may
+                    // wait again. A try is counted only for a start made.
+                    let started = system.start_again(&name, || room.end(&name, true));
+                    if !matches!(started, Ok(true)) {
+                        room.end(&name, false);
+                    }
                     return;
                 }
             }
@@ -140,8 +143,10 @@ impl StackSystem {
     }
 
     /// Start a degraded service again, in a task of its own: how it ends
-    /// shows in its state.
-    fn start_again(&self, service: &str) -> Result<(), proto::WireError> {
+    /// shows in its state. True when this call started it; `before` runs
+    /// then, just before it starts. False when a start is already under
+    /// way.
+    fn start_again(&self, service: &str, before: impl FnOnce()) -> Result<bool, proto::WireError> {
         let Some(supervisor) = self.stack.get(service) else {
             return Err(crate::system_calls::unknown_service(service));
         };
@@ -154,15 +159,16 @@ impl StackSystem {
         // One already under way is not started twice, which would stop the
         // first part way.
         if !lock(&self.retrying).insert(service.to_string()) {
-            return Ok(());
+            return Ok(false);
         }
+        before();
         let (stack, retrying) = (Arc::clone(&self.stack), Arc::clone(&self.retrying));
         let name = service.to_string();
         tokio::spawn(async move {
             let _ = stack.retry(&name).await;
             lock(&retrying).remove(&name);
         });
-        Ok(())
+        Ok(true)
     }
 
     /// Resolves once a client has asked the engine to shut down.
@@ -240,12 +246,14 @@ impl System for StackSystem {
 
     fn retry(&self, service: &str) -> Result<(), proto::WireError> {
         // Asked for by the person: a service that ran out of tries for room
-        // may be started again for room once more.
-        if let Some(room) = self.room.get() {
-            room.reset(service);
-        }
-        // The answer is `retrying`, also for one already under way.
-        self.start_again(service)
+        // may be started again for room once more. The answer is
+        // `retrying`, also for one already under way.
+        let reset = || {
+            if let Some(room) = self.room.get() {
+                room.reset(service);
+            }
+        };
+        self.start_again(service, reset).map(|_| ())
     }
 
     fn request_shutdown(&self) {

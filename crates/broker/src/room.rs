@@ -92,6 +92,11 @@ impl Room {
         self.waits().tries.remove(name);
     }
 
+    /// Whether `name` is waiting for room now.
+    pub fn is_waiting(&self, name: &str) -> bool {
+        self.waits().waiting.contains(name)
+    }
+
     fn waits(&self) -> std::sync::MutexGuard<'_, Waits> {
         self.waits.lock().unwrap_or_else(|p| p.into_inner())
     }
