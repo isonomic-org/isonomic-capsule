@@ -203,6 +203,9 @@ async fn tripped(dir: &Path, disk: &Arc<Disk>) -> (Arc<supervisor::Stack>, Arc<S
         stack.start_tier_0_1().await.is_err(),
         "the stand-in started"
     );
+    // The engine reads the disk as it hears of the trip, in a task of its
+    // own: that reading must be the one set here, not the test's next.
+    tokio::time::sleep(Duration::from_millis(500)).await;
     (stack, system)
 }
 
@@ -221,11 +224,35 @@ async fn a_service_stopped_on_a_full_disk_starts_again_once_there_is_room() {
 
     // It could run now, but the disk is still too full to try.
     std::fs::write(dir.path().join("ok"), b"").unwrap();
-    disk.0.store(broker::room::FULL_BELOW, Ordering::SeqCst);
+    disk.0.store(broker::room::ROOM_AT - 1, Ordering::SeqCst);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(state(&stack), capsule_core::ServiceState::Degraded);
 
     disk.0.store(broker::room::ROOM_AT, Ordering::SeqCst);
+    let mut states = stack.get("cache").unwrap().subscribe();
+    let healthy = states.wait_for(|s| *s == capsule_core::ServiceState::Healthy);
+    tokio::time::timeout(Duration::from_secs(30), healthy)
+        .await
+        .expect("not started again within 30 s")
+        .unwrap();
+    stack.shutdown().await;
+}
+
+/// A service that stopped with a little room left waits for more to be
+/// freed than was free then, so space it freed itself as it died does not
+/// start it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_stopped_with_little_room_waits_for_more_to_be_freed() {
+    let dir = tempfile::tempdir().unwrap();
+    let then = broker::room::ROOM_AT - 1;
+    let disk = Arc::new(Disk(AtomicU64::new(then)));
+    let (stack, _system) = tripped(dir.path(), &disk).await;
+    std::fs::write(dir.path().join("ok"), b"").unwrap();
+    disk.0.store(broker::room::ROOM_AT, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(state(&stack), capsule_core::ServiceState::Degraded);
+
+    disk.0.store(then + broker::room::FREED, Ordering::SeqCst);
     let mut states = stack.get("cache").unwrap().subscribe();
     let healthy = states.wait_for(|s| *s == capsule_core::ServiceState::Healthy);
     tokio::time::timeout(Duration::from_secs(30), healthy)

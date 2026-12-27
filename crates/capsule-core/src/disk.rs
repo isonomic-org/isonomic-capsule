@@ -18,6 +18,7 @@ pub trait DiskSpace: Send + Sync {
 pub struct SystemDisk;
 
 impl DiskSpace for SystemDisk {
+    #[cfg(unix)]
     fn available(&self, dir: &Path) -> Option<u64> {
         use std::os::unix::ffi::OsStrExt;
         let dir = dir.ancestors().find(|p| p.exists())?;
@@ -29,6 +30,12 @@ impl DiskSpace for SystemDisk {
         }
         #[allow(clippy::unnecessary_cast)] // The field widths differ by system.
         Some(stat.f_bavail as u64 * stat.f_frsize as u64)
+    }
+
+    /// Not read off Unix yet: nothing is refused or waited for on it.
+    #[cfg(not(unix))]
+    fn available(&self, _: &Path) -> Option<u64> {
+        None
     }
 }
 

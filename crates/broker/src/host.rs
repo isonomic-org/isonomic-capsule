@@ -106,14 +106,15 @@ impl StackSystem {
         let _ = self.room.set(room);
     }
 
-    /// A service just went degraded: if the disk is full, wait for room in
+    /// A service just went degraded: if the disk is short of room, wait for it in
     /// a task of its own, then retry it. The wait ends without a retry once
     /// the service is no longer degraded (a `system.retry` came first) or
     /// the engine has gone.
     fn on_degraded(self: &Arc<Self>, name: &str) {
-        let Some(room) = self.room.get().filter(|room| room.full()).cloned() else {
+        let Some(room) = self.room.get().cloned() else {
             return;
         };
+        let Some(then) = room.full() else { return };
         capsule_core::log::line(&format!(
             "{name} stopped while the disk is full; it starts again once there is room"
         ));
@@ -126,7 +127,7 @@ impl StackSystem {
                     Some(s) if s.state() == ServiceState::Degraded => {}
                     _ => return,
                 }
-                if room.has_room() {
+                if room.has_room(then) {
                     capsule_core::log::line(&format!("{name}: there is room again, starting it"));
                     let _ = system.retry(&name);
                     return;
