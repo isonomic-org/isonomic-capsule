@@ -24,7 +24,7 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Key, microphone and typing](status/senses.md): the helper's three jobs for dictation, and what still needs a real Mac.
 - [Vault and later modules](status/engine-later.md): the secret store, and the reserved crates.
 - [Device network and compute mesh](status/devices.md): the person's other devices, what each may do here, and where a model should run.
-- [Backup and restore](archive.md): saving a whole Capsule as encrypted packs and restoring it on another computer, and [the backup interface](backup.md) the engine serves over it. The format is a draft.
+- [Backup and restore](archive.md): saving a whole Capsule as encrypted packs and restoring it on another computer, and [the backup interface](backup.md) the engine serves over it, to a folder or (test builds) the account's Cloud Vault through [its client](cloud-vault.md). The formats are drafts.
 - [23 Dec](status/later-2026-12-23.md), [13 Dec](status/later-2026-12-13.md), [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
 ## 2026-12-25 · The built-in wallet, off the chain: first pieces

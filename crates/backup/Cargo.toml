@@ -10,6 +10,7 @@ publish.workspace = true
 archive.workspace = true
 broker.workspace = true
 capsule-core.workspace = true
+cloud-vault.workspace = true
 isonomic-proto.workspace = true
 ring.workspace = true
 serde.workspace = true

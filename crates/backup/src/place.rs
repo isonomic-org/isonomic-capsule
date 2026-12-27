@@ -46,12 +46,23 @@ impl Store for Folder {
 /// snapshots a folder does, encrypted with the same key, and never opens
 /// them. Every call may block on the network.
 pub trait CloudVault: Send + Sync {
-    /// A way to the account's Vault now, or why the network doesn't reach
-    /// it, in plain words.
-    fn open(&self) -> Result<Arc<dyn Store>, String>;
+    /// A way to the account's Vault now, or why there is none.
+    fn open(&self) -> Result<Arc<dyn Store>, Unopened>;
     /// The plan and the bytes used, as last heard from it. Never blocks:
     /// `backup.get` and every change ask it.
     fn usage(&self) -> Option<Vault>;
+}
+
+/// Why the account's Vault can't be used now.
+#[derive(Debug)]
+pub enum Unopened {
+    /// The network doesn't reach it, in plain words.
+    Unreachable(String),
+    /// It needs the person's recovery kit on this computer, and there is
+    /// none.
+    NeedsKit,
+    /// It answered and refused, in plain words for the window.
+    Refused(String),
 }
 
 /// The remote switch as a store sees it.
@@ -138,11 +149,17 @@ impl Inner {
                          for now.",
                     ));
                 };
-                let store = cloud.open().map_err(|why| {
-                    code(
+                let store = cloud.open().map_err(|why| match why {
+                    Unopened::Unreachable(why) => code(
                         ErrorCode::BackupUnreachable,
                         format!("Isonomic can't reach Cloud Vault ({why}). Try again in a moment."),
-                    )
+                    ),
+                    Unopened::NeedsKit => code(
+                        ErrorCode::BackupKeyMissing,
+                        "Cloud Vault needs your recovery kit on this computer for now. Save \
+                         one, or restore yours, first.",
+                    ),
+                    Unopened::Refused(why) => code(ErrorCode::BackupRefused, why),
                 })?;
                 let remote = Arc::clone(&self.options.remote);
                 Ok(Arc::new(Switched { store, remote }))

@@ -12,7 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use archive::Folder;
-use backup::{BackupService, BoxFuture, CloudVault, NoPause, Options, Pause, Seal, Still, Store};
+use backup::{
+    BackupService, BoxFuture, CloudVault, NoPause, Options, Pause, Seal, Still, Store, Unopened,
+};
 use broker::Backup as _;
 use capsule_core::{CapsulePaths, ManualClock};
 use isonomic_proto::backup::{
@@ -40,11 +42,11 @@ struct StandIn {
 }
 
 impl CloudVault for StandIn {
-    fn open(&self) -> Result<Arc<dyn Store>, String> {
+    fn open(&self) -> Result<Arc<dyn Store>, Unopened> {
         if self.away.load(Ordering::SeqCst) {
-            return Err("no answer".into());
+            return Err(Unopened::Unreachable("no answer".into()));
         }
-        std::fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&self.folder).map_err(|e| Unopened::Unreachable(e.to_string()))?;
         Ok(Arc::new(Folder::new(&self.folder)))
     }
     fn usage(&self) -> Option<Vault> {

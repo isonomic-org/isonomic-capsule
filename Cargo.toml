@@ -24,6 +24,7 @@ members = [
     "crates/walletconnect",
     "crates/archive",
     "crates/backup",
+    "crates/cloud-vault",
     "crates/senses",
     "crates/test-support",
     "xtask",
@@ -59,6 +60,7 @@ account = { path = "crates/account" }
 walletconnect = { path = "crates/walletconnect" }
 archive = { path = "crates/archive" }
 backup = { path = "crates/backup" }
+cloud-vault = { path = "crates/cloud-vault" }
 senses = { path = "crates/senses" }
 test-support = { path = "crates/test-support" }
 bytes = "1"
@@ -125,6 +127,8 @@ zeroize = "1.8"
 security-framework = { version = "3", features = ["OSX_10_15"] }
 futures-util = "0.3"
 # The model library's HTTP client, with the same features, so types unify.
+# Sealing to an X25519 key, for Cloud Vault and WalletConnect.
+x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
 libc = "0.2"
 rusqlite = { version = "0.32", features = ["bundled"] }

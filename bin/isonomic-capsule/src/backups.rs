@@ -124,20 +124,20 @@ pub(crate) fn serve(
     remote: Arc<dyn Fn() -> bool + Send + Sync>,
 ) -> Backups {
     let closing = Arc::new(AtomicBool::new(false));
+    let seal: Arc<dyn Seal> = Arc::new(Kit(identity));
+    let cloud = cloud(capsule_id, &secrets, &seal);
     let service = BackupService::new(Options {
         paths: paths.clone(),
         capsule_id: capsule_id.to_string(),
         engine: env!("CARGO_PKG_VERSION").to_string(),
         vault: secrets,
-        seal: Arc::new(Kit(identity)),
+        seal,
         pause: Arc::new(StackPause {
             stack,
             closing: Arc::clone(&closing),
         }),
         clock: Arc::new(capsule_core::SystemClock),
-        // No client for the account's Cloud Vault is linked into this
-        // build yet: choosing it says so.
-        cloud: None,
+        cloud,
         remote,
     });
     let schedule = service.schedule();
@@ -146,6 +146,46 @@ pub(crate) fn serve(
         schedule,
         closing,
     }
+}
+
+/// The variables that name Cloud Vault's test version, as `https://`, a
+/// host and its stage, and its test key. Read only by a test build: the
+/// test version is not private, so a build people download never reaches
+/// it, and has no Cloud Vault until the real one exists.
+#[cfg(feature = "test-sign-in")]
+pub(crate) const ENV_TEST_VAULT_URL: &str = "ISONOMIC_TEST_VAULT_URL";
+#[cfg(feature = "test-sign-in")]
+pub(crate) const ENV_TEST_VAULT_KEY: &str = "ISONOMIC_TEST_VAULT_KEY";
+
+/// The account's Cloud Vault, where this build reaches one.
+#[cfg(feature = "test-sign-in")]
+fn cloud(
+    capsule_id: &str,
+    secrets: &Arc<dyn vault::Vault>,
+    seal: &Arc<dyn Seal>,
+) -> Option<Arc<dyn backup::CloudVault>> {
+    let url = std::env::var(ENV_TEST_VAULT_URL).ok()?;
+    let Ok(key) = std::env::var(ENV_TEST_VAULT_KEY) else {
+        log(format!(
+            "backup: {ENV_TEST_VAULT_URL} is set without {ENV_TEST_VAULT_KEY}"
+        ));
+        return None;
+    };
+    log(format!(
+        "backup: Cloud Vault is its test version at {url}, for test accounts only"
+    ));
+    let endpoint = Arc::new(cloud_vault::Http::new(&url, &key));
+    let cloud = backup::Cloud::new(endpoint, Arc::clone(secrets), Arc::clone(seal), capsule_id);
+    Some(Arc::new(cloud))
+}
+
+#[cfg(not(feature = "test-sign-in"))]
+fn cloud(
+    _: &str,
+    _: &Arc<dyn vault::Vault>,
+    _: &Arc<dyn Seal>,
+) -> Option<Arc<dyn backup::CloudVault>> {
+    None
 }
 
 impl Backups {

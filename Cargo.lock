@@ -234,6 +234,7 @@ dependencies = [
  "archive",
  "broker",
  "capsule-core",
+ "cloud-vault",
  "isonomic-client",
  "isonomic-proto",
  "registry",
@@ -445,6 +446,17 @@ checksum = "57663b653d948a338bfb3eeba9bb2fd5fcfaecb9e199e87e1eda4d9e8b240fd9"
 dependencies = [
  "ciborium-io",
  "half",
+]
+
+[[package]]
+name = "cloud-vault"
+version = "0.9.0"
+dependencies = [
+ "proptest",
+ "ring",
+ "ureq 2.12.1",
+ "x25519-dalek",
+ "zeroize",
 ]
 
 [[package]]
@@ -1702,6 +1714,7 @@ dependencies = [
  "backup",
  "broker",
  "capsule-core",
+ "cloud-vault",
  "connections",
  "email-login-test",
  "gateway",
