@@ -316,7 +316,11 @@ mod tests {
             ("app_needed", report("unreachable", "-", false), true),
             ("app_needed", report("other (404)", none, false), true),
             ("open", report("sse (event stream)", none, false), false),
-            ("open", report("sse (asks for a sign-in)", none, false), true),
+            (
+                "open",
+                report("sse (asks for a sign-in)", none, false),
+                true,
+            ),
         ];
         for (auth, r, flagged) in cases {
             assert_eq!(mismatch(auth, &r), flagged, "{auth} {}", r.transport);
