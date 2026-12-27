@@ -92,10 +92,16 @@ impl Facts {
         .into_iter()
         .filter_map(|(kind, url)| url.as_ref().map(|url| Link::new(kind, url)))
         .collect();
-        answer.logo = maker.logo.as_ref().map(|logo| MakerLogo {
-            permission: logo_permission(logo.permission),
-            terms: logo.terms.clone(),
-        });
+        // The library's one rule for what is drawn: a logo only where a
+        // public build may show it and this build has its file; otherwise
+        // no logo, and the window draws the maker's letters.
+        answer.logo = match maker.mark() {
+            library::Mark::Logo(logo) => Some(MakerLogo {
+                permission: logo_permission(logo.permission),
+                terms: logo.terms.clone(),
+            }),
+            library::Mark::Monogram(_) => None,
+        };
         Some(answer)
     }
 }
@@ -135,7 +141,14 @@ fn licence_terms(licence: &library::Licence) -> LicenceTerms {
     };
     let mut terms = LicenceTerms::new(&licence.name, commercial);
     terms.url = Some(licence.url.clone());
-    terms.conditions = licence.conditions.clone();
+    // A licence with limits states them in one sentence, shown before the
+    // download, then what it asks in return.
+    let said: Vec<&str> = [&licence.limit, &licence.conditions]
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect();
+    terms.conditions = (!said.is_empty()).then(|| said.join(" "));
     terms.excluded_regions = licence.excluded_regions.clone();
     terms
 }

@@ -192,7 +192,13 @@ impl Gateway {
                 if !self.answers_here(entry) {
                     return Err(crate::cannot_answer_here(&d.model));
                 }
-                let (total_bytes, start) = if self.catalogue().installed(entry) {
+                let installed = self.catalogue().installed(entry);
+                // A licence with limits is shown to the person before the
+                // download, in the window: no app fetches such a model.
+                if !installed && !entry.meta.license.is_free() {
+                    shell_only(manifest, "downloading a model whose licence has limits")?;
+                }
+                let (total_bytes, start) = if installed {
                     crate::downloads::already_installed(entry)
                 } else {
                     let dir = self.catalogue().dir().to_path_buf();

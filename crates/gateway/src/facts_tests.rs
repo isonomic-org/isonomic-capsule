@@ -3,7 +3,7 @@
 
 use isonomic_model_library::model_catalogue::CatalogueFiles;
 use isonomic_model_library::Manifest;
-use isonomic_proto::models::{Commercial, LogoPermission};
+use isonomic_proto::models::Commercial;
 
 use super::*;
 
@@ -39,11 +39,23 @@ fn every_built_in_model_has_its_kind_jobs_maker_links_and_licence() {
         let terms = of.licence_terms.expect(id);
         assert_eq!(terms.name, entry.meta.license.name, "{id}");
         assert!(terms.url.is_some(), "{id}");
-        assert_eq!(
-            terms.commercial,
-            Commercial::Yes,
-            "{id}: only free licences are built in"
-        );
+        let licence = Records::builtin()
+            .package(&entry.meta.id)
+            .expect(id)
+            .licence
+            .clone();
+        match &licence.limit {
+            // The limit is what the window shows before the download.
+            Some(limit) => {
+                assert_ne!(terms.commercial, Commercial::Yes, "{id}");
+                let said = terms.conditions.as_deref().unwrap_or_default();
+                assert!(said.starts_with(limit.as_str()), "{id}: {said}");
+                if let Some(asks) = &licence.conditions {
+                    assert!(said.ends_with(asks.as_str()), "{id}: {said}");
+                }
+            }
+            None => assert_eq!(terms.conditions, licence.conditions, "{id}"),
+        }
     }
     // The kinds an app sees are the library's own: those with a model
     // whose engine runs here.
@@ -85,41 +97,40 @@ fn a_maker_answers_its_links_as_the_wire_names_them() {
             ("hub", "https://huggingface.co/BAAI")
         ]
     );
-    assert!(maker.logo.is_none(), "no maker has a logo yet");
-    assert!(!maker.shows_logo(), "the window draws a letter");
+    assert!(maker.shows_logo(), "BAAI's logo is granted and built in");
     assert!(Facts::builtin().maker("no-such-maker").is_none());
 }
 
-#[test]
-fn a_logo_carries_its_permission_and_terms() {
-    let facts = edited(
-        |makers| {
-            makers.replacen(
-                r#""name": "BAAI","#,
-                r#""name": "BAAI", "logo": {"file": "baai.svg", "permission": "not-asked", "terms": "https://baai.example/brand"},"#,
-                1,
-            )
-        },
-        str::to_string,
-    );
-    let logo = facts.maker("baai").unwrap().logo.unwrap();
-    assert_eq!(logo.permission, LogoPermission::NotAsked);
-    assert_eq!(logo.terms.as_deref(), Some("https://baai.example/brand"));
+/// The makers' file with its first granted logo marked not asked for, and
+/// without the grant's record, which only a granted logo carries.
+fn not_asked_first(makers: &str) -> String {
+    let granted = r#""permission": "granted", "granted_by": ""#;
+    let at = makers.find(granted).expect("a granted logo");
+    let rest = &makers[at + granted.len()..];
+    let end = rest.find('"').expect("the grant's end") + 1;
+    format!(
+        "{}\"permission\": \"not-asked\"{}",
+        &makers[..at],
+        &rest[end..]
+    )
 }
 
-/// The engine keeps no licence check of its own: the library refuses a
-/// record whose licence sets limits, so no such model is offered or
-/// downloaded. This holds the library to it.
 #[test]
-fn the_library_refuses_a_licence_with_limits() {
-    let builtin = CatalogueFiles::builtin();
-    let licences =
-        builtin
-            .licences
-            .replacen(r#""commercial": "yes""#, r#""commercial": "limits""#, 1);
-    let files = CatalogueFiles {
-        licences: &licences,
-        ..builtin
-    };
-    assert!(Records::from_files(files).is_err());
+fn a_logo_goes_out_only_where_the_library_would_draw_it() {
+    let facts = Facts::builtin();
+    let records = Records::builtin();
+    let mut logos = 0;
+    for maker in records.makers() {
+        let answer = facts.maker(&maker.id).unwrap();
+        let drawn = matches!(maker.mark(), library::Mark::Logo(_));
+        assert_eq!(answer.logo.is_some(), drawn, "{}", maker.id);
+        assert_eq!(answer.shows_logo(), drawn, "{}", maker.id);
+        logos += usize::from(drawn);
+    }
+    assert!(logos > 0);
+
+    // A logo not yet asked for is not sent: the window draws the letters.
+    let facts = edited(not_asked_first, str::to_string);
+    let first = records.makers().iter().find(|m| m.logo.is_some()).unwrap();
+    assert!(facts.maker(&first.id).unwrap().logo.is_none());
 }
