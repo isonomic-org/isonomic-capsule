@@ -7,6 +7,8 @@
 
 mod computer;
 
+use std::sync::atomic::Ordering;
+
 use broker::Account as _;
 use computer::{Computer, ANA, BEN};
 use id_eth::EthKey;
@@ -103,6 +105,25 @@ async fn a_wrong_code_keeps_the_challenge_and_other_calls_cannot_use_it() {
     assert_eq!(other.unwrap_err().code, ErrorCode::AccountRefused);
 
     assert!(computer.add_email_finish(&challenge, right).await.is_ok());
+    assert_eq!(computer.methods().await.email.as_deref(), Some(ANA));
+}
+
+#[tokio::test]
+async fn a_lost_answer_to_the_add_is_asked_again_with_the_same_code() {
+    let computer = Computer::new();
+    computer.wallet(&EthKey::from_seed(&[7; 32])).await.unwrap();
+    let challenge = computer.add_email_begin(ANA).await.unwrap();
+    let code = computer.code_to(ANA);
+    computer.lose.store(true, Ordering::SeqCst);
+    let lost = computer
+        .add_email_finish(&challenge, code.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(lost.code, ErrorCode::ServiceUnreachable);
+    assert_eq!(computer.methods().await.email, None);
+
+    computer.lose.store(false, Ordering::SeqCst);
+    assert!(computer.add_email_finish(&challenge, code).await.is_ok());
     assert_eq!(computer.methods().await.email.as_deref(), Some(ANA));
 }
 

@@ -80,7 +80,8 @@ impl WalletLogs for Wallets {
     }
 }
 
-/// The service, whether its answer to the last step gets lost, and
+/// The service, whether its answer to the last step (registering a
+/// computer or an address) gets lost, and
 /// whether it can be reached at all.
 struct Line(Arc<Mutex<MockService>>, Arc<AtomicBool>, Arc<AtomicBool>);
 
@@ -91,7 +92,10 @@ impl Service for Line {
         }
         let answer = self.0.lock().unwrap().call(request)?;
         let (asked, _) = iam_email_login::Request::open(request).unwrap();
-        let last = matches!(asked.call, iam_email_login::Call::Register { .. });
+        let last = matches!(
+            asked.call,
+            iam_email_login::Call::Register { .. } | iam_email_login::Call::AddEmail { .. }
+        );
         if last && self.1.load(Ordering::SeqCst) {
             return Err(Unreachable);
         }

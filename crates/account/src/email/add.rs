@@ -12,11 +12,10 @@
 //! add is not refused, and the service then changes the address.
 
 use iam_account::Email;
-use iam_email_login::{Code, Verified};
 use isonomic_proto::account as wire;
 use isonomic_proto::{ErrorCode, WireError};
 
-use super::{error, name, refused, start_again, Emails, Pending, Purpose};
+use super::{address, code_of, error, name, refused, start_again, under_way, Emails, Purpose};
 use crate::keeper::Keeper;
 use crate::record;
 
@@ -25,24 +24,20 @@ use crate::record;
 pub(crate) const BUILT_IN_NOT_YET: &str =
     "Adding an email to Isonomic's built-in wallet isn't supported yet. Your recovery kit is \
      its way back.";
+/// What the person reads adding an email to an account that has one.
+const HAS_ONE: &str = "Your account has an email already. Change it instead.";
 
 impl Emails {
     /// The account this computer is signed in to, if a wallet owns it and
     /// it has no email yet; otherwise why not.
     fn may_add(&self) -> Result<record::Record, WireError> {
-        let (account, kept) = self.signed_in()?;
+        let (account, kept) = self.wallet_account(|keeper| match keeper {
+            // The built-in wallet's key log binds no wallet to add it to.
+            Keeper::ThisComputer => refused(BUILT_IN_NOT_YET),
+            _ => refused(HAS_ONE),
+        })?;
         if account.email.is_some() {
-            return Err(refused(
-                "Your account has an email already. Change it instead.",
-            ));
-        }
-        // The built-in wallet's key log binds no wallet to add it to.
-        if account.keeper() == Keeper::ThisComputer {
-            return Err(refused(BUILT_IN_NOT_YET));
-        }
-        // Nor does an account on a chain's.
-        if account.wallet.is_none() || kept.on_chain {
-            return Err(refused(identity::EmailError::NoWallet));
+            return Err(refused(HAS_ONE));
         }
         Ok(kept)
     }
@@ -50,27 +45,10 @@ impl Emails {
     /// Send a code to `email`, to add it to the account.
     pub(crate) fn add_begin(&self, email: &str) -> Result<wire::Challenge, WireError> {
         self.may_add()?;
-        let email = Email::parse(email)
-            .map_err(|_| error(ErrorCode::BadRequest, "that is not an email address"))?;
-        let mut pending = self.pending();
-        let challenge = self
-            .accounts
-            .identity
-            .email_begin(&mut *(self.connect)(), &email)
-            .map_err(|e| self.wire(e))?;
-        let sent = wire::Challenge {
-            challenge: name(&challenge),
-            email: Some(email.as_str().to_string()),
-            expires_at: challenge.expires_at,
-            resend_at: challenge.resend_at,
-        };
-        *pending = Some(Pending {
-            challenge,
-            email,
-            found: None,
-            purpose: Purpose::Add,
-        });
-        Ok(sent)
+        let email = address(email)?;
+        let mut slot = self.pending();
+        let challenge = self.send(&email)?;
+        Ok(under_way(&mut slot, challenge, email, Purpose::Add))
     }
 
     /// Check `code` and add the address to the account. Once the code is
@@ -78,28 +56,13 @@ impl Emails {
     pub(crate) fn add_finish(&self, challenge: &str, code: &str) -> Result<(), WireError> {
         let _turn = self.accounts.chain.turn();
         let kept = self.may_add()?;
-        let code =
-            Code::parse(code).map_err(|_| error(ErrorCode::BadRequest, "a code is six digits"))?;
+        let code = code_of(code)?;
         let mut slot = self.pending();
-        let pending = slot
-            .as_ref()
+        slot.as_ref()
             .filter(|p| matches!(p.purpose, Purpose::Add) && name(&p.challenge) == challenge)
             .ok_or_else(start_again)?;
-        let (identity, mut service) = (&self.accounts.identity, (self.connect)());
-        let found = identity.email_verify(&mut *service, &pending.challenge, &code);
-        let found = self.checked(&mut slot, found)?;
-        let Some(pending) = slot.take() else {
-            return Err(start_again());
-        };
-        if let Verified::Account(_) = found {
-            return Err(refused(
-                "This email has an account of its own. Use another address.",
-            ));
-        }
-        identity
-            .email_add(&mut *service, &pending.challenge)
-            .map_err(|e| self.wire(e))?;
-        self.keep_address(&kept.id, Some(&pending.email), "added to")
+        let mut service = (self.connect)();
+        self.register(&mut slot, &mut *service, &code, &kept.id, "added to")
     }
 
     /// Keep `email` here as the address the service now has for the

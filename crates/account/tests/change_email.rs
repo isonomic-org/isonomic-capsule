@@ -149,6 +149,54 @@ async fn wrong_codes_keep_the_change_and_say_which_address() {
 }
 
 #[tokio::test]
+async fn each_code_counts_only_for_its_own_address() {
+    let computer = with_ana().await;
+    let challenge = begin(&computer, BEN).await.unwrap();
+    let (new, old) = (computer.code_to(BEN), computer.code_to(ANA));
+    assert_ne!(new.reveal(), old.reveal());
+
+    // The codes swapped: the current address's is checked first.
+    let swapped = finish(&computer, &challenge, old.clone(), new.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(swapped.code, ErrorCode::CodeWrong);
+    assert!(
+        swapped.message.contains("current email"),
+        "{}",
+        swapped.message
+    );
+    // The new address's code alone, twice, changes nothing.
+    for _ in 0..2 {
+        let alone = finish(&computer, &challenge, new.clone(), Computer::wrong(&old))
+            .await
+            .unwrap_err();
+        assert_eq!(alone.code, ErrorCode::CodeWrong);
+    }
+    assert_eq!(computer.methods().await.email.as_deref(), Some(ANA));
+    assert!(found_by(&computer, ANA).await);
+    assert_eq!(finds(&computer, BEN).await.unwrap(), EmailOutcome::New);
+}
+
+#[tokio::test]
+async fn a_lost_answer_to_the_change_is_asked_again_with_the_same_codes() {
+    let computer = with_ana().await;
+    let challenge = begin(&computer, BEN).await.unwrap();
+    let (new, old) = (computer.code_to(BEN), computer.code_to(ANA));
+    computer.lose.store(true, Ordering::SeqCst);
+    let lost = finish(&computer, &challenge, new.clone(), old.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(lost.code, ErrorCode::ServiceUnreachable);
+    assert_eq!(computer.methods().await.email.as_deref(), Some(ANA));
+
+    computer.lose.store(false, Ordering::SeqCst);
+    let changed = finish(&computer, &challenge, new, old).await.unwrap();
+    assert_eq!(changed.email.as_deref(), Some(BEN));
+    assert!(found_by(&computer, BEN).await);
+    assert_eq!(finds(&computer, ANA).await.unwrap(), EmailOutcome::New);
+}
+
+#[tokio::test]
 async fn a_change_is_refused_to_its_own_address_or_one_with_an_account() {
     let computer = with_ana().await;
     let same = begin(&computer, ANA).await.unwrap_err();
