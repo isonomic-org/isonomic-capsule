@@ -27,25 +27,10 @@ use crate::clients::{Client, Clients};
 pub use crate::template::{Kind, Part, Template};
 use crate::{http, oauth, Server, ToolInfo};
 
-/// The built-in data files, one per group of connectors.
-const FILES: [(&str, &str); 4] = [
-    (
-        "work-and-docs.json",
-        include_str!("../catalogue/work-and-docs.json"),
-    ),
-    (
-        "developer-and-data.json",
-        include_str!("../catalogue/developer-and-data.json"),
-    ),
-    (
-        "analytics-meetings-and-money.json",
-        include_str!("../catalogue/analytics-meetings-and-money.json"),
-    ),
-    (
-        "finance-and-science.json",
-        include_str!("../catalogue/finance-and-science.json"),
-    ),
-];
+// The built-in data files, one per group of connectors
+// (`FILES: [(&str, &str); N]`, each its name and text), written by the
+// build script from every file under `catalogue/`.
+include!(concat!(env!("OUT_DIR"), "/catalogue_files.rs"));
 
 /// Where an entry's server is.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -119,6 +104,11 @@ pub enum Auth {
     Token { header: String, how_to_get: String },
     /// Nothing to sign in to.
     Open,
+    /// A browser sign-in that needs an app registered ahead of time with
+    /// the vendor, and none is registered yet: listed as coming soon, and
+    /// a sign-in is refused. `register_at` is the vendor's page where the
+    /// app is registered. Once it is, the entry becomes `Registered`.
+    AppNeeded { register_at: String },
 }
 
 /// One known tool server.
@@ -298,7 +288,18 @@ impl Entry {
                 self.name
             )),
             Auth::Open => Err(format!("{} needs no sign-in.", self.name)),
+            Auth::AppNeeded { .. } => Err(self.app_needed()),
         }
+    }
+
+    /// Why an entry that needs an app registered ahead of time cannot be
+    /// signed in to yet, in the words its sign-in is refused with.
+    pub(crate) fn app_needed(&self) -> String {
+        format!(
+            "{} needs an app registered with {} first, and this version of Isonomic \
+             does not have one yet.",
+            self.name, self.vendor
+        )
     }
 
     /// The scopes a sign-in asks for, in place of the server's own list:
@@ -396,6 +397,7 @@ fn check(entry: &Entry, clients: &Clients) -> Result<(), String> {
             return Err(format!("{client}: no such registered client"));
         }
         Auth::MetadataDocument { url } => check_address(url)?,
+        Auth::AppNeeded { register_at } => check_address(register_at)?,
         _ => {}
     }
     if entry.scopes.iter().any(|s| s.is_empty() || s.contains(' ')) {

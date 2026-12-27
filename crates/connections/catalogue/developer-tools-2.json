@@ -1,0 +1,260 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "sanity",
+      "name": "Sanity",
+      "vendor": "Sanity",
+      "server": {
+        "url": "https://mcp.sanity.io"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "spacefast",
+      "name": "Spacefast",
+      "vendor": "Automattic Inc.",
+      "server": {
+        "url": "https://mcp.spacefast.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "speko",
+      "name": "Speko",
+      "vendor": "Speko",
+      "server": {
+        "url": "https://mcp.speko.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sprites",
+      "name": "Sprites",
+      "vendor": "Fly.io",
+      "server": {
+        "url": "https://sprites.dev/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "steadybit",
+      "name": "Steadybit",
+      "vendor": "Steadybit",
+      "server": {
+        "url": "https://platform.steadybit.com/mcp/demo"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "stytch",
+      "name": "Stytch",
+      "vendor": "Stytch",
+      "server": {
+        "url": "https://mcp.stytch.dev/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "subtext",
+      "name": "Subtext",
+      "vendor": "Fullstory",
+      "server": {
+        "url": "https://api.fullstory.com/mcp/subtext"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sumo-logic",
+      "name": "Sumo Logic",
+      "vendor": "Sumo Logic",
+      "server": {
+        "regions": [
+          {
+            "name": "Asia Pacific (Seoul)",
+            "url": "https://mcp.kr.sumologic.com/mcp"
+          },
+          {
+            "name": "Asia Pacific (Sydney)",
+            "url": "https://mcp.au.sumologic.com/mcp"
+          },
+          {
+            "name": "Asia Pacific (Tokyo)",
+            "url": "https://mcp.jp.sumologic.com/mcp"
+          },
+          {
+            "name": "Canada (Central)",
+            "url": "https://mcp.ca.sumologic.com/mcp"
+          },
+          {
+            "name": "Europe (Frankfurt)",
+            "url": "https://mcp.de.sumologic.com/mcp"
+          },
+          {
+            "name": "Europe (Ireland)",
+            "url": "https://mcp.eu.sumologic.com/mcp"
+          },
+          {
+            "name": "US East (N. Virginia)",
+            "url": "https://mcp.sumologic.com/mcp"
+          },
+          {
+            "name": "US East (N. Virginia) - FedRAMP",
+            "url": "https://mcp.fed.sumologic.com/mcp"
+          },
+          {
+            "name": "US West (Oregon)",
+            "url": "https://mcp.us2.sumologic.com/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "swagger",
+      "name": "Swagger",
+      "vendor": "SmartBear",
+      "server": {
+        "url": "https://swagger.mcp.smartbear.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "testchimp-mcp",
+      "name": "TestChimp MCP",
+      "vendor": "Aware Labs Pvt Ltd",
+      "server": {
+        "url": "https://mcp.testchimp.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "threejs-3d-viewer",
+      "name": "Three.js 3D Viewer",
+      "vendor": "Model Context Protocol Community",
+      "server": {
+        "url": "https://example-server.modelcontextprotocol.io/threejs/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "unblocked",
+      "name": "Unblocked",
+      "vendor": "Unblocked",
+      "server": {
+        "url": "https://getunblocked.com/api/mcpsse"
+      },
+      "transport": "sse",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "v0",
+      "name": "v0",
+      "vendor": "Vercel",
+      "server": {
+        "url": "https://v0.app/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "vanta",
+      "name": "Vanta",
+      "vendor": "Vanta Inc",
+      "server": {
+        "url": "https://mcp.vanta.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "vapi-mcp",
+      "name": "Vapi MCP",
+      "vendor": "Vapi",
+      "server": {
+        "url": "https://mcp.vapi.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "vuetify-mcp",
+      "name": "Vuetify MCP",
+      "vendor": "Vuetify",
+      "server": {
+        "url": "https://mcp.vuetifyjs.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "webmcp-evaluator",
+      "name": "WebMCP Evaluator",
+      "vendor": "John Williams at Sun Business Group",
+      "server": {
+        "url": "https://mcp.webmcp-eval.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "weweb",
+      "name": "WeWeb",
+      "vendor": "WeWeb",
+      "server": {
+        "url": "https://ai-api.weweb.io/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

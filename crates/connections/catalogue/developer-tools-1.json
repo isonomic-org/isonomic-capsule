@@ -1,0 +1,818 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "agentphone",
+      "name": "AgentPhone",
+      "vendor": "AgentPhone",
+      "server": {
+        "url": "https://mcp.agentphone.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ample-computer",
+      "name": "Ample Computer",
+      "vendor": "Ample Computer",
+      "server": {
+        "url": "https://api.ample.computer/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "aws-mcp",
+      "name": "AWS MCP",
+      "vendor": "Amazon Web Services",
+      "server": {
+        "regions": [
+          {
+            "name": "https://aws-mcp.us-east-1.api.aws/mcp",
+            "url": "https://aws-mcp.us-east-1.api.aws/mcp"
+          },
+          {
+            "name": "https://aws-mcp.eu-central-1.api.aws/mcp",
+            "url": "https://aws-mcp.eu-central-1.api.aws/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "base44",
+      "name": "Base44",
+      "vendor": "Base44",
+      "server": {
+        "url": "https://app.base44.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bitrise-mcp",
+      "name": "Bitrise MCP",
+      "vendor": "Bitrise, Inc.",
+      "server": {
+        "url": "https://mcp.bitrise.io/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bolna",
+      "name": "bolna",
+      "vendor": "Bolna",
+      "server": {
+        "url": "https://mcp.bolna.ai/api/connector/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bronto",
+      "name": "Bronto",
+      "vendor": "Bronto",
+      "server": {
+        "regions": [
+          {
+            "name": "https://mcp.eu.bronto.io/mcp",
+            "url": "https://mcp.eu.bronto.io/mcp"
+          },
+          {
+            "name": "https://mcp.us.bronto.io/mcp",
+            "url": "https://mcp.us.bronto.io/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "browserstack",
+      "name": "BrowserStack",
+      "vendor": "BrowserStack",
+      "server": {
+        "url": "https://mcp.browserstack.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "caffeine",
+      "name": "Caffeine",
+      "vendor": "Caffeine Labs AG",
+      "server": {
+        "url": "https://mcp.caffeine.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "catalyst-by-zoho",
+      "name": "Catalyst by Zoho",
+      "vendor": "Catalyst by Zoho",
+      "server": {
+        "regions": [
+          {
+            "name": "https://catalystbyzoho.zohomcp.com/mcp/message",
+            "url": "https://catalystbyzoho.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "https://catalystbyzoho.zohomcp.eu/mcp/message",
+            "url": "https://catalystbyzoho.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "https://catalystbyzoho.zohomcp.in/mcp/message",
+            "url": "https://catalystbyzoho.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "https://catalystbyzoho.zohomcp.com.au/mcp/message",
+            "url": "https://catalystbyzoho.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "https://catalystbyzoho.zohomcp.ca/mcp/message",
+            "url": "https://catalystbyzoho.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "https://catalystbyzoho.zohomcp.sa/mcp/message",
+            "url": "https://catalystbyzoho.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "https://catalystbyzoho.zohomcp.jp/mcp/message",
+            "url": "https://catalystbyzoho.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "https://catalystbyzoho.zohomcp.ae/mcp/message",
+            "url": "https://catalystbyzoho.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "https://catalystbyzoho.zohomcp.sg/mcp/message",
+            "url": "https://catalystbyzoho.zohomcp.sg/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "checkly",
+      "name": "Checkly",
+      "vendor": "Checkly",
+      "server": {
+        "url": "https://api.checklyhq.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "circleci",
+      "name": "CircleCI",
+      "vendor": "CircleCI Engineering",
+      "server": {
+        "url": "https://mcp.circleci.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "clerk",
+      "name": "Clerk",
+      "vendor": "Clerk",
+      "server": {
+        "url": "https://mcp.clerk.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "control-plane",
+      "name": "Control Plane",
+      "vendor": "Control Plane Corporation",
+      "server": {
+        "url": "https://mcp.cpln.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "convex",
+      "name": "Convex",
+      "vendor": "Convex",
+      "server": {
+        "url": "https://mcp.convex.dev/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "dot",
+      "name": "dot.",
+      "vendor": "dot.",
+      "server": {
+        "url": "https://mcp.leaveadot.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "eraser",
+      "name": "Eraser",
+      "vendor": "Eraser",
+      "server": {
+        "url": "https://app.eraser.io/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "etherscan",
+      "name": "Etherscan",
+      "vendor": "etherscan",
+      "server": {
+        "url": "https://mcp-keyless.etherscan.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "expo",
+      "name": "Expo",
+      "vendor": "Expo",
+      "server": {
+        "url": "https://mcp.expo.dev/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "extend",
+      "name": "Extend",
+      "vendor": "Extend",
+      "server": {
+        "url": "https://mcp.extend.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "firecrawl",
+      "name": "Firecrawl",
+      "vendor": "Firecrawl",
+      "server": {
+        "url": "https://mcp.firecrawl.dev/v2/mcp-search"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "floot",
+      "name": "Floot",
+      "vendor": "Floot",
+      "server": {
+        "url": "https://mcp.floot.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "framer",
+      "name": "Framer",
+      "vendor": "Framer",
+      "server": {
+        "url": "https://mcp.framer.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "google-compute-engine",
+      "name": "Google Compute Engine",
+      "vendor": "Google",
+      "server": {
+        "url": "https://compute.googleapis.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://console.cloud.google.com/auth/clients"
+      }
+    },
+    {
+      "key": "grafana-cloud",
+      "name": "Grafana Cloud",
+      "vendor": "Grafana Labs",
+      "server": {
+        "url": "https://mcp.grafana.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "graphify",
+      "name": "Graphify",
+      "vendor": "Graphify Labs Inc",
+      "server": {
+        "url": "https://api.graphify.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "graphos-mcp-tools",
+      "name": "GraphOS MCP Tools",
+      "vendor": "Apollo GraphQL",
+      "server": {
+        "url": "https://mcp.apollographql.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "harness",
+      "name": "Harness",
+      "vendor": "Harness.io",
+      "server": {
+        "url": "https://mcp.harness.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://github.com/harness/mcp-server"
+      }
+    },
+    {
+      "key": "honeybadger",
+      "name": "Honeybadger",
+      "vendor": "Honeybadger",
+      "server": {
+        "regions": [
+          {
+            "name": "US",
+            "url": "https://mcp.honeybadger.io/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://eu-mcp.honeybadger.io/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "incidentio",
+      "name": "incident.io",
+      "vendor": "incident.io",
+      "server": {
+        "url": "https://mcp.incident.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "intuit-developer",
+      "name": "Intuit Developer",
+      "vendor": "Intuit",
+      "server": {
+        "url": "https://ai-inc-developer.intuit.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ironflock",
+      "name": "IronFlock",
+      "vendor": "IronFlock",
+      "server": {
+        "url": "https://api.ironflock.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lovable",
+      "name": "Lovable",
+      "vendor": "Lovable",
+      "server": {
+        "url": "https://mcp.lovable.dev"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mabl",
+      "name": "mabl",
+      "vendor": "mabl",
+      "server": {
+        "url": "https://mcp.mabl.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "manufact",
+      "name": "Manufact",
+      "vendor": "Manufact",
+      "server": {
+        "url": "https://mcp.manufact.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mcpjam",
+      "name": "MCPJam",
+      "vendor": "MCPJam Inc.",
+      "server": {
+        "url": "https://mcp.mcpjam.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mdn",
+      "name": "MDN",
+      "vendor": "Mozilla",
+      "server": {
+        "url": "https://mcp.mdn.mozilla.net/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "mem0",
+      "name": "Mem0",
+      "vendor": "Mem0",
+      "server": {
+        "url": "https://mcp.mem0.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mend-appsec-mcp",
+      "name": "Mend AppSec MCP",
+      "vendor": "Mend",
+      "server": {
+        "url": "https://mcp.mend.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "microsoft-learn",
+      "name": "Microsoft Learn",
+      "vendor": "Microsoft",
+      "server": {
+        "url": "https://learn.microsoft.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "mintlify",
+      "name": "Mintlify",
+      "vendor": "Mintlify",
+      "server": {
+        "url": "https://mcp.mintlify.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "modal",
+      "name": "Modal",
+      "vendor": "Modal Labs",
+      "server": {
+        "url": "https://mcp.modal.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mongodb-atlas",
+      "name": "MongoDB Atlas",
+      "vendor": "MongoDB",
+      "server": {
+        "url": "https://mcp.mongodb.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "muumuu-domain-bygmo-pepabo",
+      "name": "MuuMuu Domain byGMO Pepabo",
+      "vendor": "GMO Pepabo, Inc.",
+      "server": {
+        "url": "https://mcp.muumuu-domain.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ngrok",
+      "name": "ngrok",
+      "vendor": "ngrok",
+      "server": {
+        "url": "https://mcp.ngrok.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "nimbus-land",
+      "name": "Nimbus Land",
+      "vendor": "102238904 Saskatchewan Inc.",
+      "server": {
+        "url": "https://nimbusland.ca/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "onchaindiligence",
+      "name": "OnChainDiligence",
+      "vendor": "OnChainDiligence",
+      "server": {
+        "url": "https://mcp.onchaindiligence.com/public/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "pagerduty",
+      "name": "PagerDuty",
+      "vendor": "PagerDuty",
+      "server": {
+        "url": "https://mcp.pagerduty.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://developer.pagerduty.com/docs/mcp-tooling-remote-server"
+      }
+    },
+    {
+      "key": "pega-blueprint",
+      "name": "Pega Blueprint",
+      "vendor": "Pegasystems",
+      "server": {
+        "url": "https://mcp.pega.com/prweb/app/dcoai/api/service/v1/mcp/default"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "pg-aiguide",
+      "name": "pg-aiguide",
+      "vendor": "Tiger Data",
+      "server": {
+        "url": "https://mcp.tigerdata.com/docs"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "phished",
+      "name": "Phished",
+      "vendor": "Phished BV",
+      "server": {
+        "url": "https://mcp.phished.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pi-security",
+      "name": "Pi Security",
+      "vendor": "Pi Security",
+      "server": {
+        "url": "https://mcp.pi.security/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "planetscale",
+      "name": "PlanetScale",
+      "vendor": "PlanetScale",
+      "server": {
+        "url": "https://mcp.pscale.dev/mcp/planetscale"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "postman",
+      "name": "Postman",
+      "vendor": "Postman, Inc.",
+      "server": {
+        "url": "https://mcp.postman.com/minimal"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "qlane",
+      "name": "Qlane",
+      "vendor": "Qlane",
+      "server": {
+        "url": "https://mcp.qlane.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "quicknode",
+      "name": "QuickNode",
+      "vendor": "QuickNode",
+      "server": {
+        "url": "https://mcp.quicknode.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "railway",
+      "name": "Railway",
+      "vendor": "Railway",
+      "server": {
+        "url": "https://mcp.railway.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "raindrop",
+      "name": "Raindrop",
+      "vendor": "Raindrop",
+      "server": {
+        "url": "https://mcp.raindrop.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "render",
+      "name": "Render",
+      "vendor": "Render",
+      "server": {
+        "url": "https://mcp.render.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "revyl",
+      "name": "Revyl",
+      "vendor": "Revyl",
+      "server": {
+        "url": "https://backend.revyl.ai/api/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "roboflow",
+      "name": "Roboflow",
+      "vendor": "Roboflow",
+      "server": {
+        "url": "https://mcp.roboflow.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "runway-runwayteam",
+      "name": "Runway (runway.team)",
+      "vendor": "Runway (runway.team)",
+      "server": {
+        "url": "https://mcp.runway.team/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

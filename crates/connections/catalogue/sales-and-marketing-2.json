@@ -1,0 +1,264 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "revealed",
+      "name": "Revealed",
+      "vendor": "Assure AI, Inc (dba Revealed)",
+      "server": {
+        "url": "https://mcp.revealed.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "revnu",
+      "name": "Revnu",
+      "vendor": "Revnu",
+      "server": {
+        "url": "https://mcp.revnu.com/lite"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rocketreach",
+      "name": "RocketReach",
+      "vendor": "RocketReach",
+      "server": {
+        "url": "https://mcp.rocketreach.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "salesflare",
+      "name": "Salesflare",
+      "vendor": "Salesflare",
+      "server": {
+        "url": "https://mcp.salesflare.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "salesloft",
+      "name": "Salesloft",
+      "vendor": "Salesloft",
+      "server": {
+        "url": "https://mcp.salesloft.com/sse"
+      },
+      "transport": "sse",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "seamless",
+      "name": "Seamless",
+      "vendor": "Seamless",
+      "server": {
+        "url": "https://mcp.seamless.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "send",
+      "name": "Send",
+      "vendor": "Send",
+      "server": {
+        "url": "https://www.send.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sprouts-data-intelligence",
+      "name": "Sprouts Data Intelligence",
+      "vendor": "Sprouts.ai",
+      "server": {
+        "url": "https://sprouts-mcp-server.kartikay-dhar.workers.dev"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sumble",
+      "name": "Sumble",
+      "vendor": "Sumble, Inc",
+      "server": {
+        "url": "https://mcp.sumble.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "supersei-crm",
+      "name": "Supersei CRM",
+      "vendor": "Supersei",
+      "server": {
+        "url": "https://api.supersei.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "toffu",
+      "name": "Toffu",
+      "vendor": "Toffu AI",
+      "server": {
+        "url": "https://mcp.toffu.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "unify",
+      "name": "Unify",
+      "vendor": "Unify",
+      "server": {
+        "url": "https://mcp.unifygtm.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "validity-engage",
+      "name": "Validity Engage",
+      "vendor": "Validity Inc.",
+      "server": {
+        "url": "https://engage-api.vfe-prod.validityhq.net/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "windsorai",
+      "name": "Windsor.ai",
+      "vendor": "Windsor.ai",
+      "server": {
+        "url": "https://mcp.windsor.ai/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "windsorai-for-paid-media",
+      "name": "Windsor.ai for Paid Media",
+      "vendor": "Windsor.ai",
+      "server": {
+        "url": "https://mcp.windsor.ai/paid_media"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "windsorai-for-social-media",
+      "name": "Windsor.ai for Social Media",
+      "vendor": "Windsor.ai",
+      "server": {
+        "url": "https://mcp.windsor.ai/social_media"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-sign",
+      "name": "Zoho Sign",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://sign.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://sign.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://sign.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://sign.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://sign.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://sign.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://sign.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://sign.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://sign.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://sign.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoominfo",
+      "name": "ZoomInfo",
+      "vendor": "ZoomInfo Technologies Inc.",
+      "server": {
+        "url": "https://mcp.zoominfo.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

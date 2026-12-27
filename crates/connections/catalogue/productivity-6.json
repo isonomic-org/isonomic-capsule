@@ -1,0 +1,602 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "zite",
+      "name": "Zite",
+      "vendor": "Zite",
+      "server": {
+        "url": "https://mcp.zite.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-analytics-cloud",
+      "name": "Zoho Analytics Cloud",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://analytics.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://analytics.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://analytics.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://analytics.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://analytics.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://analytics.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://analytics.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://analytics.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://analytics.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://analytics.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-billing",
+      "name": "Zoho Billing",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://billing.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://billing.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://billing.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://billing.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://billing.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://billing.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://billing.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://billing.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://billing.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://billing.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-crm",
+      "name": "Zoho CRM",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://crm.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://crm.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://crm.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://crm.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://crm.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://crm.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://crm.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://crm.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://crm.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://crm.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-desk",
+      "name": "Zoho Desk",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://desk.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://desk.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://desk.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://desk.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://desk.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://desk.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://desk.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://desk.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://desk.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://desk.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-mail",
+      "name": "Zoho Mail",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://mail.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://mail.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://mail.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://mail.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://mail.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://mail.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://mail.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://mail.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://mail.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://mail.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-pagesense",
+      "name": "Zoho PageSense",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://pagesense.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://pagesense.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://pagesense.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://pagesense.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://pagesense.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://pagesense.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://pagesense.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://pagesense.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://pagesense.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://pagesense.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-payroll",
+      "name": "Zoho Payroll",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://payroll.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://payroll.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://payroll.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://payroll.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://payroll.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://payroll.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://payroll.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://payroll.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://payroll.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://payroll.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-people",
+      "name": "Zoho People",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://people.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://people.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://people.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://people.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://people.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://people.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://people.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://people.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://people.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://people.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-projects",
+      "name": "Zoho Projects",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://projects.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://projects.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://projects.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://projects.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://projects.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://projects.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://projects.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://projects.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://projects.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://projects.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-show",
+      "name": "Zoho Show",
+      "vendor": "Zoho",
+      "server": {
+        "regions": [
+          {
+            "name": "https://show.zoho.com/mcp",
+            "url": "https://show.zoho.com/mcp"
+          },
+          {
+            "name": "https://show.zoho.in/mcp",
+            "url": "https://show.zoho.in/mcp"
+          },
+          {
+            "name": "https://show.zoho.eu/mcp",
+            "url": "https://show.zoho.eu/mcp"
+          },
+          {
+            "name": "https://show.zohocloud.ca/mcp",
+            "url": "https://show.zohocloud.ca/mcp"
+          },
+          {
+            "name": "https://show.zoho.ae/mcp",
+            "url": "https://show.zoho.ae/mcp"
+          },
+          {
+            "name": "https://show.zoho.sa/mcp",
+            "url": "https://show.zoho.sa/mcp"
+          },
+          {
+            "name": "https://show.zoho.com.cn/mcp",
+            "url": "https://show.zoho.com.cn/mcp"
+          },
+          {
+            "name": "https://show.zoho.jp/mcp",
+            "url": "https://show.zoho.jp/mcp"
+          },
+          {
+            "name": "https://show.zoho.com.au/mcp",
+            "url": "https://show.zoho.com.au/mcp"
+          },
+          {
+            "name": "https://show.zoho.sg/mcp",
+            "url": "https://show.zoho.sg/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-solo",
+      "name": "Zoho Solo",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://solopreneur.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://solopreneur.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://solopreneur.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://solopreneur.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://solopreneur.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://solopreneur.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://solopreneur.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://solopreneur.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://solopreneur.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://solopreneur.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

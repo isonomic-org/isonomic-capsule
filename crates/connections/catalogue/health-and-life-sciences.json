@@ -1,0 +1,487 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "addgene",
+      "name": "Addgene",
+      "vendor": "Addgene",
+      "server": {
+        "url": "https://mcp-server.addgene.org/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "adisinsight",
+      "name": "AdisInsight",
+      "vendor": "Springer Nature",
+      "server": {
+        "url": "https://adisinsight-mcp.springer.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "alltrails",
+      "name": "AllTrails",
+      "vendor": "AllTrails",
+      "server": {
+        "url": "https://www.alltrails.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "alma",
+      "name": "Alma",
+      "vendor": "Alma",
+      "server": {
+        "url": "https://mcp.alma.food"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "amass-connector",
+      "name": "Amass Connector",
+      "vendor": "Amass technologies Aps",
+      "server": {
+        "url": "https://mcp.amass.tech/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "arca-fda-trials-and-pubmed",
+      "name": "Arca FDA, Trials & PubMed",
+      "vendor": "Arca",
+      "server": {
+        "url": "https://app.arca.inc/api/public/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "athenahealth-beta",
+      "name": "athenahealth (beta)",
+      "vendor": "athenahealth",
+      "server": {
+        "url": "https://api.platform.athenahealth.com/mcp/patients"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "athletedata",
+      "name": "athletedata",
+      "vendor": "HealthspanOS AG",
+      "server": {
+        "url": "https://mcp.athletedata.health/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "biorender",
+      "name": "BioRender",
+      "vendor": "BioRender",
+      "server": {
+        "url": "https://mcp.services.biorender.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "concentriq-ls",
+      "name": "Concentriq LS",
+      "vendor": "Proscia",
+      "server": {
+        "url": "https://ls-mcp.us.services.proscia.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "cortellis-cmc-intelligence",
+      "name": "Cortellis CMC Intelligence",
+      "vendor": "Clarivate",
+      "server": {
+        "url": "https://api.clarivate.com/lifesciences/mcp-cmc/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "cortellis-regulatory-intelligence",
+      "name": "Cortellis Regulatory Intelligence",
+      "vendor": "Clarivate",
+      "server": {
+        "url": "https://api.clarivate.com/lifesciences/mcp-regulatory/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "demographic-and-health-surveys",
+      "name": "Demographic and Health Surveys",
+      "vendor": "ICF",
+      "server": {
+        "url": "https://api.dhsprogram.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "eden-by-basecamp-research",
+      "name": "EDEN by Basecamp Research",
+      "vendor": "Basecamp Research",
+      "server": {
+        "url": "https://mcp-public.basecamp-research.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "elfcare",
+      "name": "Elfcare",
+      "vendor": "Elfcare AB",
+      "server": {
+        "url": "https://patient.elf.care/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "elicit",
+      "name": "Elicit",
+      "vendor": "Elicit, inc.",
+      "server": {
+        "url": "https://elicit.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "flexpa",
+      "name": "Flexpa",
+      "vendor": "Flexpa",
+      "server": {
+        "url": "https://api.flexpa.com/mcp/consent"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "function-health",
+      "name": "Function Health",
+      "vendor": "Function",
+      "server": {
+        "url": "https://services.functionhealth.com/ai-chat/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "health-data-avatar-hda",
+      "name": "Health Data Avatar (HDA)",
+      "vendor": "Health Data Avatar",
+      "server": {
+        "url": "https://hda-mcp.healthdataavatar.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "healthex",
+      "name": "HealthEx",
+      "vendor": "HDX Labs, Inc. (dba HealthEx)",
+      "server": {
+        "url": "https://api.healthex.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "helix-genosphere",
+      "name": "Helix GenoSphere",
+      "vendor": "Helix",
+      "server": {
+        "url": "https://mcp.hrn-production.helix.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ihme-gbd",
+      "name": "IHME GBD",
+      "vendor": "Institute for Health Metrics and Evaluation",
+      "server": {
+        "url": "https://gbdmcp.healthdata.org/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "inductive-bio",
+      "name": "Inductive Bio",
+      "vendor": "Inductive Bio",
+      "server": {
+        "url": "https://api.inductive.bio/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "latchbio",
+      "name": "LatchBio",
+      "vendor": "LatchBio",
+      "server": {
+        "url": "https://mcp.latch.bio/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "levels",
+      "name": "Levels",
+      "vendor": "Levels",
+      "server": {
+        "url": "https://app.levels.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "maven-bio",
+      "name": "Maven Bio",
+      "vendor": "Maven Bio",
+      "server": {
+        "url": "https://mcp.mavenbio.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "owkin",
+      "name": "Owkin",
+      "vendor": "Owkin",
+      "server": {
+        "url": "https://mcp.k.owkin.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pophive",
+      "name": "PopHIVE",
+      "vendor": "Yale School of Public Health",
+      "server": {
+        "url": "https://mcp.pophive.org/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "rhizome-ai",
+      "name": "Rhizome AI",
+      "vendor": "Rhizome AI",
+      "server": {
+        "url": "https://rhizomeai.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rula",
+      "name": "Rula",
+      "vendor": "Rula",
+      "server": {
+        "url": "https://mcp.rula.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "scite",
+      "name": "Scite",
+      "vendor": "Scite",
+      "server": {
+        "url": "https://api.scite.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "snomed-ct-terminology",
+      "name": "SNOMED CT Terminology",
+      "vendor": "SNOMED International",
+      "server": {
+        "url": "https://snowstorm-mcp.snomedtools.org/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "strand-ai",
+      "name": "Strand AI",
+      "vendor": "Strand AI",
+      "server": {
+        "url": "https://mcp.strandai.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "strava",
+      "name": "Strava",
+      "vendor": "Strava, Inc.",
+      "server": {
+        "url": "https://mcp.strava.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "substrate-claim-status",
+      "name": "Substrate Claim Status",
+      "vendor": "Substrate AI",
+      "server": {
+        "url": "https://mcp.substrateai.com/claim-status"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "synthesize-bio",
+      "name": "Synthesize Bio",
+      "vendor": "Synthesize Bio",
+      "server": {
+        "url": "https://app.synthesize.bio/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "turquoise",
+      "name": "Turquoise",
+      "vendor": "Turquoise Health",
+      "server": {
+        "url": "https://mcp.turquoise.health/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "vital-care-finder",
+      "name": "Vital Care Finder",
+      "vendor": "Vital Software Inc.",
+      "server": {
+        "url": "https://mcp.vital.io/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "wiley-scholar-gateway",
+      "name": "Wiley Scholar Gateway",
+      "vendor": "John Wiley & Sons Inc.",
+      "server": {
+        "url": "https://connector.scholargateway.ai/v2/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zocdoc",
+      "name": "Zocdoc",
+      "vendor": "Zocdoc",
+      "server": {
+        "url": "https://api-developer.zocdoc.com/mcp/v2"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

@@ -1,0 +1,139 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "bitmovin",
+      "name": "Bitmovin",
+      "vendor": "Bitmovin",
+      "server": {
+        "url": "https://mcp.bitmovin.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "brightcove",
+      "name": "Brightcove",
+      "vendor": "Brightcove",
+      "server": {
+        "url": "https://mcp.brightcove.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "cna-taiwan-news",
+      "name": "中央社新聞 CNA TAIWAN NEWS",
+      "vendor": "中央通訊社",
+      "server": {
+        "url": "https://ask.cna.com.tw/mcp/connect"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "nos",
+      "name": "NOS",
+      "vendor": "NOS",
+      "server": {
+        "url": "https://mcp-app.nos.nl/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "nsdap-archiv",
+      "name": "NSDAP Archiv",
+      "vendor": "DER SPIEGEL",
+      "server": {
+        "url": "https://nsdap-mcp.prod.ki.spiegel.de/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "picsart-media-studio",
+      "name": "Picsart Media Studio",
+      "vendor": "PicsArt, Inc.",
+      "server": {
+        "url": "https://api.picsart.com/connectors/media-tools/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pubmatic",
+      "name": "PubMatic",
+      "vendor": "PubMatic",
+      "server": {
+        "url": "https://mcp.pubmatic.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "restream",
+      "name": "Restream",
+      "vendor": "Restream",
+      "server": {
+        "url": "https://mcp.restream.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "riverside",
+      "name": "Riverside",
+      "vendor": "Riverside",
+      "server": {
+        "url": "https://mcp.riverside.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sonos",
+      "name": "Sonos",
+      "vendor": "Sonos, Inc.",
+      "server": {
+        "url": "https://mcp.ws.sonos.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "viberate-music-data",
+      "name": "Viberate music data",
+      "vendor": "Viberate",
+      "server": {
+        "url": "https://mcp.viberate.com/v1/sse"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

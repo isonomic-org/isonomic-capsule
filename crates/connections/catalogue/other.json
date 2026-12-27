@@ -1,0 +1,189 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "airfield-directory",
+      "name": "Airfield Directory",
+      "vendor": "Airfield Directory",
+      "server": {
+        "url": "https://airfield.directory/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "dragonboat",
+      "name": "Dragonboat",
+      "vendor": "Dragonboat",
+      "server": {
+        "url": "https://demo.dragonboat.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "isometric",
+      "name": "Isometric",
+      "vendor": "Isometric HQ Ltd",
+      "server": {
+        "url": "https://api.isometric.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jupiterone",
+      "name": "JupiterOne",
+      "vendor": "JupiterOne",
+      "server": {
+        "regions": [
+          {
+            "name": "US",
+            "url": "https://mcp.us.jupiterone.io/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://mcp.eu.jupiterone.io/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mygeotab-mcp",
+      "name": "MyGeotab MCP",
+      "vendor": "Geotab",
+      "server": {
+        "url": "https://mcp.geotab.com/mygeotab"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pga",
+      "name": "PGA",
+      "vendor": "PGA of America",
+      "server": {
+        "url": "https://mcp.pga.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "sprinto-mcp",
+      "name": "Sprinto MCP",
+      "vendor": "Sprinto",
+      "server": {
+        "regions": [
+          {
+            "name": "https://mcp.sprinto.com/tools",
+            "url": "https://mcp.sprinto.com/tools"
+          },
+          {
+            "name": "https://mcp.eu.sprinto.com/tools",
+            "url": "https://mcp.eu.sprinto.com/tools"
+          },
+          {
+            "name": "https://mcp.in.sprinto.com/tools",
+            "url": "https://mcp.in.sprinto.com/tools"
+          },
+          {
+            "name": "https://mcp.au.sprinto.com/tools",
+            "url": "https://mcp.au.sprinto.com/tools"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "stack-overflow",
+      "name": "Stack Overflow",
+      "vendor": "Stack Overflow",
+      "server": {
+        "url": "https://mcp.stackoverflow.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "terminal49",
+      "name": "Terminal49",
+      "vendor": "Terminal49, Inc.",
+      "server": {
+        "url": "https://mcp.terminal49.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "theysaid",
+      "name": "Theysaid",
+      "vendor": "Theysaid",
+      "server": {
+        "url": "https://ai.theysaid.io/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "tomorrowio-weather-mcp-app",
+      "name": "Tomorrow.io Weather MCP App",
+      "vendor": "Tomorrow.io",
+      "server": {
+        "url": "https://api.tomorrow.io/v4/weather-intelligence/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "trustfull",
+      "name": "Trustfull",
+      "vendor": "Trustfull",
+      "server": {
+        "url": "https://mcp.trustfull.com/connector"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "twinkle-hub",
+      "name": "Twinkle Hub",
+      "vendor": "Twinkle AI",
+      "server": {
+        "url": "https://api.twinkleai.tw/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

@@ -1,0 +1,838 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "ninout",
+      "name": "Ninout",
+      "vendor": "Ninout, Inc.",
+      "server": {
+        "url": "https://mcp.svy.ooo/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "nooks",
+      "name": "Nooks",
+      "vendor": "Nooks",
+      "server": {
+        "url": "https://mcp.nooks.in/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "o-reilly",
+      "name": "O’Reilly",
+      "vendor": "O’Reilly Media",
+      "server": {
+        "url": "https://api.oreilly.com/api/content-discovery/v1/mcp/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "oneteam",
+      "name": "Oneteam",
+      "vendor": "Oneteam",
+      "server": {
+        "url": "https://api.oneteam.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ontora",
+      "name": "Ontora",
+      "vendor": "Ontora Inc.",
+      "server": {
+        "regions": [
+          {
+            "name": "Europe (EU)",
+            "url": "https://api.eu.ontora.com/mcp/directory"
+          },
+          {
+            "name": "United States (US)",
+            "url": "https://api.ontora.com/mcp/directory"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "openrush",
+      "name": "OpenRush",
+      "vendor": "OpenRush",
+      "server": {
+        "url": "https://api.openrush.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "optilogic",
+      "name": "Optilogic",
+      "vendor": "Optilogic",
+      "server": {
+        "url": "https://mcp.optilogic.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "order-by-cash-app",
+      "name": "Order by Cash App",
+      "vendor": "Block, Inc.",
+      "server": {
+        "url": "https://connect.squareup.com/v2/mcp/cash-app"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "otterai",
+      "name": "Otter.ai",
+      "vendor": "Otter.ai",
+      "server": {
+        "url": "https://mcp.otter.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "otto-travel",
+      "name": "Otto Travel",
+      "vendor": "Otto Trip, Inc.",
+      "server": {
+        "url": "https://api.ottotheagent.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pandadoc",
+      "name": "PandaDoc",
+      "vendor": "PandaDoc",
+      "server": {
+        "url": "https://mcp.pandadoc.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "papermark",
+      "name": "Papermark",
+      "vendor": "Papermark",
+      "server": {
+        "url": "https://mcp.papermark.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pdf-viewer",
+      "name": "PDF Viewer",
+      "vendor": "Model Context Protocol Community",
+      "server": {
+        "url": "https://example-server.modelcontextprotocol.io/pdf/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "pdfnet",
+      "name": "PDF.net",
+      "vendor": "PDF.net",
+      "server": {
+        "url": "https://mcp.pdf.net/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "perspective-ai",
+      "name": "Perspective AI",
+      "vendor": "Perspective AI",
+      "server": {
+        "url": "https://getperspective.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pipedrive",
+      "name": "Pipedrive",
+      "vendor": "Pipedrive",
+      "server": {
+        "url": "https://mcp.pipedrive.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pitch",
+      "name": "Pitch",
+      "vendor": "Pitch",
+      "server": {
+        "url": "https://mcp.pitch.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "planday",
+      "name": "Planday",
+      "vendor": "Planday",
+      "server": {
+        "url": "https://public-mcp-server.prod-westeurope.planday.cloud/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "planning-center",
+      "name": "Planning Center",
+      "vendor": "Planning Center",
+      "server": {
+        "url": "https://mcp.planningcenteronline.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "plaud",
+      "name": "Plaud",
+      "vendor": "Plaud",
+      "server": {
+        "url": "https://mcp.plaud.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "play-sheet-music",
+      "name": "Play Sheet Music",
+      "vendor": "Model Context Protocol Community",
+      "server": {
+        "url": "https://example-server.modelcontextprotocol.io/sheet-music/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "playmcp",
+      "name": "PlayMCP",
+      "vendor": "KAKAO",
+      "server": {
+        "url": "https://playmcp.kakao.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "plotly-cloud",
+      "name": "Plotly Cloud",
+      "vendor": "Plotly",
+      "server": {
+        "url": "https://cloud.plotly.com/_mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ploy",
+      "name": "Ploy",
+      "vendor": "Ploy",
+      "server": {
+        "url": "https://ploy.ai/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "plus-ai-mcp",
+      "name": "Plus AI MCP",
+      "vendor": "Plus Docs, Inc.",
+      "server": {
+        "url": "https://mcp.plusai.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pocketsmith-complete-access",
+      "name": "PocketSmith Complete Access",
+      "vendor": "PocketSmith Ltd",
+      "server": {
+        "url": "https://mcp.pocketsmith.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "process-street",
+      "name": "Process Street",
+      "vendor": "Process Street",
+      "server": {
+        "url": "https://mcp.process.st"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "productboard",
+      "name": "Productboard",
+      "vendor": "Productboard",
+      "server": {
+        "url": "https://mcp.productboard.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "productive",
+      "name": "Productive",
+      "vendor": "Productive",
+      "server": {
+        "url": "https://mcp.productive.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "promptless",
+      "name": "Promptless",
+      "vendor": "Promptless",
+      "server": {
+        "url": "https://api.gopromptless.ai/mcp/with-direct-edits"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "qualia-connect",
+      "name": "Qualia Connect",
+      "vendor": "Qualia",
+      "server": {
+        "url": "https://connect.qualia.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rally-mcp",
+      "name": "Rally MCP",
+      "vendor": "Rally HQ, Inc.",
+      "server": {
+        "url": "https://mcp.rallyuxr.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rapid7-platform-mcp",
+      "name": "Rapid7 Platform MCP",
+      "vendor": "Rapid7",
+      "server": {
+        "regions": [
+          {
+            "name": "US",
+            "url": "https://us.mcp.rapid7.com/mcp"
+          },
+          {
+            "name": "US2",
+            "url": "https://us2.mcp.rapid7.com/mcp"
+          },
+          {
+            "name": "US3",
+            "url": "https://us3.mcp.rapid7.com/mcp"
+          },
+          {
+            "name": "CA",
+            "url": "https://ca.mcp.rapid7.com/mcp"
+          },
+          {
+            "name": "AU",
+            "url": "https://au.mcp.rapid7.com/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://eu.mcp.rapid7.com/mcp"
+          },
+          {
+            "name": "AP",
+            "url": "https://ap.mcp.rapid7.com/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ravio",
+      "name": "Ravio",
+      "vendor": "Ravio",
+      "server": {
+        "url": "https://app.ravio.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "razorpay",
+      "name": "Razorpay",
+      "vendor": "Razorpay Software Private Limited",
+      "server": {
+        "url": "https://mcp.razorpay.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "read-ai",
+      "name": "Read AI",
+      "vendor": "Read AI",
+      "server": {
+        "url": "https://api.read.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "readwise",
+      "name": "Readwise",
+      "vendor": "Readwise Inc.",
+      "server": {
+        "url": "https://mcp2.readwise.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "reclaimai",
+      "name": "Reclaim.ai",
+      "vendor": "Reclaim.ai",
+      "server": {
+        "url": "https://mcp.reclaim.ai"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "remote",
+      "name": "Remote",
+      "vendor": "Remote Technology Services, Inc.",
+      "server": {
+        "url": "https://mcp.remote.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "resy",
+      "name": "Resy",
+      "vendor": "Resy",
+      "server": {
+        "url": "https://apigw.americanexpress.com/dining/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "retiring-intuit-quickbooks",
+      "name": "[Retiring] Intuit QuickBooks",
+      "vendor": "Intuit QuickBooks",
+      "server": {
+        "url": "https://ai-inc.quickbooks.intuit.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "ria-sign",
+      "name": "RIA Sign",
+      "vendor": "RIA",
+      "server": {
+        "url": "https://sign.riasistemas.com.br/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "richpanel-ai",
+      "name": "Richpanel AI",
+      "vendor": "Richpanel Inc",
+      "server": {
+        "url": "https://mcp.richpanel.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "risotto",
+      "name": "Risotto",
+      "vendor": "Risotto",
+      "server": {
+        "url": "https://dashboard.tryrisotto.com/settings/integrations/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "robin-workplace",
+      "name": "Robin (Workplace)",
+      "vendor": "Robin Powered, Inc.",
+      "server": {
+        "url": "https://mcp.robinpowered.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "robutler",
+      "name": "Robutler",
+      "vendor": "Robutler",
+      "server": {
+        "url": "https://robutler.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rocket-lawyer",
+      "name": "Rocket Lawyer",
+      "vendor": "Rocket Lawyer, Inc.",
+      "server": {
+        "url": "https://api.rocketlawyer.com/mcp-du/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rockhopper",
+      "name": "Rockhopper",
+      "vendor": "Rockhopper Inc.",
+      "server": {
+        "url": "https://mcp.rockhopper.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rootly",
+      "name": "Rootly",
+      "vendor": "Rootly",
+      "server": {
+        "url": "https://mcp.rootly.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rsvpify",
+      "name": "RSVPify",
+      "vendor": "RSVPify Inc.",
+      "server": {
+        "url": "https://mcp.rsvpify.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "scispace",
+      "name": "SciSpace",
+      "vendor": "SciSpace",
+      "server": {
+        "url": "https://scispace.com/mcp-kls34hjb"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "scribe-mcp",
+      "name": "Scribe MCP",
+      "vendor": "Scribe",
+      "server": {
+        "url": "https://mcp.scribe.com/capture/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "scriptivox",
+      "name": "Scriptivox",
+      "vendor": "Scriptivox",
+      "server": {
+        "url": "https://platform.scriptivox.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shapes",
+      "name": "Shapes",
+      "vendor": "Shapes",
+      "server": {
+        "url": "https://mcp.shapes.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shiphero-mcp",
+      "name": "ShipHero MCP",
+      "vendor": "ShipHero",
+      "server": {
+        "url": "https://mcp.shiphero.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shippo",
+      "name": "Shippo",
+      "vendor": "Shippo",
+      "server": {
+        "url": "https://mcp.shippo.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shopify",
+      "name": "Shopify",
+      "vendor": "Shopify",
+      "server": {
+        "url": "https://setup.shopify.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "shortcut",
+      "name": "Shortcut",
+      "vendor": "Shortcut Software Company",
+      "server": {
+        "url": "https://mcp.shortcut.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "signeasy",
+      "name": "Signeasy",
+      "vendor": "Signeasy",
+      "server": {
+        "url": "https://mcp.signeasy.com/mcp/sse"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "signnow",
+      "name": "SignNow",
+      "vendor": "airSlate Inc",
+      "server": {
+        "url": "https://mcp-server.signnow.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "similarweb",
+      "name": "Similarweb",
+      "vendor": "Similarweb",
+      "server": {
+        "url": "https://mcp.similarweb.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "slack",
+      "name": "Slack",
+      "vendor": "Slack",
+      "server": {
+        "url": "https://mcp.slack.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://api.slack.com/apps"
+      }
+    },
+    {
+      "key": "smartling",
+      "name": "Smartling",
+      "vendor": "Smartling, Inc.",
+      "server": {
+        "url": "https://mcp.smartling.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "snagajob",
+      "name": "Snagajob",
+      "vendor": "JobGet",
+      "server": {
+        "url": "https://platform.jobget.com/jobs-mcp/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "softr",
+      "name": "Softr",
+      "vendor": "Softr",
+      "server": {
+        "url": "https://mcp.softr.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "solve-intelligence",
+      "name": "Solve Intelligence",
+      "vendor": "Solve Intelligence",
+      "server": {
+        "url": "https://api.solveintelligence.com/mcp/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

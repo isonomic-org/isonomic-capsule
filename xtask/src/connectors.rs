@@ -18,7 +18,9 @@
 //!   without a sign-in.
 //!
 //! An entry whose auth is `register` and whose server takes no
-//! registrations is flagged, and the command fails.
+//! registrations is flagged, and the command fails. An entry whose auth is
+//! `app_needed` and whose server does take registrations is flagged too:
+//! it needs no app, so it can be `register`.
 
 use std::io::Read;
 use std::path::Path;
@@ -73,7 +75,11 @@ pub fn check(root: &Path) -> Result<(), String> {
             }
             for (label, url) in addresses {
                 let r = probe(&agent, url);
-                let mismatch = auth == "register" && !r.takes_registration;
+                let mismatch = match auth {
+                    "register" => !r.takes_registration,
+                    "app_needed" => r.takes_registration,
+                    _ => false,
+                };
                 println!(
                     "{label}: transport={} revision={} registration={} auth={auth}{}",
                     r.transport,

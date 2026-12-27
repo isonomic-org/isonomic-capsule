@@ -1,0 +1,343 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "adspirer-retail-media-ads",
+      "name": "Adspirer Retail Media Ads",
+      "vendor": "Adspirer",
+      "server": {
+        "url": "https://mcp.adspirer.com/retail-ads"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "adspirer-search-ads",
+      "name": "Adspirer Search Ads",
+      "vendor": "Adspirer",
+      "server": {
+        "url": "https://mcp.adspirer.com/search-ads"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "aftership-channels-for-tiktok-shop",
+      "name": "AfterShip Channels for TikTok Shop",
+      "vendor": "AfterShip",
+      "server": {
+        "url": "https://mcp.aftership.com/channels"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "aftership-post-purchase",
+      "name": "AfterShip Post-Purchase",
+      "vendor": "AfterShip",
+      "server": {
+        "url": "https://mcp.aftership.com/post-purchase"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "amazon-selling-partner",
+      "name": "Amazon Selling Partner",
+      "vendor": "Amazon",
+      "server": {
+        "url": "https://sellingpartner-ai.amazon.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "bling-mcp",
+      "name": "Bling MCP",
+      "vendor": "Bling",
+      "server": {
+        "url": "https://mcp.bling.com.br/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "cargurus",
+      "name": "CarGurus",
+      "vendor": "CarGurus, Inc.",
+      "server": {
+        "url": "https://mcp-apps.api.cargurus.com/chat-mcp/v1/stream"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "domino-s-india",
+      "name": "Domino's India",
+      "vendor": "Jubilant Foodworks Limited",
+      "server": {
+        "url": "https://genai-prod-ext.dominos.co.in/order-mcp/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "fourthwall",
+      "name": "Fourthwall",
+      "vendor": "Fourthwall",
+      "server": {
+        "url": "https://mcp.fourthwall.com/app"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "getyourguide",
+      "name": "GetYourGuide",
+      "vendor": "GetYourGuide Deutschland GmbH",
+      "server": {
+        "url": "https://widget.getyourguide.com/apis/mcp-apps"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "helium-10",
+      "name": "Helium 10",
+      "vendor": "Helium 10",
+      "server": {
+        "url": "https://mcp.helium10.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "merch-maker",
+      "name": "Merch Maker",
+      "vendor": "Merch Maker",
+      "server": {
+        "url": "https://merchmaker.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "merchkit",
+      "name": "Merchkit",
+      "vendor": "Merchkit",
+      "server": {
+        "url": "https://www.merchkit.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pagesjaunes",
+      "name": "pagesjaunes",
+      "vendor": "pagesjaunes",
+      "server": {
+        "url": "https://mcp.pagesjaunes.fr/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "pipe17",
+      "name": "Pipe17",
+      "vendor": "Pipe17, Inc",
+      "server": {
+        "url": "https://mcp.pipe17.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "printcom-bv",
+      "name": "Print.com BV",
+      "vendor": "Print.com",
+      "server": {
+        "url": "https://mcp.print.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sendcloud",
+      "name": "Sendcloud",
+      "vendor": "Sendcloud",
+      "server": {
+        "url": "https://mcp.sendcloud.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shipbob",
+      "name": "ShipBob",
+      "vendor": "ShipBob",
+      "server": {
+        "url": "https://api.shipbob.com/developer-api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shipt",
+      "name": "Shipt",
+      "vendor": "Shipt",
+      "server": {
+        "url": "https://member-api.shipt.com/marketplace-mcp/v2.0/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shop",
+      "name": "Shop",
+      "vendor": "Shopify",
+      "server": {
+        "url": "https://mcp.shop.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shop-by-razorpay",
+      "name": "Shop by Razorpay",
+      "vendor": "Razorpay",
+      "server": {
+        "url": "https://merchants.agent.razorpay.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shopping-by-supraise",
+      "name": "Shopping by Supraise",
+      "vendor": "Supraise",
+      "server": {
+        "url": "https://supraise.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "squarespace",
+      "name": "Squarespace",
+      "vendor": "Squarespace",
+      "server": {
+        "url": "https://mcp.squarespace.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "subbly",
+      "name": "Subbly",
+      "vendor": "Subbly",
+      "server": {
+        "url": "https://mcp.subbly.dev/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "subtotal",
+      "name": "Subtotal",
+      "vendor": "Subtotal, Inc.",
+      "server": {
+        "url": "https://consumer-api.subtotal.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ticketmaster",
+      "name": "Ticketmaster",
+      "vendor": "Ticketmaster",
+      "server": {
+        "url": "https://partner-mcp.ticketmaster.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "zillow",
+      "name": "Zillow",
+      "vendor": "Zillow Inc.",
+      "server": {
+        "url": "https://mcp.zillow.com/api/v2"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "zomato",
+      "name": "Zomato",
+      "vendor": "Eternal Limited",
+      "server": {
+        "url": "https://mcp-server.zomato.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

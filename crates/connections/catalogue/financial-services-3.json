@@ -1,0 +1,426 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "scalable-capital",
+      "name": "Scalable Capital",
+      "vendor": "Scalable Capital",
+      "server": {
+        "url": "https://mcp.scalable.capital/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "schwab-advisor-services",
+      "name": "Schwab Advisor Services",
+      "vendor": "Charles Schwab",
+      "server": {
+        "url": "https://agent.schwabinstitutional.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://sac.schwabinstitutional.com/SI2/Published/ask/resource/AS-connector-guide"
+      }
+    },
+    {
+      "key": "sequence",
+      "name": "Sequence",
+      "vendor": "Sequence",
+      "server": {
+        "url": "https://eu.sequencehq.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "specter",
+      "name": "Specter",
+      "vendor": "Specter Labs",
+      "server": {
+        "url": "https://mcp.tryspecter.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "summ",
+      "name": "Summ",
+      "vendor": "Summ",
+      "server": {
+        "url": "https://mcp.summ.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sumsub",
+      "name": "Sumsub",
+      "vendor": "Sumsub",
+      "server": {
+        "url": "https://api.sumsub.com/mcp/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "superbooks",
+      "name": "SuperBooks",
+      "vendor": "Devino Solutions",
+      "server": {
+        "url": "https://app.superbooks.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "tabs",
+      "name": "Tabs",
+      "vendor": "Tabs Platform, Inc.",
+      "server": {
+        "url": "https://integrators.prod.api.tabsplatform.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "taokeh",
+      "name": "Taokeh",
+      "vendor": "Taokeh",
+      "server": {
+        "url": "https://taokeh.my/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "taxact",
+      "name": "TaxAct",
+      "vendor": "TaxAct",
+      "server": {
+        "url": "https://mcp.taxact.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "text-to-quant",
+      "name": "TEXT TO QUANT",
+      "vendor": "Spekule",
+      "server": {
+        "url": "https://www.texttoquant.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "third-bridge",
+      "name": "Third Bridge",
+      "vendor": "Third Bridge Group",
+      "server": {
+        "url": "https://ai.thirdbridge.com/mcp/sse"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ticket-tailor",
+      "name": "Ticket Tailor",
+      "vendor": "Ticket Tailor",
+      "server": {
+        "url": "https://mcp.tickettailor.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "treppmcp",
+      "name": "TreppMCP",
+      "vendor": "Trepp",
+      "server": {
+        "url": "https://mcp.trepp.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "twelve-data",
+      "name": "Twelve Data",
+      "vendor": "Twelve Data",
+      "server": {
+        "url": "https://mcp.twelvedata.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "vanguard-advisor-tools",
+      "name": "Vanguard Advisor Tools",
+      "vendor": "Vanguard",
+      "server": {
+        "url": "https://mcp.vanguard.com/advisors"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "verisk-underwriting-intelligence",
+      "name": "Verisk Underwriting Intelligence",
+      "vendor": "Verisk Analytics",
+      "server": {
+        "url": "https://gatewaymcp.verisk.com/underwriting/intelligencemcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "verisk-xactrestore",
+      "name": "Verisk XactRestore",
+      "vendor": "Verisk Analytics, Inc.",
+      "server": {
+        "url": "https://xactrestore-xactremodelserver-usw2-prod.propsol.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "vianexus-vast",
+      "name": "viaNexus vAST",
+      "vendor": "viaNexus",
+      "server": {
+        "url": "https://vast.blueskyapi.com/vianexus/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "wealthcom",
+      "name": "Wealth.com",
+      "vendor": "Wealth.com",
+      "server": {
+        "url": "https://mcp.wealth.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "webull",
+      "name": "Webull",
+      "vendor": "Webull",
+      "server": {
+        "url": "https://api.webull.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "xero",
+      "name": "Xero",
+      "vendor": "Xero Limited",
+      "server": {
+        "url": "https://mcp.xero.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "yardi-virtuoso",
+      "name": "Yardi Virtuoso",
+      "vendor": "Yardi",
+      "server": {
+        "url": "https://mcp.virtuoso.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zacks-data",
+      "name": "Zacks Data",
+      "vendor": "Zacks Investment Research",
+      "server": {
+        "url": "https://mcp.zacksdata.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zip",
+      "name": "Zip",
+      "vendor": "Zip",
+      "server": {
+        "url": "https://mcp.zip.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zocks",
+      "name": "Zocks",
+      "vendor": "Zocks",
+      "server": {
+        "url": "https://mcp.zocks.io/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-books",
+      "name": "Zoho Books",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://books.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://books.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://books.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://books.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://books.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://books.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://books.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://books.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://books.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://books.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-invoice",
+      "name": "Zoho Invoice",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://invoice.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://invoice.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://invoice.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://invoice.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://invoice.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://invoice.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://invoice.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://invoice.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://invoice.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://invoice.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

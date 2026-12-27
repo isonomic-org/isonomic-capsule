@@ -1,0 +1,856 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "creparser-lease-abstraction",
+      "name": "CREparser Lease Abstraction",
+      "vendor": "Superdocs",
+      "server": {
+        "url": "https://mcp.creparser.com/leases/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "crossbeam",
+      "name": "Crossbeam",
+      "vendor": "Crossbeam",
+      "server": {
+        "url": "https://mcp.crossbeam.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "crunchbase",
+      "name": "Crunchbase",
+      "vendor": "Crunchbase",
+      "server": {
+        "url": "https://mcp.crunchbase.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "darwinbox",
+      "name": "Darwinbox",
+      "vendor": "Darwinbox",
+      "server": {
+        "url": "https://mcp.darwinbox.com/mcp/all"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "day-ai",
+      "name": "Day AI",
+      "vendor": "Day AI",
+      "server": {
+        "url": "https://day.ai/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "dealpuffin",
+      "name": "dealpuffin",
+      "vendor": "Dealpuffun",
+      "server": {
+        "url": "https://mcp.dealpuffin.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "deepl",
+      "name": "DeepL",
+      "vendor": "DeepL",
+      "server": {
+        "url": "https://mcp.deepl.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "definely",
+      "name": "Definely",
+      "vendor": "Definely",
+      "server": {
+        "url": "https://mcp.app.definely.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "descrybe-legal-engine",
+      "name": "Descrybe Legal Engine",
+      "vendor": "Descrybe",
+      "server": {
+        "url": "https://mcp.descrybe.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "devrev",
+      "name": "DevRev",
+      "vendor": "DevRev",
+      "server": {
+        "url": "https://api.devrev.ai/mcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "dice",
+      "name": "Dice",
+      "vendor": "Dice.com",
+      "server": {
+        "url": "https://mcp.dice.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "docfarm",
+      "name": "Docfarm",
+      "vendor": "Docfarm",
+      "server": {
+        "url": "https://mcp.doc.farm/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "docuseal",
+      "name": "DocuSeal",
+      "vendor": "DocuSeal",
+      "server": {
+        "regions": [
+          {
+            "name": "Global",
+            "url": "https://docuseal.com/mcp"
+          },
+          {
+            "name": "Europe",
+            "url": "https://docuseal.eu/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "docusign",
+      "name": "Docusign",
+      "vendor": "Docusign",
+      "server": {
+        "url": "https://mcp.docusign.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "domain-for-anything-by-weinc",
+      "name": "Domain for Anything by WeInc",
+      "vendor": "WeInc",
+      "server": {
+        "url": "https://my.we.inc/api/domain/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "dovetail",
+      "name": "Dovetail",
+      "vendor": "Dovetail",
+      "server": {
+        "url": "https://dovetail.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "drata",
+      "name": "Drata",
+      "vendor": "Drata Inc.",
+      "server": {
+        "url": "https://mcp.drata.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "duvo",
+      "name": "Duvo",
+      "vendor": "Duvo",
+      "server": {
+        "url": "https://api.duvo.ai/v2/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "easypost",
+      "name": "EasyPost",
+      "vendor": "EasyPost",
+      "server": {
+        "url": "https://app-api.easypost.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "eddie-ai",
+      "name": "Eddie AI",
+      "vendor": "Press Play Labs, Inc.",
+      "server": {
+        "url": "https://mcp.heyeddie.ai/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "entendre",
+      "name": "Entendre",
+      "vendor": "Entendre AI",
+      "server": {
+        "url": "https://mcp.entendre.finance/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "euromonitor-passport",
+      "name": "Euromonitor Passport",
+      "vendor": "Euromonitor International",
+      "server": {
+        "url": "https://mcp.passport.euromonitor.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "everlaw",
+      "name": "Everlaw",
+      "vendor": "Everlaw",
+      "server": {
+        "regions": [
+          {
+            "name": "United States",
+            "url": "https://api.everlaw.com/v1/mcp"
+          },
+          {
+            "name": "Canada",
+            "url": "https://api.everlaw.ca/v1/mcp"
+          },
+          {
+            "name": "European Union",
+            "url": "https://api.everlaw.eu/v1/mcp"
+          },
+          {
+            "name": "United Kingdom",
+            "url": "https://api.everlaw.co.uk/v1/mcp"
+          },
+          {
+            "name": "Australia",
+            "url": "https://api.everlaw.com.au/v1/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "evernote",
+      "name": "Evernote",
+      "vendor": "Evernote",
+      "server": {
+        "url": "https://mcp.evernote.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "excalidraw",
+      "name": "Excalidraw",
+      "vendor": "Excalidraw",
+      "server": {
+        "url": "https://mcp.excalidraw.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "fastmail",
+      "name": "Fastmail",
+      "vendor": "Fastmail",
+      "server": {
+        "url": "https://api.fastmail.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fathom",
+      "name": "Fathom",
+      "vendor": "Fathom",
+      "server": {
+        "url": "https://api.fathom.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "faxplus",
+      "name": "Fax.Plus",
+      "vendor": "Alohi",
+      "server": {
+        "url": "https://mcp.fax.plus/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fever-event-discovery",
+      "name": "Fever Event Discovery",
+      "vendor": "Fever",
+      "server": {
+        "url": "https://data-search.apigw.feverup.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fibery",
+      "name": "Fibery",
+      "vendor": "Fibery",
+      "server": {
+        "url": "https://mcp.fibery.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "filescom",
+      "name": "Files.com",
+      "vendor": "Files.com",
+      "server": {
+        "url": "https://app.files.com/api/ai/mcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "find-your-great",
+      "name": "Find Your Great",
+      "vendor": "Find Your Great",
+      "server": {
+        "url": "https://findyourgreat.com/mcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fiverr",
+      "name": "Fiverr",
+      "vendor": "Fiverr",
+      "server": {
+        "url": "https://mcp.fiverr.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "flexport",
+      "name": "Flexport",
+      "vendor": "Flexport Inc",
+      "server": {
+        "url": "https://mcp.flexport.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "flourish",
+      "name": "Flourish",
+      "vendor": "Flourish",
+      "server": {
+        "url": "https://app.flourish.studio/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "freee",
+      "name": "freee",
+      "vendor": "freee K.K.",
+      "server": {
+        "url": "https://mcp.freee.co.jp/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "freshbooks",
+      "name": "FreshBooks",
+      "vendor": "FreshBooks",
+      "server": {
+        "url": "https://mcp.freshbooks.com/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fyxer",
+      "name": "Fyxer",
+      "vendor": "Fyxer",
+      "server": {
+        "url": "https://app.fyxer.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "gainsight-staircase-ai",
+      "name": "Gainsight (Staircase AI)",
+      "vendor": "Gainsight",
+      "server": {
+        "url": "https://mcp.staircase.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "gamma",
+      "name": "Gamma",
+      "vendor": "Gamma",
+      "server": {
+        "url": "https://mcp.gamma.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "geekbot",
+      "name": "Geekbot",
+      "vendor": "Geekbot",
+      "server": {
+        "url": "https://mcp.geekbot.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "gem",
+      "name": "Gem",
+      "vendor": "Gem",
+      "server": {
+        "url": "https://mcp.gem.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "getsearchablepdf",
+      "name": "GetSearchablePDF",
+      "vendor": "Superdocs",
+      "server": {
+        "url": "https://mcp.getsearchablepdf.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "glovo",
+      "name": "Glovo",
+      "vendor": "Glovo",
+      "server": {
+        "url": "https://api.glovoapp.com/discovery-mcp/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "godaddy",
+      "name": "GoDaddy",
+      "vendor": "GoDaddy",
+      "server": {
+        "url": "https://mcp.godaddy.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "gong",
+      "name": "Gong",
+      "vendor": "Gong",
+      "server": {
+        "url": "https://mcp.gong.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "google-calendar",
+      "name": "Google Calendar",
+      "vendor": "Google",
+      "server": {
+        "url": "https://calendarmcp.googleapis.com/mcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://console.cloud.google.com/auth/clients"
+      }
+    },
+    {
+      "key": "google-drive",
+      "name": "Google Drive",
+      "vendor": "Google",
+      "server": {
+        "url": "https://drivemcp.googleapis.com/mcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://console.cloud.google.com/auth/clients"
+      }
+    },
+    {
+      "key": "goony",
+      "name": "Goony",
+      "vendor": "Goony",
+      "server": {
+        "url": "https://goonyai.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "govtribe",
+      "name": "GovTribe",
+      "vendor": "Government Executive Media Group LLC",
+      "server": {
+        "url": "https://govtribe.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "grain",
+      "name": "Grain",
+      "vendor": "Grain",
+      "server": {
+        "url": "https://api.grain.com/_/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "granola",
+      "name": "Granola",
+      "vendor": "Granola",
+      "server": {
+        "url": "https://mcp.granola.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "greenhouse",
+      "name": "Greenhouse",
+      "vendor": "Greenhouse Software, Inc.",
+      "server": {
+        "url": "https://mcp.greenhouse.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "grtwo-docs",
+      "name": "grtwo-docs",
+      "vendor": "GRTwo Digital LLC",
+      "server": {
+        "url": "https://www.grtwo.app/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "guru",
+      "name": "Guru",
+      "vendor": "Guru",
+      "server": {
+        "url": "https://mcp.api.getguru.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "harmonic",
+      "name": "Harmonic",
+      "vendor": "Harmonic",
+      "server": {
+        "url": "https://mcp.api.harmonic.ai"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "harvest",
+      "name": "Harvest",
+      "vendor": "Harvest",
+      "server": {
+        "url": "https://api.harvestapp.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "harvey",
+      "name": "Harvey",
+      "vendor": "Harvey",
+      "server": {
+        "regions": [
+          {
+            "name": "US",
+            "url": "https://api.harvey.ai/hosted_mcp/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://eu.api.harvey.ai/hosted_mcp/mcp"
+          },
+          {
+            "name": "AU",
+            "url": "https://au.api.harvey.ai/hosted_mcp/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "highq",
+      "name": "HighQ",
+      "vendor": "Thomson Reuters Holdings Inc.",
+      "server": {
+        "url": "https://highq-mcp.thomsonreuters.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "hive",
+      "name": "Hive",
+      "vendor": "Hive",
+      "server": {
+        "url": "https://hive-mind.hive.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "hostinger-connector",
+      "name": "Hostinger Connector",
+      "vendor": "Hostinger",
+      "server": {
+        "url": "https://mcp.hostinger.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "hubstaff",
+      "name": "Hubstaff",
+      "vendor": "Hubstaff",
+      "server": {
+        "url": "https://mcp.hubstaff.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "hyperframes-by-heygen",
+      "name": "HyperFrames by HeyGen",
+      "vendor": "HeyGen Technologies",
+      "server": {
+        "url": "https://mcp.heygen.com/mcp/hyperframes"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "idc-quanta",
+      "name": "IDC Quanta",
+      "vendor": "IDC Research, Inc.",
+      "server": {
+        "url": "https://mcp.idc.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ideals",
+      "name": "Ideals",
+      "vendor": "Ideals",
+      "server": {
+        "url": "https://gateway.idealsvdr.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "idiolect",
+      "name": "Idiolect",
+      "vendor": "Moshpit",
+      "server": {
+        "url": "https://idiolect.app/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ifttt",
+      "name": "IFTTT",
+      "vendor": "IFTTT, Inc.",
+      "server": {
+        "url": "https://ifttt.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}

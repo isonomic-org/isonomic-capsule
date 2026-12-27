@@ -1,0 +1,839 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "entries": [
+    {
+      "key": "imanage-work",
+      "name": "iManage Work",
+      "vendor": "iManage LLC",
+      "server": {
+        "url": "https://cloudimanage.com/mcp/work"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "infotrack",
+      "name": "InfoTrack",
+      "vendor": "InfoTrack Australia",
+      "server": {
+        "url": "https://mcp.infotrack.ai/servers/infotrack-all/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "instacart",
+      "name": "Instacart",
+      "vendor": "Instacart",
+      "server": {
+        "url": "https://fig-mcp.instacart.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "instant-website-by-weinc",
+      "name": "Instant Website by WeInc",
+      "vendor": "WeInc",
+      "server": {
+        "url": "https://my.we.inc/api/instant/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "internet-computer",
+      "name": "Internet Computer",
+      "vendor": "DFINITY Foundation",
+      "server": {
+        "url": "https://mcp.internetcomputer.org/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ironclad-contracts",
+      "name": "Ironclad Contracts",
+      "vendor": "Ironclad, Inc",
+      "server": {
+        "regions": [
+          {
+            "name": "North America",
+            "url": "https://mcp.na1.ironcladapp.com/mcp"
+          },
+          {
+            "name": "Europe",
+            "url": "https://mcp.eu1.ironcladapp.com/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "isolved-people-cloud",
+      "name": "isolved People Cloud",
+      "vendor": "isolved",
+      "server": {
+        "url": "https://api.myisolved.com/restmcp-prod/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "item",
+      "name": "item",
+      "vendor": "item",
+      "server": {
+        "url": "https://mcp.item.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jentic",
+      "name": "Jentic",
+      "vendor": "Jentic",
+      "server": {
+        "url": "https://api.jentic.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jetpost",
+      "name": "Jetpost",
+      "vendor": "Jetpost",
+      "server": {
+        "url": "https://www.jetpost.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jobber",
+      "name": "Jobber",
+      "vendor": "Jobber",
+      "server": {
+        "url": "https://mcp.getjobber.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jotform",
+      "name": "Jotform",
+      "vendor": "Jotform",
+      "server": {
+        "url": "https://mcp.jotform.com/mcp-app"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jotform-app-builder",
+      "name": "Jotform App Builder",
+      "vendor": "Jotform Inc.",
+      "server": {
+        "url": "https://mcp.jotform.com/mcp-jotform-apps-v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jotform-sign",
+      "name": "Jotform Sign",
+      "vendor": "Jotform",
+      "server": {
+        "url": "https://mcp.jotform.com/mcp-sign-v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "juicebox",
+      "name": "Juicebox",
+      "vendor": "Juicebox",
+      "server": {
+        "url": "https://mcp.juicebox.ai/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "juro-contracts",
+      "name": "Juro contracts",
+      "vendor": "Juro",
+      "server": {
+        "url": "https://integrations.app.juro.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "kajabi",
+      "name": "Kajabi",
+      "vendor": "Kajabi",
+      "server": {
+        "url": "https://mcp.kajabi.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "katana-cloud-inventory",
+      "name": "Katana Cloud Inventory",
+      "vendor": "Katana Cloud Inventory",
+      "server": {
+        "url": "https://mcp.katanamrp.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "kepler",
+      "name": "Kepler",
+      "vendor": "Kepler",
+      "server": {
+        "url": "https://mcp.kepler.ai/api/mcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ketryx",
+      "name": "Ketryx",
+      "vendor": "Ketryx",
+      "server": {
+        "url": "https://app.ketryx.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "kit",
+      "name": "Kit",
+      "vendor": "Kit, Inc.",
+      "server": {
+        "url": "https://app.kit.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "kiwicom",
+      "name": "Kiwi.com",
+      "vendor": "Kiwi.com",
+      "server": {
+        "url": "https://mcp.kiwi.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "klue",
+      "name": "Klue",
+      "vendor": "Klue Labs",
+      "server": {
+        "url": "https://mcp.app.klue.com/mcp"
+      },
+      "transport": "sse",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "koalafix",
+      "name": "KoalaFix",
+      "vendor": "KoalaFix PTY LTD",
+      "server": {
+        "url": "https://mcp.koalafix.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "kolena",
+      "name": "Kolena",
+      "vendor": "Kolena",
+      "server": {
+        "url": "https://agents-api.kolena.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "krisp",
+      "name": "Krisp",
+      "vendor": "Krisp",
+      "server": {
+        "url": "https://mcp.krisp.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lastminutecom",
+      "name": "lastminute.com",
+      "vendor": "lastminute.com",
+      "server": {
+        "url": "https://mcp.lastminute.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "lattice",
+      "name": "Lattice",
+      "vendor": "Lattice",
+      "server": {
+        "url": "https://api.latticehq.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lawve-ai",
+      "name": "Lawve AI",
+      "vendor": "Lawve AI",
+      "server": {
+        "url": "https://mcp.lawve.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lawy",
+      "name": "LawY",
+      "vendor": "LawY",
+      "server": {
+        "url": "https://mcp.connected-agents.lawy.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "legal-brain-agent",
+      "name": "Legal Brain Agent",
+      "vendor": "Bengo4.com, Inc.",
+      "server": {
+        "url": "https://api.legalbrain.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "legal-data-hunter",
+      "name": "Legal Data Hunter",
+      "vendor": "GoodLegal",
+      "server": {
+        "url": "https://legaldatahunter.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lemlist",
+      "name": "lemlist",
+      "vendor": "lemlist",
+      "server": {
+        "url": "https://app.lemlist.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "letsbot",
+      "name": "LetsBot",
+      "vendor": "BOT FOR DIGITAL SOLUTIONS LIMITED",
+      "server": {
+        "url": "https://letsbot.net/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lilt",
+      "name": "LILT",
+      "vendor": "LILT",
+      "server": {
+        "url": "https://mcp.lilt.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "linkedin-hiring-pro",
+      "name": "LinkedIn Hiring Pro",
+      "vendor": "LinkedIn",
+      "server": {
+        "url": "https://mcp.linkedin.com/mcp-hiring-pro"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "listen-labs",
+      "name": "Listen Labs",
+      "vendor": "Listen Labs",
+      "server": {
+        "url": "https://listenlabs.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "litera",
+      "name": "Litera",
+      "vendor": "Litera",
+      "server": {
+        "url": "https://one.litera.com/lito-mcp/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "llamaparse",
+      "name": "LlamaParse",
+      "vendor": "LlamaIndex",
+      "server": {
+        "url": "https://mcp.llamaindex.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "logmein-resolve",
+      "name": "LogMeIn Resolve",
+      "vendor": "GoTo Technologies USA, LLC",
+      "server": {
+        "url": "https://mcp.console.gotoresolve.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "loopio",
+      "name": "Loopio",
+      "vendor": "Loopio",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region",
+            "url": "https://mcp-server.loopio.com/v1/mcp"
+          },
+          {
+            "name": "EU Region",
+            "url": "https://mcp-server.eu.loopio.com/v1/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "loops",
+      "name": "Loops",
+      "vendor": "Loops",
+      "server": {
+        "url": "https://mcp.loops.so/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lorikeet",
+      "name": "Lorikeet",
+      "vendor": "Lorikeet",
+      "server": {
+        "url": "https://mcp.lorikeetcx.ai"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lucid",
+      "name": "Lucid",
+      "vendor": "Lucid Software",
+      "server": {
+        "url": "https://mcp.lucid.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lumin",
+      "name": "Lumin",
+      "vendor": "Lumin",
+      "server": {
+        "url": "https://mcp.luminpdf.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "magic-patterns",
+      "name": "Magic Patterns",
+      "vendor": "Magic Patterns",
+      "server": {
+        "url": "https://mcp.magicpatterns.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "make",
+      "name": "Make",
+      "vendor": "Make",
+      "server": {
+        "url": "https://mcp.make.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "manatal",
+      "name": "Manatal",
+      "vendor": "Manatal",
+      "server": {
+        "url": "https://mcp.manatal.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mantic",
+      "name": "Mantic",
+      "vendor": "Mantic Technologies Ltd",
+      "server": {
+        "url": "https://api.mantic.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "maryland-community-compass",
+      "name": "Maryland Community Compass",
+      "vendor": "Maryland State Innovation Team, Office of Governor Wes Moore",
+      "server": {
+        "url": "https://compass.maryland.gov/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "medidata",
+      "name": "Medidata",
+      "vendor": "Medidata Solutions",
+      "server": {
+        "url": "https://mcp.imedidata.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "meetingai",
+      "name": "Meeting.ai",
+      "vendor": "Meeting.ai",
+      "server": {
+        "url": "https://mcp.meeting.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "meistertask",
+      "name": "MeisterTask",
+      "vendor": "MeisterLabs",
+      "server": {
+        "url": "https://mcp.meistertask.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "melon",
+      "name": "Melon",
+      "vendor": "Kakao Entertainment",
+      "server": {
+        "url": "https://mcp.melon.com/mcp/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mem",
+      "name": "Mem",
+      "vendor": "Mem Labs, Inc.",
+      "server": {
+        "url": "https://mcp.mem.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "menti",
+      "name": "Menti",
+      "vendor": "Mentimeter",
+      "server": {
+        "url": "https://ai.mentimeter.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "metal",
+      "name": "Metal",
+      "vendor": "Metal",
+      "server": {
+        "url": "https://mcp.metal.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "metaview",
+      "name": "Metaview",
+      "vendor": "Metaview",
+      "server": {
+        "url": "https://mcp.metaview.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mgt-quoting",
+      "name": "MGT Quoting",
+      "vendor": "MGT Insurance",
+      "server": {
+        "url": "https://mcp.mgtinsurance.ai/api/external/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "microsoft-entra",
+      "name": "Microsoft Entra",
+      "vendor": "Microsoft",
+      "server": {
+        "url": "https://mcp.svc.cloud.microsoft/enterprise"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://learn.microsoft.com/graph/mcp-server/get-started"
+      }
+    },
+    {
+      "key": "midpage-legal-research",
+      "name": "Midpage Legal Research",
+      "vendor": "Midpage",
+      "server": {
+        "url": "https://app.midpage.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mindmeister",
+      "name": "MindMeister",
+      "vendor": "MeisterLabs",
+      "server": {
+        "url": "https://mcp.mindmeister.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mojo",
+      "name": "Mojo",
+      "vendor": "Mojo Systems LLC",
+      "server": {
+        "url": "https://mcp.mojosystems.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mybiils-ai",
+      "name": "MyBiils AI",
+      "vendor": "Recipto",
+      "server": {
+        "url": "https://backend.recip.to/api/mcp/bills"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ncino-mortgage-admin-mcp",
+      "name": "nCino Mortgage Admin MCP",
+      "vendor": "nCino",
+      "server": {
+        "url": "https://ncinomortgage.com/mcp/admin"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "netdocuments",
+      "name": "NetDocuments",
+      "vendor": "NetDocuments",
+      "server": {
+        "regions": [
+          {
+            "name": "United States",
+            "url": "https://web-api.us.netdocuments.app/connect/mcp"
+          },
+          {
+            "name": "Canada",
+            "url": "https://web-api.ca.netdocuments.app/connect/mcp"
+          },
+          {
+            "name": "United Kingdom",
+            "url": "https://web-api.uk.netdocuments.app/connect/mcp"
+          },
+          {
+            "name": "Germany",
+            "url": "https://web-api.de.netdocuments.app/connect/mcp"
+          },
+          {
+            "name": "Australia",
+            "url": "https://web-api.au.netdocuments.app/connect/mcp"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    }
+  ]
+}
