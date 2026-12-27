@@ -4,7 +4,7 @@ Newest first. The model gateway: local models through isonomic-inference, the ca
 
 ## 2026-12-27 · The catalogue's 36 models, with makers, licences and links
 
-- **Pins:** `INFERENCE_REF` `87a857a` (the catalogue records: 36 models, 27 text, 7 search, 2 speech, from 14 makers, in 37 downloads) and `SDK_REF` `553b152` (`ModelFacts` and `models.maker`); the harness stays at `beefcda`, as that SDK pins it.
+- **Pins:** `INFERENCE_REF` `87a857a` (the catalogue records: 36 models, 27 text, 7 search, 2 speech, from 14 makers, in 37 downloads) with `SDK_REF` at `cf5ddd2` (`ModelFacts` and `models.maker` came in `553b152`); the harness stays at `beefcda`, as that SDK pins it.
 - **`models.catalogue` lists every kind the library holds** (text, search and speech today), not only chat and embedding models, and each entry carries its facts (`gateway::Facts`): `kind`, `jobs`, `maker`, `links` (model card first, then website, code, paper, announcement), `licence_terms`, `languages` and `released`. An entry gets facts only when it is the built-in package itself, so a test catalogue's entries get none. A kind the library adds later is passed on as its word; the engine keeps no list of kinds to show.
 - **A licence with limits on commercial use is not offered** (`Facts::picked`); one already installed stays listed so it can be removed. No built-in licence has limits today.
 - **`models.maker { id }`** (shell only) answers a maker's name, parent, links (`website`, `code`, `hub`) and logo permission, or `not_found`. No maker has a logo yet, so the window draws the first letter.
