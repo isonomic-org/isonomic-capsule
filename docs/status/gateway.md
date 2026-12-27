@@ -2,6 +2,14 @@
 
 Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`. Remote model providers have their own file: [Remote model providers](providers.md).
 
+## 2026-12-27 · Maker logos and licence limits reach the window
+
+- **Pins:** `INFERENCE_REF` `f0b92f3`: maker logos and monograms, fuller links, more chat and search models, models whose licences have limits (each with its limit in one sentence), and the sd-server runner (not ready yet).
+- **`models.maker` sends a logo only where the library draws one** (`Maker::mark()`: a public build may show it and this build has the file); otherwise no logo, and the window draws the maker's letters.
+- **A licence's limit goes out as `licence_terms.conditions`**, beside `commercial: limits` and any excluded regions, so the window shows it before the download. A free licence still names what it asks in return.
+- **A model of several files waits** (`Catalogue::entries`): the engine downloads and loads one file per model, so the 13 built-in models split into several files or made of parts (all drafts today) are left out of `models.catalogue`, `models.info` and `models.download` until downloads fetch every file. The defaults are one file.
+- **Not on the wire yet:** the SDK carries neither a maker's hand-set monogram nor its logo file, so the window keeps its own images and draws a first letter.
+
 ## 2026-12-27 · Built on the catalogue's new kinds, ready for when their engines run
 
 - **Pins:** `INFERENCE_REF` `dcbc3d0`: the catalogue knows image, video, voice and music, packages made of several parts, and the audio.cpp worker. Their engines (sd-server, audio.cpp) are not ready yet, so the built-in list still holds text, search and speech only; a kind reaches `models.catalogue` as soon as the library offers a model of it, with no engine change here.

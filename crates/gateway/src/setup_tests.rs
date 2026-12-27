@@ -50,7 +50,7 @@ async fn the_catalogue_lists_every_kind_with_its_facts() {
     else {
         panic!("not a catalogue")
     };
-    assert_eq!(listed.len(), Manifest::builtin().entries().len());
+    assert_eq!(listed.len(), gateway.catalogue().entries().len());
     let count = |kind: &str| {
         listed
             .iter()
