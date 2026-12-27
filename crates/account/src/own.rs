@@ -45,7 +45,11 @@ impl Accounts {
                 "This version of Isonomic has no sign-in service for an email yet. Use your \
                  recovery kit instead.",
             )),
-            (None, _) => self.wallet_with_kit(),
+            (None, _) if create.kit_confirmed => self.wallet_with_kit(),
+            (None, _) => Err(WireError::new(
+                ErrorCode::BadRequest,
+                "the wallet needs an email or the recovery kit",
+            )),
         }
     }
 

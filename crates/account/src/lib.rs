@@ -38,6 +38,7 @@ pub mod chain;
 #[path = "no_chain.rs"]
 mod chain;
 mod email;
+mod keeper;
 mod own;
 mod page;
 pub mod phone;
@@ -249,7 +250,9 @@ impl Accounts {
                 .wallet()?
                 .is_some_and(|(id, wallet)| id == kept.id && page::show(&wallet) == *kept_wallet),
             // The built-in wallet with the kit alone is the ID itself.
-            None if kept.email.is_none() => self.identity.person_id()? == kept.id,
+            None if kept.way == Way::IsonomicWallet && kept.email.is_none() => {
+                self.identity.person_id()? == kept.id
+            }
             None => self.identity.email_login()?.is_some_and(|id| id == kept.id),
         };
         // A wallet account's address is the one added here, if any.

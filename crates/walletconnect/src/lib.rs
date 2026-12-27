@@ -54,7 +54,29 @@ pub enum Error {
 }
 
 /// Text from the relay or a wallet, fit to show a person: no control
-/// characters, and at most `max` characters.
+/// characters, none that reorder or hide the text around them, and at most
+/// `max` characters.
 pub(crate) fn shown(text: &str, max: usize) -> String {
-    text.chars().filter(|c| !c.is_control()).take(max).collect()
+    let seen = text.chars().filter(|c| !c.is_control() && !hidden(*c));
+    seen.take(max).collect::<String>().trim().to_string()
+}
+
+/// The characters that change how the text beside them reads but show
+/// nothing themselves: direction marks, embeddings and isolates, and
+/// zero-width ones.
+fn hidden(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}'
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn shown_text_has_nothing_that_hides_or_reorders_it() {
+        let name = " Safe\u{202E}tellaw\u{200B} \u{2066}x\u{2069}\n";
+        assert_eq!(super::shown(name, 64), "Safetellaw x");
+        assert_eq!(super::shown("abcdef", 3), "abc");
+    }
 }

@@ -78,11 +78,10 @@ impl Inner {
                 wallet_name,
             },
             PhoneStatus::Signing => PairingState::Signing,
-            PhoneStatus::Done { account, wallet } => {
-                let made = self.accounts.identity.made_at().ok().flatten();
-                let account = self.account(account.address, kind(account.way), made);
-                PairingState::Done { account, wallet }
-            }
+            PhoneStatus::Done { account, wallet } => PairingState::Done {
+                account: self.signed_in_as(account.address, kind(account.way)),
+                wallet,
+            },
             PhoneStatus::Declined => PairingState::Declined,
             PhoneStatus::Expired => PairingState::Expired,
             PhoneStatus::Refused { why } => PairingState::Refused { why },

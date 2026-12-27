@@ -17,9 +17,9 @@ use computer::phone::{phone, setup, signs, Rig, Timer, PROJECT};
 use computer::{hex, Computer, ANA, NOW};
 use id_eth::EthKey;
 use isonomic_proto::account::{
-    Account, AccountKind, Anchor, ChangeKind, GetAccount, GetMethods, PairingBegin, PairingPurpose,
-    PairingSession, PairingState, PairingStatus, PairingStep, SignInMethods, WalletCreate,
-    WalletPairing,
+    Account, AccountKind, Anchor, ChangeKind, EmailBegin, EmailFinish, GetAccount, GetMethods,
+    PairingBegin, PairingPurpose, PairingSession, PairingState, PairingStatus, PairingStep,
+    SignInMethods, SignOut, WalletCreate, WalletPairing,
 };
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 use walletconnect::stand_in::Reply as Answer;
@@ -95,6 +95,20 @@ async fn the_built_in_wallet_with_the_kit_is_this_ids_and_works_offline() {
     let restarted = computer.again(false);
     let read = account(&restarted, Call::AccountGet(GetAccount {})).await;
     assert_eq!(read.unwrap().kind, AccountKind::IsonomicWallet);
+
+    // Not an email account: nothing to read joins from, no email added.
+    assert_eq!(wire.catch_up().await, 0);
+    let email = ANA.to_string();
+    let add = code(
+        wire.call(Call::AccountEmailAddBegin(EmailBegin { email }))
+            .await,
+    );
+    assert_eq!(add.0, ErrorCode::AccountRefused);
+    assert!(add.1.contains("built-in wallet"), "{}", add.1);
+    // An engine with no sign-in service or page still signs out of it.
+    let out = Call::AccountSignOut(SignOut { keep_data: true });
+    let out = account(&restarted, out).await.unwrap();
+    assert_eq!((out.kind, out.address), (AccountKind::Local, id));
 }
 
 #[tokio::test]
@@ -118,8 +132,23 @@ async fn the_built_in_wallet_with_an_email_is_kept_by_the_service() {
     // A second computer: the address has an account, so it is not new.
     let other = computer.another();
     let (challenge, _) = other.verified(ANA).await.unwrap();
-    let taken = code(other.wire.call(create(Some(challenge), false)).await);
+    let taken = code(
+        other
+            .wire
+            .call(create(Some(challenge.clone()), false))
+            .await,
+    );
     assert_eq!(taken.0, ErrorCode::BadRequest);
+    // It joins by the email, and the first computer reads that from the
+    // service, as for an email account.
+    let mut changes = computer.wire.changes().unwrap();
+    let join = Call::AccountEmailJoin(EmailFinish { challenge });
+    assert_eq!(
+        account(&*other.wire, join).await.unwrap().address,
+        made.address
+    );
+    assert_eq!(computer.wire.catch_up().await, 1);
+    assert_eq!(changes.try_recv().unwrap().what, ChangeKind::DeviceJoined);
     // With no sign-in service an email can't be the way back.
     let alone = computer.another();
     let none = alone.again(false);

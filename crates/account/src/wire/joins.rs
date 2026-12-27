@@ -8,13 +8,15 @@
 //! ([`identity::WalletLogs`]). Either way the longer key log is kept here,
 //! so `account.devices` grows, and each join is told once
 //! (`identity::Person::email_catch_up`). An account on a chain reads its
-//! computers from the chain when asked, and tells of none yet.
+//! computers from the chain when asked, and tells of none yet; nothing
+//! else keeps the built-in wallet with the kit alone, so none join it.
 
 use iam_email_login::NewComputer;
 use isonomic_proto::account::{AccountChange, ChangeKind, Device, DeviceKind};
 
 use super::Inner;
-use crate::{Accounts, Way};
+use crate::keeper::Keeper;
+use crate::Accounts;
 
 impl Inner {
     /// [`super::Wire::catch_up`], blocking.
@@ -22,15 +24,15 @@ impl Inner {
         if !(self.network)() {
             return 0;
         }
-        let way = match self.accounts.account() {
-            Ok(Some(account)) => account.way,
+        let keeper = match self.accounts.account() {
+            Ok(Some(account)) => account.keeper(),
             _ => return 0,
         };
         let mut tell = |joined: &NewComputer| self.tell_joined(joined);
-        let looked = match (way, &self.emails) {
-            (Way::Email, Some(emails)) => emails.catch_up(&mut tell).map_err(|e| e.message),
-            (Way::Email, None) => Ok(0),
-            (_, _) => wallet_catch_up(&self.accounts, &mut tell),
+        let looked = match (keeper, &self.emails) {
+            (Keeper::Service, Some(emails)) => emails.catch_up(&mut tell).map_err(|e| e.message),
+            (Keeper::Service, None) | (Keeper::ThisComputer, _) => Ok(0),
+            (Keeper::Wallet, _) => wallet_catch_up(&self.accounts, &mut tell),
         };
         looked.unwrap_or_else(|why| {
             capsule_core::log::line(&format!(

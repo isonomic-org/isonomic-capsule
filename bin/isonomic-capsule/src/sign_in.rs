@@ -5,9 +5,9 @@
 //!
 //! No sign-in page and no email sign-in service exist yet, so an ordinary
 //! build reads the account, makes Isonomic's built-in wallet with the
-//! recovery kit, and pairs a phone wallet by QR code once a WalletConnect
-//! project ID is set. A build with the `test-sign-in` feature
-//! signs in by email against the stand-in service on this computer, and with
+//! recovery kit, pairs a phone wallet by QR code once a WalletConnect
+//! project ID is set, and signs out. A build with the `test-sign-in`
+//! feature signs in by email against the stand-in service on this computer, and with
 //! a wallet on a page it serves itself (`account::service`), or, with a
 //! chain on this computer, on the identity library's (`account::chain`).
 

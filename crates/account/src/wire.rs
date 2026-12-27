@@ -3,8 +3,9 @@
 
 //! The `account.*` calls the engine serves: reading the account and its
 //! sign-in methods, signing in with an email code or a wallet (on the page,
-//! the built-in one, or a phone's by QR code, `pairing`), and signing out. The rest answer `unknown_method`, as an engine without them does; so
-//! do the calls of a way to sign in that this engine has not.
+//! the built-in one, or a phone's by QR code, `pairing`), and signing out.
+//! The rest answer `unknown_method`, as an engine without them does; so do
+//! the calls of a way to sign in that this engine has not.
 
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -21,6 +22,7 @@ use tokio::sync::broadcast;
 mod joins;
 mod pairing;
 
+use crate::keeper::Keeper;
 use crate::service::Connect;
 use crate::{AccountError, Accounts, Emails, Ended, Way};
 
@@ -131,12 +133,18 @@ impl Inner {
         }
     }
 
+    /// The account just signed in to, at `address`, as the window is
+    /// shown it. Nothing here fails: the sign-in has not.
+    fn signed_in_as(&self, address: String, kind: AccountKind) -> Shown {
+        let made = self.accounts.identity.made_at().ok().flatten();
+        self.account(address, kind, made)
+    }
+
     fn methods(&self) -> Result<SignInMethods, WireError> {
         let account = self.accounts.account().map_err(unavailable)?;
         Ok(
             account.map_or_else(SignInMethods::default, |account| SignInMethods {
-                // The sign-in service keeps a key for an email alone.
-                managed: account.wallet.is_none() && account.email.is_some(),
+                managed: account.keeper() == Keeper::Service,
                 email: account.email,
                 wallet: account.wallet,
                 strict: false,
@@ -221,8 +229,7 @@ impl Inner {
     /// A sign-in was kept: tell the window, then answer. Nothing here can
     /// fail, since the sign-in has not.
     fn signed_in(&self, address: String, kind: AccountKind) -> Reply {
-        let made = self.accounts.identity.made_at().ok().flatten();
-        let account = self.account(address, kind, made);
+        let account = self.signed_in_as(address, kind);
         self.tell(ChangeKind::SignedIn, account.clone());
         Reply::Account(account)
     }
@@ -292,9 +299,8 @@ impl Inner {
             }
             Ended::Refused(why) => WireError::new(ErrorCode::AccountRefused, why),
         })?;
-        let made = self.accounts.identity.made_at().ok().flatten();
         Ok(Reply::SignedIn(SignedIn {
-            account: self.account(kept.address, AccountKind::Wallet, made),
+            account: self.signed_in_as(kept.address, AccountKind::Wallet),
             method: SignInMethod::Wallet,
             wallet: kept.wallet.unwrap_or_default(),
             email: None,
@@ -320,7 +326,8 @@ impl Inner {
             Call::AccountSignInBegin(_)
             | Call::AccountSignInFinish(_)
             | Call::AccountSignInCancel(_) => self.accounts.has_page(),
-            Call::AccountSignOut(_) => self.emails.is_some() || self.accounts.has_page(),
+            // Every way to sign in, the built-in wallet's included.
+            Call::AccountSignOut(_) => true,
             _ => false,
         }
     }
