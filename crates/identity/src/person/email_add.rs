@@ -9,7 +9,7 @@
 use iam_account::Reach;
 use iam_email_login::{Challenge, Client, LoginError, Service};
 
-use super::{EmailError, IdentityError, Person};
+use super::{EmailError, Person};
 
 impl Person {
     /// Register the address `challenge` was verified for with the account
@@ -20,12 +20,11 @@ impl Person {
         service: &mut dyn Service,
         challenge: &Challenge,
     ) -> Result<(), EmailError> {
-        let (_, device) = self.signer()?;
+        self.get()?;
         let _kit = self.kit_lock();
         self.finish_stopped()?;
-        let log = self
-            .read()?
-            .ok_or_else(|| IdentityError::Unreadable("it is gone".into()))?;
+        let (side, log) = self.account_log()?;
+        let device = self.side_device(side)?;
         let client = Client::new(&device, Reach::default());
         client
             .add_email(service, challenge, &log, self.now())

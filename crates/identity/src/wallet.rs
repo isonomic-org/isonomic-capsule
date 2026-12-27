@@ -53,8 +53,7 @@ impl IdentityService {
         let elsewhere = ask.elsewhere();
         let id = self.0.person.wallet_sign_in(ask, proof, logs, go)?;
         if elsewhere {
-            // What was read about apps and grants was the ID's set aside.
-            self.0.forget();
+            self.0.joined();
         }
         Ok(id.as_str().to_string())
     }
@@ -70,6 +69,12 @@ impl IdentityService {
     pub fn takes_wallet(&self, wallet: &WalletAddress) -> Result<(), LinkError> {
         self.person_id()?;
         self.0.person.takes_wallet(wallet)
+    }
+
+    /// Forget the account joined beside the own ID, if any; the own ID, its
+    /// apps and their data are not touched. True if there was one.
+    pub fn leave_beside(&self) -> Result<bool, IdentityError> {
+        self.0.person.leave_beside()
     }
 
     /// Whether this computer may go into an account that has other computers.

@@ -7,41 +7,43 @@
 use iam_account::{Email, Reach};
 use iam_email_login::{Challenge, Client, Code, Held, NewComputer, Service, Verified};
 
-use crate::{EmailError, IdentityError, IdentityService};
+use crate::{EmailError, IdentityError, IdentityService, SignInKey};
 
 /// Every call may block on the key store and on `service`.
 impl IdentityService {
-    /// The person's ID, if it is an email account. Reads files only.
+    /// The account's ID, if it is an email account: the person's own, or
+    /// one joined beside it. Reads files only.
     pub fn email_login(&self) -> Result<Option<String>, IdentityError> {
         let found = self.0.person.email_login()?;
         Ok(found.map(|id| id.as_str().to_string()))
     }
 
-    /// When the person's ID was made, in Unix seconds, if there is one.
+    /// When the account's ID was made, in Unix seconds, if there is one.
     pub fn made_at(&self) -> Result<Option<u64>, IdentityError> {
         self.0.person.made_at()
     }
 
-    /// Ask for a code to be sent to `email`.
+    /// Ask for a code to be sent to `email`, with `key`.
     pub fn email_begin(
         &self,
         service: &mut dyn Service,
         email: &Email,
+        key: SignInKey,
     ) -> Result<Challenge, EmailError> {
         self.person_id()?;
-        let (_, device) = self.0.person.signer()?;
+        let device = self.0.person.email_signer(key, true)?;
         let client = Client::new(&device, Reach::default());
         Ok(client.begin(service, email, self.0.person.now())?)
     }
 
-    /// Check the code the person typed.
+    /// Check the code the person typed, for a code asked for with `key`.
     pub fn email_verify(
         &self,
         service: &mut dyn Service,
-        challenge: &Challenge,
+        (challenge, key): (&Challenge, SignInKey),
         code: &Code,
     ) -> Result<Verified, EmailError> {
-        let (_, device) = self.0.person.signer()?;
+        let device = self.0.person.email_signer(key, false)?;
         let client = Client::new(&device, Reach::default());
         Ok(client.verify(service, challenge, code, self.0.person.now())?)
     }
@@ -56,17 +58,22 @@ impl IdentityService {
         Ok(id.as_str().to_string())
     }
 
-    /// The address signs in to `held`: put this computer in that account.
-    /// Gives the account's ID, which is the person's from here on.
+    /// The address `email` signs in to `held`: put this computer in that
+    /// account, with the key the code was asked for with. Gives the
+    /// account's ID. [`EmailError::NewCode`] says the account is to be
+    /// joined beside the own ID, by a code asked for with
+    /// [`SignInKey::Beside`].
     pub fn email_join(
         &self,
         service: &mut dyn Service,
-        challenge: &Challenge,
+        (challenge, email, key): (&Challenge, &Email, SignInKey),
         held: &Held,
     ) -> Result<String, EmailError> {
-        let id = self.0.person.email_join(service, challenge, held)?;
-        // What was read about apps and grants was the ID's set aside.
-        self.0.forget();
+        let id = self
+            .0
+            .person
+            .email_join(service, (challenge, email, key), held)?;
+        self.0.joined();
         Ok(id.as_str().to_string())
     }
 

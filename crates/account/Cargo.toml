@@ -37,6 +37,7 @@ wallet-login-test = { workspace = true, optional = true }
 
 [dev-dependencies]
 registry.workspace = true
+rusqlite.workspace = true
 email-login-test.workspace = true
 id-core.workspace = true
 id-keys.workspace = true

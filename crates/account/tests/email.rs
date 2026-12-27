@@ -330,31 +330,20 @@ async fn a_second_computer_joins_and_its_own_id_is_set_aside() {
 }
 
 #[tokio::test]
-async fn a_computer_with_an_app_does_not_join() {
+async fn a_computer_with_an_app_asks_for_one_more_code_to_join_beside() {
     let login = Login::new();
     let (first, second) = (Computer::new(1), Computer::new(2));
     first.engine(&login).sign_in(&login).await.unwrap();
     approve_an_app(second.dir.path());
     let engine = second.engine(&login);
     let own = engine.get().await;
-    let refused = engine.sign_in(&login).await.unwrap_err();
-    assert_eq!(refused.code, ErrorCode::AccountRefused);
-    // It says why, and what can be done instead (Desktop #284).
-    assert!(
-        refused.message.contains("apps or chats"),
-        "{}",
-        refused.message
-    );
-    assert!(
-        refused.message.contains("on its own"),
-        "{}",
-        refused.message
-    );
-    assert!(
-        refused.message.contains("no account yet"),
-        "{}",
-        refused.message
-    );
+    // The code was asked for with the own ID's key: it joins with a key of
+    // the account's own, by one more code (tests/beside.rs goes on).
+    let asked = engine.sign_in(&login).await.unwrap_err();
+    assert_eq!(asked.code, ErrorCode::CodeExpired);
+    for words in ["apps or chats", "own Isonomic ID", "one more code"] {
+        assert!(asked.message.contains(words), "{}", asked.message);
+    }
     assert_eq!(engine.get().await, own);
     assert_eq!(second.entries(), 1);
 }

@@ -14,9 +14,9 @@
 //! sign-in service through the identity library's client. The calls the
 //! window makes for both are in `wire`.
 //!
-//! **Signing out** ([`Accounts::sign_out`]) forgets the account's record on
-//! this computer and nothing else: the ID, its log and its keys stay, so
-//! the same email or wallet signs in again, and nothing asks for a kit.
+//! **Signing out** ([`Accounts::sign_out`]) forgets the account here and no
+//! more: the own ID, its log and its keys stay, so the same email or
+//! wallet signs in again, and nothing asks for a kit.
 //!
 //! An account is a person's, not a workspace's: nothing here names or
 //! counts workspaces, so an account can hold any number of them.
@@ -493,9 +493,11 @@ impl Accounts {
         self.identity.key_place()
     }
 
-    /// Forget on this computer that the person is signed in. The ID stays
-    /// the account's, so only the same email or wallet signs in again.
+    /// Forget on this computer that the person is signed in: an account
+    /// joined beside the own ID whole (`identity`'s `beside`), else the
+    /// record alone, so only the same email or wallet signs in again.
     pub fn sign_out(&self) -> Result<(), String> {
+        self.identity.leave_beside().map_err(|e| e.to_string())?;
         record::forget(&self.root)
     }
 

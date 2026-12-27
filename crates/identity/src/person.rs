@@ -34,8 +34,11 @@ use vault::Vault;
 
 mod account_keys;
 mod aside;
+mod beside;
+mod beside_email;
 mod email;
 mod email_add;
+mod email_login;
 mod joined;
 mod key_place;
 mod restoring;
@@ -44,6 +47,8 @@ mod wallet;
 mod wallet_account;
 
 pub use account_keys::AccountKeys;
+pub(crate) use beside::Side;
+pub use beside::SignInKey;
 pub use email::EmailError;
 pub use key_place::KeyPlace;
 pub use wallet::LinkError;

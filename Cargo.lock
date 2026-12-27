@@ -19,6 +19,7 @@ dependencies = [
  "isonomic-proto",
  "registry",
  "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

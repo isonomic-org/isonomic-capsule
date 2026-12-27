@@ -13,6 +13,7 @@
 
 use iam_account::Email;
 use iam_email_login::{Code, Verified};
+use identity::SignInKey;
 use isonomic_proto::account as wire;
 use isonomic_proto::{ErrorCode, WireError};
 
@@ -64,7 +65,7 @@ impl Emails {
         let challenge = self
             .accounts
             .identity
-            .email_begin(&mut *(self.connect)(), &email)
+            .email_begin(&mut *(self.connect)(), &email, SignInKey::Account)
             .map_err(|e| self.wire(e))?;
         let sent = wire::Challenge {
             challenge: name(&challenge),
@@ -77,6 +78,7 @@ impl Emails {
             email,
             found: None,
             adding: true,
+            key: SignInKey::Account,
         });
         Ok(sent)
     }
@@ -94,7 +96,8 @@ impl Emails {
             .filter(|p| p.adding && name(&p.challenge) == challenge)
             .ok_or_else(start_again)?;
         let (identity, mut service) = (&self.accounts.identity, (self.connect)());
-        let found = identity.email_verify(&mut *service, &pending.challenge, &code);
+        let asked = (&pending.challenge, pending.key);
+        let found = identity.email_verify(&mut *service, asked, &code);
         let spent = |e: &identity::EmailError| {
             !matches!(
                 e,

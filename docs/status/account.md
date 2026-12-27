@@ -2,6 +2,22 @@
 
 Newest first. Signing in to an Isonomic Account, and the account this computer keeps.
 
+## 2026-12-27 · A computer already in use joins an account beside its own ID
+
+**What changed.** A computer whose own ID holds data (an approved app, a chat or a stored file) can now join an account that exists, under another ID, by email (`email_join`), by a wallet on the sign-in page and by a phone wallet (`wallet_pair_*`, purpose `join`). It no longer answers `account_refused`. Signing in only links the account: nothing is moved, merged or re-owned.
+
+- **Two identities, side by side** (`identity/src/person/beside.rs`). The own ID stays exactly as it was: `identity/person.log`, its keys, and every app token, grant, chat and file made under it. The account gets keys made for it alone, and its records are kept apart in `identity/joined/`: `account.log` (the account's key log, written last, so a join counts once it is there), `email-login.json` (an email account's managed key and address) and `joins-shown.json`. The keys are the set `identity/join-set` names, labelled `capsule/<capsule id>/person/joined-<n>-…`. No path, file or key store name is made from the account's address or email. Both are read again after a restart.
+- **The identity library decides** whether the two may stand side by side (`AccountState::join_from_local`), before anything is asked of the service and again before the account's log is kept; a newer log of the account read later (the look for computers that joined) is kept only if the check still holds. A shared key is refused as `account_refused` ("…share a key, so this computer can't join it beside its own ID"), the own ID itself as `account_refused` ("…is this computer's own Isonomic ID. Sign in with it instead").
+- **What the window sees.** `account.get`, `account.methods` and `account.devices` are the account's; this computer is the key it joined by. `identity.get` and everything apps call stay the own ID's. The first computer is told of the new one (`device_joined`).
+- **Email takes one more code.** The sign-in service keeps a code for the key that asked for it, and `email_begin` can't know whether the address has an account. So the first code is asked for with the own ID's key, as before: a new address makes the own ID the account, as before. For an address with an account, on a computer in use, `email_join` answers `code_expired` ("…it needs one more code. Ask for a new code, then type it."); the next `email_begin` for that address, in the same engine run, asks with the account's own key, and `email_join` then finishes.
+- **Signing out** forgets the account alone: `identity/joined/` is moved whole to `identity/joined-left-<n>/` (never deleted) and the next join takes new keys. The own ID works on as before. A sign-out stopped part-way leaves this computer signed out.
+- **Still refused**: a computer whose data can't be checked (a damaged registry), and a wallet's account on a chain in test builds (`may_join`), which has no key log for the library to check.
+- `ID_REF` moves to f4dca7e. `SDK_REF` stays at fe6b95e.
+
+**Not yet.** The SDK's text still says these joins are `account_refused`, and it has no way to say a second code is needed other than `code_expired`. Nothing moves an app's data into the account; that is the apps' to do. An engine stopped after the account's log was kept beside but before the account was, signs in again with new keys, so the account then lists this computer twice.
+
+**Tests.** `crates/account/tests/beside.rs`, Linux only, with the identity library's in-memory sign-in service, the stand-in wallet logs and the stand-in WalletConnect relay and phone: email, wallet page and phone joins with an app, a chat and a file present; the own key log byte for byte, the ID and the app's token after each; the first computer told; a restart with no service and no key store; sign-out and in again with new keys; a lost answer made good; a registry that can't be read. `identity` unit tests (`person/beside_tests.rs`): two identities that share no key, a shared key, the own ID itself, a key the account does not list. `crates/account/tests/email.rs` now checks the second-code answer.
+
 ## 2026-12-27 · A refused join says what to do next
 
 **What changed.** When this computer can't join an account because its apps or chats would be left behind (an email or a wallet sign-in), the refusal now gives the next step: keep using this computer on its own, or sign in with an email or wallet that has no account yet to give it an account of its own (`identity::EmailError::InUse`). Before, it gave the reason only (Desktop #284). The window's own title over it ("That didn't work.") is Desktop's. Test: `crates/account/tests/email.rs` `a_computer_with_an_app_does_not_join`.
@@ -43,39 +59,4 @@ A build with `test-sign-in` takes `ISONOMIC_TEST_SIGN_IN_URL` and `ISONOMIC_TEST
 
 **Not tested:** a Mac, the window, a real wallet.
 
-## 2026-12-25 · A phone wallet by QR code, through WalletConnect (engine side)
-
-**What changed.** The engine can sign a person in with a phone wallet, with no browser: the app side of WalletConnect's Sign protocol, version 2, in the new crate `walletconnect`, and the glue in `account::phone`. Only version 1 is asked: one `personal_sign` of exactly what the page has a wallet sign today, the owner message for a new account or the identity library's join message for a computer joining one. The signature is checked offline and the computer signs in the same way as on the page (`Accounts::sign_in_with`), and the window is told the same way. Then the session is deleted; nothing stays connected.
-
-- **Calls, engine side only** (the SDK has no wire types for them yet): `Accounts::phone_begin(purpose)` with `sign_up`, `join` or `link` gives `{session, uri, expires_at, computer_name, fingerprint}`. `uri` is the `wc:` address to draw as a QR code; it holds the pairing's key, so it is shown and never logged. `phone_status(session)` gives `waiting`, `connected {wallet, wallet_name}`, `signing`, then one of `done {account}`, `declined`, `expired` or `refused {why}`, each in turn, and waits for the next like `sign_in_finish`. An end stays told; an unknown or replaced session is `expired`. `phone_cancel(session)` stops it; one whose signature is being kept finishes unless it is not kept by then. A cancelled or replaced sign-in whose wallet is connected still ends the session, so the wallet is told.
-- **Set up** with `ISONOMIC_WALLETCONNECT_PROJECT_ID` (a Reown project ID) and, to use another relay, `ISONOMIC_WALLETCONNECT_RELAY` (default `wss://relay.walletconnect.org`; `ws://` only on 127.0.0.1). Without a project ID, `phone_begin` answers that it is not set up.
-- **Refused:** a `join` with a wallet that has no account; `link` (not supported yet); a signature that is not 65 bytes, which is how contract wallets answer (choice C5, "not supported yet"); a signature from another key than the connected wallet's. Nothing starts while "Only this device" is on, and nothing is kept if it is turned on meanwhile. A computer signed in on a test chain is refused, as on the page.
-- **Times.** The code lasts 5 minutes; once connected, the wallet has 5 minutes to sign. The join message's own deadline stays 10 minutes. The end is told before the session is ended, and the relay has 10 seconds to take that.
-- **On the relay:** a new Ed25519 client key for each pairing; the proposal names "Isonomic Desktop", no required namespaces and `eip155:1` with `personal_sign` as optional. The request names the chain of the account the wallet settled with.
-
-**Not yet.** Typed-data admissions (version 2), wire calls, the QR code itself (Desktop and the UI Kit draw it), an icon in the proposal's metadata.
-
-**Tests.** `crates/walletconnect/tests/vectors.rs` checks keys, key agreement, topics, type 0 and type 1 envelopes and the `did:key` against WalletConnect's published test vectors, copied in with their source. `crates/walletconnect/tests/session.rs` and `crates/account/tests/phone.rs` run through a stand-in relay and a stand-in phone on 127.0.0.1 (feature `stand-in`): signing up, a second computer joining, turned down at either step, expired, replaced and cancelled (also while signing), a relay that never takes the session's end, another key, a contract wallet, an unreachable relay, a wrong or missing project ID, "Only this device". Not tried: a real relay, a real wallet, a Mac.
-
-## 2026-12-25 · Adding a computer by a code: not served yet, and what it waits on
-
-`account.add_device_begin` and `account.add_device_finish` are still answered as not served. The identity library has the pure steps (`iam_account::Offer`, `JoinRequest`, `approval_entry`): the computer in the account shows a code, the new computer sends a request signed by its own key, and the person compares the fingerprint and approves. What is missing is how the request and the approval travel between the two computers:
-
-- The sign-in service (`iam_email_login`, and its stand-in `email-login-test`) has no call that holds a join request under a code, or gives the approval back. Its calls are `Begin`, `Verify`, `NewAccount`, `Register`, `Join`, `Fetch`, `Update` and `SetStrict`.
-- The device network's transport, handshake and pairing are not built (`docs/status/devices.md`).
-- The code alone does not say which account it is for, but a `JoinRequest` must name it.
-- The SDK's two calls have no step on the first computer that shows the new computer's fingerprint and asks the person to approve or refuse. `approval_entry` needs that step.
-
-Nothing was invented in its place.
-
-## 2026-12-25 · A computer is told when another joins its email account
-
-**What changed.** A computer signed in with an email now reads the account from the sign-in service 5 seconds after the engine starts and every 2 minutes after that (`Wire::watch_joins`, `Wire::catch_up`). This stops while "Only this device" is on. If the service has a longer key log, it is kept here, so `account.devices` lists the new computer. Each computer that joined since the last look is told to the window once, as an `account_change` with `what: device_joined` and `device` naming it. The identity library decides what counts as news (`iam_email_login::notices`). Before this, the first computer stayed at "1 computer" and was never told. Closes #260.
-
-**Kept.** `identity/joins-shown.json` holds the joins already told, so a restart doesn't repeat them. A join that no window heard (none was listening) is told at the next look. On the first look, every computer already in the log here counts as told, so a computer that just joined is not told about the computers before it.
-
-**Not yet.** Wallet accounts (since added, see 2026-12-27). Names and kinds of computers are still not kept.
-
-**Tests.** `crates/account/tests/joined.rs` covers: told once while running, not again after a restart, a join nobody heard told later, nothing while "Only this device" is on, and nothing for a local ID. Linux only, against the identity library's stand-in service.
-
-Older entries are in [Account, 24 Dec 2026](account-2026-12-24.md).
+Older entries are in [Account, 25 Dec 2026](account-2026-12-25.md).

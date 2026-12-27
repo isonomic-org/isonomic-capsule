@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use iam_account::Email;
 use iam_email_login::{Challenge, Code, Held, LoginError, Refusal, Verified};
-use identity::EmailError;
+use identity::{EmailError, SignInKey};
 use isonomic_proto::account::{self as wire, EmailOutcome, EmailVerified};
 use isonomic_proto::{ErrorCode, WireError};
 
@@ -29,6 +29,8 @@ struct Pending {
     found: Option<Verified>,
     /// For adding the address to the account (`add`), not for signing in.
     adding: bool,
+    /// The key the code was asked for with.
+    key: SignInKey,
 }
 
 /// Signing in with an email code, on `accounts`'s computer.
@@ -36,6 +38,10 @@ pub struct Emails {
     accounts: Arc<Accounts>,
     connect: Connect,
     pending: Mutex<Option<Pending>>,
+    /// The address whose account this computer joins beside its own ID,
+    /// which apps hold data under: its next code is asked for with a key
+    /// made for the account alone. In memory only, as the sign-in is.
+    beside: Mutex<Option<Email>>,
 }
 
 fn error(code: ErrorCode, message: impl Into<String>) -> WireError {
@@ -74,7 +80,12 @@ impl Emails {
             accounts,
             connect,
             pending: Mutex::default(),
+            beside: Mutex::default(),
         }
+    }
+
+    fn beside(&self) -> MutexGuard<'_, Option<Email>> {
+        self.beside.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     fn pending(&self) -> MutexGuard<'_, Option<Pending>> {
@@ -84,6 +95,7 @@ impl Emails {
     /// Forget the sign-in under way.
     pub(crate) fn clear(&self) {
         *self.pending() = None;
+        *self.beside() = None;
     }
 
     pub(crate) fn begin(&self, email: &str) -> Result<wire::Challenge, WireError> {
@@ -91,10 +103,14 @@ impl Emails {
         let email = Email::parse(email)
             .map_err(|_| error(ErrorCode::BadRequest, "that is not an email address"))?;
         let mut pending = self.pending();
+        let key = match self.beside().as_ref() == Some(&email) {
+            true => SignInKey::Beside,
+            false => SignInKey::Own,
+        };
         let challenge = self
             .accounts
             .identity
-            .email_begin(&mut *(self.connect)(), &email)
+            .email_begin(&mut *(self.connect)(), &email, key)
             .map_err(|e| self.wire(e))?;
         let sent = wire::Challenge {
             challenge: name(&challenge),
@@ -107,6 +123,7 @@ impl Emails {
             email,
             found: None,
             adding: false,
+            key,
         });
         Ok(sent)
     }
@@ -123,7 +140,11 @@ impl Emails {
         let found = self
             .accounts
             .identity
-            .email_verify(&mut *(self.connect)(), &pending.challenge, &code)
+            .email_verify(
+                &mut *(self.connect)(),
+                (&pending.challenge, pending.key),
+                &code,
+            )
             .map_err(|e| self.wire(e))?;
         let (outcome, address) = match &found {
             Verified::NoAccount => (EmailOutcome::New, None),
@@ -179,11 +200,32 @@ impl Emails {
             .ok_or_else(|| error(ErrorCode::BadRequest, "check the code first"))?;
         let held = pick(found).map_err(|why| error(ErrorCode::BadRequest, why))?;
         let (identity, mut service) = (&self.accounts.identity, (self.connect)());
-        let id = match held {
-            Some(held) => identity.email_join(&mut *service, &pending.challenge, held),
-            None => identity.email_create(&mut *service, &pending.challenge),
+        let asked = (&pending.challenge, &pending.email, pending.key);
+        if held.is_none() && pending.key == SignInKey::Beside {
+            // Asked for to join beside, and the address has no account now:
+            // the own ID becomes the account by a code of its own.
+            (*slot, *self.beside()) = (None, None);
+            return Err(start_again());
         }
-        .map_err(|e| self.wire(e))?;
+        let id = match held {
+            Some(held) => identity.email_join(&mut *service, asked, held),
+            None => identity.email_create(&mut *service, &pending.challenge),
+        };
+        let id = match id {
+            Ok(id) => id,
+            Err(EmailError::NewCode) => {
+                // The code was the own ID's: one asked for with a key of the
+                // account's own joins it.
+                *self.beside() = Some(pending.email.clone());
+                *slot = None;
+                return Err(error(
+                    ErrorCode::CodeExpired,
+                    EmailError::NewCode.to_string(),
+                ));
+            }
+            Err(e) => return Err(self.wire(e)),
+        };
+        *self.beside() = None;
         let kept = Record {
             version: record::VERSION,
             address: id.clone(),
