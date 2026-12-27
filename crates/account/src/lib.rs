@@ -26,7 +26,8 @@
 //! account already lets this computer into it, where a service keeps the
 //! key logs of wallet accounts ([`identity::WalletLogs`]).
 //!
-//! **With a phone wallet** by QR code, through WalletConnect, is `phone`.
+//! **With a phone wallet** by QR code, through WalletConnect, is `phone`;
+//! **Isonomic's built-in wallet**, this computer's own ID, is `own`.
 //!
 //! **An account on a chain.** A test build can sign in with a wallet whose
 //! account a chain on this computer holds, on another page (`chain`).
@@ -37,6 +38,7 @@ pub mod chain;
 #[path = "no_chain.rs"]
 mod chain;
 mod email;
+mod own;
 mod page;
 pub mod phone;
 mod record;
@@ -61,7 +63,7 @@ pub use email::Emails;
 pub use identity::WalletAddress;
 use page::Answer;
 pub use page::{parse_address, show as show_address, Page, Way};
-pub use phone::{PhoneError, PhonePairing, PhoneSetup, PhoneStatus, Purpose};
+pub use phone::{PhoneError, PhonePairing, PhoneSetup, PhoneStatus, PhoneStep, Purpose};
 use record::Record;
 pub use waiting::Ended;
 pub use wire::Wire;
@@ -246,6 +248,8 @@ impl Accounts {
                 .identity
                 .wallet()?
                 .is_some_and(|(id, wallet)| id == kept.id && page::show(&wallet) == *kept_wallet),
+            // The built-in wallet with the kit alone is the ID itself.
+            None if kept.email.is_none() => self.identity.person_id()? == kept.id,
             None => self.identity.email_login()?.is_some_and(|id| id == kept.id),
         };
         // A wallet account's address is the one added here, if any.

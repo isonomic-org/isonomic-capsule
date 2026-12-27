@@ -4,18 +4,23 @@
 //! The engine's two sockets. The window is the shell only on its own
 //! socket; on the engine socket, where apps connect, a call without a
 //! token is refused whatever it calls and a call with a token is that
-//! app's.
+//! app's. A call that waits, as a pairing's status does, lets the
+//! connection go on, and ends with it.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use broker::agents::BoxFuture;
 use broker::{Apps, Blobs, Events, Limits, Services, Sql, StackSystem, TokenKey};
 use capsule_core::{CapsulePaths, FixedHardware, Profile};
 use isonomic_client::{unix_connector, Client, ClientError, Options};
+use isonomic_proto::account::{PairingBegin, PairingPurpose, PairingSession, PairingStatus};
 use isonomic_proto::io::{read_message, write_message};
 use isonomic_proto::manifest::BlobAccess;
 use isonomic_proto::{
     Bytes, Call, Capabilities, ClientMessage, ErrorCode, Manifest, Outcome, Reply, ServerMessage,
+    WireError,
 };
 
 struct Engine {
@@ -24,7 +29,7 @@ struct Engine {
     window: PathBuf,
 }
 
-fn serve(limits: Limits) -> Engine {
+fn serve(limits: Limits, account: Arc<dyn broker::Account>) -> Engine {
     let dir = tempfile::tempdir().unwrap();
     let paths = CapsulePaths::new(dir.path());
     paths.create_dirs().unwrap();
@@ -40,7 +45,7 @@ fn serve(limits: Limits) -> Engine {
         models: Arc::new(broker::NoModels),
         identity: Arc::new(broker::NoIdentity),
         connections: Arc::new(broker::NoConnections),
-        account: Arc::new(broker::NoAccount),
+        account,
         backup: Arc::new(broker::NoBackup),
     };
     let stack = Arc::new(supervisor::Stack::new(None));
@@ -97,7 +102,7 @@ fn denied(answer: Result<Reply, ClientError>) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_token_only_the_window_socket_is_the_shell() {
-    let engine = serve(Limits::default());
+    let engine = serve(Limits::default(), Arc::new(broker::NoAccount));
     let window = client(&engine.window, Options::new("window"));
     let app = client(&engine.engine, Options::for_app("app"));
 
@@ -123,11 +128,12 @@ async fn without_a_token_only_the_window_socket_is_the_shell() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn apps_filling_the_engine_socket_leave_the_window_its_places() {
-    let engine = serve(Limits {
+    let limits = Limits {
         connections: 2,
         shell_reserve: 1,
         ..Limits::default()
-    });
+    };
+    let engine = serve(limits, Arc::new(broker::NoAccount));
     let connect = || async {
         let mut stream = tokio::net::UnixStream::connect(&engine.engine)
             .await
@@ -163,4 +169,88 @@ async fn apps_filling_the_engine_socket_leave_the_window_its_places() {
     // The window still connects.
     let window = client(&engine.window, Options::new("window"));
     window.status().await.unwrap();
+}
+
+/// Answers each account call at once, but a pairing's status, which waits
+/// until it is dropped.
+#[derive(Default)]
+struct Pairings {
+    waiting: AtomicUsize,
+    dropped: Arc<AtomicUsize>,
+}
+
+struct Counted(Arc<AtomicUsize>);
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl broker::Account for Pairings {
+    fn call(&self, call: Call) -> BoxFuture<'_, Result<Reply, WireError>> {
+        Box::pin(async move {
+            if let Call::AccountWalletPairStatus(_) = call {
+                let _counted = Counted(Arc::clone(&self.dropped));
+                self.waiting.fetch_add(1, Ordering::SeqCst);
+                std::future::pending::<()>().await;
+            }
+            Ok(Reply::Done {})
+        })
+    }
+}
+
+async fn until(what: impl Fn() -> bool) {
+    while !what() {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pairings_status_waits_beside_other_calls_and_ends_with_its_connection() {
+    let pairings = Arc::new(Pairings::default());
+    let engine = serve(Limits::default(), Arc::clone(&pairings) as _);
+    let mut window = tokio::net::UnixStream::connect(&engine.window)
+        .await
+        .unwrap();
+    let hello = ClientMessage::Hello {
+        versions: vec![0],
+        client: "window".into(),
+    };
+    write_message(&mut window, &hello).await.unwrap();
+    let welcome: Option<ServerMessage> = read_message(&mut window).await.unwrap();
+    assert!(matches!(welcome, Some(ServerMessage::Welcome { .. })));
+    let session = "pair-1".to_string();
+    let status = Call::AccountWalletPairStatus(PairingStatus {
+        session: session.clone(),
+        after: Some(1),
+    });
+    let cancel = Call::AccountWalletPairCancel(PairingSession { session });
+    for (id, call) in [(1, status), (2, cancel)] {
+        let request = ClientMessage::Request {
+            id,
+            token: None,
+            call,
+        };
+        write_message(&mut window, &request).await.unwrap();
+    }
+    // The cancel is answered while the status waits.
+    let answer: Option<ServerMessage> = read_message(&mut window).await.unwrap();
+    assert!(
+        matches!(answer, Some(ServerMessage::Response { id: 2, .. })),
+        "{answer:?}"
+    );
+    until(|| pairings.waiting.load(Ordering::SeqCst) == 1).await;
+
+    // An app may not begin one.
+    let shell = client(&engine.window, Options::new("window"));
+    let token = shell.grant(manifest()).await.unwrap();
+    let begin = Call::AccountWalletPairBegin(PairingBegin {
+        purpose: PairingPurpose::SignUp,
+    });
+    denied(shell.scoped(token).call(begin).await);
+
+    // The window goes: its waiting status is dropped.
+    drop(window);
+    until(|| pairings.dropped.load(Ordering::SeqCst) == 1).await;
 }

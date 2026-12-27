@@ -42,6 +42,20 @@ fn error(code: ErrorCode, message: impl Into<String>) -> WireError {
     WireError::new(code, message)
 }
 
+/// Refused unless this computer is signed in to no account, here or on a
+/// chain: a sign-in, or making an account, starts only then.
+pub(crate) fn not_signed_in(accounts: &Accounts) -> Result<(), WireError> {
+    match accounts.account() {
+        Ok(None) => match crate::chain::claimed(&accounts.root) {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(refused(EmailError::Wallet)),
+            Err(why) => Err(error(ErrorCode::IdentityUnavailable, why)),
+        },
+        Ok(Some(_)) => Err(refused(AccountError::SignedIn)),
+        Err(e) => Err(error(ErrorCode::IdentityUnavailable, e.to_string())),
+    }
+}
+
 fn start_again() -> WireError {
     error(
         ErrorCode::CodeExpired,
@@ -67,25 +81,13 @@ impl Emails {
         self.pending.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn not_signed_in(&self) -> Result<(), WireError> {
-        match self.accounts.account() {
-            Ok(None) => match crate::chain::claimed(&self.accounts.root) {
-                Ok(false) => Ok(()),
-                Ok(true) => Err(refused(EmailError::Wallet)),
-                Err(why) => Err(error(ErrorCode::IdentityUnavailable, why)),
-            },
-            Ok(Some(_)) => Err(refused(AccountError::SignedIn)),
-            Err(e) => Err(error(ErrorCode::IdentityUnavailable, e.to_string())),
-        }
-    }
-
     /// Forget the sign-in under way.
     pub(crate) fn clear(&self) {
         *self.pending() = None;
     }
 
     pub(crate) fn begin(&self, email: &str) -> Result<wire::Challenge, WireError> {
-        self.not_signed_in()?;
+        not_signed_in(&self.accounts)?;
         let email = Email::parse(email)
             .map_err(|_| error(ErrorCode::BadRequest, "that is not an email address"))?;
         let mut pending = self.pending();
@@ -110,7 +112,7 @@ impl Emails {
     }
 
     pub(crate) fn verify(&self, challenge: &str, code: &str) -> Result<EmailVerified, WireError> {
-        self.not_signed_in()?;
+        not_signed_in(&self.accounts)?;
         let code =
             Code::parse(code).map_err(|_| error(ErrorCode::BadRequest, "a code is six digits"))?;
         let mut pending = self.pending();
@@ -138,9 +140,10 @@ impl Emails {
         })
     }
 
-    /// The address is new: this computer's ID becomes its account.
-    pub(crate) fn create(&self, challenge: &str) -> Result<Record, WireError> {
-        self.finish(challenge, |found| match found {
+    /// The address is new: this computer's ID becomes its account, kept
+    /// as signed in by `way` (an email, or the built-in wallet with it).
+    pub(crate) fn create(&self, challenge: &str, way: Way) -> Result<Record, WireError> {
+        self.finish(challenge, way, |found| match found {
             Verified::NoAccount => Ok(None),
             Verified::Account(_) => Err("this email has an account already: join it"),
         })
@@ -148,22 +151,23 @@ impl Emails {
 
     /// The address has an account: this computer joins it.
     pub(crate) fn join(&self, challenge: &str) -> Result<Record, WireError> {
-        self.finish(challenge, |found| match found {
+        self.finish(challenge, Way::Email, |found| match found {
             Verified::Account(held) => Ok(Some(held)),
             Verified::NoAccount => Err("this email has no account yet: create one"),
         })
     }
 
     /// Finish the sign-in `challenge` names, joining the account `pick`
-    /// gives, or making one if it gives none. Keeps the account before it
-    /// answers.
+    /// gives, or making one if it gives none, kept as signed in by `way`.
+    /// Keeps the account before it answers.
     fn finish(
         &self,
         challenge: &str,
+        way: Way,
         pick: impl Fn(&Verified) -> Result<Option<&Held>, &'static str>,
     ) -> Result<Record, WireError> {
         let _turn = self.accounts.chain.turn();
-        self.not_signed_in()?;
+        not_signed_in(&self.accounts)?;
         let mut slot = self.pending();
         let pending = slot
             .as_ref()
@@ -185,7 +189,7 @@ impl Emails {
             address: id.clone(),
             id,
             wallet: None,
-            way: Way::Email,
+            way,
             email: Some(pending.email.as_str().to_string()),
             on_chain: false,
             signed_in: self.accounts.now(),

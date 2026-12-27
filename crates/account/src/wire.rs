@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The `account.*` calls the engine serves: reading the account and its
-//! sign-in methods, signing in with an email code or a wallet, and signing
-//! out. The rest answer `unknown_method`, as an engine without them does; so
+//! sign-in methods, signing in with an email code or a wallet (on the page,
+//! the built-in one, or a phone's by QR code, `pairing`), and signing out. The rest answer `unknown_method`, as an engine without them does; so
 //! do the calls of a way to sign in that this engine has not.
 
 use std::sync::{Arc, Weak};
@@ -19,6 +19,7 @@ use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 use tokio::sync::broadcast;
 
 mod joins;
+mod pairing;
 
 use crate::service::Connect;
 use crate::{AccountError, Accounts, Emails, Ended, Way};
@@ -111,8 +112,7 @@ impl Inner {
         let made = accounts.identity.made_at().map_err(unavailable)?;
         let (address, kind) = match accounts.account().map_err(unavailable)? {
             None => (id, AccountKind::Local),
-            Some(account) if account.way == Way::Email => (account.address, AccountKind::Email),
-            Some(account) => (account.address, AccountKind::Wallet),
+            Some(account) => (account.address, kind(account.way)),
         };
         Ok(self.account(address, kind, made))
     }
@@ -135,7 +135,8 @@ impl Inner {
         let account = self.accounts.account().map_err(unavailable)?;
         Ok(
             account.map_or_else(SignInMethods::default, |account| SignInMethods {
-                managed: account.wallet.is_none(),
+                // The sign-in service keeps a key for an email alone.
+                managed: account.wallet.is_none() && account.email.is_some(),
                 email: account.email,
                 wallet: account.wallet,
                 strict: false,
@@ -180,6 +181,10 @@ impl Inner {
                 return Ok(Reply::Passkey(Passkey { set_up, added }));
             }
             Call::AccountSignOut(out) => return self.sign_out(out.keep_data),
+            Call::AccountWalletCreate(create) => {
+                let kept = self.accounts.wallet_create(create, self.emails.as_ref())?;
+                return Ok(self.signed_in(kept.address, kind(kept.way)));
+            }
             _ => {}
         }
         let Some(emails) = &self.emails else {
@@ -191,12 +196,12 @@ impl Inner {
                 .verify(&verify.challenge, verify.code.reveal())
                 .map(Reply::EmailVerified),
             Call::AccountEmailCreate(finish) => {
-                let kept = emails.create(&finish.challenge)?;
-                Ok(self.signed_in(kept.address))
+                let kept = emails.create(&finish.challenge, Way::Email)?;
+                Ok(self.signed_in(kept.address, AccountKind::Email))
             }
             Call::AccountEmailJoin(finish) => {
                 let kept = emails.join(&finish.challenge)?;
-                Ok(self.signed_in(kept.address))
+                Ok(self.signed_in(kept.address, AccountKind::Email))
             }
             Call::AccountEmailAddBegin(begin) => {
                 emails.add_begin(&begin.email).map(Reply::Challenge)
@@ -215,9 +220,9 @@ impl Inner {
 
     /// A sign-in was kept: tell the window, then answer. Nothing here can
     /// fail, since the sign-in has not.
-    fn signed_in(&self, address: String) -> Reply {
+    fn signed_in(&self, address: String, kind: AccountKind) -> Reply {
         let made = self.accounts.identity.made_at().ok().flatten();
-        let account = self.account(address, AccountKind::Email, made);
+        let account = self.account(address, kind, made);
         self.tell(ChangeKind::SignedIn, account.clone());
         Reply::Account(account)
     }
@@ -301,7 +306,11 @@ impl Inner {
             Call::AccountGet(_)
             | Call::AccountMethods(_)
             | Call::AccountDevices(_)
-            | Call::AccountPasskey(_) => true,
+            | Call::AccountPasskey(_)
+            | Call::AccountWalletCreate(_)
+            | Call::AccountWalletPairBegin(_)
+            | Call::AccountWalletPairStatus(_)
+            | Call::AccountWalletPairCancel(_) => true,
             Call::AccountEmailBegin(_)
             | Call::AccountEmailVerify(_)
             | Call::AccountEmailCreate(_)
@@ -338,6 +347,16 @@ impl broker::Account for Wire {
                     inner.accounts.cancel_page(&page.session);
                     return Ok(Reply::Done {});
                 }
+                Call::AccountWalletPairBegin(begin) => {
+                    return inner.pair_begin(begin.purpose).await
+                }
+                Call::AccountWalletPairStatus(status) => {
+                    return inner.pair_status(&status.session, status.after).await
+                }
+                Call::AccountWalletPairCancel(pairing) => {
+                    inner.accounts.phone_cancel(&pairing.session);
+                    return Ok(Reply::Done {});
+                }
                 _ => {}
             }
             // The key store and the service may block: off the runtime. A
@@ -350,6 +369,15 @@ impl broker::Account for Wire {
 
     fn changes(&self) -> Option<broadcast::Receiver<AccountChange>> {
         Some(self.0.changes.subscribe())
+    }
+}
+
+/// The kind of account a sign-in by `way` makes.
+fn kind(way: Way) -> AccountKind {
+    match way {
+        Way::Email => AccountKind::Email,
+        Way::Wallet => AccountKind::Wallet,
+        Way::IsonomicWallet => AccountKind::IsonomicWallet,
     }
 }
 

@@ -9,117 +9,14 @@ mod computer;
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Duration;
 
 use account::phone::{CONTRACT_WALLET, WRONG_SIGNER};
-use account::{PhoneError, PhonePairing, PhoneSetup, PhoneStatus, Purpose, Way};
+use account::{PhoneError, PhonePairing, PhoneStatus, Purpose, Way};
 use broker::Account as _;
+use computer::phone::{phone, setup, signs, status, Rig, PROJECT};
 use computer::{hex, Computer, NOW};
 use id_eth::EthKey;
-use tokio::sync::watch;
-use walletconnect::stand_in::{Phone, Reply, Seen, StandInRelay};
-use walletconnect::Metadata;
-
-const PROJECT: &str = "0123456789abcdef0123456789abcdef";
-
-/// Ends every wait when told to.
-#[derive(Clone)]
-struct Timer(watch::Sender<bool>);
-
-impl Timer {
-    fn new() -> Self {
-        Self(watch::Sender::new(false))
-    }
-
-    fn fire(&self) {
-        self.0.send_replace(true);
-    }
-}
-
-fn setup(relay: &str, project: Option<&str>, timer: &Timer) -> PhoneSetup {
-    let fired = timer.0.clone();
-    PhoneSetup {
-        relay: relay.to_string(),
-        project_id: project.map(String::from),
-        metadata: Metadata {
-            name: "Isonomic Desktop".into(),
-            description: "Test".into(),
-            url: "https://isonomic.example".into(),
-            icons: vec![],
-        },
-        computer_name: "Ana's Mac".into(),
-        wait: Arc::new(move |_: Duration| {
-            let mut fired = fired.subscribe();
-            Box::pin(async move {
-                let _ = fired.wait_for(|f| *f).await;
-            })
-        }),
-    }
-}
-
-fn phone(key: &EthKey, reply: Reply) -> Phone {
-    Phone {
-        address: hex(&key.address()),
-        name: "Test Wallet".into(),
-        chains: vec!["eip155:1".into()],
-        connects: true,
-        reply,
-    }
-}
-
-fn signs(seed: [u8; 32]) -> Reply {
-    Reply::Sign(Arc::new(move |m| EthKey::from_seed(&seed).sign_message(m)))
-}
-
-struct Rig {
-    relay: StandInRelay,
-    timer: Timer,
-}
-
-impl Rig {
-    async fn new() -> Self {
-        Self {
-            relay: StandInRelay::start(PROJECT).await,
-            timer: Timer::new(),
-        }
-    }
-
-    fn serve(&self, computer: &Computer) {
-        computer
-            .accounts
-            .serve_phone(setup(&self.relay.url, Some(PROJECT), &self.timer));
-    }
-
-    /// `phone` scans the code of a sign-in for `purpose`; every state told,
-    /// and what the phone saw.
-    async fn run(
-        &self,
-        computer: &Computer,
-        purpose: Purpose,
-        phone: Phone,
-    ) -> (PhonePairing, Vec<PhoneStatus>, Seen) {
-        let pairing = computer.accounts.phone_begin(purpose).await.unwrap();
-        let scanned = phone.scan(&self.relay.url, PROJECT, &pairing.uri, NOW as u64);
-        let states = told(computer, &pairing.session).await;
-        (pairing, states, scanned.await.unwrap().unwrap())
-    }
-}
-
-/// Every state of `session` up to its end.
-async fn told(computer: &Computer, session: &str) -> Vec<PhoneStatus> {
-    let mut states = Vec::new();
-    loop {
-        let state = computer.accounts.phone_status(session).await;
-        let ended = !matches!(
-            state,
-            PhoneStatus::Waiting | PhoneStatus::Connected { .. } | PhoneStatus::Signing
-        );
-        states.push(state);
-        if ended {
-            return states;
-        }
-    }
-}
+use walletconnect::stand_in::Reply;
 
 #[tokio::test]
 async fn a_phone_wallet_makes_an_account_and_the_session_ends() {
@@ -153,7 +50,8 @@ async fn a_phone_wallet_makes_an_account_and_the_session_ends() {
             },
             PhoneStatus::Signing,
             PhoneStatus::Done {
-                account: account.clone()
+                account: account.clone(),
+                wallet: wallet.clone(),
             },
         ]
     );
@@ -172,14 +70,18 @@ async fn a_phone_wallet_makes_an_account_and_the_session_ends() {
         changes.try_recv().unwrap().what,
         isonomic_proto::account::ChangeKind::SignedIn
     );
-    assert!(matches!(
-        computer.accounts.phone_status(&pairing.session).await,
-        PhoneStatus::Done { .. }
-    ));
+    // Past its last step, or with no `after`, the end again.
+    for after in [None, Some(4), Some(9)] {
+        let step = status(&computer.accounts, &pairing.session, after).await;
+        assert!(matches!(step.state, PhoneStatus::Done { .. }) && step.step == 4);
+    }
     assert_eq!(
-        computer.accounts.phone_status("another").await,
-        PhoneStatus::Expired
+        status(&computer.accounts, &pairing.session, Some(1))
+            .await
+            .step,
+        2
     );
+    assert_eq!(computer.accounts.phone_status("another", None).await, None);
     // Signed in: no second one starts.
     assert_eq!(
         computer.accounts.phone_begin(Purpose::SignUp).await,
@@ -203,7 +105,7 @@ async fn a_second_computer_joins_with_the_join_message() {
     let (_, states, seen) = rig
         .run(&second, Purpose::Join, phone(&key, signs([7; 32])))
         .await;
-    let Some(PhoneStatus::Done { account }) = states.last() else {
+    let Some(PhoneStatus::Done { account, .. }) = states.last() else {
         panic!("joined: {states:?}");
     };
     assert_eq!(account.wallet, Some(hex(&key.address())));
@@ -256,15 +158,11 @@ async fn a_code_nobody_scans_expires_and_one_cancelled_is_declined() {
         .phone_begin(Purpose::SignUp)
         .await
         .unwrap();
-    assert_eq!(
-        computer.accounts.phone_status(&pairing.session).await,
-        PhoneStatus::Waiting
-    );
+    let waiting = status(&computer.accounts, &pairing.session, None).await;
+    assert_eq!((waiting.step, waiting.state), (1, PhoneStatus::Waiting));
     rig.timer.fire();
-    assert_eq!(
-        computer.accounts.phone_status(&pairing.session).await,
-        PhoneStatus::Expired
-    );
+    let expired = status(&computer.accounts, &pairing.session, Some(1)).await;
+    assert_eq!((expired.step, expired.state), (2, PhoneStatus::Expired));
 
     let (rig, computer) = (Rig::new().await, Computer::new());
     rig.serve(&computer);
@@ -280,8 +178,8 @@ async fn a_code_nobody_scans_expires_and_one_cancelled_is_declined() {
         .await
         .unwrap();
     assert_eq!(
-        computer.accounts.phone_status(&first.session).await,
-        PhoneStatus::Expired
+        computer.accounts.phone_status(&first.session, None).await,
+        None
     );
     let waiting = {
         let accounts = Arc::clone(&computer.accounts);
@@ -297,8 +195,8 @@ async fn a_code_nobody_scans_expires_and_one_cancelled_is_declined() {
 }
 
 async fn told_of(accounts: &account::Accounts, session: &str) -> Vec<PhoneStatus> {
-    let mut states = vec![accounts.phone_status(session).await];
-    states.push(accounts.phone_status(session).await);
+    let mut states = vec![status(accounts, session, Some(0)).await.state];
+    states.push(status(accounts, session, Some(1)).await.state);
     states
 }
 
@@ -369,7 +267,7 @@ async fn no_relay_no_project_id_or_only_this_device_is_said_at_once() {
     );
     computer.network.store(true, Ordering::SeqCst);
     let link = computer.accounts.phone_begin(Purpose::Link).await;
-    assert!(matches!(link, Err(PhoneError::NotSupported(_))));
+    assert_eq!(link, Err(PhoneError::NotSignedIn));
     assert_eq!(rig.relay.connections(), (0, 0), "nothing reached the relay");
 }
 
@@ -384,21 +282,11 @@ async fn cancelled_while_signing_the_wallet_is_told_the_session_ended() {
         .await
         .unwrap();
     let scanned = phone(&key, Reply::Never).scan(&rig.relay.url, PROJECT, &pairing.uri, NOW as u64);
-    loop {
-        let state = computer.accounts.phone_status(&pairing.session).await;
-        if state == PhoneStatus::Signing {
-            break;
-        }
-        assert!(
-            matches!(state, PhoneStatus::Waiting | PhoneStatus::Connected { .. }),
-            "{state:?}"
-        );
-    }
+    let signing = status(&computer.accounts, &pairing.session, Some(2)).await;
+    assert_eq!((signing.step, signing.state), (3, PhoneStatus::Signing));
     computer.accounts.phone_cancel(&pairing.session);
-    assert_eq!(
-        computer.accounts.phone_status(&pairing.session).await,
-        PhoneStatus::Declined
-    );
+    let declined = status(&computer.accounts, &pairing.session, Some(3)).await;
+    assert_eq!((declined.step, declined.state), (4, PhoneStatus::Declined));
     let seen = scanned.await.unwrap().unwrap();
     assert!(
         !seen.message.is_empty() && seen.deleted,

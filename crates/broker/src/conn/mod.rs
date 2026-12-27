@@ -316,8 +316,13 @@ pub(crate) async fn handle<S>(
                 }
             }
             // It waits for the person, or for a save or a fetch, so the
-            // connection goes on meanwhile.
-            call @ (Call::AccountSignInFinish(_) | Call::BackupNow(_) | Call::BackupRestore(_)) => {
+            // connection goes on meanwhile. Dropped with the connection, it
+            // ends only the waiting: a pairing goes on for a window that
+            // reconnects.
+            call @ (Call::AccountSignInFinish(_)
+            | Call::AccountWalletPairStatus(_)
+            | Call::BackupNow(_)
+            | Call::BackupRestore(_)) => {
                 while waiting.try_join_next().is_some() {}
                 let (services, outbox) = (Arc::clone(&services), outbox.clone());
                 waiting.spawn(async move {

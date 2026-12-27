@@ -12,10 +12,10 @@
 //! here, as the page's is, and the computer signs in the same way. Then
 //! the session is deleted: nothing stays connected.
 //!
-//! [`Accounts::phone_status`] gives each state in turn and waits for the
-//! next, as `sign_in_finish` waits. Only `personal_sign` (version 1) is
-//! asked; a contract wallet, whose signature can't be checked offline, is
-//! refused.
+//! [`Accounts::phone_status`] gives a state by its step, counted from 1,
+//! and waits for the next one, as `sign_in_finish` waits. Only
+//! `personal_sign` (version 1) is asked; a contract wallet, whose signature
+//! can't be checked offline, is refused.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -27,7 +27,12 @@ use identity::WalletAsk;
 use tokio::sync::watch;
 use walletconnect::{Error as WcError, Metadata, Pairing, Proposal, Session};
 
-use crate::{blocking, page, waiting, Account, Accounts};
+use crate::{blocking, page, waiting, Accounts};
+
+mod steps;
+
+use steps::step;
+pub use steps::{PhonePairing, PhoneStatus, PhoneStep};
 
 /// The variable that holds the WalletConnect project ID.
 pub const ENV_PROJECT_ID: &str = "ISONOMIC_WALLETCONNECT_PROJECT_ID";
@@ -48,6 +53,9 @@ pub const CLOSE_WAIT: Duration = Duration::from_secs(10);
 pub const CONTRACT_WALLET: &str = "This looks like a smart contract wallet (such as Safe or a smart \
      wallet). Isonomic can't check its signature on this computer, so it isn't supported yet. Use a \
      wallet with its own key.";
+/// What the person reads when adding a phone wallet to their account.
+pub const LINK_NOT_YET: &str =
+    "Adding a phone wallet to an account you are signed in to isn't supported yet.";
 /// And when the signature is not the connected wallet's own key's.
 pub const WRONG_SIGNER: &str =
     "The signature isn't from the wallet that connected. If it is a smart \
@@ -98,58 +106,6 @@ pub enum Purpose {
     Link,
 }
 
-/// A pairing for the window to show.
-#[derive(Clone, PartialEq, Eq)]
-pub struct PhonePairing {
-    pub session: String,
-    /// The `wc:` address to draw as a QR code. It holds the pairing's key:
-    /// show it, never log it.
-    pub uri: String,
-    /// In Unix seconds.
-    pub expires_at: u64,
-    pub computer_name: String,
-    /// This computer's key's fingerprint, as `account.devices` gives it.
-    pub fingerprint: String,
-}
-
-impl std::fmt::Debug for PhonePairing {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // The address holds the pairing's key.
-        f.debug_struct("PhonePairing")
-            .field("session", &self.session)
-            .field("expires_at", &self.expires_at)
-            .field("computer_name", &self.computer_name)
-            .field("fingerprint", &self.fingerprint)
-            .finish_non_exhaustive()
-    }
-}
-
-/// Where a phone wallet's sign-in stands.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PhoneStatus {
-    Waiting,
-    Connected {
-        wallet: String,
-        wallet_name: String,
-    },
-    /// The wallet was asked to sign.
-    Signing,
-    Done {
-        account: Account,
-    },
-    Declined,
-    Expired,
-    Refused {
-        why: String,
-    },
-}
-
-impl PhoneStatus {
-    fn ended(&self) -> bool {
-        !matches!(self, Self::Waiting | Self::Connected { .. } | Self::Signing)
-    }
-}
-
 /// Why a phone sign-in did not start.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PhoneError {
@@ -159,6 +115,8 @@ pub enum PhoneError {
     RemoteOff,
     #[error("You are already signed in on this computer.")]
     SignedIn,
+    #[error("This computer is not signed in.")]
+    NotSignedIn,
     #[error("{0}")]
     NotSupported(String),
     #[error("{0}")]
@@ -167,8 +125,8 @@ pub enum PhoneError {
 
 struct Run {
     session: String,
+    /// Every state so far, step n at `n - 1`.
     states: Vec<PhoneStatus>,
-    told: usize,
     /// Set to end the run's task; dropped, it ends it too. The task, not
     /// an abort, ends it, so a connected wallet is told the session ended.
     stop: watch::Sender<bool>,
@@ -203,6 +161,28 @@ impl Phones {
         run.states.push(state);
         self.changed.send_modify(|n| *n += 1);
         true
+    }
+
+    /// Make a run with `states` the current one, in place of one under
+    /// way, and give its session and the signal that stops it.
+    fn open(
+        &self,
+        states: Vec<PhoneStatus>,
+    ) -> Result<(String, watch::Receiver<bool>), PhoneError> {
+        let session = connections::oauth::random(16).map_err(PhoneError::Failed)?;
+        let (stop, stopped) = watch::channel(false);
+        let run = Run {
+            session: session.clone(),
+            states,
+            stop,
+            cancelled: false,
+            finishing: false,
+        };
+        if let Some(old) = self.lock().replace(run) {
+            old.stop.send_replace(true);
+        }
+        self.changed.send_modify(|n| *n += 1);
+        Ok((session, stopped))
     }
 
     fn cancelled(&self, session: &str) -> bool {
@@ -256,11 +236,6 @@ impl Accounts {
         let setup = self.phone.setup.get().ok_or(PhoneError::NotSetUp)?;
         let project = setup.project_id.clone().ok_or(PhoneError::NotSetUp)?;
         self.may_ask().map_err(|_| PhoneError::RemoteOff)?;
-        if purpose == Purpose::Link {
-            let why =
-                "Adding a phone wallet to an account you are signed in to isn't supported yet.";
-            return Err(PhoneError::NotSupported(why.into()));
-        }
         let on_chain = crate::chain::claimed(&self.root).map_err(PhoneError::Failed)?;
         if self.chain.is_on() || on_chain {
             return Err(PhoneError::NotSupported(
@@ -268,40 +243,41 @@ impl Accounts {
             ));
         }
         let this = Arc::clone(self);
-        let fingerprint = blocking(move || {
-            if this
-                .account()
-                .map_err(|e| PhoneError::Failed(e.to_string()))?
-                .is_some()
-            {
-                return Err(PhoneError::SignedIn);
-            }
-            let computers = this
-                .identity
-                .computers()
-                .map_err(|e| PhoneError::Failed(e.to_string()))?;
-            Ok(computers
-                .into_iter()
-                .find(|c| c.2)
-                .map(|c| c.0)
-                .unwrap_or_default())
+        let (signed_in, fingerprint) = blocking(move || {
+            let failed = |e: identity::IdentityError| PhoneError::Failed(e.to_string());
+            let signed_in = this.account().map_err(failed)?.is_some();
+            let computers = this.identity.computers().map_err(failed)?;
+            let this_one = computers.into_iter().find(|c| c.2).map(|c| c.0);
+            Ok((signed_in, this_one.unwrap_or_default()))
         })
         .await
         .unwrap_or_else(|| Err(PhoneError::Failed(crate::STOPPED.into())))?;
+        match (purpose, signed_in) {
+            (Purpose::Link, false) => return Err(PhoneError::NotSignedIn),
+            (Purpose::SignUp | Purpose::Join, true) => return Err(PhoneError::SignedIn),
+            _ => {}
+        }
         let now = self.now();
         let pairing = Pairing::new(now).map_err(failed)?;
+        let shown = |session: String| PhonePairing {
+            session,
+            uri: pairing.uri(),
+            expires_at: pairing.expires_at,
+            computer_name: setup.computer_name.clone(),
+            fingerprint: fingerprint.clone(),
+        };
+        if purpose == Purpose::Link {
+            // Ended before anything reaches the relay.
+            let why = LINK_NOT_YET.to_string();
+            let states = vec![PhoneStatus::Waiting, PhoneStatus::Refused { why }];
+            return Ok(shown(self.phone.open(states)?.0));
+        }
         let proposal = Proposal::send(&setup.relay, &project, &pairing, &setup.metadata, now);
         let proposal = tokio::select! {
             proposal = proposal => proposal.map_err(failed)?,
             () = (setup.wait)(CONNECT_WAIT) => return Err(failed(WcError::Unreachable("no answer".into()))),
         };
-        let session = connections::oauth::random(16).map_err(PhoneError::Failed)?;
-
-        let (stop, stopped) = watch::channel(false);
-        let mut run = self.phone.lock();
-        if let Some(old) = run.take() {
-            old.stop.send_replace(true);
-        }
+        let (session, stopped) = self.phone.open(vec![PhoneStatus::Waiting])?;
         tokio::spawn(go(
             Arc::downgrade(self),
             session.clone(),
@@ -310,40 +286,21 @@ impl Accounts {
             pairing.expires_at,
             stopped,
         ));
-        *run = Some(Run {
-            session: session.clone(),
-            states: vec![PhoneStatus::Waiting],
-            told: 0,
-            stop,
-            cancelled: false,
-            finishing: false,
-        });
-        self.phone.changed.send_modify(|n| *n += 1);
-        Ok(PhonePairing {
-            session,
-            uri: pairing.uri(),
-            expires_at: pairing.expires_at,
-            computer_name: setup.computer_name.clone(),
-            fingerprint,
-        })
+        Ok(shown(session))
     }
 
-    /// The next state of the phone sign-in `session` names, waiting for it
-    /// if it was told already. One that ended stays ended; one unknown is
-    /// [`PhoneStatus::Expired`].
-    pub async fn phone_status(&self, session: &str) -> PhoneStatus {
+    /// The state of the pairing `session` names: the latest now, or with
+    /// `after`, step `after + 1`, waiting until there is one. A pairing that
+    /// ends first gives its last state. None for one unknown or replaced.
+    /// Dropping the wait ends nothing.
+    pub async fn phone_status(&self, session: &str, after: Option<u32>) -> Option<PhoneStep> {
         let mut changes = self.phone.changed.subscribe();
         loop {
             {
-                let mut run = self.phone.lock();
-                let Some(run) = run.as_mut().filter(|r| r.session == session) else {
-                    return PhoneStatus::Expired;
-                };
-                if let Some(state) = run.states.get(run.told).cloned() {
-                    if !state.ended() {
-                        run.told += 1;
-                    }
-                    return state;
+                let run = self.phone.lock();
+                let run = run.as_ref().filter(|r| r.session == session)?;
+                if let Some(step) = step(&run.states, after) {
+                    return Some(step);
                 }
             }
             // The sender is `self`'s: it does not end first.
@@ -500,8 +457,9 @@ async fn signed(
             .ok_or_else(|| crate::STOPPED.to_string())
     })
     .await;
+    let wallet = wallet.account.clone();
     match kept.unwrap_or_else(|| Err(crate::STOPPED.into())) {
-        Ok(account) => PhoneStatus::Done { account },
+        Ok(account) => PhoneStatus::Done { account, wallet },
         Err(why) => refused(&why),
     }
 }
