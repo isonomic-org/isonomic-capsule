@@ -339,6 +339,22 @@ async fn a_computer_with_an_app_does_not_join() {
     let own = engine.get().await;
     let refused = engine.sign_in(&login).await.unwrap_err();
     assert_eq!(refused.code, ErrorCode::AccountRefused);
+    // It says why, and what can be done instead (Desktop #284).
+    assert!(
+        refused.message.contains("apps or chats"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        refused.message.contains("on its own"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        refused.message.contains("no account yet"),
+        "{}",
+        refused.message
+    );
     assert_eq!(engine.get().await, own);
     assert_eq!(second.entries(), 1);
 }
