@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 2026-12-27 · A service stopped on a full disk starts again once space is freed
+
+**What changed.** A bundled service whose breaker trips while the Capsule's volume has less than 64 MiB free is started again by the engine once 256 MiB are free, as `system.retry` would start it (`broker::Room`, `StackSystem::retry_when_room`). The disk is read every 5 seconds while it waits. Before this, the database stayed down after space was freed, and every send was refused until someone pressed Retry (Desktop #306). Any other failure, or a disk that can't be read, still waits for `system.retry`; a retry asked for first ends the wait. Free space is read in one place for this and for model downloads (`capsule_core::disk`).
+
+**Tests.** `crates/broker/tests/system_retry.rs`: not started while the disk is still full, started once there is room with no `system.retry`, and a service that stopped with room on disk stays degraded. Linux, a stand-in service and a stand-in disk; not tried with a real full disk.
+
 ## 2026-12-06 · The vector database ships, on the lazy tier
 
 Decided on 6 Dec, replacing the deferral of 15 Nov recorded below ("ships with its first user in wave 3").

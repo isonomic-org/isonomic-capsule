@@ -14,6 +14,7 @@ use registry::ServiceRegistry;
 use supervisor::{ServiceSupervisor, Stack};
 use tokio::sync::{broadcast, Notify};
 
+use crate::room::Room;
 use crate::System;
 
 pub struct StackSystem {
@@ -26,6 +27,8 @@ pub struct StackSystem {
     shutdown: Notify,
     /// Services a `system.retry` is starting again now.
     retrying: Arc<Mutex<HashSet<String>>>,
+    /// Where a service that stopped on a full disk waits for room.
+    room: OnceLock<Room>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -69,6 +72,7 @@ impl StackSystem {
             changes,
             shutdown: Notify::new(),
             retrying: Arc::default(),
+            room: OnceLock::new(),
         });
         for (name, tier, supervisor) in system.stack.services() {
             let weak = Arc::downgrade(&system);
@@ -81,6 +85,9 @@ impl StackSystem {
                     let _ = system
                         .changes
                         .send(system.describe(&name, tier, &supervisor));
+                    if supervisor.state() == ServiceState::Degraded {
+                        system.on_degraded(&name);
+                    }
                 }
             });
         }
@@ -90,6 +97,42 @@ impl StackSystem {
     /// Record how long the core services took to come up.
     pub fn set_cold_start(&self, elapsed: Duration) {
         let _ = self.cold_start_ms.set(elapsed.as_millis() as u64);
+    }
+
+    /// Start a service again by itself when its breaker tripped while the
+    /// disk under `room` was full, once there is room (Desktop #306). Set
+    /// once; without it every degraded service waits for `system.retry`.
+    pub fn retry_when_room(&self, room: Room) {
+        let _ = self.room.set(room);
+    }
+
+    /// A service just went degraded: if the disk is full, wait for room in
+    /// a task of its own, then retry it. The wait ends without a retry once
+    /// the service is no longer degraded (a `system.retry` came first) or
+    /// the engine has gone.
+    fn on_degraded(self: &Arc<Self>, name: &str) {
+        let Some(room) = self.room.get().filter(|room| room.full()).cloned() else {
+            return;
+        };
+        capsule_core::log::line(&format!(
+            "{name} stopped while the disk is full; it starts again once there is room"
+        ));
+        let (weak, name) = (Arc::downgrade(self), name.to_string());
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(room.interval()).await;
+                let Some(system) = weak.upgrade() else { return };
+                match system.stack.get(&name) {
+                    Some(s) if s.state() == ServiceState::Degraded => {}
+                    _ => return,
+                }
+                if room.has_room() {
+                    capsule_core::log::line(&format!("{name}: there is room again, starting it"));
+                    let _ = system.retry(&name);
+                    return;
+                }
+            }
+        });
     }
 
     /// Resolves once a client has asked the engine to shut down.

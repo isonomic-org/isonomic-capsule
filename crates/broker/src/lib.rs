@@ -29,6 +29,7 @@ pub mod models;
 pub mod outbox;
 mod random;
 mod read;
+pub mod room;
 pub mod sql;
 mod status_feed;
 pub mod system_calls;
@@ -54,6 +55,7 @@ pub use identity::{Identity, NoIdentity};
 pub use limits::Limits;
 pub use models::{Models, ModelsAnswer, NoModels};
 pub use outbox::{Closed, Outbox, OutboxReceiver};
+pub use room::Room;
 pub use sql::Sql;
 
 /// Protocol versions this engine speaks.
