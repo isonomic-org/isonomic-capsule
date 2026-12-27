@@ -35,13 +35,13 @@ use vault::Vault;
 mod account_keys;
 mod aside;
 mod email;
-mod email_add;
 mod joined;
 mod key_place;
 mod restoring;
 mod seed;
 mod wallet;
 mod wallet_account;
+mod wallet_email;
 
 pub use account_keys::AccountKeys;
 pub use email::EmailError;

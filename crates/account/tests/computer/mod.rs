@@ -27,8 +27,9 @@ use id_eth::{owner_address, owner_message, EthKey};
 use id_keys::MemoryKeyStore;
 use identity::{Backend, IdentityService, Person, WalletAddress, WalletLogs, WalletLogsError};
 use isonomic_proto::account::{
-    Account, EmailBegin, EmailFinish, EmailOutcome, EmailVerify, GetAccount, OneTimeCode,
-    SignInBegin, SignInMethod, SignInPage, SignInSession, SignOut, SignedIn,
+    Account, EmailBegin, EmailFinish, EmailOutcome, EmailVerify, GetAccount, GetMethods,
+    OneTimeCode, SignInBegin, SignInMethod, SignInMethods, SignInPage, SignInSession, SignOut,
+    SignedIn,
 };
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 use reqwest::Url;
@@ -79,11 +80,15 @@ impl WalletLogs for Wallets {
     }
 }
 
-/// The service, and whether its answer to the last step gets lost.
-struct Line(Arc<Mutex<MockService>>, Arc<AtomicBool>);
+/// The service, whether its answer to the last step gets lost, and
+/// whether it can be reached at all.
+struct Line(Arc<Mutex<MockService>>, Arc<AtomicBool>, Arc<AtomicBool>);
 
 impl Service for Line {
     fn call(&mut self, request: &[u8]) -> Result<Vec<u8>, Unreachable> {
+        if self.2.load(Ordering::SeqCst) {
+            return Err(Unreachable);
+        }
         let answer = self.0.lock().unwrap().call(request)?;
         let (asked, _) = iam_email_login::Request::open(request).unwrap();
         let last = matches!(asked.call, iam_email_login::Call::Register { .. });
@@ -104,6 +109,8 @@ pub struct Computer {
     pub identity: IdentityService,
     pub network: Arc<AtomicBool>,
     pub lose: Arc<AtomicBool>,
+    /// The sign-in service can't be reached.
+    pub away: Arc<AtomicBool>,
     backend: Backend,
     connect: Connect,
 }
@@ -151,12 +158,14 @@ impl Computer {
         let clock = Arc::new(ManualClock::at(NOW));
         let identity = identity_of(dir.path(), &backend, &clock);
         let accounts = open(dir.path(), identity.clone(), clock);
-        let (network, lose) = (
+        let (network, lose, away) = (
             Arc::new(AtomicBool::new(true)),
             Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
         );
-        let line = (Arc::clone(&login), Arc::clone(&lose));
-        let connect: Connect = Arc::new(move || Box::new(Line(line.0.clone(), line.1.clone())));
+        let line = (Arc::clone(&login), Arc::clone(&lose), Arc::clone(&away));
+        let connect: Connect =
+            Arc::new(move || Box::new(Line(line.0.clone(), line.1.clone(), line.2.clone())));
         let on = Arc::clone(&network);
         let wire = Wire::new(Arc::clone(&accounts), Some(connect.clone()), move || {
             on.load(Ordering::SeqCst)
@@ -173,6 +182,7 @@ impl Computer {
             identity,
             network,
             lose,
+            away,
         }
     }
 
@@ -284,6 +294,67 @@ impl Computer {
             Reply::Account(account) => Ok(account),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// The person confirmed saving the recovery kit.
+    pub fn kit_saved(&self) {
+        self.identity.person_id().unwrap();
+        self.identity.kit_export(true).unwrap();
+        self.identity.kit_saved().unwrap();
+    }
+
+    /// The code the service last sent to `email`.
+    pub fn code_to(&self, email: &str) -> OneTimeCode {
+        let login = self.login.lock().unwrap();
+        let code = login.last_code(&Email::parse(email).unwrap()).unwrap();
+        OneTimeCode::new(code.digits())
+    }
+
+    /// A code that is not `right`.
+    pub fn wrong(right: &OneTimeCode) -> OneTimeCode {
+        OneTimeCode::new(if right.reveal() == "000000" {
+            "111111"
+        } else {
+            "000000"
+        })
+    }
+
+    pub async fn methods(&self) -> SignInMethods {
+        match self.wire.call(Call::AccountMethods(GetMethods {})).await {
+            Ok(Reply::SignInMethods(methods)) => methods,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Ask for a code to add `email` to the wallet account; gives the
+    /// challenge.
+    pub async fn add_email_begin(&self, email: &str) -> Result<String, WireError> {
+        self.login.lock().unwrap().advance(31);
+        let begin = EmailBegin {
+            email: email.into(),
+        };
+        match self.wire.call(Call::AccountEmailAddBegin(begin)).await? {
+            Reply::Challenge(sent) => Ok(sent.challenge),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub async fn add_email_finish(
+        &self,
+        challenge: &str,
+        code: OneTimeCode,
+    ) -> Result<Reply, WireError> {
+        let add = EmailVerify {
+            challenge: challenge.into(),
+            code,
+        };
+        self.wire.call(Call::AccountEmailAddFinish(add)).await
+    }
+
+    /// Add `email` to the wallet account, with the code sent to it.
+    pub async fn add_email(&self, email: &str) -> Result<Reply, WireError> {
+        let challenge = self.add_email_begin(email).await?;
+        self.add_email_finish(&challenge, self.code_to(email)).await
     }
 
     pub fn log(&self) -> String {

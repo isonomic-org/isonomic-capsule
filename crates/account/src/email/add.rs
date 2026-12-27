@@ -16,7 +16,7 @@ use iam_email_login::{Code, Verified};
 use isonomic_proto::account as wire;
 use isonomic_proto::{ErrorCode, WireError};
 
-use super::{error, name, refused, start_again, Emails, Pending};
+use super::{error, name, refused, start_again, Emails, Pending, Purpose};
 use crate::keeper::Keeper;
 use crate::record;
 
@@ -30,15 +30,7 @@ impl Emails {
     /// The account this computer is signed in to, if a wallet owns it and
     /// it has no email yet; otherwise why not.
     fn may_add(&self) -> Result<record::Record, WireError> {
-        let unavailable = |e: String| error(ErrorCode::IdentityUnavailable, e);
-        let signed_in = self
-            .accounts
-            .account()
-            .map_err(|e| unavailable(e.to_string()))?;
-        let kept = record::read(&self.accounts.root).map_err(unavailable)?;
-        let (Some(account), Some(kept)) = (signed_in, kept) else {
-            return Err(refused("You aren't signed in on this computer."));
-        };
+        let (account, kept) = self.signed_in()?;
         if account.email.is_some() {
             return Err(refused(
                 "Your account has an email already. Change it instead.",
@@ -76,7 +68,7 @@ impl Emails {
             challenge,
             email,
             found: None,
-            adding: true,
+            purpose: Purpose::Add,
         });
         Ok(sent)
     }
@@ -91,27 +83,11 @@ impl Emails {
         let mut slot = self.pending();
         let pending = slot
             .as_ref()
-            .filter(|p| p.adding && name(&p.challenge) == challenge)
+            .filter(|p| matches!(p.purpose, Purpose::Add) && name(&p.challenge) == challenge)
             .ok_or_else(start_again)?;
         let (identity, mut service) = (&self.accounts.identity, (self.connect)());
         let found = identity.email_verify(&mut *service, &pending.challenge, &code);
-        let spent = |e: &identity::EmailError| {
-            !matches!(
-                e,
-                identity::EmailError::Login(iam_email_login::LoginError::Refused(
-                    iam_email_login::Refusal::WrongCode(_)
-                )) | identity::EmailError::Login(iam_email_login::LoginError::Unreachable)
-            )
-        };
-        let found = match found {
-            Ok(found) => found,
-            Err(e) => {
-                if spent(&e) {
-                    *slot = None;
-                }
-                return Err(self.wire(e));
-            }
-        };
+        let found = self.checked(&mut slot, found)?;
         let Some(pending) = slot.take() else {
             return Err(start_again());
         };
@@ -123,16 +99,31 @@ impl Emails {
         identity
             .email_add(&mut *service, &pending.challenge)
             .map_err(|e| self.wire(e))?;
-        record::keep_added_email(&self.accounts.root, &kept.id, pending.email.as_str()).map_err(
-            |why| {
-                error(
-                    ErrorCode::IdentityUnavailable,
-                    format!(
-                        "Your email was added to your account, but Isonomic couldn't save it in \
-                         its data folder ({why}), so it doesn't show here."
-                    ),
-                )
-            },
-        )
+        self.keep_address(&kept.id, Some(&pending.email), "added to")
+    }
+
+    /// Keep `email` here as the address the service now has for the
+    /// account of `id`, or that it has none. `done` says what the service
+    /// did, for the person, if it can't be kept.
+    pub(super) fn keep_address(
+        &self,
+        id: &str,
+        email: Option<&Email>,
+        done: &str,
+    ) -> Result<(), WireError> {
+        let root = &self.accounts.root;
+        let kept = match email {
+            Some(email) => record::keep_added_email(root, id, email.as_str()),
+            None => record::forget_added_email(root, id),
+        };
+        kept.map_err(|why| {
+            error(
+                ErrorCode::IdentityUnavailable,
+                format!(
+                    "Your email was {done} your account, but Isonomic couldn't save that in its \
+                     data folder ({why}), so this computer doesn't show it."
+                ),
+            )
+        })
     }
 }

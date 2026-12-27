@@ -117,3 +117,16 @@ pub(crate) fn keep_added_email(root: &Path, id: &str, email: &str) -> Result<(),
     let text = serde_json::to_string_pretty(&added).map_err(|e| e.to_string())?;
     capsule_core::durable::write(&added_file(root), text.as_bytes()).map_err(|e| e.to_string())
 }
+
+/// Forget the address added to the account of `id`: it was removed. One
+/// added to another account stays.
+pub(crate) fn forget_added_email(root: &Path, id: &str) -> Result<(), String> {
+    if added_email(root, id).is_none() {
+        return Ok(());
+    }
+    match std::fs::remove_file(added_file(root)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+        _ => {}
+    }
+    capsule_core::durable::sync_folder(&root.join("identity")).map_err(|e| e.to_string())
+}

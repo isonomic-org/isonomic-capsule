@@ -21,14 +21,34 @@ use crate::service::Connect;
 use crate::{AccountError, Accounts, Way};
 
 mod add;
+mod change;
 
-/// The email sign-in under way.
+/// What a code under way is for.
+enum Purpose {
+    SignIn,
+    /// Adding the address to a wallet account (`add`).
+    Add,
+    /// Changing a wallet account's address for this one (`change`): `old`
+    /// is the code sent to the address it has, and `proven` whether it was
+    /// right (the service ends it then).
+    Change {
+        old: Challenge,
+        proven: bool,
+    },
+}
+
+/// The email sign-in, or the step on a wallet account's address, under way.
 struct Pending {
     challenge: Challenge,
     email: Email,
     found: Option<Verified>,
-    /// For adding the address to the account (`add`), not for signing in.
-    adding: bool,
+    purpose: Purpose,
+}
+
+impl Pending {
+    fn signing_in(&self) -> bool {
+        matches!(self.purpose, Purpose::SignIn)
+    }
 }
 
 /// Signing in with an email code, on `accounts`'s computer.
@@ -106,7 +126,7 @@ impl Emails {
             challenge,
             email,
             found: None,
-            adding: false,
+            purpose: Purpose::SignIn,
         });
         Ok(sent)
     }
@@ -118,7 +138,7 @@ impl Emails {
         let mut pending = self.pending();
         let pending = pending
             .as_mut()
-            .filter(|p| !p.adding && name(&p.challenge) == challenge)
+            .filter(|p| p.signing_in() && name(&p.challenge) == challenge)
             .ok_or_else(start_again)?;
         let found = self
             .accounts
@@ -171,7 +191,7 @@ impl Emails {
         let mut slot = self.pending();
         let pending = slot
             .as_ref()
-            .filter(|p| !p.adding && name(&p.challenge) == challenge)
+            .filter(|p| p.signing_in() && name(&p.challenge) == challenge)
             .ok_or_else(start_again)?;
         let found = pending
             .found
@@ -223,6 +243,41 @@ impl Emails {
             .identity
             .email_catch_up(&mut *(self.connect)(), tell)
             .map_err(|e| self.wire(e))
+    }
+
+    /// The account this computer is signed in to, and its record.
+    fn signed_in(&self) -> Result<(crate::Account, Record), WireError> {
+        let unavailable = |e: String| error(ErrorCode::IdentityUnavailable, e);
+        let signed_in = self
+            .accounts
+            .account()
+            .map_err(|e| unavailable(e.to_string()))?;
+        let kept = record::read(&self.accounts.root).map_err(unavailable)?;
+        match (signed_in, kept) {
+            (Some(account), Some(kept)) => Ok((account, kept)),
+            _ => Err(refused("You aren't signed in on this computer.")),
+        }
+    }
+
+    /// The service's answer to checking a code for a step on the account's
+    /// address: once the code is right, or can't be tried again, the step
+    /// is spent and `slot` cleared.
+    fn checked<T>(
+        &self,
+        slot: &mut Option<Pending>,
+        answer: Result<T, EmailError>,
+    ) -> Result<T, WireError> {
+        answer.map_err(|e| {
+            let again = matches!(
+                e,
+                EmailError::Login(LoginError::Refused(Refusal::WrongCode(_)))
+                    | EmailError::Login(LoginError::Unreachable)
+            );
+            if !again {
+                *slot = None;
+            }
+            self.wire(e)
+        })
     }
 
     fn wire(&self, e: EmailError) -> WireError {
