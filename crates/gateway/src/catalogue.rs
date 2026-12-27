@@ -20,6 +20,8 @@ pub const SLOW_CHAT_MODEL: &str = "qwen3.5-2b-q4-k-m";
 
 pub struct Catalogue {
     manifest: Manifest,
+    /// The manifest's models this engine can install: one file each.
+    entries: Vec<ModelEntry>,
     dir: PathBuf,
     /// A machine where the manifest's default chat model is too slow to
     /// talk to: pick the smallest installed one instead.
@@ -33,8 +35,15 @@ pub struct Catalogue {
 
 impl Catalogue {
     pub fn new(manifest: Manifest, dir: PathBuf, slow: bool) -> Self {
+        let entries = manifest
+            .entries()
+            .iter()
+            .filter(|e| installs_here(e))
+            .cloned()
+            .collect();
         Self {
             manifest,
+            entries,
             dir,
             slow,
             reasoning: ReasoningPolicy::for_this_machine(),
@@ -82,9 +91,10 @@ impl Catalogue {
         self.slow
     }
 
-    /// Every model of the manifest, installed or not.
+    /// Every model of the manifest this engine can install, installed or
+    /// not.
     pub fn entries(&self) -> &[ModelEntry] {
-        self.manifest.entries()
+        &self.entries
     }
 
     /// The model directory.
@@ -99,8 +109,7 @@ impl Catalogue {
     pub fn first_model(&self, small: bool) -> &ModelEntry {
         let default = self.manifest.default_chat();
         let smallest = self
-            .manifest
-            .entries()
+            .entries
             .iter()
             .filter(|e| e.meta.supports(Capability::Chat) && self.answers(e))
             .min_by_key(|e| e.meta.size_bytes);
@@ -127,12 +136,13 @@ impl Catalogue {
     }
 
     pub fn get(&self, id: &str) -> Option<&ModelEntry> {
-        self.manifest.get(&ModelRef::new(id))
+        let id = ModelRef::new(id);
+        self.entries.iter().find(|e| e.meta.id == id)
     }
 
     /// Every installed model, in the manifest's order.
     pub fn installed_entries(&self) -> impl Iterator<Item = &ModelEntry> {
-        self.manifest.entries().iter().filter(|e| self.installed(e))
+        self.entries.iter().filter(|e| self.installed(e))
     }
 
     /// The installed models that can answer on this machine.
@@ -169,6 +179,13 @@ impl Catalogue {
             _ => candidates().next(),
         }
     }
+}
+
+/// Whether this engine can install `entry`: it downloads and loads one
+/// file per model ([`ModelEntry::spec`]), so a model split into several
+/// files, or made of parts, waits until downloads fetch them all.
+fn installs_here(entry: &ModelEntry) -> bool {
+    entry.specs().len() == 1
 }
 
 fn file_size(path: &Path) -> Option<u64> {

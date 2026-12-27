@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "neon",
+  "maker": "neon",
+  "kind": "official",
+  "category": "Data and databases",
+  "about": "Manage Neon Postgres projects and branches and run SQL",
+  "description": "Neon's hosted server for its serverless Postgres. An assistant can inspect schemas, run queries and diagnostics, and create, reset or delete projects and branches. Neon says it is for development and testing only, not production.",
+  "reads": [
+    "schemas",
+    "query results",
+    "database diagnostics",
+    "logs",
+    "Neon docs"
+  ],
+  "changes": [
+    "create, reset and delete projects and branches",
+    "run writes and schema changes",
+    "manage roles, endpoints and snapshots"
+  ],
+  "sign_in_note": "OAuth, or a Neon API key as a bearer token. Add ?readonly=true for read-only. The old local npm package is deprecated.",
+  "links": {
+    "website": "https://neon.com",
+    "docs": "https://neon.com/docs/ai/neon-mcp-server",
+    "source": "https://github.com/neondatabase/mcp-server-neon"
+  }
+}

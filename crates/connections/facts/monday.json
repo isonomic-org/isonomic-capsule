@@ -1,0 +1,31 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "monday",
+  "maker": "monday",
+  "kind": "official",
+  "category": "Productivity",
+  "about": "Work with monday.com boards, items and columns",
+  "description": "monday.com's hosted server, also published as an open-source local package. It can read boards and items, create boards and items, change column values and run raw API queries. Every tool call counts toward the account's daily API limit.",
+  "reads": [
+    "boards",
+    "items and column values",
+    "account details",
+    "search results"
+  ],
+  "changes": [
+    "create boards",
+    "create items",
+    "change column values",
+    "run API queries",
+    "WorkForms operations"
+  ],
+  "sign_in_note": "Hosted: OAuth through monday's MCP marketplace app (dynamic registration or your own OAuth app). Local package (npx @mondaydotcomorg/monday-api-mcp@latest) uses a personal API token in MONDAY_TOKEN and has a --read-only flag.",
+  "links": {
+    "website": "https://monday.com",
+    "docs": "https://developer.monday.com/api-reference/docs/mondaycom-mcp",
+    "source": "https://github.com/mondaycom/mcp"
+  },
+  "licence": "MIT"
+}

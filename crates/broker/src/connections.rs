@@ -13,7 +13,9 @@ use tokio::sync::broadcast;
 use crate::agents::BoxFuture;
 
 pub trait Connections: Send + Sync + 'static {
-    /// Answer one `connections.*` call.
+    /// Answer one `connections.*` call, or `makers.get` for a connector's
+    /// maker (`not_found` for any other, which the model catalogue then
+    /// answers).
     fn call(&self, call: Call) -> BoxFuture<'_, Result<Reply, WireError>>;
 
     /// Each connection's changes, for the shell's status subscription.

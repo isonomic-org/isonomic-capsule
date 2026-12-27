@@ -27,6 +27,15 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Backup and restore](archive.md): saving a whole Capsule as encrypted packs and restoring it on another computer, and [the backup interface](backup.md) the engine serves over it, to a folder or (test builds) the account's Cloud Vault through [its client](cloud-vault.md). The formats are drafts.
 - [23 Dec](status/later-2026-12-23.md), [13 Dec](status/later-2026-12-13.md), [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-27 · Two fixes from Desktop testing
+
+- **A refused join** (an email or wallet sign-in on a computer with apps or chats of its own) now says what to do next (Desktop #284, [#283]). See [Account](status/account.md).
+- **A service stopped on a full disk** starts again by itself once space is freed, with no `system.retry` (Desktop #306, [#284]). Not tried on a real full disk. See [Services](status/engine-services.md).
+
+## 2026-12-27 · A Cloud Vault client inside the engine
+
+- New crate `cloud-vault`, and `backup` can save to the account's Cloud Vault through it, in test builds only ([#282]). Tried on Linux against Vault's test version, not the hosted one or a Mac. What is missing is in [its client](cloud-vault.md).
+
 ## 2026-12-25 · The built-in wallet, off the chain: first pieces
 
 - **Identity:** the recovery kit's seed is deleted from the key store once the person confirms the kit is saved, and the kit is then not shown again. Where this computer holds its keys (secure chip, keychain, memory) is written down when the key store opens, and `account.devices` says it for this computer. See [Identity](status/identity.md).
@@ -81,7 +90,7 @@ One table of the engine's remaining features and of the 40 findings of the revie
 | Grants: "ask first" for the tool kits, signed one-use approvals | done | [#186], [#189], [#190] |
 | Grants: "ask first" on a plain app data call | open: needs the SDK (an answer meaning "ask the person", and a way to send the call again with the approval) | `docs/requests.md` R7.6 |
 | Grants: budgets | open: needs the SDK (nothing in a manifest or on the wire states a budget, and no call carries a cost) | `docs/requests.md` R7.5 |
-| Local agent sandboxes and `run_command` | in review: built on the current engine, checks pass | [#103] |
+| Local agent sandboxes and `run_command` | engine side done; no commands are offered until the sandbox library is published and linked. [#103] was closed: its backends moved to that library, and the engine side landed in [#235] | [design](sandbox.md) |
 | Hardened app database privileges | done | [#127], [#168], [#171] |
 | Hardened which schemas an app may list for reading | done | [#128], [#140] |
 | Bounded events, connections, subscriptions and blob work | done | [#129], [#167], [#176], [#179] |
@@ -144,6 +153,10 @@ In this change:
 New entries go at the top of this file, naming the area; older ones move to their area's file when this one nears 20 KB. The spec stays in `isonomic-desktop/docs/architecture/`.
 
 [#103]: https://github.com/isonomic-org/isonomic-capsule/pull/103
+[#235]: https://github.com/isonomic-org/isonomic-capsule/pull/235
+[#282]: https://github.com/isonomic-org/isonomic-capsule/pull/282
+[#283]: https://github.com/isonomic-org/isonomic-capsule/pull/283
+[#284]: https://github.com/isonomic-org/isonomic-capsule/pull/284
 [#127]: https://github.com/isonomic-org/isonomic-capsule/pull/127
 [#128]: https://github.com/isonomic-org/isonomic-capsule/pull/128
 [#129]: https://github.com/isonomic-org/isonomic-capsule/pull/129

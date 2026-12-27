@@ -21,6 +21,7 @@ mod calls;
 pub mod catalogue;
 pub mod clients;
 mod discovered;
+pub mod facts;
 mod granted;
 pub mod http;
 mod http_body;
@@ -49,6 +50,7 @@ mod store;
 mod template;
 mod watch;
 pub mod wire;
+mod wire_catalogue;
 
 pub use loopback::SignInListener;
 pub use options::Options;

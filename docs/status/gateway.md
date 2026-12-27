@@ -2,6 +2,15 @@
 
 Newest first. The model gateway: local models through isonomic-inference, the catalogue, downloads and the chat workers. Moved here from `docs/status.md`. Remote model providers have their own file: [Remote model providers](providers.md).
 
+## 2026-12-27 · Maker logos and licence limits reach the window
+
+- **Pins:** `INFERENCE_REF` `f0b92f3`: maker logos and monograms, fuller links, more chat and search models, models whose licences have limits (each with its limit in one sentence), and the sd-server runner (not ready yet).
+- **`models.maker` sends a logo only where the library draws one** (`Maker::mark()`: a public build may show it and this build has the file); otherwise no logo, and the window draws the maker's letters.
+- **A licence's limit goes out as `licence_terms.conditions`**, first, then what the licence asks in return, beside `commercial: limits` and any excluded regions, so the window shows it before the download.
+- **Only the window downloads a model whose licence has limits** (`models.download` from an app is `capability_denied`), so the person sees the limit first. An installed one is used like any other. The library refuses a licence that grants no rights in the US; the engine does not check where the person is.
+- **A model of several files waits** (`Catalogue::entries`): the engine downloads and loads one file per model, so the 13 built-in models split into several files or made of parts (all drafts today) are left out of `models.catalogue`, `models.info` and `models.download` until downloads fetch every file. The defaults are one file.
+- **Not on the wire yet:** the SDK carries neither a maker's hand-set monogram nor its logo file, so the window keeps its own images and draws a first letter.
+
 ## 2026-12-27 · Built on the catalogue's new kinds, ready for when their engines run
 
 - **Pins:** `INFERENCE_REF` `dcbc3d0`: the catalogue knows image, video, voice and music, packages made of several parts, and the audio.cpp worker. Their engines (sd-server, audio.cpp) are not ready yet, so the built-in list still holds text, search and speech only; a kind reaches `models.catalogue` as soon as the library offers a model of it, with no engine change here.
@@ -82,24 +91,5 @@ Newest first. The model gateway: local models through isonomic-inference, the ca
   - The agents host joins tool-call fragments under the same bounds (`ToolCalls::push`) and fails the step with `model.too_large`. The error is **not transient**: the same step would most likely bring the same reply again, and on a provider each try is paid for.
 - **Download hops** (`gateway::redirects`): a model download follows at most 5 hops, only to `https` addresses, and never to an address with a user name or password (`FetchError::Redirect`, nothing written). A download that began on this computer's own plain address may stay on such addresses. The size and checksum rules hold after any hop: a file larger than the catalogue's is still refused or cut off.
 - **Tests:** `gateway/tests/reply_bounds.rs` (each bound against a scripted provider, and a local model's reply), `gateway/tests/fetch_redirects.rs` (hops followed, too many, in the clear, with credentials, an oversized file after a hop), `agents/tests/reply_bounds.rs` (the step fails for good, no tool runs), and unit tests.
-
-## 2026-11-27 · Gateway: the model setup, and tools
-
-- **`models.catalogue`** (shell only): every chat and embedding model of the manifest, in its order, each with its `models.info` detail (state included). The manifest is the only source of local models, so an installed model is always one of its entries.
-  - `fits` and `fit_reason` come from the machine, never from what is free now (`gateway::fit`). Below `MEMORY_FLOOR` nothing is recommended, and the reason gives the machine's memory and the floor. A model over the profile's ceiling (`Profile::max_model_bytes`) is not recommended. Nor is one whose manifest entry asks for more memory (`min_ram_gb`) than the machine has: "Needs a Mac with at least 32 GB of memory to run well. This Mac has 16 GB, so other apps would slow down." An entry without `min_ram_gb` is not recommended when it would need more than three quarters of the memory while it runs. On a slow machine (models on the processor alone, or the low profile), a chat model bigger than `SLOW_CHAT_MODEL` is not recommended, because it answers slowly. What a model needs while it runs is estimated as its file, a fifth more for the conversation, and half a GiB for the runtime.
-  - `about` and `publisher` are the manifest entry's own (the inference library's 36-model catalogue).
-- **`models.remove`** (shell only): `unknown_model`, `download_running` while its download runs, `not_installed` without the whole file. A model whose worker runs is unloaded first; a later stream naming it gets `model_unavailable`.
-- **Tools:** a stream's tools go to the model server (a schema that is not a JSON object is `bad_request`), assistant messages keep their calls and tool messages their `tool_call_id`. Call fragments are forwarded as `tool_calls` deltas, and the stop is `tool_calls`. The `--jinja` flag is now the inference library's own in chat mode, so the gateway no longer passes it.
-- **Tests:** `tests/model_setup.rs` (catalogue on 16 and 8 GB, an app refused, a tool stream against the fake server, removing a loaded model), `tests/downloads.rs` (remove during and after a download), and the fit rules' unit tests.
-
-## 2026-11-16 · Gateway: a model stays loaded for its profile's idle time
-
-- A local model's worker is unloaded after the profile's idle time (`Profile::model_idle_unload`): 5 min on low, 15 min on standard, never on high. Before this, every profile used the inference supervisor's default, 5 min. On the 16 GB Intel Mac (standard), a reader who answered after 5 minutes paid a cold load (about 5 s there) and a full re-read of the conversation. The test covers each profile and the default.
-- A pass over the docs: deferrals since done are marked so in their area files; the known limitations of version 1 are listed above.
-- **A database left by an engine killed outright is stopped before the next one starts.** The Intel Mac showed it: after `kill -9` of the engine, the model server was gone (its guardian), but PostgreSQL and the cache kept running until the next start.
-  - Reaping (#23) already stopped them, by the engine's pid files in the run directory.
-  - If the run directory had been cleaned meanwhile, the next engine missed the old database. Its own server could not start on the locked data directory, and its readiness probe answered from the old server's socket. Checked here: the new engine "started" against a server it did not own.
-  - Now the service's own pid file (PostgreSQL's `postmaster.pid`) is read when the engine's is gone.
-  - Tested on a real PostgreSQL with a real orphan: the first engine is a child process killed with SIGKILL, in both cases (`crates/supervisor/tests/orphan_database.rs`, opt-in).
 
 Earlier entries: [Gateway, earlier](gateway-earlier.md).

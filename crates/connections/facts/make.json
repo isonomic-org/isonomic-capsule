@@ -1,0 +1,30 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "make",
+  "maker": "make",
+  "kind": "official",
+  "category": "Automation",
+  "about": "Run Make scenarios as tools and manage scenarios",
+  "description": "Make's hosted server. It exposes chosen scenarios as tools to run, and on paid plans can view and change scenarios, connections, webhooks, data stores, teams and organisations. Runs time out after 25 seconds but keep going in Make.",
+  "reads": [
+    "scenarios and run output",
+    "connections",
+    "webhooks",
+    "data stores",
+    "teams and organisations"
+  ],
+  "changes": [
+    "run scenarios",
+    "edit scenarios and related items (paid)",
+    "edit teams and organisations (paid)"
+  ],
+  "sign_in_note": "OAuth at mcp.make.com/v2. Token use: an API key as bearer on https://<zone>/mcp/v2. Management tools need a paid plan.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.make.com",
+    "docs": "https://developers.make.com/mcp-server/"
+  },
+  "licence": "hosted, closed"
+}

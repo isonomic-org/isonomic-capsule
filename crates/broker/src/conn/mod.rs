@@ -309,6 +309,7 @@ pub(crate) async fn handle<S>(
                 let answered = services.identity.permissions(manifest.as_deref(), call);
                 answered.await.map_or_else(Outcome::Error, Outcome::Result)
             }
+            call if call.interface() == Interface::Makers => calls::makers(&services, call).await,
             call if call.interface() == Interface::Connections => {
                 match services.connections.call(call).await {
                     Ok(reply) => Outcome::Result(reply),

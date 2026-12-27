@@ -3,7 +3,8 @@
 
 //! The `account.*` calls the engine serves: reading the account and its
 //! sign-in methods, signing in with an email code or a wallet (on the page,
-//! the built-in one, or a phone's by QR code, `pairing`), and signing out.
+//! the built-in one, or a phone's by QR code, `pairing`), a wallet
+//! account's email (adding, changing, removing it), and signing out.
 //! The rest answer `unknown_method`, as an engine without them does; so do
 //! the calls of a way to sign in that this engine has not.
 
@@ -216,14 +217,31 @@ impl Inner {
             }
             Call::AccountEmailAddFinish(add) => {
                 emails.add_finish(&add.challenge, add.code.reveal())?;
-                let methods = self.methods()?;
-                if let Ok(account) = self.shown() {
-                    self.tell(ChangeKind::MethodChanged, account);
-                }
-                Ok(Reply::SignInMethods(methods))
+                self.method_changed()
+            }
+            Call::AccountEmailChangeBegin(begin) => {
+                emails.change_begin(&begin.email).map(Reply::Challenge)
+            }
+            Call::AccountEmailChangeFinish(change) => {
+                let codes = (change.code.reveal(), change.old_code.reveal());
+                emails.change_finish(&change.challenge, codes.0, codes.1)?;
+                self.method_changed()
+            }
+            Call::AccountEmailRemove(_) => {
+                emails.remove()?;
+                self.method_changed()
             }
             other => Err(not_served(&other)),
         }
+    }
+
+    /// A sign-in method changed: tell the window, then answer the methods.
+    fn method_changed(&self) -> Result<Reply, WireError> {
+        let methods = self.methods()?;
+        if let Ok(account) = self.shown() {
+            self.tell(ChangeKind::MethodChanged, account);
+        }
+        Ok(Reply::SignInMethods(methods))
     }
 
     /// A sign-in was kept: tell the window, then answer. Nothing here can
@@ -322,7 +340,10 @@ impl Inner {
             | Call::AccountEmailCreate(_)
             | Call::AccountEmailJoin(_)
             | Call::AccountEmailAddBegin(_)
-            | Call::AccountEmailAddFinish(_) => self.emails.is_some(),
+            | Call::AccountEmailAddFinish(_)
+            | Call::AccountEmailChangeBegin(_)
+            | Call::AccountEmailChangeFinish(_)
+            | Call::AccountEmailRemove(_) => self.emails.is_some(),
             Call::AccountSignInBegin(_)
             | Call::AccountSignInFinish(_)
             | Call::AccountSignInCancel(_) => self.accounts.has_page(),

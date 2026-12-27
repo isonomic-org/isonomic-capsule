@@ -1,0 +1,32 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "jira",
+  "maker": "atlassian",
+  "kind": "official",
+  "category": "Productivity",
+  "about": "Search, create and update Jira issues",
+  "description": "Jira is served by Atlassian's hosted Rovo MCP server, which also covers Confluence and other Atlassian Cloud apps. It searches and reads issues and projects and can create, edit, comment on and move issues. Cloud only.",
+  "reads": [
+    "issues and projects",
+    "search results (JQL)",
+    "comments"
+  ],
+  "changes": [
+    "create and edit issues",
+    "add comments",
+    "change issue status"
+  ],
+  "sign_in_note": "Served by Atlassian's Rovo MCP server for Cloud sites. OAuth 2.1 sign-in, API tokens optional. Admins can limit users to one site and turn read or write off. Some search tools spend Rovo credits. v1 address (/v1/mcp) moves to v2 tools on March 1, 2027.",
+  "links": {
+    "docs": "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/",
+    "source": "https://github.com/atlassian/atlassian-mcp-server"
+  },
+  "licence": "hosted, closed",
+  "status": "generally available",
+  "product_logo": {
+    "permission": "granted",
+    "terms": "https://www.atlassian.com/legal/trademark"
+  }
+}

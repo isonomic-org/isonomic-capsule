@@ -1,0 +1,776 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "makers": [
+    {
+      "id": "airtable",
+      "name": "Airtable",
+      "links": {
+        "website": "https://www.airtable.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.airtable.com/company/trademark-guidelines"
+      }
+    },
+    {
+      "id": "alchemy",
+      "name": "Alchemy",
+      "links": {
+        "website": "https://www.alchemy.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.alchemy.com/brand"
+      }
+    },
+    {
+      "id": "apify",
+      "name": "Apify",
+      "links": {
+        "website": "https://apify.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://apify.com/resources/brand"
+      }
+    },
+    {
+      "id": "asana",
+      "name": "Asana",
+      "links": {
+        "website": "https://asana.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://asana.com/brand"
+      }
+    },
+    {
+      "id": "atlassian",
+      "name": "Atlassian",
+      "links": {
+        "website": "https://www.atlassian.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.atlassian.com/legal/trademark"
+      }
+    },
+    {
+      "id": "automattic",
+      "name": "Automattic",
+      "links": {
+        "website": "https://automattic.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://creatorshelp.automattic.com/documentation/how-to-represent-the-wordpress-com-brand/"
+      }
+    },
+    {
+      "id": "aws",
+      "name": "Amazon Web Services",
+      "links": {
+        "website": "https://aws.amazon.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://aws.amazon.com/trademark-guidelines"
+      }
+    },
+    {
+      "id": "block",
+      "name": "Block",
+      "links": {
+        "website": "https://block.xyz"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "box",
+      "name": "Box",
+      "links": {
+        "website": "https://www.box.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.box.com/legal/trademark"
+      }
+    },
+    {
+      "id": "cal-com",
+      "name": "Cal.com",
+      "links": {
+        "website": "https://cal.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://cal.com/brand"
+      }
+    },
+    {
+      "id": "calendly",
+      "name": "Calendly",
+      "links": {
+        "website": "https://calendly.com"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "canva",
+      "name": "Canva",
+      "links": {
+        "website": "https://www.canva.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.canva.dev/docs/apps/rest-apis/brand-guidelines/"
+      }
+    },
+    {
+      "id": "clickup",
+      "name": "ClickUp",
+      "links": {
+        "website": "https://clickup.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://ClickUp.com/brand/trademark-guidelines"
+      }
+    },
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare",
+      "links": {
+        "website": "https://www.cloudflare.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://cloudflare.com/trademark"
+      }
+    },
+    {
+      "id": "coinbase",
+      "name": "Coinbase",
+      "links": {
+        "website": "https://www.coinbase.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.coinbase.com/press"
+      }
+    },
+    {
+      "id": "composio",
+      "name": "Composio",
+      "links": {
+        "website": "https://composio.dev"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://brand.composio.dev/guidelines"
+      }
+    },
+    {
+      "id": "datadog",
+      "name": "Datadog",
+      "links": {
+        "website": "https://www.datadoghq.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://datadoghq.com/about/resources"
+      }
+    },
+    {
+      "id": "doist",
+      "name": "Doist",
+      "links": {
+        "website": "https://doist.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://doist.com/press"
+      }
+    },
+    {
+      "id": "dropbox",
+      "name": "Dropbox",
+      "links": {
+        "website": "https://www.dropbox.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://docs.dropboxapi.com/dropbox-api/docs/developer-resources/branding-guide"
+      }
+    },
+    {
+      "id": "exa",
+      "name": "Exa",
+      "links": {
+        "website": "https://exa.ai"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://exa.ai/brand"
+      }
+    },
+    {
+      "id": "excalidraw",
+      "name": "Excalidraw",
+      "links": {
+        "website": "https://excalidraw.com"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "figma",
+      "name": "Figma",
+      "links": {
+        "website": "https://www.figma.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.figma.com/using-the-figma-brand/"
+      }
+    },
+    {
+      "id": "firecrawl",
+      "name": "Firecrawl",
+      "links": {
+        "website": "https://www.firecrawl.dev"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.firecrawl.dev/press-brand"
+      }
+    },
+    {
+      "id": "fireflies",
+      "name": "Fireflies.ai",
+      "links": {
+        "website": "https://fireflies.ai"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "framer",
+      "name": "Framer",
+      "links": {
+        "website": "https://www.framer.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.framer.com/legal/trademark-guidelines"
+      }
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "parent": "microsoft",
+      "links": {
+        "website": "https://github.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://brand.github.com/foundations/logo"
+      }
+    },
+    {
+      "id": "gitlab",
+      "name": "GitLab",
+      "links": {
+        "website": "https://about.gitlab.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://handbook.gitlab.com/handbook/marketing/brand-and-product-marketing/brand/brand-activation/trademark-guidelines/"
+      }
+    },
+    {
+      "id": "google",
+      "name": "Google",
+      "links": {
+        "website": "https://www.google.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://partnermarketinghub.withgoogle.com/brands/google/use-cases/product-co-branding/"
+      }
+    },
+    {
+      "id": "grafana-labs",
+      "name": "Grafana Labs",
+      "links": {
+        "website": "https://grafana.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://grafana.com/trademark-policy/"
+      }
+    },
+    {
+      "id": "granola",
+      "name": "Granola",
+      "links": {
+        "website": "https://www.granola.ai"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "hubspot",
+      "name": "HubSpot",
+      "links": {
+        "website": "https://www.hubspot.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://legal.hubspot.com/tm-usage-guidelines"
+      }
+    },
+    {
+      "id": "hugging-face",
+      "name": "Hugging Face",
+      "links": {
+        "website": "https://huggingface.co"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://huggingface.co/brand"
+      }
+    },
+    {
+      "id": "intercom",
+      "name": "Intercom",
+      "links": {
+        "website": "https://www.intercom.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.intercom.com/legal/trademark-usage"
+      }
+    },
+    {
+      "id": "intuit",
+      "name": "Intuit",
+      "links": {
+        "website": "https://www.intuit.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://intuit.com/legal/trademark"
+      }
+    },
+    {
+      "id": "kagi",
+      "name": "Kagi",
+      "links": {
+        "website": "https://kagi.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://kagi.com/assets"
+      }
+    },
+    {
+      "id": "klaviyo",
+      "name": "Klaviyo",
+      "links": {
+        "website": "https://www.klaviyo.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://developers.klaviyo.com/en/docs/create_promotional_material_for_your_integration"
+      }
+    },
+    {
+      "id": "linear",
+      "name": "Linear",
+      "links": {
+        "website": "https://linear.app"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://linear.app/brand"
+      }
+    },
+    {
+      "id": "make",
+      "name": "Make",
+      "links": {
+        "website": "https://www.make.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.make.com/en/brand-guidelines.pdf"
+      }
+    },
+    {
+      "id": "microsoft",
+      "name": "Microsoft",
+      "links": {
+        "website": "https://www.microsoft.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks"
+      }
+    },
+    {
+      "id": "miro",
+      "name": "Miro",
+      "links": {
+        "website": "https://miro.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://miro.com/nl/legal/developer-terms-of-use/"
+      }
+    },
+    {
+      "id": "monday",
+      "name": "monday.com",
+      "links": {
+        "website": "https://monday.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://monday.com/p/ja/in-the-news/press-kit/"
+      }
+    },
+    {
+      "id": "neon",
+      "name": "Neon",
+      "links": {
+        "website": "https://neon.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://neon.com/brand"
+      }
+    },
+    {
+      "id": "netlify",
+      "name": "Netlify",
+      "links": {
+        "website": "https://www.netlify.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.netlify.com/pdf/netlify-brand-guidelines.pdf"
+      }
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "links": {
+        "website": "https://www.notion.com"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "pagerduty",
+      "name": "PagerDuty",
+      "links": {
+        "website": "https://www.pagerduty.com"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "paypal",
+      "name": "PayPal",
+      "links": {
+        "website": "https://www.paypal.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://newsroom.paypal-corp.com/media-resources"
+      }
+    },
+    {
+      "id": "perplexity",
+      "name": "Perplexity",
+      "links": {
+        "website": "https://www.perplexity.ai"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "pipedream",
+      "name": "Pipedream",
+      "links": {
+        "website": "https://pipedream.com"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "plaid",
+      "name": "Plaid",
+      "links": {
+        "website": "https://plaid.com"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "planetscale",
+      "name": "PlanetScale",
+      "links": {
+        "website": "https://planetscale.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://planetscale.com/brand"
+      }
+    },
+    {
+      "id": "postman",
+      "name": "Postman",
+      "links": {
+        "website": "https://www.postman.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.postman.com/legal/logo-usage/"
+      }
+    },
+    {
+      "id": "prisma",
+      "name": "Prisma",
+      "links": {
+        "website": "https://www.prisma.io"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.prisma.io/brand"
+      }
+    },
+    {
+      "id": "raindrop-io",
+      "name": "Raindrop.io",
+      "links": {
+        "website": "https://raindrop.io"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "ramp",
+      "name": "Ramp",
+      "links": {
+        "website": "https://ramp.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://ramp.com/press"
+      }
+    },
+    {
+      "id": "salesforce",
+      "name": "Salesforce",
+      "links": {
+        "website": "https://www.salesforce.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.salesforce.com/company/legal/tmcusageguidelines/"
+      }
+    },
+    {
+      "id": "sentry",
+      "name": "Sentry",
+      "links": {
+        "website": "https://sentry.io"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "shopify",
+      "name": "Shopify",
+      "links": {
+        "website": "https://www.shopify.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://shopify.com/press/brand"
+      }
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "links": {
+        "website": "https://slack.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://slack.com/terms-of-service/slack-brand"
+      }
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "links": {
+        "website": "https://www.spotify.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://developer.spotify.com/documentation/general/design-and-branding/"
+      }
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "links": {
+        "website": "https://stripe.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://stripe.com/legal/marks"
+      }
+    },
+    {
+      "id": "supabase",
+      "name": "Supabase",
+      "links": {
+        "website": "https://supabase.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://supabase.com/brand"
+      }
+    },
+    {
+      "id": "tavily",
+      "name": "Tavily",
+      "links": {
+        "website": "https://www.tavily.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.tavily.com/brand"
+      }
+    },
+    {
+      "id": "twilio",
+      "name": "Twilio",
+      "links": {
+        "website": "https://www.twilio.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.twilio.com/legal/logo-use"
+      }
+    },
+    {
+      "id": "upstash",
+      "name": "Upstash",
+      "links": {
+        "website": "https://upstash.com"
+      },
+      "logo": {
+        "permission": "granted"
+      }
+    },
+    {
+      "id": "vercel",
+      "name": "Vercel",
+      "links": {
+        "website": "https://vercel.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://vercel.com/geist/brands"
+      }
+    },
+    {
+      "id": "webflow",
+      "name": "Webflow",
+      "links": {
+        "website": "https://webflow.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://webflow.com/legal/trademark-usage-policy"
+      }
+    },
+    {
+      "id": "wix",
+      "name": "Wix",
+      "links": {
+        "website": "https://www.wix.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://www.wix.com/about/design-assets"
+      }
+    },
+    {
+      "id": "wolfram",
+      "name": "Wolfram Research",
+      "links": {
+        "website": "https://www.wolfram.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://legal.wolfram.com/other/trademarks/"
+      }
+    },
+    {
+      "id": "xero",
+      "name": "Xero",
+      "links": {
+        "website": "https://www.xero.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://developer.xero.com/static/otherfiles/xero-app-partner-brand-guidelines.pdf"
+      }
+    },
+    {
+      "id": "zapier",
+      "name": "Zapier",
+      "links": {
+        "website": "https://zapier.com"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://zapier.com/legal/trademark-notice"
+      }
+    },
+    {
+      "id": "zoom",
+      "name": "Zoom",
+      "links": {
+        "website": "https://zoom.us"
+      },
+      "logo": {
+        "permission": "granted",
+        "terms": "https://brand.zoom.us/usage-legal"
+      }
+    }
+  ]
+}

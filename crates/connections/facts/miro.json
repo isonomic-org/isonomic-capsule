@@ -1,0 +1,28 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "miro",
+  "maker": "miro",
+  "kind": "official",
+  "category": "Design",
+  "about": "Read, summarise and build Miro boards and diagrams",
+  "description": "Miro's hosted server. It can search and summarise boards, add content, generate diagrams and act on comments, within existing board permissions. Enterprise organisations need an admin to turn it on.",
+  "reads": [
+    "boards and items",
+    "comments"
+  ],
+  "changes": [
+    "add board content",
+    "generate diagrams",
+    "act on comments"
+  ],
+  "sign_in_note": "OAuth 2.1 with dynamic client registration. On Enterprise plans an admin must enable the server first.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://miro.com",
+    "docs": "https://developers.miro.com/docs/miro-mcp"
+  },
+  "licence": "hosted, closed",
+  "status": "beta"
+}

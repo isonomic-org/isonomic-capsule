@@ -1,0 +1,32 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "stripe",
+  "maker": "stripe",
+  "kind": "official",
+  "category": "Money and payments",
+  "about": "Look up and manage payments, customers, invoices and subscriptions",
+  "description": "Stripe's hosted server gives search and generic read and write calls over much of the Stripe API, plus docs search. Refunds, money sends and transfers ask for a human approval in the Stripe Dashboard. The old local npm package is no longer maintained.",
+  "reads": [
+    "customers, charges, payment intents",
+    "invoices, subscriptions, prices, products",
+    "balance, payouts, disputes, events",
+    "Stripe docs and support articles"
+  ],
+  "changes": [
+    "create customers, products, prices, coupons",
+    "create and finalise invoices, payment links, checkout sessions",
+    "create or cancel subscriptions",
+    "create refunds (approval needed)",
+    "Treasury money sends and transfers (approval needed)"
+  ],
+  "sign_in_note": "OAuth in the browser; or an agent API key as bearer token. From Jan 11 2027 full secret keys and non-agent restricted keys stop working. OAuth sessions end after 14 days. Admins can turn MCP off per account.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://stripe.com",
+    "docs": "https://docs.stripe.com/mcp",
+    "source": "https://github.com/stripe/ai"
+  },
+  "licence": "hosted, closed"
+}

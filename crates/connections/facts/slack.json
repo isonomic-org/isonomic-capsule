@@ -1,0 +1,34 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "slack",
+  "maker": "slack",
+  "kind": "official",
+  "category": "Communication",
+  "about": "Search, read and post in Slack channels, threads and canvases",
+  "description": "Slack's hosted server. It can search and read messages, channels, files, canvases and profiles, and send or schedule messages, create channels, react, pin, and edit canvases and lists. Only Slack Marketplace apps and a workspace's internal apps may use it.",
+  "reads": [
+    "messages and threads",
+    "channels and members",
+    "files",
+    "canvases",
+    "user profiles",
+    "lists and to-dos"
+  ],
+  "changes": [
+    "send and schedule messages",
+    "create channels",
+    "add reactions",
+    "pin and unpin",
+    "create and edit canvases",
+    "upload files",
+    "edit lists and to-dos"
+  ],
+  "sign_in_note": "Confidential OAuth with a registered Slack app's client id and secret (PKCE for desktop); no dynamic registration, no SSE. The app must be a Marketplace or internal app; workspace admins may need to approve it.",
+  "links": {
+    "website": "https://slack.com",
+    "docs": "https://docs.slack.dev/ai/slack-mcp-server/"
+  },
+  "licence": "hosted, closed"
+}

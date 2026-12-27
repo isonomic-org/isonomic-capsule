@@ -1,0 +1,24 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "ramp",
+  "maker": "ramp",
+  "kind": "official",
+  "category": "Money and payments",
+  "about": "Look at Ramp spend, cards and bills, and act within your permissions",
+  "description": "Ramp hosts the server; it acts as the signed-in user and cannot exceed their rights. At sign-in the user picks full access or read-only. Connections expire after 30 days.",
+  "reads": [
+    "spend and transactions",
+    "cards, bills and other Ramp data the user can see"
+  ],
+  "changes": [
+    "Ramp actions the user is allowed to take (full-access connections only)"
+  ],
+  "sign_in_note": "Browser sign-in, choose the Ramp account and full or read-only access. Custom clients need their exact redirect URI allowlisted by Ramp. Sandbox: demo-mcp.ramp.com/mcp.",
+  "links": {
+    "website": "https://ramp.com",
+    "docs": "https://agents.ramp.com/docs/mcp/overview"
+  },
+  "licence": "hosted, closed"
+}

@@ -21,11 +21,13 @@
       "name": "Firecrawl",
       "vendor": "Firecrawl",
       "server": {
-        "url": "https://mcp.firecrawl.dev/v2/mcp-search"
+        "url": "https://mcp.firecrawl.dev/v2/mcp"
       },
       "transport": "http",
       "auth": {
-        "kind": "register"
+        "kind": "token",
+        "header": "authorization",
+        "how_to_get": "Firecrawl API key as a Bearer header; OAuth address /v2/mcp-oauth and search-only address /v2/mcp-search also exist. Local: npx -y firecrawl-mcp with FIRECRAWL_API_KEY; can point at a self-hosted Firecrawl."
       }
     },
     {
@@ -78,7 +80,7 @@
     },
     {
       "key": "aws-mcp",
-      "name": "AWS MCP",
+      "name": "AWS",
       "vendor": "Amazon Web Services",
       "server": {
         "regions": [
@@ -207,8 +209,8 @@
       }
     },
     {
-      "key": "grafana-cloud",
-      "name": "Grafana Cloud",
+      "key": "grafana",
+      "name": "Grafana",
       "vendor": "Grafana Labs",
       "server": {
         "url": "https://mcp.grafana.com/mcp"
@@ -256,7 +258,7 @@
       }
     },
     {
-      "key": "mongodb-atlas",
+      "key": "mongodb",
       "name": "MongoDB Atlas",
       "vendor": "MongoDB",
       "server": {

@@ -37,7 +37,6 @@ mod aside;
 mod beside;
 mod beside_email;
 mod email;
-mod email_add;
 mod email_login;
 mod joined;
 mod key_place;
@@ -45,6 +44,7 @@ mod restoring;
 mod seed;
 mod wallet;
 mod wallet_account;
+mod wallet_email;
 
 pub use account_keys::AccountKeys;
 pub(crate) use beside::Side;

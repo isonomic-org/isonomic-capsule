@@ -61,7 +61,7 @@
       "name": "Shopify",
       "vendor": "Shopify",
       "server": {
-        "url": "https://setup.shopify.com/mcp"
+        "url": "https://mcp.shopify.com"
       },
       "transport": "http",
       "auth": {
@@ -202,7 +202,7 @@
     },
     {
       "key": "wordpress",
-      "name": "WordPress",
+      "name": "WordPress.com",
       "vendor": "Automattic (WordPress.com)",
       "server": {
         "url": "https://public-api.wordpress.com/wpcom/v2/mcp/v1"
@@ -241,7 +241,7 @@
       "name": "Make",
       "vendor": "Make",
       "server": {
-        "url": "https://mcp.make.com/"
+        "url": "https://mcp.make.com/v2"
       },
       "transport": "http",
       "auth": {
@@ -265,7 +265,7 @@
       "name": "Excalidraw",
       "vendor": "Excalidraw",
       "server": {
-        "url": "https://mcp.excalidraw.com/mcp"
+        "url": "https://mcp.excalidraw.com"
       },
       "transport": "http",
       "auth": {

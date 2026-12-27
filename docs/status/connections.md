@@ -2,6 +2,15 @@
 
 Newest first. The person's tool servers (`crates/connections`): kept, signed in to and called by the engine.
 
+## 2026-12-27 · Each connector described, and the list on the wire
+
+- **Facts beside the catalogue** ([facts](../mcp/facts.md)): one file per connector key under `crates/connections/facts/` with its maker, kind, category, one line, a plain description, what it reads and changes, how it signs in, the plan it needs, its links, licence and status; and `makers.json`, the 71 makers they name, each with its logo permission (`granted`). 88 connectors have facts. **Only an entry with facts is listed**; the other entries are kept, so existing connections work as before.
+- **Served:** `connections.catalogue` (each listed entry with its facts, how it signs in from its own `auth`, and whether it is available) and `makers.get` (one maker across both catalogues, the connectors' record filled in from the models'), on SDK f218a69 (`SDK_REF`).
+- **Thirteen addresses now follow the makers' documents** (Cloudflare, Netlify, Datadog, Firecrawl, Make, Zapier, Raindrop.io, PayPal, Shopify, Xero, Ramp, Plaid, Excalidraw); Zapier, PayPal and Firecrawl take a token, Xero an app registered ahead of time. The ones from the curated files moved to `from-maker-docs.json`, `"checked": false`, so each is coming soon until `cargo xtask connectors-check` passes for it.
+- **22 servers added**, also unchecked: AWS Knowledge, Cal.com, Outlook, Teams, OneDrive and SharePoint (Work IQ), Google Docs and Sheets, Excalidraw+, HubSpot, Klaviyo, Mailchimp, Salesforce, Apify, Google Maps, Kagi, Perplexity, Composio, Pipedream, Raindrop.io, Alchemy, Coinbase. Jira, Confluence, Bitbucket and Loom are entries of their own at the Atlassian server (also unchecked, as new entries); `grafana-cloud`, `huggingface` and `mongodb-atlas` are now `grafana`, `hugging-face` and `mongodb`: the keys the window has always sent, so its saved connections to them now match their entries. A connection saved at an address that changed is kept as a custom connection (signed in to by registration, as before), and works again once added at the new address.
+- A server with an address per region (Datadog, Intercom, AWS) sends every region on the wire. A sign-in note that speaks of another way of signing in than the entry's is left out (12 of them), until the check settles which is right.
+- **Not yet:** local servers, address templates (Databricks, Elastic, Snowflake, n8n) and servers whose key goes in the address (Bright Data, Browserbase).
+
 ## 2026-12-27 · Every connector the public directories offer
 
 - **990 more servers** in the catalogue, now 1,035 entries in 30 data files ([the catalogue](../mcp/catalogue.md)): the remote servers of the public connector directories that the engine did not know, grouped by subject. 871 are signed in to by registration, 101 need no sign-in, and 18 need an app registered ahead of time with their vendor.

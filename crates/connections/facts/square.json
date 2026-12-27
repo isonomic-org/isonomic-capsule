@@ -1,0 +1,33 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "square",
+  "maker": "block",
+  "kind": "official",
+  "category": "Money and payments",
+  "about": "Read and update Square customers, orders, catalog items and payments",
+  "description": "Block's hosted server reaches the full Square API with OAuth, on production data only. A local npm server (Apache-2.0) also exists with a token and an optional read-only switch. The server is in beta.",
+  "reads": [
+    "customers",
+    "orders",
+    "catalog items",
+    "payments and business info"
+  ],
+  "changes": [
+    "create and update customers, orders, items and other Square records"
+  ],
+  "sign_in_note": "OAuth with your Square account, choosing scopes. Local option: npx square-mcp-server start with ACCESS_TOKEN; DISALLOW_WRITES=true makes it read-only; SANDBOX for test data.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://squareup.com",
+    "docs": "https://developer.squareup.com/docs/mcp",
+    "source": "https://github.com/square/square-mcp-server"
+  },
+  "licence": "hosted, closed",
+  "status": "beta",
+  "product_logo": {
+    "permission": "granted",
+    "terms": "https://developer.squareup.com/docs/brand-guidelines"
+  }
+}

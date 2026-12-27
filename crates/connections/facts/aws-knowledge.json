@@ -1,0 +1,22 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "aws-knowledge",
+  "maker": "aws",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Search and read current AWS docs and Region availability",
+  "description": "AWS's hosted, public MCP server over AWS documentation and guidance. It searches and reads docs, lists Regions, checks which services run in a Region and fetches AWS skills. No account needed; rate limits apply.",
+  "reads": [
+    "AWS documentation",
+    "Region list and service availability",
+    "AWS skills"
+  ],
+  "plan_needed": "free",
+  "links": {
+    "docs": "https://awslabs.github.io/mcp/servers/aws-knowledge-mcp-server"
+  },
+  "licence": "hosted, closed",
+  "status": "generally available"
+}

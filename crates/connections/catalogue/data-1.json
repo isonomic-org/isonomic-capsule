@@ -31,7 +31,7 @@
     },
     {
       "key": "google-cloud-bigquery",
-      "name": "Google Cloud BigQuery",
+      "name": "BigQuery",
       "vendor": "Google",
       "server": {
         "url": "https://bigquery.googleapis.com/mcp"

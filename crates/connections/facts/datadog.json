@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "datadog",
+  "maker": "datadog",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Search Datadog logs, traces and metrics; create monitors and notebooks",
+  "description": "Datadog's hosted server. An assistant can search logs and spans, look at dashboards, incidents and many other products, and create monitors or notebooks. Each Datadog region has its own address and admins can switch write access off.",
+  "reads": [
+    "logs",
+    "traces and spans",
+    "metrics and dashboards",
+    "incidents and cases",
+    "docs"
+  ],
+  "changes": [
+    "create monitors",
+    "create and edit notebooks",
+    "other write tools per toolset"
+  ],
+  "sign_in_note": "OAuth 2.0 recommended; personal or service access tokens as bearer tokens. Region addresses: mcp.us3/us5/ap1/ap2/uk1.datadoghq.com, mcp.datadoghq.eu; not on US government sites.",
+  "links": {
+    "website": "https://www.datadoghq.com",
+    "docs": "https://docs.datadoghq.com/mcp_server/setup.md"
+  },
+  "licence": "hosted, closed"
+}

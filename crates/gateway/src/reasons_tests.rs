@@ -179,16 +179,41 @@ async fn the_worker_of_a_built_in_model_that_always_reasons_is_marked_so() {
     assert!(!worker.always_reasons());
 }
 
-/// The engine downloads and loads one file per model (`ModelEntry::spec`):
-/// a built-in model split into several files would never load whole.
+/// The engine downloads and loads one file per model (`ModelEntry::spec`),
+/// so a built-in model split into several files, or made of parts, is not
+/// offered until downloads fetch every file; the defaults are one file.
 #[test]
-fn no_built_in_model_is_split_into_several_files() {
-    for entry in Manifest::builtin().entries() {
-        assert!(
-            entry.files.is_empty(),
-            "{} lists {} files",
-            entry.meta.id.as_str(),
-            entry.files.len()
-        );
+fn a_model_of_several_files_waits_and_the_defaults_are_one_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = Manifest::builtin();
+    let several: Vec<_> = manifest
+        .entries()
+        .iter()
+        .filter(|e| e.specs().len() > 1)
+        .collect();
+    let gateway = Gateway::new(
+        manifest.clone(),
+        dir.path().to_path_buf(),
+        None,
+        Arc::new(Open),
+        false,
+    );
+    let catalogue = gateway.catalogue();
+    for entry in &several {
+        assert!(catalogue.get(entry.meta.id.as_str()).is_none());
+    }
+    assert!(catalogue.entries().iter().all(|e| e.specs().len() == 1));
+    assert_eq!(
+        catalogue.entries().len() + several.len(),
+        manifest.entries().len()
+    );
+    let chat = manifest.default_chat().meta.id.as_str();
+    assert!(catalogue.get(chat).is_some(), "{chat}");
+    for id in manifest
+        .default_embeddings()
+        .into_iter()
+        .map(|e| e.meta.id.as_str())
+    {
+        assert!(catalogue.get(id).is_some(), "{id}");
     }
 }

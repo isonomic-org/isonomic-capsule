@@ -1,0 +1,24 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "fireflies",
+  "maker": "fireflies",
+  "kind": "official",
+  "category": "Communication",
+  "about": "Search and read Fireflies meeting transcripts and notes",
+  "description": "Fireflies' hosted server for meeting transcripts and notes. It has read and write tools that act as the signed-in Fireflies user, plus optional tools for Fireflies' own assistant. Tools vary by Fireflies plan.",
+  "reads": [
+    "meeting transcripts",
+    "meeting summaries and notes"
+  ],
+  "changes": [
+    "write actions as the Fireflies user (varies by plan)"
+  ],
+  "sign_in_note": "OAuth by default; an API key from Settings > Developer Settings also works as a bearer token. The old SSE transport is retired.",
+  "links": {
+    "website": "https://fireflies.ai",
+    "docs": "https://docs.fireflies.ai/getting-started/mcp-configuration"
+  },
+  "licence": "hosted, closed"
+}

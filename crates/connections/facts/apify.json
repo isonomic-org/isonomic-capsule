@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "apify",
+  "maker": "apify",
+  "kind": "official",
+  "category": "Search and web",
+  "about": "Find and run Apify scrapers and read their results",
+  "description": "Apify's server, hosted and as an npm package. It can search the Apify Store, run Actors such as web scrapers, and read datasets and key-value stores, plus manage runs, tasks and schedules. Actor runs use the account's paid usage; telemetry is on by default.",
+  "reads": [
+    "Apify Store listings",
+    "run results and datasets",
+    "key-value stores",
+    "Apify docs"
+  ],
+  "changes": [
+    "run Actors",
+    "manage key-value stores",
+    "manage runs, tasks, schedules and builds"
+  ],
+  "sign_in_note": "OAuth in the browser, or an Apify API token as a bearer header. Local: npx -y @apify/actors-mcp-server with APIFY_TOKEN. Discovery tools work without signing in.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://apify.com",
+    "docs": "https://docs.apify.com/platform/integrations/mcp",
+    "source": "https://github.com/apify/apify-mcp-server"
+  }
+}

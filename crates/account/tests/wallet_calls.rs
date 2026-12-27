@@ -50,13 +50,6 @@ async fn methods(wire: &impl broker::Account) -> SignInMethods {
     }
 }
 
-/// The person confirmed saving the recovery kit.
-fn kit_saved(computer: &Computer) {
-    computer.identity.person_id().unwrap();
-    computer.identity.kit_export(true).unwrap();
-    computer.identity.kit_saved().unwrap();
-}
-
 #[tokio::test]
 async fn the_built_in_wallet_with_the_kit_is_this_ids_and_works_offline() {
     let computer = Computer::new();
@@ -67,7 +60,7 @@ async fn the_built_in_wallet_with_the_kit_is_this_ids_and_works_offline() {
     let first = "Save your recovery kit first, then confirm it.";
     assert_eq!(early, (ErrorCode::AccountRefused, first.into()));
 
-    kit_saved(&computer);
+    computer.kit_saved();
     computer.network.store(false, Ordering::SeqCst);
     let made = account(wire, create(None, true)).await.unwrap();
     let id = computer.identity.person_id().unwrap();

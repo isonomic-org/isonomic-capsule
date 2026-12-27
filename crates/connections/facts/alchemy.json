@@ -1,0 +1,26 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "alchemy",
+  "maker": "alchemy",
+  "kind": "official",
+  "category": "Web3",
+  "about": "Query 100+ blockchains: balances, tokens, NFTs, prices, traces",
+  "description": "Alchemy's hosted server offers about 166 tools across admin, RPC and data on 100+ chains. It is mostly read-only; it can manage Alchemy apps and webhooks and drip testnet funds, but has no tool to sign or broadcast transactions. An older local npm server (MIT) exists.",
+  "reads": [
+    "chain state over RPC",
+    "token and NFT data, prices",
+    "simulations and traces"
+  ],
+  "changes": [
+    "create, update, delete Alchemy apps, webhooks, gas policies, allowlists",
+    "testnet faucet drips"
+  ],
+  "sign_in_note": "OAuth 2.1 with PKCE using an Alchemy account; select_app picks the app key for RPC and data calls.",
+  "links": {
+    "website": "https://www.alchemy.com",
+    "docs": "https://www.alchemy.com/docs/alchemy-mcp-server"
+  },
+  "licence": "hosted, closed"
+}

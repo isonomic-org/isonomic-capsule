@@ -1,0 +1,30 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "google-cloud-bigquery",
+  "maker": "google",
+  "kind": "official",
+  "category": "Data and databases",
+  "about": "Explore datasets and run SQL in Google BigQuery",
+  "description": "Google Cloud's hosted MCP server for BigQuery. It lists datasets and tables, reads their metadata and runs SQL, with a separate read-only query tool. Results stop at 3,000 rows and queries end after three minutes by default; normal BigQuery query charges apply.",
+  "reads": [
+    "datasets and tables",
+    "table and dataset metadata",
+    "query results"
+  ],
+  "changes": [
+    "run SQL that can change data or tables (execute_sql)"
+  ],
+  "sign_in_note": "OAuth with the bigquery scope; the account needs the MCP Tool User, BigQuery Job User and Data Viewer roles. Works in the BigQuery sandbox without a card. IAM deny policies can block the write tool.",
+  "plan_needed": "free",
+  "links": {
+    "docs": "https://docs.cloud.google.com/bigquery/docs/use-bigquery-mcp",
+    "source": "https://docs.cloud.google.com/bigquery/docs/reference/mcp"
+  },
+  "licence": "hosted, closed",
+  "product_logo": {
+    "permission": "granted",
+    "terms": "https://partnermarketinghub.withgoogle.com/brands/google/use-cases/product-co-branding/"
+  }
+}

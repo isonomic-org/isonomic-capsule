@@ -1,0 +1,28 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "wix",
+  "maker": "wix",
+  "kind": "official",
+  "category": "Design",
+  "about": "Create and manage Wix sites and call Wix APIs",
+  "description": "Wix's hosted server searches Wix docs, runs REST calls on the user's sites and handles site and account tasks. It can create sites from templates, publish them and upload media. A local npm option exists for clients without remote support.",
+  "reads": [
+    "Wix developer and help docs",
+    "site data through REST calls",
+    "domain availability"
+  ],
+  "changes": [
+    "create sites from templates",
+    "publish and deploy sites",
+    "upload images",
+    "site and account changes through APIs"
+  ],
+  "sign_in_note": "Signs in to the Wix account by default; or an API key plus account ID. Local: npm package @wix/mcp via npx (Node 19.9+).",
+  "links": {
+    "website": "https://www.wix.com",
+    "docs": "https://dev.wix.com/docs/api-reference/articles/ai-tools/wix-mcp/about-the-wix-mcp"
+  },
+  "licence": "hosted, closed"
+}

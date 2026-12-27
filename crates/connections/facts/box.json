@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "box",
+  "maker": "box",
+  "kind": "official",
+  "category": "Files and documents",
+  "about": "Search, read and ask questions of files stored in Box",
+  "description": "Box's hosted server. It reaches content the person can already see or edit, and can use Box AI to answer questions across files; Doc Gen needs Enterprise Advanced. A Box admin must first add the server and its credentials in the Admin Console.",
+  "reads": [
+    "files and folders",
+    "file content",
+    "Box AI answers"
+  ],
+  "changes": [
+    "file and folder changes within scope",
+    "Doc Gen documents (Enterprise Advanced)"
+  ],
+  "sign_in_note": "OAuth with a client id and secret that a Box admin generates when adding the server in the Admin Console.",
+  "plan_needed": "Box Business or higher",
+  "links": {
+    "website": "https://www.box.com",
+    "docs": "https://developer.box.com/guides/box-mcp/remote/",
+    "source": "https://github.com/box/mcp-server-box-remote"
+  },
+  "licence": "hosted, closed",
+  "status": "generally available"
+}

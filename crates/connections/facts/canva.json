@@ -1,0 +1,30 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "canva",
+  "maker": "canva",
+  "kind": "official",
+  "category": "Design",
+  "about": "Find, create, edit and export Canva designs",
+  "description": "Canva's hosted server for individual users searches designs and folders, creates designs from a prompt, edits them and exports PDF, PNG, JPG, PPTX or MP4. Resizing, autofill and brand kits need Canva Pro or above. A separate developer endpoint exists for apps built on Canva's APIs.",
+  "reads": [
+    "designs, pages, folders",
+    "brand kits and templates",
+    "assets"
+  ],
+  "changes": [
+    "create designs",
+    "edit designs",
+    "upload assets",
+    "create folders and comments",
+    "export designs"
+  ],
+  "sign_in_note": "Sign in to Canva in the browser. Developer apps instead use api.canva.com/connect/v1/mcp with their own OAuth client.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.canva.com",
+    "docs": "https://www.canva.dev/docs/connect/canva-mcp-server-setup"
+  },
+  "licence": "hosted, closed"
+}

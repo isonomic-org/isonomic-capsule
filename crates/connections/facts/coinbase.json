@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "coinbase",
+  "maker": "coinbase",
+  "kind": "official",
+  "category": "Web3",
+  "about": "Check Coinbase balances and markets, trade and make x402 payments",
+  "description": "Coinbase's hosted server works on the portfolios the user picks. It can place spot, futures and equity trades, convert, move funds between the user's own portfolios and pay x402 data providers in USDC on Base; it cannot withdraw. Coinbase allowlists each client, and some hosted clients only draft orders.",
+  "reads": [
+    "balances and portfolios",
+    "market data",
+    "fee tiers"
+  ],
+  "changes": [
+    "place trades",
+    "convert between assets",
+    "transfer between own portfolios",
+    "x402 payments from USDC on Base"
+  ],
+  "sign_in_note": "OAuth with a Coinbase account; Coinbase must allowlist the client, even with dynamic registration. Spend limits at coinbase.com/settings/agents.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.coinbase.com",
+    "docs": "https://docs.cdp.coinbase.com/coinbase-for-agents/overview"
+  },
+  "licence": "hosted, closed"
+}
