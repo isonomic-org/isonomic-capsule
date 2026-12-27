@@ -82,12 +82,34 @@ impl IdentityService {
     }
 
     /// The address is new and the account is a wallet's: add it to the
-    /// account, so a code to it finds the account from a new computer.
+    /// account, so a code to it finds the account from a new computer. An
+    /// address the account had is changed for this one.
     pub fn email_add(
         &self,
         service: &mut dyn Service,
         challenge: &Challenge,
     ) -> Result<(), EmailError> {
         self.0.person.email_add(service, challenge)
+    }
+
+    /// Check a code sent to the address a wallet account has: true when it
+    /// is right and the address still finds this account.
+    pub fn email_is_ours(
+        &self,
+        service: &mut dyn Service,
+        challenge: &Challenge,
+        code: &Code,
+    ) -> Result<bool, EmailError> {
+        self.0.person.email_is_ours(service, challenge, code)
+    }
+
+    /// Remove `email` from the wallet account: a code to it finds the
+    /// account no more. False when the service held no address for it.
+    pub fn email_remove(
+        &self,
+        service: &mut dyn Service,
+        email: &Email,
+    ) -> Result<bool, EmailError> {
+        self.0.person.email_remove(service, email)
     }
 }
