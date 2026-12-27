@@ -166,3 +166,17 @@ async fn signing_out_ends_the_challenge() {
     let ended = finish(&computer, &challenge, code).await.unwrap_err();
     assert_eq!(ended.code, ErrorCode::CodeExpired);
 }
+
+#[tokio::test]
+async fn the_address_stays_through_a_sign_out_and_a_sign_in_again() {
+    let computer = Computer::new();
+    let wallet = EthKey::from_seed(&[7; 32]);
+    computer.wallet(&wallet).await.unwrap();
+    add(&computer, ANA).await.unwrap();
+    computer.sign_out(true).await.unwrap();
+    assert_eq!(methods(&computer).await.email, None);
+    computer.wallet(&wallet).await.unwrap();
+    assert_eq!(methods(&computer).await.email.as_deref(), Some(ANA));
+    let again = begin(&computer, BEN).await.unwrap_err();
+    assert_eq!(again.code, ErrorCode::AccountRefused);
+}

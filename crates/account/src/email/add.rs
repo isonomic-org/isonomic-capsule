@@ -3,9 +3,13 @@
 
 //! A wallet account adds an email address (`account.email_add_*`): the
 //! same code step as signing in, then the address is registered with the
-//! account at the sign-in service and kept in `identity/account.json`. A
+//! account at the sign-in service and kept here (`record::added_email`). A
 //! new computer then finds the account with a code to it, and the wallet
 //! lets that computer in. The code alone lets no computer in.
+//!
+//! The sign-in service gives no way to read the address back, so only the
+//! computer that added it shows it. On another computer of the account an
+//! add is not refused, and the service then changes the address.
 
 use iam_account::Email;
 use iam_email_login::{Code, Verified};
@@ -70,7 +74,7 @@ impl Emails {
     /// right the challenge is spent, whether the address is added or not.
     pub(crate) fn add_finish(&self, challenge: &str, code: &str) -> Result<(), WireError> {
         let _turn = self.accounts.chain.turn();
-        let mut kept = self.may_add()?;
+        let kept = self.may_add()?;
         let code =
             Code::parse(code).map_err(|_| error(ErrorCode::BadRequest, "a code is six digits"))?;
         let mut slot = self.pending();
@@ -108,15 +112,16 @@ impl Emails {
         identity
             .email_add(&mut *service, &pending.challenge)
             .map_err(|e| self.wire(e))?;
-        kept.email = Some(pending.email.as_str().to_string());
-        record::write(&self.accounts.root, &kept).map_err(|why| {
-            error(
-                ErrorCode::IdentityUnavailable,
-                format!(
-                    "Your email was added to your account, but Isonomic couldn't save it in its \
-                     data folder ({why}). It shows again after you sign in."
-                ),
-            )
-        })
+        record::keep_added_email(&self.accounts.root, &kept.id, pending.email.as_str()).map_err(
+            |why| {
+                error(
+                    ErrorCode::IdentityUnavailable,
+                    format!(
+                        "Your email was added to your account, but Isonomic couldn't save it in \
+                         its data folder ({why}), so it doesn't show here."
+                    ),
+                )
+            },
+        )
     }
 }

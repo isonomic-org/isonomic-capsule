@@ -248,11 +248,16 @@ impl Accounts {
                 .is_some_and(|(id, wallet)| id == kept.id && page::show(&wallet) == *kept_wallet),
             None => self.identity.email_login()?.is_some_and(|id| id == kept.id),
         };
+        // A wallet account's address is the one added here, if any.
+        let email = match (kept.email, &kept.wallet) {
+            (None, Some(_)) => record::added_email(&self.root, &kept.id),
+            (email, _) => email,
+        };
         Ok(linked.then_some(Account {
             address: kept.address,
             wallet: kept.wallet,
             way: kept.way,
-            email: kept.email,
+            email,
             signed_in: kept.signed_in,
         }))
     }
