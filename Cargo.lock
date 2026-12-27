@@ -1433,6 +1433,7 @@ dependencies = [
  "ciborium",
  "id-core",
  "id-eth",
+ "p256",
  "serde",
  "serde_bytes",
 ]
