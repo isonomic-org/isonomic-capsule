@@ -3,7 +3,7 @@
 
 # The connector catalogue
 
-The engine knows some tool servers by a short key, such as `notion` or `linear`. What it knows about each is an entry in its catalogue (`connections::catalogue`), compiled in from the data files under `crates/connections/catalogue/`. Each file holds one group of connectors and stays under 20 KB. The build script compiles in every `.json` file in that folder, so a new file needs no other change. A file may give an `order` (a number): those files are listed first, by it, and the rest after them by name. The four curated files give 1 to 4.
+The engine knows some tool servers by a short key, such as `notion` or `linear`. What it knows about each is an entry in its catalogue (`connections::catalogue`), compiled in from the data files under `crates/connections/catalogue/`. Each file holds one group of connectors and stays under 20 KB. The build script compiles in every `.json` file in that folder, so a new file needs no other change. A file may give an `order` (a number): those files are listed first, by it, and the rest after them by name. The four curated files give 1 to 4. A file may also say `"checked": false`: its servers have not been through `cargo xtask connectors-check` yet, so each of its entries is listed as coming soon and a sign-in is refused, in the words "<name> is not checked with its server yet, so this version of Isonomic does not offer it." Once the check passes for the file, the line is removed.
 
 ## An entry
 
@@ -94,7 +94,7 @@ Whatever the profile, the scopes a sign-in asks for are the entry's `scopes`, el
 | `travel.json` | 16 | 6 | 10 | 0 | 0 |
 | `work-and-docs.json` | 11 | 11 | 0 | 0 | 0 |
 
-The groups named by subject (`communication.json`, `data-1.json` and the like) hold the remote servers of the public connector directories that the engine did not know yet, grouped by the directory's category and split where a file would pass 18 KB. They were added from the directory's own records: its address (or one per region), its transport, and whether it needs a sign-in. A server that needs none is `open`. One whose vendor only lets apps registered ahead of time sign in (Google's servers, Slack, Figma, Asana, Box, Microsoft and the ones whose directory record asks for a client of one's own) is `app_needed`, so it is listed as coming soon. Every other one is `register`. Unlike the first four files, these addresses have not been through `cargo xtask connectors-check` yet: it needs the network, which the build machine did not have. Run it before relying on them; it fails on a `register` entry whose server takes no registrations and on an `app_needed` one whose server does.
+The groups named by subject (`communication.json`, `data-1.json` and the like) hold the remote servers of the public connector directories that the engine did not know yet, grouped by the directory's category and split where a file would pass 18 KB. They were added from the directory's own records: its address (or one per region), its transport, and whether it needs a sign-in. A server that needs none is `open`. One whose vendor only lets apps registered ahead of time sign in (Google's servers, Slack, Figma, Asana, Box, Microsoft and the ones whose directory record asks for a client of one's own) is `app_needed`, so it is listed as coming soon. Every other one is `register`. Unlike the first four files, these addresses have not been through `cargo xtask connectors-check` yet: it needs the network, which the build machine did not have. So each of these files says `"checked": false`, and every entry in them is listed as coming soon until the check has run and the line is removed. The check fails on a `register` entry whose server takes no registrations and on an `app_needed` one whose server does.
 
 Not added from the directories: servers that run on the person's computer as desktop extensions, servers whose address is the person's own (a template not written yet), addresses that carry a query, and servers whose address or name is tied to one assistant product.
 
@@ -129,7 +129,7 @@ A client secret never reaches a log, an error, an event or a `Debug` print.
 
 ## Available or coming soon
 
-`Catalogue::listing()` (and `Connections::catalogue()`) lists every entry in order, each `Available` or `ComingSoon { reason }`. An entry is coming soon when its sign-in cannot be done by this copy of the engine: it is `app_needed`, or its registered client takes a `confidential` secret, an `installed-app` secret the build was made without, or the `https-relay` redirect. The reason is in the words the sign-in is refused with. The window is meant to render its list from this, keeping only the logos; the wire call that carries it is not in the SDK yet.
+`Catalogue::listing()` (and `Connections::catalogue()`) lists every entry in order, each `Available` or `ComingSoon { reason }`. An entry is coming soon when its sign-in cannot be done by this copy of the engine: its file is not checked yet, it is `app_needed`, or its registered client takes a `confidential` secret, an `installed-app` secret the build was made without, or the `https-relay` redirect. The reason is in the words the sign-in is refused with. The window is meant to render its list from this, keeping only the logos; the wire call that carries it is not in the SDK yet.
 
 ## Tokens
 

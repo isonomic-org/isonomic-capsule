@@ -5,7 +5,8 @@
 //! available now or coming soon, with the reason in plain words.
 //!
 //! An entry is coming soon when its sign-in cannot be done by this copy of
-//! the engine: it needs an app registered ahead of time and none is yet,
+//! the engine: its server has not been checked yet, or it needs an app
+//! registered ahead of time and none is yet,
 //! or its app takes a secret the build does not have or that a copy on a
 //! person's computer cannot keep, or signs in through a relay the engine
 //! does not have yet. Such an entry is
@@ -50,6 +51,7 @@ impl Catalogue {
     /// Whether `entry` can be signed in to by this copy of the engine.
     pub fn availability(&self, entry: &Entry) -> Availability {
         let usable = match &entry.auth {
+            _ if entry.unchecked => Err(entry.not_checked()),
             Auth::AppNeeded { .. } => Err(entry.app_needed()),
             Auth::Registered { .. } => self.registered_usable(entry),
             _ => Ok(()),

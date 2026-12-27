@@ -102,3 +102,33 @@ fn every_built_in_entry_is_listed() {
     // ahead of the directory ones.
     assert_eq!(listed[0].entry.key, "notion");
 }
+
+#[test]
+fn an_entry_from_a_file_not_checked_yet_is_coming_soon() {
+    let text = format!(
+        r#"{{"version": 1, "checked": false, "entries": [{}]}}"#,
+        entry("docs", "Docs", r#"{"kind": "register"}"#)
+    );
+    let list = Catalogue::parse(&[("unchecked.json", &text)]).unwrap();
+    let docs = list.get("docs").unwrap();
+    let Availability::ComingSoon { reason } = list.availability(docs) else {
+        panic!("docs should be coming soon");
+    };
+    assert!(
+        reason.contains("not checked with its server yet"),
+        "{reason}"
+    );
+    assert_eq!(docs.may_sign_in().unwrap_err(), reason);
+    // A file that says nothing is checked.
+    let list = catalogue();
+    assert!(!list.get("docs").unwrap().unchecked);
+}
+
+#[test]
+fn only_the_directory_files_are_not_checked_yet() {
+    let built = Catalogue::builtin();
+    for key in ["notion", "github", "datadog", "morningstar"] {
+        assert!(!built.get(key).unwrap().unchecked, "{key}");
+    }
+    assert!(built.entries().iter().any(|e| e.unchecked));
+}

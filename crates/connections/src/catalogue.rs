@@ -128,6 +128,10 @@ pub struct Entry {
     /// Tools taken to act even when their server says they only read.
     #[serde(default)]
     pub acts: Vec<String>,
+    /// Its file says its server has not been checked yet (`"checked":
+    /// false`): listed as coming soon, and a sign-in is refused.
+    #[serde(skip)]
+    pub unchecked: bool,
 }
 
 #[derive(Deserialize)]
@@ -145,7 +149,15 @@ struct File {
     #[serde(default)]
     #[allow(dead_code)]
     order: Option<u32>,
+    /// False when the file's servers have not been through
+    /// `cargo xtask connectors-check` yet.
+    #[serde(default = "yes")]
+    checked: bool,
     entries: Vec<Entry>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// The entries the engine knows.
@@ -195,7 +207,8 @@ impl Catalogue {
             if file.version != 1 {
                 return Err(format!("{name}: version {} is not 1", file.version));
             }
-            for entry in file.entries {
+            for mut entry in file.entries {
+                entry.unchecked = !file.checked;
                 check(&entry, &clients).map_err(|e| format!("{name}: {}: {e}", entry.key))?;
                 if entries.iter().any(|e| e.key == entry.key) {
                     return Err(format!("{name}: {}: the key is listed twice", entry.key));
@@ -287,6 +300,9 @@ impl Entry {
     /// Refused in plain words when the entry is not signed in to in the
     /// browser.
     pub(crate) fn may_sign_in(&self) -> Result<(), String> {
+        if self.unchecked {
+            return Err(self.not_checked());
+        }
         match &self.auth {
             Auth::Register | Auth::Registered { .. } | Auth::MetadataDocument { .. } => Ok(()),
             Auth::Token { how_to_get, .. } => Err(format!(
@@ -296,6 +312,16 @@ impl Entry {
             Auth::Open => Err(format!("{} needs no sign-in.", self.name)),
             Auth::AppNeeded { .. } => Err(self.app_needed()),
         }
+    }
+
+    /// Why an entry whose server has not been checked yet is not offered,
+    /// in the words its sign-in is refused with.
+    pub(crate) fn not_checked(&self) -> String {
+        format!(
+            "{} is not checked with its server yet, so this version of Isonomic \
+             does not offer it.",
+            self.name
+        )
     }
 
     /// Why an entry that needs an app registered ahead of time cannot be
