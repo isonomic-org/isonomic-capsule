@@ -62,15 +62,15 @@ pub(super) async fn makers(services: &Services, call: Call) -> Outcome {
         )),
         Err(error) => Err(error),
     };
-    let answered = held(connectors).and_then(|first| Ok((first, held(models)?)));
-    match answered {
-        Ok((Some(first), Some(second))) => Outcome::Result(Reply::Maker(merged(first, second))),
-        Ok((Some(maker), None)) | Ok((None, Some(maker))) => Outcome::Result(Reply::Maker(maker)),
-        Ok((None, None)) => Outcome::Error(WireError::new(
+    match (held(connectors), held(models)) {
+        (Ok(Some(first)), Ok(Some(second))) => Outcome::Result(Reply::Maker(merged(first, second))),
+        // One catalogue has it: a fault in the other does not hide it.
+        (Ok(Some(maker)), _) | (_, Ok(Some(maker))) => Outcome::Result(Reply::Maker(maker)),
+        (Err(error), _) | (_, Err(error)) => Outcome::Error(error),
+        (Ok(None), Ok(None)) => Outcome::Error(WireError::new(
             ErrorCode::NotFound,
             format!("no maker {id}"),
         )),
-        Err(error) => Outcome::Error(error),
     }
 }
 
@@ -198,6 +198,19 @@ mod tests {
         }
     }
 
+    /// A model catalogue that fails every call.
+    struct Broken;
+
+    impl crate::Models for Broken {
+        fn answer<'a>(
+            &'a self,
+            _: Option<&'a Manifest>,
+            _: Call,
+        ) -> BoxFuture<'a, Result<ModelsAnswer, WireError>> {
+            Box::pin(async { Err(WireError::new(ErrorCode::Internal, "broken")) })
+        }
+    }
+
     #[tokio::test]
     async fn a_maker_is_the_connectors_filled_from_the_models() {
         let dir = tempfile::tempdir().unwrap();
@@ -217,6 +230,10 @@ mod tests {
         let links: Vec<_> = lab.links.iter().map(|l| l.link_type.as_str()).collect();
         assert_eq!(links, ["website", "connectors-only", "models-only"]);
         assert_eq!(lab.links[0].url, "https://connectors.example");
+        // A fault in the model catalogue does not hide the connectors' one.
+        both.models = Arc::new(Broken);
+        assert_eq!(found(makers(&both, get("lab")).await), "connectors");
+        both.models = Arc::new(Named("-", "lab"));
         both.connections = Arc::new(Named("-", "-"));
         assert_eq!(found(makers(&both, get("lab")).await), "models");
         // With no connections service at all, still the models'.
@@ -226,6 +243,12 @@ mod tests {
             panic!("an unknown maker was found");
         };
         assert_eq!(error.code, ErrorCode::NotFound);
+        // Found nowhere, and one catalogue failed: its error.
+        both.models = Arc::new(Broken);
+        let Outcome::Error(error) = makers(&both, get("lab")).await else {
+            panic!("a maker was found in a broken catalogue");
+        };
+        assert_eq!(error.code, ErrorCode::Internal);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

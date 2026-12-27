@@ -14,7 +14,6 @@
     "product usage and API volumes",
     "teams"
   ],
-  "sign_in_note": "Get an OAuth access token (scope mcp:dashboard, client_credentials grant) from Plaid's /oauth/token; tokens last 15 minutes. Needs Production access to at least one Plaid product. A separate local Sandbox toolkit exists for coding.",
   "plan_needed": "paid plan: Plaid Production access",
   "links": {
     "website": "https://plaid.com",

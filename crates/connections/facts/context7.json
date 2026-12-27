@@ -12,7 +12,6 @@
     "library documentation",
     "code examples"
   ],
-  "sign_in_note": "Works without a key; a free key from context7.com/dashboard, sent as a bearer token, raises limits. Local: npm @upstash/context7-mcp.",
   "plan_needed": "free",
   "links": {
     "website": "https://context7.com",

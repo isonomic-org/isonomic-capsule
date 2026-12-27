@@ -16,7 +16,6 @@
   "changes": [
     "any AWS API action your IAM rights allow (create, change, delete resources)"
   ],
-  "sign_in_note": "Uses your AWS IAM credentials signed with SigV4 through the local MCP Proxy for AWS (uvx mcp-proxy-for-aws <url>, needs uv). Doc search needs no sign-in. Hosted in us-east-1 and Frankfurt; it can act in any Region.",
   "plan_needed": "AWS account (no charge for the server; pay for resources used)",
   "links": {
     "docs": "https://docs.aws.amazon.com/aws-mcp/latest/userguide/mcp-server.html"

@@ -23,6 +23,7 @@ pub(crate) fn connector(listed: Listed) -> wire::CatalogueConnector {
     };
     let mut connector =
         wire::CatalogueConnector::new(listed.entry.key, listed.entry.name, server, availability);
+    connector.regions = regions(&listed.entry.server);
     connector.transport = Some(transport(listed.entry.transport).into());
     connector.facts = facts(listed.facts, &listed.entry.auth);
     connector
@@ -38,7 +39,8 @@ fn sign_in(auth: &Auth) -> &'static str {
     }
 }
 
-/// Where a person connects it: the address, or a region's first one. A
+/// Where a person connects it: the address, or the first region's (the
+/// rest are in `regions`). A
 /// template entry is never listed (`Catalogue::with_facts` refuses its
 /// facts); were one, this would be its first variant, parts in braces.
 fn first_address(address: &Address) -> String {
@@ -47,6 +49,20 @@ fn first_address(address: &Address) -> String {
         Address::Regions(regions) => regions[0].url.clone(),
         Address::Template(template) => template.variants[0].clone(),
     }
+}
+
+/// Each regional address the person picks from; none for one address.
+fn regions(address: &Address) -> Vec<wire::Region> {
+    let Address::Regions(regions) = address else {
+        return Vec::new();
+    };
+    regions
+        .iter()
+        .map(|r| wire::Region {
+            name: r.name.clone(),
+            url: r.url.clone(),
+        })
+        .collect()
 }
 
 fn transport(transport: Transport) -> &'static str {

@@ -18,7 +18,6 @@
     "manage projects",
     "manage deployments"
   ],
-  "sign_in_note": "OAuth; the client must be on Vercel's reviewed list or use a Client ID Metadata Document (CIMD). Access matches the user's Vercel account.",
   "plan_needed": "free",
   "links": {
     "website": "https://vercel.com",

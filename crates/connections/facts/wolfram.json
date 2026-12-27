@@ -12,7 +12,6 @@
     "Wolfram|Alpha answers and data",
     "results of Wolfram Language code"
   ],
-  "sign_in_note": "Wolfram's pages do not say whether the hosted server needs sign-in. Local: Wolfram/AgentTools paclet, built into Wolfram Language 15, needs a licensed Wolfram product.",
   "plan_needed": "free",
   "links": {
     "website": "https://www.wolfram.com/artificial-intelligence/mcp/",

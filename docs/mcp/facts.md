@@ -17,7 +17,7 @@ What a person reads about a connector before connecting it lives beside the cata
 | `about` | R | One line, at most 80 characters |
 | `description` | R | Two or three plain sentences, with any catch (admin approval, a paid plan) |
 | `reads`, `changes` | O | Short phrases. `changes` is what will ask for the person's approval |
-| `sign_in_note` | O | A sentence on signing in. How the person signs in is never a fact: `connections.catalogue` gives it from the entry's own `auth` (`browser`, `browser-registered-app`, `token` or `none`), so the card cannot promise one the engine does not do |
+| `sign_in_note` | O | A sentence on signing in. How the person signs in is never a fact: `connections.catalogue` gives it from the entry's own `auth` (`browser`, `browser-registered-app`, `token` or `none`), so the card cannot promise one the engine does not do. A note that speaks of another way is left out |
 | `plan_needed` | O | `free`, or the plan in words |
 | `links` | O | `website`, `docs`, `source`, `licence`, `privacy`: `https://` pages, one button each |
 | `licence` | O | The server code's SPDX id, or `hosted, closed` |

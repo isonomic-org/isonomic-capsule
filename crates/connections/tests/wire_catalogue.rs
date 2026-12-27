@@ -58,6 +58,15 @@ async fn the_catalogue_lists_each_entry_with_facts_and_its_maker() {
         panic!("cloudflare's new address is not checked yet");
     };
     assert!(reason.contains("not checked"), "{reason}");
+    // A server with an address per region sends each; `server` is the
+    // first.
+    let datadog = listed.iter().find(|c| c.key == "datadog").unwrap();
+    assert!(datadog.regions.len() > 1);
+    let Server::Remote { url } = &datadog.server else {
+        panic!("datadog is remote");
+    };
+    assert_eq!(url, &datadog.regions[0].url);
+    assert!(notion.regions.is_empty());
 }
 
 #[tokio::test]

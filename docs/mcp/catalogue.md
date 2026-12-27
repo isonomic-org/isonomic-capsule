@@ -76,7 +76,7 @@ Whatever the profile, the scopes a sign-in asks for are the entry's `scopes`, el
 | `financial-services-1.json` | 63 | 57 | 5 | 1 | 0 |
 | `financial-services-2.json` | 62 | 54 | 5 | 3 | 0 |
 | `financial-services-3.json` | 37 | 35 | 2 | 0 | 0 |
-| `from-maker-docs.json` | 28 | 16 | 1 | 6 | 5 |
+| `from-maker-docs.json` | 32 | 16 | 1 | 10 | 5 |
 | `health-and-life-sciences.json` | 40 | 34 | 6 | 0 | 0 |
 | `legal.json` | 35 | 34 | 1 | 0 | 0 |
 | `media-entertainment.json` | 11 | 10 | 1 | 0 | 0 |
@@ -93,11 +93,11 @@ Whatever the profile, the scopes a sign-in asks for are the entry's `scopes`, el
 | `sales-and-marketing-2.json` | 22 | 22 | 0 | 0 | 0 |
 | `shopping.json` | 28 | 20 | 8 | 0 | 0 |
 | `travel.json` | 16 | 6 | 10 | 0 | 0 |
-| `work-and-docs.json` | 15 | 15 | 0 | 0 | 0 |
+| `work-and-docs.json` | 11 | 11 | 0 | 0 | 0 |
 
 The groups named by subject (`communication.json`, `data-1.json` and the like) hold the remote servers of the public connector directories that the engine did not know yet, grouped by the directory's category and split where a file would pass 18 KB. They were added from the directory's own records: its address (or one per region), its transport, and whether it needs a sign-in. A server that needs none is `open`. One whose vendor only lets apps registered ahead of time sign in (Google's servers, Slack, Figma, Asana, Box, Microsoft and the ones whose directory record asks for a client of one's own) is `app_needed`, so it is listed as coming soon. Every other one is `register`. Unlike the first four files, these addresses have not been through `cargo xtask connectors-check` yet: it needs the network, which the build machine did not have. So each of these files says `"checked": false`, and every entry in them is listed as coming soon until the check has run and the line is removed. The check fails on any entry its server does not answer as the entry says (below).
 
-`from-maker-docs.json` (`"checked": false` too) holds the servers whose address the makers' own documents give differently from before (Cloudflare, Netlify, Datadog, Zapier, PayPal, Ramp, moved out of the curated files until the check runs) and the popular servers neither the directories nor the curated files had (AWS Knowledge, Microsoft's Work IQ for Outlook, Teams, OneDrive and SharePoint, Google Docs and Sheets, HubSpot, Salesforce, Perplexity and others). Jira, Confluence, Bitbucket and Loom are entries of their own at the Atlassian server, beside `atlassian`.
+`from-maker-docs.json` (`"checked": false` too) holds the servers whose address the makers' own documents give differently from before (Cloudflare, Netlify, Datadog, Zapier, PayPal, Ramp, moved out of the curated files until the check runs) and the popular servers neither the directories nor the curated files had (AWS Knowledge, Microsoft's Work IQ for Outlook, Teams, OneDrive and SharePoint, Google Docs and Sheets, HubSpot, Salesforce, Perplexity and others). So are Jira, Confluence, Bitbucket and Loom: entries of their own at the Atlassian server, each card for one product, though a connection to any of them reaches every Atlassian tool the person's sign-in allows.
 
 Not added from the directories: servers that run on the person's computer as desktop extensions, servers whose address is the person's own (a template not written yet), addresses that carry a query, and servers whose address or name is tied to one assistant product.
 

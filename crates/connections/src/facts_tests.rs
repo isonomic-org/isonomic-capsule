@@ -94,6 +94,8 @@ fn the_windows_keys_name_the_products() {
     for key in ["jira", "confluence", "bitbucket", "loom"] {
         assert_eq!(&built.get(key).unwrap().server, atlassian, "{key}");
         assert!(built.facts().of(key).is_some(), "{key}");
+        // A new entry, so not checked yet, though its server is.
+        assert!(built.get(key).unwrap().unchecked, "{key}");
     }
     for key in ["grafana", "hugging-face"] {
         assert!(built.facts().of(key).is_some(), "{key}");

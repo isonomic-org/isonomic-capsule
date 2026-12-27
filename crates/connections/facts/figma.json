@@ -20,7 +20,6 @@
     "send code-built UI to the canvas (select clients)",
     "write Specs (open beta)"
   ],
-  "sign_in_note": "Signs in with a Figma account. Seat and file permissions apply; rate limits on the Plans, access and permissions page.",
   "links": {
     "website": "https://www.figma.com",
     "docs": "https://developers.figma.com/docs/figma-mcp-server/",

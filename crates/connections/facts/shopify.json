@@ -16,7 +16,6 @@
     "set up and customise a theme",
     "add and manage products"
   ],
-  "sign_in_note": "Sign-in method not described on the page; partner access by request.",
   "links": {
     "website": "https://www.shopify.com",
     "docs": "https://shopify.dev/docs/api/shopify-mcp"
