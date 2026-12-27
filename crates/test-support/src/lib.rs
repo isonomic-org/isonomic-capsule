@@ -46,3 +46,17 @@ pub fn copy_executable(from: &Path, to: &Path) {
         .expect("start the copier");
     assert!(status.success(), "copy {from:?} to {to:?}");
 }
+
+/// A checksum for a test model `id`: 64 lower-case hex digits, the same for
+/// the same id and different for different ids, so a test catalogue's
+/// entries are never taken for the same weights. Not a real SHA-256.
+pub fn fake_sha256(id: &str) -> String {
+    (0u64..4)
+        .map(|seed| {
+            let hash = id.bytes().fold(0xcbf2_9ce4_8422_2325 ^ seed, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            });
+            format!("{hash:016x}")
+        })
+        .collect()
+}

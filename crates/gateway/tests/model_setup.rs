@@ -34,8 +34,8 @@ impl RamGate for Open {
 }
 
 fn manifest() -> Manifest {
-    let hash = "0".repeat(64);
     let model = |id: &str, size: u64, caps: &str, extra: &str| {
+        let hash = test_support::fake_sha256(id);
         format!(
             r#"{{"id":"{id}","name":"{id}","file_name":"{id}.gguf","source_url":"https://example.invalid/{id}","sha256":"{hash}","size_bytes":{size},"context_length":4096,"capabilities":[{caps}],"license":{{"name":"Apache-2.0","commercial_use":true,"url":"https://example.invalid"}}{extra}}}"#
         )

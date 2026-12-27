@@ -25,8 +25,8 @@ use registry::GrantStore;
 const SLEEPER: &str = "#!/bin/sh\necho \"$@\" >> \"$0.args\"\nexec /bin/sleep 3600\n";
 
 fn catalogue_json() -> String {
-    let hash = "0".repeat(64);
     let model = |id: &str, file: &str, size: u64, caps: &str| {
+        let hash = test_support::fake_sha256(id);
         format!(
             r#"{{"id":"{id}","name":"{id}","file_name":"{file}","source_url":"https://example.invalid/{file}","sha256":"{hash}","size_bytes":{size},"context_length":4096,"capabilities":[{caps}],"license":{{"name":"Apache-2.0","commercial_use":true,"url":"https://example.invalid"}}}}"#
         )
