@@ -106,15 +106,15 @@ impl StackSystem {
         let _ = self.room.set(room);
     }
 
-    /// A service just went degraded: if the disk is short of room, wait for it in
-    /// a task of its own, then retry it. The wait ends without a retry once
-    /// the service is no longer degraded (a `system.retry` came first) or
-    /// the engine has gone.
+    /// A service just went degraded: if the disk is short of room, wait for
+    /// it in a task of its own, then start the service again. The wait ends
+    /// without a start once the service is no longer degraded (a
+    /// `system.retry` came first) or the engine has gone.
     fn on_degraded(self: &Arc<Self>, name: &str) {
         let Some(room) = self.room.get().cloned() else {
             return;
         };
-        let Some(then) = room.full() else { return };
+        let Some(then) = room.begin(name) else { return };
         capsule_core::log::line(&format!(
             "{name} stopped while the disk is full; it starts again once there is room"
         ));
@@ -122,18 +122,47 @@ impl StackSystem {
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(room.interval()).await;
-                let Some(system) = weak.upgrade() else { return };
+                let Some(system) = weak.upgrade() else { break };
                 match system.stack.get(&name) {
                     Some(s) if s.state() == ServiceState::Degraded => {}
-                    _ => return,
+                    _ => break,
                 }
                 if room.has_room(then) {
                     capsule_core::log::line(&format!("{name}: there is room again, starting it"));
-                    let _ = system.retry(&name);
+                    // Ended first: a start that fails at once may wait again.
+                    room.end(&name, true);
+                    let _ = system.start_again(&name);
                     return;
                 }
             }
+            room.end(&name, false);
         });
+    }
+
+    /// Start a degraded service again, in a task of its own: how it ends
+    /// shows in its state.
+    fn start_again(&self, service: &str) -> Result<(), proto::WireError> {
+        let Some(supervisor) = self.stack.get(service) else {
+            return Err(crate::system_calls::unknown_service(service));
+        };
+        if supervisor.state() != ServiceState::Degraded {
+            return Err(proto::WireError::new(
+                proto::ErrorCode::NotDegraded,
+                format!("{service} is not degraded"),
+            ));
+        }
+        // One already under way is not started twice, which would stop the
+        // first part way.
+        if !lock(&self.retrying).insert(service.to_string()) {
+            return Ok(());
+        }
+        let (stack, retrying) = (Arc::clone(&self.stack), Arc::clone(&self.retrying));
+        let name = service.to_string();
+        tokio::spawn(async move {
+            let _ = stack.retry(&name).await;
+            lock(&retrying).remove(&name);
+        });
+        Ok(())
     }
 
     /// Resolves once a client has asked the engine to shut down.
@@ -210,28 +239,13 @@ impl System for StackSystem {
     }
 
     fn retry(&self, service: &str) -> Result<(), proto::WireError> {
-        let Some(supervisor) = self.stack.get(service) else {
-            return Err(crate::system_calls::unknown_service(service));
-        };
-        if supervisor.state() != ServiceState::Degraded {
-            return Err(proto::WireError::new(
-                proto::ErrorCode::NotDegraded,
-                format!("{service} is not degraded"),
-            ));
+        // Asked for by the person: a service that ran out of tries for room
+        // may be started again for room once more.
+        if let Some(room) = self.room.get() {
+            room.reset(service);
         }
-        // A retry already under way answers `retrying` too and starts no
-        // second one, which would stop the first part way.
-        if !lock(&self.retrying).insert(service.to_string()) {
-            return Ok(());
-        }
-        let (stack, retrying) = (Arc::clone(&self.stack), Arc::clone(&self.retrying));
-        let name = service.to_string();
-        // The answer is `retrying`; how it ends shows in the service's state.
-        tokio::spawn(async move {
-            let _ = stack.retry(&name).await;
-            lock(&retrying).remove(&name);
-        });
-        Ok(())
+        // The answer is `retrying`, also for one already under way.
+        self.start_again(service)
     }
 
     fn request_shutdown(&self) {
