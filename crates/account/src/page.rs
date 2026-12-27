@@ -31,8 +31,11 @@ pub const VERSION: u32 = 2;
 pub enum Way {
     /// An email code, typed in the app.
     Email,
-    /// A wallet of their own, on the page.
+    /// A wallet of their own, on the page or a phone.
     Wallet,
+    /// Isonomic's built-in wallet: the account is this computer's ID, and
+    /// its way back is an email, the recovery kit, or both (`own`).
+    IsonomicWallet,
 }
 
 /// The sign-in page's address.

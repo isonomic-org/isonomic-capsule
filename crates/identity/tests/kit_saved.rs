@@ -75,8 +75,10 @@ async fn a_saved_kit_has_no_seed_here_and_still_restores() {
     let seal = old.backup_seal().expect("the kit's seal");
     let kit = old.kit_export(true).unwrap();
     assert!(store.seed(1).is_some(), "kept until the kit is saved");
+    assert!(!old.kit_confirmed().unwrap(), "exported, not yet saved");
 
     old.kit_saved().unwrap();
+    assert!(old.kit_confirmed().unwrap());
     assert!(store.seed(1).is_none(), "the seed is deleted");
     let kept = old.kit_status();
     assert!(kept.saved_at.is_some() && kept.recovery.is_some());
@@ -93,6 +95,10 @@ async fn a_saved_kit_has_no_seed_here_and_still_restores() {
     let restored = new.kit_restore(&kit.document, &kit.words, false).unwrap();
     assert_eq!(restored.id, kit.id);
     assert!(new_store.seed(2).is_some(), "the new kit's seed");
+    assert!(
+        !new.kit_confirmed().unwrap(),
+        "the new kit is not saved yet"
+    );
     new.kit_saved().unwrap();
     assert!(new_store.seed(2).is_none());
     assert!(matches!(new.kit_export(true), Err(RecoveryError::Saved)));

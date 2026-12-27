@@ -9,6 +9,7 @@
 
 #[cfg(feature = "test-sign-in")]
 pub mod made_up;
+pub mod phone;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -103,6 +104,8 @@ pub struct Computer {
     pub identity: IdentityService,
     pub network: Arc<AtomicBool>,
     pub lose: Arc<AtomicBool>,
+    backend: Backend,
+    connect: Connect,
 }
 
 impl Computer {
@@ -146,10 +149,7 @@ impl Computer {
             p256: identity::Protection::Memory,
         };
         let clock = Arc::new(ManualClock::at(NOW));
-        let capsule = "0123456789abcdef0123456789abcdef";
-        let keys = Box::new(move || Ok(backend.clone()));
-        let person = Person::new(dir.path(), capsule, keys, clock.clone());
-        let identity = IdentityService::new(person);
+        let identity = identity_of(dir.path(), &backend, &clock);
         let accounts = open(dir.path(), identity.clone(), clock);
         let (network, lose) = (
             Arc::new(AtomicBool::new(true)),
@@ -158,11 +158,13 @@ impl Computer {
         let line = (Arc::clone(&login), Arc::clone(&lose));
         let connect: Connect = Arc::new(move || Box::new(Line(line.0.clone(), line.1.clone())));
         let on = Arc::clone(&network);
-        let wire = Wire::new(Arc::clone(&accounts), Some(connect), move || {
+        let wire = Wire::new(Arc::clone(&accounts), Some(connect.clone()), move || {
             on.load(Ordering::SeqCst)
         });
         let wire = Arc::new(wire);
         Self {
+            backend,
+            connect,
             dir,
             login,
             wallets,
@@ -227,7 +229,19 @@ impl Computer {
         waiting.await.unwrap()
     }
 
-    pub async fn email(&self, email: &str) -> Result<Account, WireError> {
+    /// This computer's engine started again over the same Capsule and
+    /// keys, with the sign-in service or with none, its network on.
+    pub fn again(&self, service: bool) -> Wire {
+        let clock = Arc::new(ManualClock::at(NOW));
+        let identity = identity_of(self.dir.path(), &self.backend, &clock);
+        let accounts = Accounts::open(self.dir.path(), None, identity, clock);
+        let connect = service.then(|| self.connect.clone());
+        Wire::new(accounts, connect, || true)
+    }
+
+    /// A code sent to `email` and checked: its challenge, and whether the
+    /// address has an account.
+    pub async fn verified(&self, email: &str) -> Result<(String, EmailOutcome), WireError> {
         self.login.lock().unwrap().advance(31);
         let begin = EmailBegin {
             email: email.into(),
@@ -248,8 +262,13 @@ impl Computer {
         let Reply::EmailVerified(found) = self.wire.call(verify).await? else {
             panic!("a found account or none");
         };
+        Ok((challenge, found.outcome))
+    }
+
+    pub async fn email(&self, email: &str) -> Result<Account, WireError> {
+        let (challenge, outcome) = self.verified(email).await?;
         let finish = EmailFinish { challenge };
-        let call = match found.outcome {
+        let call = match outcome {
             EmailOutcome::Existing => Call::AccountEmailJoin(finish),
             _ => Call::AccountEmailCreate(finish),
         };
@@ -270,6 +289,13 @@ impl Computer {
     pub fn log(&self) -> String {
         std::fs::read_to_string(self.dir.path().join("identity/person.log")).unwrap()
     }
+}
+
+fn identity_of(root: &Path, backend: &Backend, clock: &Arc<ManualClock>) -> IdentityService {
+    let (backend, clock) = (backend.clone(), Arc::clone(clock));
+    let capsule = "0123456789abcdef0123456789abcdef";
+    let keys = Box::new(move || Ok(backend.clone()));
+    IdentityService::new(Person::new(root, capsule, keys, clock))
 }
 
 pub fn param(page: &SignInPage, name: &str) -> String {

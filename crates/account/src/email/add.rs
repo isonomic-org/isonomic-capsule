@@ -17,7 +17,14 @@ use isonomic_proto::account as wire;
 use isonomic_proto::{ErrorCode, WireError};
 
 use super::{error, name, refused, start_again, Emails, Pending};
+use crate::keeper::Keeper;
 use crate::record;
+
+/// What the person reads adding an email to the built-in wallet made with
+/// the recovery kit alone.
+pub(crate) const BUILT_IN_NOT_YET: &str =
+    "Adding an email to Isonomic's built-in wallet isn't supported yet. Your recovery kit is \
+     its way back.";
 
 impl Emails {
     /// The account this computer is signed in to, if a wallet owns it and
@@ -37,7 +44,11 @@ impl Emails {
                 "Your account has an email already. Change it instead.",
             ));
         }
-        // An account on a chain binds no wallet in the key log.
+        // The built-in wallet's key log binds no wallet to add it to.
+        if account.keeper() == Keeper::ThisComputer {
+            return Err(refused(BUILT_IN_NOT_YET));
+        }
+        // Nor does an account on a chain's.
         if account.wallet.is_none() || kept.on_chain {
             return Err(refused(identity::EmailError::NoWallet));
         }

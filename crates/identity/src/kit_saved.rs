@@ -90,6 +90,17 @@ impl IdentityService {
         status(self.0.person.root())
     }
 
+    /// Whether the person confirmed saving the kit (`kit_saved`) and the
+    /// ID's key log still commits to it, so the kit brings the ID back.
+    /// Reads the log, never the key store.
+    pub fn kit_confirmed(&self) -> Result<bool, crate::IdentityError> {
+        let person = &self.0.person;
+        let Some(log) = person.read()? else {
+            return Ok(false);
+        };
+        Ok(saved_key(&status(person.root()), &log).is_some())
+    }
+
     /// Whether `log`'s kit was confirmed saved, so it is not shown again.
     /// A seed a stop left behind is deleted first; one that is not the
     /// saved kit's is left alone.
