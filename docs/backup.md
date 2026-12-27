@@ -34,8 +34,10 @@ A destination is a folder or the account's Cloud Vault (`Destination::Vault`). E
 - While "Only this device" is on (`Options::remote`), choosing Vault, listing it, saving to it and restoring from it are `remote_disabled`; a save keeps that as its problem. A save or a fetch under way stops reaching Vault at its next call once the switch is turned on, and fails there.
 - Vault is reached before it is kept as the destination, one `backup.configure` at a time. One the network does not reach is `backup_unreachable`, on every call.
 - `backup.get` shows `vault` (plan and bytes used) while Vault is the destination, as `CloudVault::usage` last heard it; that call never blocks.
-- **No build links a Vault client yet** (`cloud: None` in the engine): choosing Vault answers `backup_unreachable` and says so, and the destination stays as it was. The client comes from its own open repository; once it is linked, nothing else here changes.
-- A snapshot in Vault opens, like one in a folder, with the key's note sealed to the recovery kit. Opening it with the account's wallet or email sign-in instead, when no computer is left, waits on the identity library.
+- The client is `crates/cloud-vault`, reached through `backup::Cloud` (`src/cloud/`); see [cloud-vault.md](cloud-vault.md). **Only a test build reaches Vault**, its test version, when `ISONOMIC_TEST_VAULT_URL` and `ISONOMIC_TEST_VAULT_KEY` are set. Any other build has `cloud: None`: choosing Vault answers `backup_unreachable` and says so, and the destination stays as it was.
+- Vault needs the recovery kit on this computer for now (`backup_key_missing` without it): the kit names the account and opens it on another computer. Opening it with the account's wallet or email sign-in instead, when no computer is left, waits on the identity library.
+- A snapshot in Vault opens, like one in a folder, with the key's note sealed to the recovery kit; the notes are kept in the account's wraps blob.
+- A computer that isn't in the account (it has the kit alone) lists and restores; a save from it is refused, plainly.
 
 ## Saving while the engine runs
 
@@ -59,7 +61,7 @@ With `automatic` on and a destination, the first save runs at once and the next 
 ## Not there yet
 
 - Dropping old snapshots (Desktop's 7 daily, 4 weekly and 12 monthly); every snapshot is kept.
-- A Vault client in the build, and a paid Vault plan (it is `testing`, free, for now).
+- Vault in a build people download (it waits on the real service), a second computer saving to the same account, and a paid plan (it is `testing`, free, for now).
 - Two computers that copied one Capsule (one Capsule ID) each make their own key, so the last to save writes the note.
 - A save that the engine's stop cuts short may have written its head; the next save finds it is its own and goes on.
 - A run on a Mac, and the whole engine with a real database and vector store.

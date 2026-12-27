@@ -31,6 +31,13 @@ pub fn backup_key(capsule_id: &str) -> String {
     format!("capsule/{capsule_id}/backup-key")
 }
 
+/// The seed of the Capsule `capsule_id`'s keys at the account's Cloud
+/// Vault: 32 bytes, then the fingerprint of the recovery kit its account
+/// was opened with.
+pub fn cloud_vault_seed(capsule_id: &str) -> String {
+    format!("capsule/{capsule_id}/cloud-vault-seed")
+}
+
 /// What a second put under a taken name is refused with.
 pub(crate) fn already_kept(name: &str) -> String {
     format!("{name} is already kept")

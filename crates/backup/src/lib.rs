@@ -17,6 +17,7 @@
 //!   subscription.
 
 mod calls;
+mod cloud;
 mod errors;
 mod kept;
 mod key;
@@ -35,8 +36,9 @@ use isonomic_proto::{Call, Reply, WireError};
 use tokio::sync::{broadcast, Notify};
 use vault::Vault;
 
+pub use cloud::Cloud;
 pub use key::{NoSeal, Seal};
-pub use place::{CloudVault, Store};
+pub use place::{CloudVault, Store, Unopened};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 

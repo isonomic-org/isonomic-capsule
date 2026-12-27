@@ -1,0 +1,16 @@
+[package]
+name = "cloud-vault"
+description = "A device's client for the account's Cloud Vault: its wire format, signed requests, and the pack and head calls a backup needs. Follows Vault's draft format"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[dependencies]
+ring.workspace = true
+ureq.workspace = true
+x25519-dalek.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

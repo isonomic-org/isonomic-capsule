@@ -19,6 +19,8 @@ test-sign-in = ["account/test-sign-in"]
 [dependencies]
 account.workspace = true
 backup.workspace = true
+# The account's Cloud Vault, reached only by a test build for now.
+cloud-vault.workspace = true
 gateway.workspace = true
 isonomic-model-library.workspace = true
 # This computer's name, for a phone wallet's sign-in.

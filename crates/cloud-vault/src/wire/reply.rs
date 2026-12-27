@@ -1,0 +1,253 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What the calls this client makes answer. Parts a backup doesn't use
+//! (proofs of statements, the history of changes) are read past whole, so
+//! a reply is still read to its last byte.
+
+use crate::codec::{In, Malformed, Take};
+use crate::keys::{Digest, VerifyKey};
+use crate::log::{Entry, MAX_ENTRIES};
+use crate::wire::{limits, CapsuleId, Checkpoint, Row};
+
+const MANY: usize = usize::MAX;
+
+/// One version of a pointer: the finder, sealed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PointerVersion {
+    pub at: u64,
+    pub blob: Vec<u8>,
+}
+
+/// `account.find`, newest first. Empty for a name nobody uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FindReply {
+    pub versions: Vec<PointerVersion>,
+}
+
+/// What a pack's name holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackStatus {
+    Absent,
+    Present,
+    /// Deleted, and still readable for a while.
+    Deleted,
+}
+
+/// `pack.has`, in the order asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HasReply {
+    pub packs: Vec<PackStatus>,
+}
+
+/// One Capsule in the account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapsuleInfo {
+    pub id: CapsuleId,
+    pub seq: u64,
+    pub head: Digest,
+    /// The row to restore: `seq`, unless an undo chose an earlier one.
+    pub live: u64,
+    pub label: Vec<u8>,
+    pub deleted_at: Option<u64>,
+}
+
+/// What the account holds and has cost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Usage {
+    /// Bytes stored, deleted packs included.
+    pub stored_bytes: u64,
+    pub restored_bytes: u64,
+    pub accrued: u64,
+    pub paid_until: Option<u64>,
+    pub state: u8,
+}
+
+/// `account.get`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountReply {
+    pub state: u8,
+    pub moved: bool,
+    pub position: u64,
+    /// The log as applied. Entries held back or on a fork are read past.
+    pub log: Vec<Entry>,
+    pub authority: VerifyKey,
+    pub wraps: Vec<u8>,
+    pub capsules: Vec<CapsuleInfo>,
+    pub usage: Usage,
+}
+
+/// `head.get`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeadReply {
+    pub rows: Vec<Row>,
+    pub checkpoint: Option<Checkpoint>,
+    pub live: u64,
+}
+
+impl Take for PointerVersion {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        Ok(Self {
+            at: from.u64()?,
+            blob: from.bytes(limits::POINTER_BYTES)?,
+        })
+    }
+}
+
+impl Take for FindReply {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        Ok(Self {
+            versions: from.list(MANY)?,
+        })
+    }
+}
+
+impl Take for PackStatus {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        match from.u8()? {
+            0 => Ok(Self::Absent),
+            1 => Ok(Self::Present),
+            2 => Ok(Self::Deleted),
+            _ => Err(Malformed::BadValue),
+        }
+    }
+}
+
+impl Take for HasReply {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        Ok(Self {
+            packs: from.list(limits::PACK_IDS)?,
+        })
+    }
+}
+
+impl Take for CapsuleInfo {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        Ok(Self {
+            id: from.array()?,
+            seq: from.u64()?,
+            head: from.get()?,
+            live: from.u64()?,
+            label: from.bytes(limits::LABEL_BYTES)?,
+            deleted_at: from.maybe()?,
+        })
+    }
+}
+
+fn state(from: &mut In<'_>) -> Result<u8, Malformed> {
+    let state = from.u8()?;
+    (state < 6).then_some(state).ok_or(Malformed::BadValue)
+}
+
+impl Take for Usage {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        Ok(Self {
+            stored_bytes: from.u64()?,
+            restored_bytes: from.u64()?,
+            accrued: from.u64()?,
+            paid_until: from.maybe()?,
+            state: state(from)?,
+        })
+    }
+}
+
+fn past_wraps(from: &mut In<'_>) -> Result<(), Malformed> {
+    let n = from.u32()?;
+    for _ in 0..n {
+        from.u64()?;
+        from.bytes(limits::WRAPS_BYTES)?;
+    }
+    Ok(())
+}
+
+fn past_history(from: &mut In<'_>) -> Result<(), Malformed> {
+    let n = from.u32()?;
+    for _ in 0..n {
+        from.u64()?;
+        from.u64()?;
+        from.bytes(32)?;
+        from.take(32)?;
+    }
+    Ok(())
+}
+
+impl Take for AccountReply {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        let state = state(from)?;
+        let moved = from.flag()?;
+        let position = from.u64()?;
+        let log = from.list::<Entry>(MAX_ENTRIES)?;
+        let _held = from.list::<Entry>(MAX_ENTRIES)?;
+        if from.flag()? {
+            from.u64()?;
+            let _fork = from.list::<Entry>(MAX_ENTRIES)?;
+        }
+        let authority = from.get()?;
+        let wraps = from.bytes(limits::WRAPS_BYTES)?;
+        past_wraps(from)?;
+        let capsules = from.list(MANY)?;
+        past_history(from)?;
+        let usage = from.get()?;
+        Ok(Self {
+            state,
+            moved,
+            position,
+            log,
+            authority,
+            wraps,
+            capsules,
+            usage,
+        })
+    }
+}
+
+/// A kit-signed undo, which this client doesn't check yet: read past.
+fn past_undo(from: &mut In<'_>) -> Result<(), Malformed> {
+    if from.flag()? {
+        from.u8()?;
+        from.bytes(32)?;
+        // person, key, leaf, machine, counter, body, time, signature.
+        from.take(32 * 4 + 8 + 32 + 8 + 64)?;
+        from.bytes(64)?;
+    }
+    Ok(())
+}
+
+/// The proof that a statement covers the head, which this client doesn't
+/// check yet: read past.
+fn past_anchored(from: &mut In<'_>) -> Result<(), Malformed> {
+    if !from.flag()? {
+        return Ok(());
+    }
+    // The statement: service, number, root, previous, block, block time,
+    // the machine's key and signature, its quote.
+    from.take(32 + 8 + 32 + 32 + 32 + 8 + 32 + 64)?;
+    from.bytes(limits::QUOTE_BYTES)?;
+    if from.flag()? {
+        from.flag()?;
+        from.take(8 + 32 + 32)?;
+        let n = from.u32()?;
+        for _ in 0..n {
+            from.take(32 + 8 + 32)?;
+        }
+    }
+    from.take(32)?;
+    let n = from.u32()?;
+    from.take(32 * usize::try_from(n).map_err(|_| Malformed::TooLong)?)?;
+    Ok(())
+}
+
+impl Take for HeadReply {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        let rows = from.list(MANY)?;
+        let checkpoint = from.maybe()?;
+        let live = from.u64()?;
+        past_undo(from)?;
+        past_anchored(from)?;
+        Ok(Self {
+            rows,
+            checkpoint,
+            live,
+        })
+    }
+}

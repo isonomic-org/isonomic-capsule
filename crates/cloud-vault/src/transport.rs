@@ -1,0 +1,134 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! How a request reaches Vault, and its answer comes back.
+//!
+//! Over HTTP ([`Http`]), Vault's test version takes `POST <url>/vault/call`
+//! with four bytes of header length (big end first), the header, then the
+//! body, and answers 200 with the reply or 422 with the failure.
+//! `GET <url>/vault/machine` gives the fingerprint a request names. Each
+//! carries the test key as `x-api-key`.
+
+use std::io::Read as _;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use crate::error::Error;
+use crate::keys::Fingerprint;
+use crate::wire::{Code, Failure};
+
+/// A way to Vault.
+pub trait Endpoint: Send + Sync {
+    /// Sends one request whole, and waits for its answer.
+    fn call(&self, header: &[u8], body: &[u8]) -> Result<Vec<u8>, Error>;
+    /// The fingerprint of the machine requests are for now.
+    fn machine(&self) -> Result<Fingerprint, Error>;
+    /// Ask for the machine again next time: it was replaced.
+    fn forget_machine(&self);
+    /// The time, in Unix seconds.
+    fn now(&self) -> u64 {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        now.map_or(0, |d| d.as_secs())
+    }
+}
+
+/// Vault over HTTP.
+pub struct Http {
+    /// Without a trailing slash.
+    url: String,
+    key: String,
+    agent: ureq::Agent,
+    machine: Mutex<Option<Fingerprint>>,
+}
+
+impl std::fmt::Debug for Http {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never the key.
+        write!(f, "Http({})", self.url)
+    }
+}
+
+/// The longest reply read: a whole pack and a little more.
+const REPLY_LIMIT: u64 = 64 << 20;
+
+impl Http {
+    pub fn new(url: &str, key: &str) -> Self {
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(10))
+            .timeout(Duration::from_secs(120))
+            .build();
+        Self {
+            url: url.trim_end_matches('/').to_owned(),
+            key: key.to_owned(),
+            agent,
+            machine: Mutex::new(None),
+        }
+    }
+
+    fn send(&self, method: &str, path: &str, body: &[u8]) -> Result<(u16, Vec<u8>), Error> {
+        let request = self
+            .agent
+            .request(method, &format!("{}/vault{path}", self.url))
+            .set("content-type", "application/octet-stream")
+            .set("x-api-key", &self.key);
+        let answer = match request.send_bytes(body) {
+            Ok(answer) | Err(ureq::Error::Status(_, answer)) => answer,
+            Err(ureq::Error::Transport(e)) => {
+                return Err(Error::Unreachable(format!(
+                    "the network didn't reach it: {}",
+                    e.kind()
+                )));
+            }
+        };
+        let status = answer.status();
+        let mut bytes = Vec::new();
+        answer
+            .into_reader()
+            .take(REPLY_LIMIT)
+            .read_to_end(&mut bytes)
+            .map_err(|_| Error::Unreachable("its answer was cut off".into()))?;
+        Ok((status, bytes))
+    }
+}
+
+impl Endpoint for Http {
+    fn call(&self, header: &[u8], body: &[u8]) -> Result<Vec<u8>, Error> {
+        let length = u32::try_from(header.len())
+            .map_err(|_| Error::Unreachable("the request is too large".into()))?;
+        let framed = [&length.to_be_bytes()[..], header, body].concat();
+        match self.send("POST", "/call", &framed)? {
+            (200, reply) => Ok(reply),
+            // The gateway's own: the request may or may not have been
+            // handled. The caller signs it again before it sends again.
+            (429 | 503, _) => Err(Error::Refused(Code::Busy.into())),
+            (422, failure) => Err(Error::Refused(Failure::read(&failure)?)),
+            (413, _) => Err(Error::Unreachable(
+                "its gateway took less than a whole pack".into(),
+            )),
+            (status, _) => Err(Error::Unreachable(format!("it answered {status}"))),
+        }
+    }
+
+    fn machine(&self) -> Result<Fingerprint, Error> {
+        let mut held = self
+            .machine
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(machine) = *held {
+            return Ok(machine);
+        }
+        let (status, body) = self.send("GET", "/machine", &[])?;
+        let bytes: [u8; 32] = match (status, body.try_into()) {
+            (200, Ok(bytes)) => bytes,
+            _ => return Err(Error::Unreachable(format!("it gave no machine ({status})"))),
+        };
+        Ok(*held.insert(Fingerprint(bytes)))
+    }
+
+    fn forget_machine(&self) {
+        *self
+            .machine
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+}
