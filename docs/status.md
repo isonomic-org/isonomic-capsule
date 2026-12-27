@@ -90,7 +90,7 @@ One table of the engine's remaining features and of the 40 findings of the revie
 | Grants: "ask first" for the tool kits, signed one-use approvals | done | [#186], [#189], [#190] |
 | Grants: "ask first" on a plain app data call | open: needs the SDK (an answer meaning "ask the person", and a way to send the call again with the approval) | `docs/requests.md` R7.6 |
 | Grants: budgets | open: needs the SDK (nothing in a manifest or on the wire states a budget, and no call carries a cost) | `docs/requests.md` R7.5 |
-| Local agent sandboxes and `run_command` | engine side done; no commands are offered until the sandbox library is published and linked. [#103] was closed, and its backends moved to that library | [design](sandbox.md) |
+| Local agent sandboxes and `run_command` | engine side done; no commands are offered until the sandbox library is published and linked. [#103] was closed: its backends moved to that library, and the engine side landed in [#235] | [design](sandbox.md) |
 | Hardened app database privileges | done | [#127], [#168], [#171] |
 | Hardened which schemas an app may list for reading | done | [#128], [#140] |
 | Bounded events, connections, subscriptions and blob work | done | [#129], [#167], [#176], [#179] |
@@ -153,6 +153,7 @@ In this change:
 New entries go at the top of this file, naming the area; older ones move to their area's file when this one nears 20 KB. The spec stays in `isonomic-desktop/docs/architecture/`.
 
 [#103]: https://github.com/isonomic-org/isonomic-capsule/pull/103
+[#235]: https://github.com/isonomic-org/isonomic-capsule/pull/235
 [#282]: https://github.com/isonomic-org/isonomic-capsule/pull/282
 [#283]: https://github.com/isonomic-org/isonomic-capsule/pull/283
 [#284]: https://github.com/isonomic-org/isonomic-capsule/pull/284
