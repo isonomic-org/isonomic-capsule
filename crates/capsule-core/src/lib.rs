@@ -6,6 +6,7 @@
 
 pub mod clock;
 pub mod config;
+pub mod disk;
 pub mod durable;
 pub mod env;
 pub mod error;
@@ -21,6 +22,7 @@ pub mod state;
 
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use config::EngineConfig;
+pub use disk::{DiskSpace, FixedDisk, SystemDisk};
 pub use env::ChildEnv;
 pub use error::CoreError;
 pub use format::{FormatError, Marker, CAPSULE_FORMAT, DATABASE_MAJOR};

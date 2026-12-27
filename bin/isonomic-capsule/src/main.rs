@@ -174,6 +174,11 @@ async fn run() -> Result<(), AnyError> {
 
     let total_memory_bytes = hardware.probe().total_memory_bytes;
     let system = StackSystem::new(Arc::clone(&stack), Some(registry), hardware, profile);
+    // A service that stopped on a full disk starts again once space is freed.
+    system.retry_when_room(broker::Room::new(
+        paths.root(),
+        Arc::new(capsule_core::SystemDisk),
+    ));
     let apps = Arc::new(broker::Apps::new(
         registry::GrantStore::on(store.clone()),
         broker::TokenKey::load_or_create(&paths.token_key())?,

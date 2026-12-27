@@ -7,6 +7,7 @@
 //! restarts with no backoff, and the limits only end a test that failed.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -175,5 +176,136 @@ async fn a_degraded_service_is_retried_and_others_are_refused() {
         Outcome::Error(e) => assert_eq!(e.code, ErrorCode::NotDegraded),
         other => panic!("{other:?}"),
     }
+    stack.shutdown().await;
+}
+
+/// A disk whose free space the test sets.
+#[derive(Default)]
+struct Disk(AtomicU64);
+
+impl capsule_core::DiskSpace for Disk {
+    fn available(&self, _: &Path) -> Option<u64> {
+        Some(self.0.load(Ordering::SeqCst))
+    }
+}
+
+/// A stand-in that tripped its breaker, under an engine that watches
+/// `disk` for room.
+async fn tripped(dir: &Path, disk: &Arc<Disk>) -> Tripped {
+    let mut stack = supervisor::Stack::new(None);
+    stack.add("cache", Tier::T1, stand_in(dir).await);
+    let stack = Arc::new(stack);
+    let hardware = Arc::new(FixedHardware::with_total(16 << 30));
+    let system = StackSystem::new(Arc::clone(&stack), None, hardware, Profile::Standard);
+    let disk: Arc<dyn capsule_core::DiskSpace> = disk.clone();
+    let room = broker::Room::new(dir, disk).every(Duration::from_millis(10));
+    system.retry_when_room(room.clone());
+    assert!(
+        stack.start_tier_0_1().await.is_err(),
+        "the stand-in started"
+    );
+    Tripped {
+        stack,
+        room,
+        _system: system,
+    }
+}
+
+struct Tripped {
+    stack: Arc<supervisor::Stack>,
+    room: broker::Room,
+    _system: Arc<StackSystem>,
+}
+
+/// Until the engine has read the disk for the trip and waits for room:
+/// that reading must be the one set before, not the test's next.
+async fn waiting(room: &broker::Room) {
+    let read = async {
+        while !room.is_waiting("cache") {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), read)
+        .await
+        .expect("no wait for room within 30 s");
+}
+
+fn state(stack: &supervisor::Stack) -> capsule_core::ServiceState {
+    stack.get("cache").unwrap().state()
+}
+
+/// Desktop #306: after space is freed the service comes back with no
+/// `system.retry`, and not before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_stopped_on_a_full_disk_starts_again_once_there_is_room() {
+    let dir = tempfile::tempdir().unwrap();
+    let disk = Arc::new(Disk::default());
+    let Tripped {
+        stack,
+        room,
+        _system,
+    } = tripped(dir.path(), &disk).await;
+    assert_eq!(state(&stack), capsule_core::ServiceState::Degraded);
+    waiting(&room).await;
+
+    // It could run now, but the disk is still too full to try.
+    std::fs::write(dir.path().join("ok"), b"").unwrap();
+    disk.0.store(broker::room::ROOM_AT - 1, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(state(&stack), capsule_core::ServiceState::Degraded);
+
+    disk.0.store(broker::room::ROOM_AT, Ordering::SeqCst);
+    let mut states = stack.get("cache").unwrap().subscribe();
+    let healthy = states.wait_for(|s| *s == capsule_core::ServiceState::Healthy);
+    tokio::time::timeout(Duration::from_secs(30), healthy)
+        .await
+        .expect("not started again within 30 s")
+        .unwrap();
+    stack.shutdown().await;
+}
+
+/// A service that stopped with a little room left waits for more to be
+/// freed than was free then, so space it freed itself as it died does not
+/// start it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_stopped_with_little_room_waits_for_more_to_be_freed() {
+    let dir = tempfile::tempdir().unwrap();
+    let then = broker::room::ROOM_AT - 1;
+    let disk = Arc::new(Disk(AtomicU64::new(then)));
+    let Tripped {
+        stack,
+        room,
+        _system,
+    } = tripped(dir.path(), &disk).await;
+    waiting(&room).await;
+    std::fs::write(dir.path().join("ok"), b"").unwrap();
+    disk.0.store(broker::room::ROOM_AT, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(state(&stack), capsule_core::ServiceState::Degraded);
+
+    disk.0.store(then + broker::room::FREED, Ordering::SeqCst);
+    let mut states = stack.get("cache").unwrap().subscribe();
+    let healthy = states.wait_for(|s| *s == capsule_core::ServiceState::Healthy);
+    tokio::time::timeout(Duration::from_secs(30), healthy)
+        .await
+        .expect("not started again within 30 s")
+        .unwrap();
+    stack.shutdown().await;
+}
+
+/// Any other failure still waits for `system.retry`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_stopped_with_room_on_disk_waits_for_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let disk = Arc::new(Disk(AtomicU64::new(broker::room::ROOM_AT)));
+    let Tripped {
+        stack,
+        room,
+        _system,
+    } = tripped(dir.path(), &disk).await;
+    std::fs::write(dir.path().join("ok"), b"").unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(state(&stack), capsule_core::ServiceState::Degraded);
+    assert!(!room.is_waiting("cache"));
     stack.shutdown().await;
 }
