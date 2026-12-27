@@ -82,3 +82,38 @@ pub(crate) fn write(root: &Path, record: &Record) -> Result<(), String> {
     let text = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;
     capsule_core::durable::write(&file(root), text.as_bytes()).map_err(|e| e.to_string())
 }
+
+/// The address a wallet account added here (`email::add`), kept apart
+/// from the record as `identity/added-email.json`: the sign-in service
+/// gives no way to read it back, and the record is written anew at each
+/// sign-in. It stays through a sign-out, since the account keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Added {
+    version: u32,
+    /// The Isonomic ID of the account it was added to.
+    id: String,
+    email: String,
+}
+
+fn added_file(root: &Path) -> PathBuf {
+    root.join("identity").join("added-email.json")
+}
+
+/// The address added to the account of `id` on this computer, if any. A
+/// file that can't be read says nothing.
+pub(crate) fn added_email(root: &Path, id: &str) -> Option<String> {
+    let text = std::fs::read_to_string(added_file(root)).ok()?;
+    let added: Added = serde_json::from_str(&text).ok()?;
+    (added.version == VERSION && added.id == id).then_some(added.email)
+}
+
+/// Keep `email` as added to the account of `id`, written whole.
+pub(crate) fn keep_added_email(root: &Path, id: &str, email: &str) -> Result<(), String> {
+    let added = Added {
+        version: VERSION,
+        id: id.to_string(),
+        email: email.to_string(),
+    };
+    let text = serde_json::to_string_pretty(&added).map_err(|e| e.to_string())?;
+    capsule_core::durable::write(&added_file(root), text.as_bytes()).map_err(|e| e.to_string())
+}

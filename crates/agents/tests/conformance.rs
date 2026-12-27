@@ -54,11 +54,17 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
         gateway: None,
         connections: None,
     };
+    // The Capsule's own ID, as the engine reads it at its start: a backup's
+    // snapshots are kept under it.
+    paths.create_dirs().unwrap();
+    let capsule_id = capsule_core::format::open(paths, "0.9.0")
+        .unwrap()
+        .capsule_id;
     // The engine's own permissions, in this Capsule: the grants the host
     // checks are the ones the `permissions` calls issue and end.
     let identity = identity::IdentityService::new(identity::Person::new(
         paths.root(),
-        "00000000000000000000000000000000",
+        &capsule_id,
         identity::memory_backend(),
         Arc::new(SystemClock),
     ))
@@ -77,7 +83,7 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
     // The engine's backup, with nothing to pause and no kit.
     let backup = Arc::new(backup::BackupService::new(backup::Options {
         paths: paths.clone(),
-        capsule_id: "00000000000000000000000000000000".into(),
+        capsule_id,
         engine: "0.9.0".into(),
         vault: Arc::new(vault::MemoryVault::default()),
         seal: Arc::new(backup::NoSeal),
@@ -110,13 +116,14 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
 
     // Not served yet; each comes with the change that serves it.
     // `account.local` asks for the account's computers too.
-    const NOT_SERVED: [&str; 6] = [
+    const NOT_SERVED: [&str; 7] = [
         "account.local",
         "agent.",
         "files.scoped",
         "memory.",
         "settings.",
         "skills.",
+        "wallet.",
     ];
     let served = |name: &str| !NOT_SERVED.iter().any(|not| name.starts_with(not));
     let window = isonomic_client::unix_connector(paths.window_socket());
