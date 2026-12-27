@@ -22,13 +22,12 @@
 
 use iam_account::{Account, WalletJoin};
 use id_core::log::{Binding, BindingCheck, Log};
-use id_core::{KeyAlg, PrincipalId, Signer};
+use id_core::{PrincipalId, Signer};
 use id_eth::Address;
 use serde::{Deserialize, Serialize};
 
 use super::beside::{may_stand_beside, Joining, Side};
-use super::email::JOINED_ROTATION;
-use super::{key, EmailError, IdentityError, LinkError, Person};
+use super::{EmailError, IdentityError, LinkError, Person};
 
 /// How long the wallet's word to let a computer in counts, in seconds: as
 /// long as a sign-in page waits.
@@ -147,28 +146,21 @@ impl Person {
             // This computer's ID is that wallet's too: two accounts of one.
             return Err(EmailError::Apart.into());
         }
-        let (side, device, rotation) = match self.in_use()? {
-            false => {
-                let label = self.label(JOINED_ROTATION);
-                let device = self.device_key()?;
-                (Side::Own, device, label)
-            }
+        let side = match self.in_use()? {
+            false => Side::Own,
             true => {
                 may_stand_beside(&own, &held, &Joining::Wallet)?;
-                self.keep_or_leave_beside(&held)?;
-                let (set, device) = self.beside_key("device-signing")?;
-                (Side::Beside(set), device, String::new())
+                self.leave_stale(Some(&held))?;
+                Side::Beside(self.join_set())
             }
         };
+        let device = self.join_device(side)?;
         if held.state().keys.contains_key(&device.public_key()) {
             // Let in before, and it was not kept here.
             return Ok(ask(&held.id().clone(), AskWay::Inside(held, side)));
         }
         let logs = logs.ok_or(WalletLogsError::Unreachable)?;
-        let rotation = match side {
-            Side::Own => key(&self.backend()?.keys, &rotation, KeyAlg::P256)?,
-            Side::Beside(_) => self.beside_key("device-rotation")?.1,
-        };
+        let rotation = self.join_rotation(side)?;
         let join = WalletJoin {
             account: *wallet,
             wallet: *wallet,
@@ -184,24 +176,6 @@ impl Person {
             message: join.message(),
             way: AskWay::Join(held, Box::new(join), side),
         })
-    }
-
-    /// A log kept beside from before stays only if it is of `held`'s account
-    /// and the account has this computer's key in it: the wallet signs in
-    /// to it again. Any other is set aside, and new keys are made.
-    fn keep_or_leave_beside(&self, held: &Log) -> Result<(), IdentityError> {
-        let side = self.account_side()?;
-        if side == Side::Own {
-            return Ok(());
-        }
-        let kept = self.read_side(side)?;
-        let device = self.side_device(side).ok().map(|k| k.public_key());
-        let again = kept.is_some_and(|k| k.id() == held.id())
-            && device.is_some_and(|d| held.state().keys.contains_key(&d));
-        if !again {
-            self.leave_beside()?;
-        }
-        Ok(())
     }
 
     /// This computer's log, if `wallet` may sign in with it.

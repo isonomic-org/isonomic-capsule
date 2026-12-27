@@ -24,16 +24,19 @@
 //! The keys are the set named in `identity/join-set` (`set <n>`), labelled
 //! `capsule/<capsule id>/person/joined-<n>-<what>`: named by the Capsule,
 //! never by the account, its address or its email. Signing out moves the
-//! folder whole to `identity/joined-left-<n>/` (never deleted) and takes the
-//! next set, so a later join never comes in with a key this account has.
+//! folder whole to `identity/joined-left-<n>/` (never deleted), then takes
+//! the next set, so a later join never comes in with a key this account
+//! has: a set whose records were moved counts as spent even if the next
+//! was never written.
 
 use std::path::PathBuf;
 
 use iam_account::{Account, AccountError, AccountState, Email, JoinedFromLocal, Reach};
 use id_core::log::Log;
-use id_core::{Digest, KeyAlg, PublicKey};
+use id_core::{Digest, KeyAlg, PublicKey, Signer};
 use id_keys::{KeyHandle, StoredKey};
 
+use super::email::JOINED_ROTATION;
 use super::{key, EmailError, IdentityError, Person};
 use crate::kit::{app_data, AppData};
 
@@ -81,12 +84,27 @@ impl Person {
         self.root.join("identity").join(SET)
     }
 
-    /// The set of keys a join beside uses now.
+    /// The set `identity/join-set` names, if it names one.
+    fn kept_set(&self) -> Option<u32> {
+        let text = std::fs::read_to_string(self.set_file()).ok()?;
+        text.trim().strip_prefix("set ")?.parse().ok()
+    }
+
+    /// Where the records of set `n` go when its account is signed out of.
+    fn left_dir(&self, set: u32) -> PathBuf {
+        self.root
+            .join("identity")
+            .join(format!("{FOLDER}-left-{set}"))
+    }
+
+    /// The set of keys a join beside uses now: the one `join-set` names,
+    /// or a later one if a sign-out moved that set's records and stopped
+    /// before it wrote the next.
     pub(crate) fn join_set(&self) -> u32 {
-        std::fs::read_to_string(self.set_file())
-            .ok()
-            .and_then(|t| t.trim().strip_prefix("set ")?.parse().ok())
-            .unwrap_or(1)
+        let kept = self.kept_set().unwrap_or(1);
+        (kept..)
+            .find(|n| !self.left_dir(*n).exists())
+            .unwrap_or(kept)
     }
 
     /// The folder of `side`'s records.
@@ -153,20 +171,41 @@ impl Person {
         self.label_at(1, &format!("joined-{set}-{what}"))
     }
 
-    /// The key `what` of the set a join beside uses, made now if there is
-    /// none. The set is written down first, so a key made is always found
-    /// again under the same label.
-    pub(crate) fn beside_key(&self, what: &str) -> Result<(u32, StoredKey), IdentityError> {
-        let set = self.join_set();
-        if !self.set_file().exists() {
+    /// The key `what` of set `set`, made now if there is none. The set is
+    /// written down first, so a key made is always found again under the
+    /// same label.
+    fn beside_key(&self, set: u32, what: &str) -> Result<StoredKey, IdentityError> {
+        if self.kept_set() != Some(set) {
             crate::files::write_whole(&self.set_file(), format!("set {set}\n").as_bytes())
                 .map_err(|e| IdentityError::Save(e.to_string()))?;
         }
-        let keys = self.backend()?.keys;
-        Ok((
-            set,
-            key(&keys, &self.beside_label(set, what), KeyAlg::P256)?,
-        ))
+        key(
+            &self.backend()?.keys,
+            &self.beside_label(set, what),
+            KeyAlg::P256,
+        )
+    }
+
+    /// The key this computer is let into an account on `side` by, made
+    /// now if there is none: the own ID's device key, or the set's.
+    pub(crate) fn join_device(&self, side: Side) -> Result<StoredKey, IdentityError> {
+        match side {
+            Side::Own => self.device_key(),
+            Side::Beside(set) => self.beside_key(set, "device-signing"),
+        }
+    }
+
+    /// The rotation key a join on `side` commits, made now if there is
+    /// none.
+    pub(crate) fn join_rotation(&self, side: Side) -> Result<StoredKey, IdentityError> {
+        match side {
+            Side::Own => key(
+                &self.backend()?.keys,
+                &self.label(JOINED_ROTATION),
+                KeyAlg::P256,
+            ),
+            Side::Beside(set) => self.beside_key(set, "device-rotation"),
+        }
     }
 
     /// The key that signs for this computer in the account of `side`.
@@ -194,9 +233,9 @@ impl Person {
             SignInKey::Beside => {
                 self.get()?;
                 if starting {
-                    self.leave_stale()?;
+                    self.leave_stale(None)?;
                 }
-                Ok(self.beside_key("device-signing")?.1)
+                self.join_device(Side::Beside(self.join_set()))
             }
             SignInKey::Account => {
                 self.get()?;
@@ -217,11 +256,23 @@ impl Person {
 
     /// A log kept beside from an earlier join this computer was signed out
     /// of, or left half-way, is set aside before keys are made for another.
-    pub(crate) fn leave_stale(&self) -> Result<(), IdentityError> {
-        match self.account_side()? {
-            Side::Beside(_) => self.leave_beside().map(drop),
-            Side::Own => Ok(()),
+    /// It stays only if it is of the account of `again` and that account
+    /// has this computer's key in it: the same account signs in again.
+    pub(crate) fn leave_stale(&self, again: Option<&Log>) -> Result<(), IdentityError> {
+        let side = self.account_side()?;
+        if side == Side::Own {
+            return Ok(());
         }
+        let kept = self.read_side(side)?;
+        let device = self.side_device(side).ok().map(|k| k.public_key());
+        let same = again.is_some_and(|held| {
+            kept.is_some_and(|k| k.id() == held.id())
+                && device.is_some_and(|d| held.state().keys.contains_key(&d))
+        });
+        if !same {
+            self.leave_beside()?;
+        }
+        Ok(())
     }
 
     /// Keep `account`, which this computer joined by `device`, beside the
@@ -289,20 +340,14 @@ impl Person {
             return Ok(false);
         }
         let save = |e: std::io::Error| IdentityError::Save(e.to_string());
-        // The next set first: a stop before the move leaves the account's
-        // records where no read looks, and its keys unused from now on.
-        crate::files::write_whole(&self.set_file(), format!("set {}\n", set + 1).as_bytes())
-            .map_err(save)?;
+        // The records first: a stop before the next set is written leaves
+        // this set's records moved, which marks the set spent (`join_set`).
         let identity = self.root.join("identity");
-        let mut to = identity.join(format!("{FOLDER}-left-{set}"));
-        for n in 2u32.. {
-            if !to.exists() {
-                break;
-            }
-            to = identity.join(format!("{FOLDER}-left-{set}-{n}"));
-        }
+        let to = self.left_dir(set);
         std::fs::rename(&dir, &to).map_err(save)?;
         capsule_core::durable::sync_folder(&identity).map_err(save)?;
+        crate::files::write_whole(&self.set_file(), format!("set {}\n", set + 1).as_bytes())
+            .map_err(save)?;
         capsule_core::log::line(&format!(
             "identity: the account joined beside this computer's own ID was signed out of; its \
              records are kept in {}",

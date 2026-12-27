@@ -14,7 +14,7 @@ use std::path::Path;
 use account::{PhoneStatus, Purpose};
 use broker::Account as _;
 use computer::phone::{phone, signs, Rig};
-use computer::{hex, Computer, ANA};
+use computer::{hex, Computer, ANA, BEN};
 use id_eth::EthKey;
 use isonomic_proto::account::{Account, AccountKind, ChangeKind, Device, GetAccount, ListDevices};
 use isonomic_proto::{Call, ErrorCode, Manifest, Reply, Token};
@@ -285,4 +285,74 @@ async fn a_lost_answer_to_a_join_beside_is_made_good_by_signing_in_again() {
     assert_eq!(devices(&second.wire).await.len(), 2);
     own.is_kept(&second);
     data.still_works(second.dir.path());
+}
+
+/// The key this computer is in the account by.
+async fn this_key(wire: &account::Wire) -> String {
+    let found = devices(wire).await;
+    found.into_iter().find(|d| d.this).unwrap().fingerprint
+}
+
+#[tokio::test]
+async fn a_sign_out_stopped_after_moving_the_records_still_takes_new_keys() {
+    let first = Computer::new();
+    first.email(ANA).await.unwrap();
+    let second = first.another();
+    let _data = InUse::on(second.dir.path());
+    email_beside(&second).await;
+    let before = this_key(&second.wire).await;
+    // Stopped after the folder was moved, before the next set was written.
+    let identity = second.dir.path().join("identity");
+    std::fs::rename(identity.join("joined"), identity.join("joined-left-1")).unwrap();
+    assert_eq!(get(&second.again(false)).await.kind, AccountKind::Local);
+
+    email_beside(&second).await;
+    assert_ne!(this_key(&second.wire).await, before, "a set signed out of");
+    assert_eq!(devices(&second.wire).await.len(), 3);
+    assert!(joined_folder(&second, "joined-left-1"));
+}
+
+#[tokio::test]
+async fn an_account_joined_beside_with_no_record_is_let_go_at_the_start() {
+    let first = Computer::new();
+    first.email(ANA).await.unwrap();
+    let second = first.another();
+    let data = InUse::on(second.dir.path());
+    let own = Own::of(&second);
+    email_beside(&second).await;
+    // Stopped after the account was kept beside, before its record was.
+    std::fs::remove_file(second.dir.path().join("identity/account.json")).unwrap();
+
+    let again = second.again(false);
+    assert!(!joined_folder(&second, "joined") && joined_folder(&second, "joined-left-1"));
+    assert_eq!(second.identity.email_login().unwrap(), None);
+    assert_eq!(devices(&again).await.len(), 1);
+    own.is_kept(&second);
+    // The own ID is the one to become an account now.
+    let made = second.email(BEN).await.unwrap();
+    assert_eq!(made.address, own.id);
+    data.still_works(second.dir.path());
+}
+
+#[tokio::test]
+async fn an_account_joined_beside_whose_record_is_not_kept_is_let_go() {
+    let first = Computer::new();
+    first.email(ANA).await.unwrap();
+    let second = first.another();
+    let _data = InUse::on(second.dir.path());
+    let own = Own::of(&second);
+    let record = second.dir.path().join("identity/account.json");
+    std::fs::create_dir_all(&record).unwrap();
+
+    let first_code = second.email(ANA).await.unwrap_err();
+    assert_eq!(first_code.code, ErrorCode::CodeExpired);
+    let not_kept = second.email(ANA).await.unwrap_err();
+    assert_eq!(not_kept.code, ErrorCode::IdentityUnavailable);
+    assert!(!joined_folder(&second, "joined"));
+    assert_eq!(second.identity.email_login().unwrap(), None);
+    own.is_kept(&second);
+
+    std::fs::remove_dir(&record).unwrap();
+    email_beside(&second).await;
+    assert_eq!(devices(&second.wire).await.len(), 3);
 }

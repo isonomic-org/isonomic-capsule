@@ -6,8 +6,8 @@
 //! account ([`super::SignInKey::Beside`]), so the sign-in service lets that
 //! key in, and nothing of the own ID is sent or changed.
 
-use iam_account::{Email, Reach};
-use iam_email_login::{Challenge, Client, Held, Service};
+use iam_account::Email;
+use iam_email_login::{Challenge, Held, Service};
 use id_core::{PrincipalId, Signer};
 
 use super::beside::{may_stand_beside, Joining, Side};
@@ -25,7 +25,8 @@ impl Person {
         held: &Held,
     ) -> Result<PrincipalId, EmailError> {
         self.get()?;
-        let (set, device) = self.beside_key("device-signing")?;
+        let side = Side::Beside(self.join_set());
+        let device = self.join_device(side)?;
         let _kit = self.kit_lock();
         let own = self.own_log()?;
         if held.log.id() == own.id() {
@@ -33,19 +34,10 @@ impl Person {
         }
         self.in_no_account()?;
         let joining = |managed| Joining::Email { email, managed };
-        let inside = held.log.state().keys.contains_key(&device.public_key());
-        let (log, managed) = if inside {
-            // Let in before, and the answer was lost or not kept.
-            (held.log.clone(), held.managed)
-        } else {
+        if !held.log.state().keys.contains_key(&device.public_key()) {
             may_stand_beside(&own, &held.log, &joining(held.managed))?;
-            let (_, rotation) = self.beside_key("device-rotation")?;
-            let first = rotation.public_key().fingerprint();
-            let client = Client::new(&device, Reach::default());
-            let joined = client.join(service, challenge, held, first, None, self.now())?;
-            (joined.log, joined.managed)
-        };
-        let side = Side::Beside(set);
+        }
+        let (log, managed) = self.let_in(service, challenge, held, (side, &device))?;
         self.keep_beside(side, &own, &log, &joining(managed), &device.public_key())?;
         Ok(log.id().clone())
     }

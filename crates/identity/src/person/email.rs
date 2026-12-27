@@ -33,6 +33,7 @@ use iam_account::Reach;
 use iam_email_login::{Challenge, Client, Held, LoginError, Refusal, Service};
 use id_core::log::{Commitment, Log};
 use id_core::{Digest, KeyAlg, PrincipalId, Signer};
+use id_keys::StoredKey;
 
 use super::beside::{Side, SignInKey};
 use super::{key, IdentityError, LinkError, Person};
@@ -144,10 +145,13 @@ impl Person {
         Ok(log)
     }
 
+    /// This computer is in no account: its own ID is none, and none is
+    /// joined beside it.
     pub(super) fn in_no_account(&self) -> Result<(), EmailError> {
-        match self.email_login_of(Side::Own)? {
-            Some(_) => Err(EmailError::OtherAccount),
-            None => Ok(()),
+        let beside = self.account_side()? != Side::Own;
+        match beside || self.email_login_of(Side::Own)?.is_some() {
+            true => Err(EmailError::OtherAccount),
+            false => Ok(()),
         }
     }
 
@@ -265,22 +269,31 @@ impl Person {
             super::beside::may_stand_beside(&own, &held.log, &joining)?;
             return Err(EmailError::NewCode);
         }
-        let inside = held.log.state().keys.contains_key(&device.public_key());
-        let (log, managed) = if inside {
-            // Let in before, and the answer was lost or not kept.
-            (held.log.clone(), held.managed)
-        } else {
-            let label = self.label(JOINED_ROTATION);
-            let rotation = key(&self.backend()?.keys, &label, KeyAlg::P256)?;
-            let first = rotation.public_key().fingerprint();
-            let client = Client::new(&device, Reach::default());
-            let joined = client.join(service, challenge, held, first, None, self.now())?;
-            // An app may have been approved while the service answered.
-            self.unused()?;
-            (joined.log, joined.managed)
-        };
+        let (log, managed) = self.let_in(service, challenge, held, (Side::Own, &device))?;
+        // An app may have been approved while the service answered.
+        self.unused()?;
         self.become_account(&own, &log, Some(&managed))?;
         Ok(log.id().clone())
+    }
+
+    /// `held`'s log and managed key with `device`, this computer's key on
+    /// `side`, in it: as the service has them if it let this computer in
+    /// before and the answer was lost or not kept, else joined now by the
+    /// code `challenge`, committing `side`'s rotation key.
+    pub(super) fn let_in(
+        &self,
+        service: &mut dyn Service,
+        challenge: &Challenge,
+        held: &Held,
+        (side, device): (Side, &StoredKey),
+    ) -> Result<(Log, Digest), EmailError> {
+        if held.log.state().keys.contains_key(&device.public_key()) {
+            return Ok((held.log.clone(), held.managed));
+        }
+        let first = self.join_rotation(side)?.public_key().fingerprint();
+        let client = Client::new(device, Reach::default());
+        let joined = client.join(service, challenge, held, first, None, self.now())?;
+        Ok((joined.log, joined.managed))
     }
 
     /// No app has data under this computer's ID.

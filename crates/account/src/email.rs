@@ -16,7 +16,7 @@ use identity::{EmailError, SignInKey};
 use isonomic_proto::account::{self as wire, EmailOutcome, EmailVerified};
 use isonomic_proto::{ErrorCode, WireError};
 
-use crate::record::{self, Record};
+use crate::record::{self, NotKept, Record};
 use crate::service::Connect;
 use crate::{AccountError, Accounts, Way};
 
@@ -244,13 +244,14 @@ impl Emails {
                 format!("Isonomic couldn't save your account in its data folder ({why}). Sign in again."),
             )
         };
-        record::write(&self.accounts.root, &kept).map_err(not_kept)?;
-        // Said to have worked only once it reads back.
-        match self.accounts.account() {
-            Ok(Some(_)) => Ok(kept),
-            Ok(None) => Err(not_kept("it didn't read back".into())),
-            Err(e) => Err(not_kept(e.to_string())),
-        }
+        let why = |e| match e {
+            NotKept::Unsaved(why) | NotKept::Unread(Some(why)) => why,
+            NotKept::Unread(None) => "it didn't read back".into(),
+        };
+        self.accounts
+            .keep_record(&kept)
+            .map_err(|e| not_kept(why(e)))?;
+        Ok(kept)
     }
 
     /// Read the account from the service: keep its longer key log, and
