@@ -9,11 +9,12 @@
       "name": "Xero",
       "vendor": "Xero Limited",
       "server": {
-        "url": "https://mcp.xero.com/mcp"
+        "url": "https://api.xero.com/mcp/v1"
       },
       "transport": "http",
       "auth": {
-        "kind": "register"
+        "kind": "app_needed",
+        "register_at": "https://developer.xero.com/faq/remote-mcp"
       }
     },
     {
@@ -126,7 +127,7 @@
     },
     {
       "key": "intuit-quickbooks",
-      "name": "Intuit QuickBooks",
+      "name": "QuickBooks",
       "vendor": "Intuit QuickBooks",
       "server": {
         "url": "https://mcp.quickbooks.intuit.com/mcp/smb"
@@ -648,12 +649,12 @@
     },
     {
       "key": "plaid-developer-tools",
-      "name": "Plaid Developer Tools",
+      "name": "Plaid",
       "vendor": "Plaid",
       "server": {
-        "url": "https://api.dashboard.plaid.com/mcp/sse"
+        "url": "https://api.dashboard.plaid.com/mcp/"
       },
-      "transport": "sse",
+      "transport": "http",
       "auth": {
         "kind": "register"
       }

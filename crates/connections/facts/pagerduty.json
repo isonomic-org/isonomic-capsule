@@ -1,0 +1,26 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "pagerduty",
+  "maker": "pagerduty",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Look up and manage PagerDuty incidents, services and on-call",
+  "description": "PagerDuty's hosted server. An assistant can read and act on incidents, services and schedules, with a read-only tool group available. PagerDuty does not support dynamic client registration, so the app must use a client metadata document or a registered OAuth app; the old local server is deprecated.",
+  "reads": [
+    "incidents",
+    "services",
+    "schedules and on-call"
+  ],
+  "changes": [
+    "create, update and resolve incidents and related records (full tool group)"
+  ],
+  "sign_in_note": "OAuth 2.1 via CIMD or a registered OAuth app; no DCR. EU address: https://mcp.eu.pagerduty.com/mcp. Some tool groups need PagerDuty Advance.",
+  "plan_needed": "PagerDuty account; some tools need PagerDuty Advance",
+  "links": {
+    "website": "https://www.pagerduty.com",
+    "docs": "https://docs.pagerduty.com/ai-automation/advance/pagerduty-mcp-server"
+  },
+  "licence": "hosted, closed"
+}

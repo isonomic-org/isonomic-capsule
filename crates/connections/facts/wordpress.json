@@ -1,0 +1,33 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "wordpress",
+  "maker": "automattic",
+  "kind": "official",
+  "category": "Media",
+  "about": "Read and manage WordPress.com posts, pages, comments, media and stats",
+  "description": "Automattic's hosted server works on every WordPress.com site, including free ones, and Jetpack-connected sites. Some write tools are off until turned on per site, and actions land in the Activity Log. Deleted media, categories and tags are permanent.",
+  "reads": [
+    "posts, pages, comments",
+    "site stats and settings"
+  ],
+  "changes": [
+    "create and edit posts and pages",
+    "moderate and reply to comments",
+    "manage categories, tags, media alt text",
+    "delete content (posts and pages go to trash)"
+  ],
+  "sign_in_note": "OAuth 2.1 in the browser. Turn on 'Enable MCP access' at my.wordpress.com/me/preferences/mcp; per-site exceptions. Local bridge: npx -y @automattic/mcp-wpcom-remote.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://wordpress.com",
+    "docs": "https://wordpress.com/support/mcp/",
+    "source": "https://github.com/Automattic/mcp-wpcom-remote"
+  },
+  "licence": "hosted, closed",
+  "product_logo": {
+    "permission": "granted",
+    "terms": "https://creatorshelp.automattic.com/documentation/how-to-represent-the-wordpress-com-brand/"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "webflow",
+  "maker": "webflow",
+  "kind": "official",
+  "category": "Design",
+  "about": "Edit Webflow sites: pages, elements, styles, components and CMS",
+  "description": "Webflow's hosted server reads and edits a workspace's sites within the user's role. Live canvas work (snapshots, selection, breakpoints, image upload) needs the Designer open with the MCP Bridge App, which installs at sign-in. Analytics and AEO tools are paid add-ons; some admin tools need Enterprise.",
+  "reads": [
+    "sites, pages, CMS collections",
+    "elements, styles, components, variables",
+    "forms, comments, assets",
+    "analytics and AEO reports (add-ons)"
+  ],
+  "changes": [
+    "edit elements, styles, components",
+    "create and update CMS items and pages",
+    "upload assets",
+    "publish sites"
+  ],
+  "sign_in_note": "OAuth; one workspace per authorisation. EU workspaces use mcp.eu.webflow.com/mcp.",
+  "links": {
+    "website": "https://webflow.com",
+    "docs": "https://developers.webflow.com/mcp/reference/overview"
+  },
+  "licence": "hosted, closed"
+}

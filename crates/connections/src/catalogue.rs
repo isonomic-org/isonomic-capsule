@@ -24,6 +24,7 @@ use reqwest::Url;
 use serde::Deserialize;
 
 use crate::clients::{Client, Clients};
+use crate::facts::Facts;
 pub use crate::template::{Kind, Part, Template};
 use crate::{http, oauth, Server, ToolInfo};
 
@@ -165,6 +166,9 @@ fn yes() -> bool {
 pub struct Catalogue {
     entries: Arc<[Entry]>,
     clients: Clients,
+    /// What a person reads about each entry; only an entry with facts is
+    /// listed.
+    facts: Facts,
 }
 
 impl Default for Catalogue {
@@ -174,12 +178,14 @@ impl Default for Catalogue {
 }
 
 impl Catalogue {
-    /// The entries compiled into the engine.
+    /// The entries and their facts compiled into the engine.
     pub fn builtin() -> Self {
         static BUILT: OnceLock<Catalogue> = OnceLock::new();
         BUILT
             .get_or_init(|| {
-                Self::parse(&FILES).expect("the built-in catalogue is valid (catalogue::tests)")
+                Self::parse(&FILES)
+                    .and_then(|catalogue| catalogue.with_facts(Facts::builtin()))
+                    .expect("the built-in catalogue is valid (catalogue::tests)")
             })
             .clone()
     }
@@ -189,11 +195,12 @@ impl Catalogue {
         Self {
             entries: Arc::from(Vec::new()),
             clients: Clients::default(),
+            facts: Facts::none(),
         }
     }
 
     /// Read and check data files, each given as (name, text), with the
-    /// built-in registered clients.
+    /// built-in registered clients and no facts.
     pub fn parse(files: &[(&str, &str)]) -> Result<Self, String> {
         Self::parse_with(files, Clients::builtin())
     }
@@ -219,7 +226,30 @@ impl Catalogue {
         Ok(Self {
             entries: Arc::from(entries),
             clients,
+            facts: Facts::none(),
         })
+    }
+
+    /// The same entries described by `facts`, each of which must be for
+    /// one of them, and not one whose address the person fills in: the
+    /// wire has no way to carry a template yet.
+    pub fn with_facts(mut self, facts: Facts) -> Result<Self, String> {
+        for key in facts.keys() {
+            match self.get(key).map(|entry| &entry.server) {
+                None => return Err(format!("{key}: facts for no catalogue entry")),
+                Some(Address::Template(_)) => {
+                    return Err(format!("{key}: an address template is not listed yet"))
+                }
+                Some(_) => {}
+            }
+        }
+        self.facts = facts;
+        Ok(self)
+    }
+
+    /// What a person reads about each entry.
+    pub fn facts(&self) -> &Facts {
+        &self.facts
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -292,6 +322,7 @@ impl Catalogue {
         Ok(Self {
             entries: Arc::from(entries),
             clients: self.clients.moved(moved)?,
+            facts: self.facts.clone(),
         })
     }
 }

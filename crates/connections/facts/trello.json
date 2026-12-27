@@ -1,0 +1,36 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "trello",
+  "maker": "atlassian",
+  "kind": "official",
+  "category": "Productivity",
+  "about": "Read and update Trello boards, lists, cards and checklists",
+  "description": "Trello's own hosted MCP server, separate from the Rovo server. It reads and changes boards, lists, cards, checklists, comments, labels, Inbox and Planner, and can archive but never permanently delete. Some features need Standard or higher plans.",
+  "reads": [
+    "boards, lists and cards",
+    "checklists and comments",
+    "labels and custom fields",
+    "Inbox and Planner",
+    "activity history"
+  ],
+  "changes": [
+    "create and edit cards and lists",
+    "manage checklists, labels and comments",
+    "add web-link attachments",
+    "plan focus time",
+    "archive items"
+  ],
+  "sign_in_note": "OAuth 2.0; pick workspaces on the consent screen. No API token sign-in. Admins can toggle read and write in Atlassian Administration.",
+  "plan_needed": "free",
+  "links": {
+    "docs": "https://support.atlassian.com/trello/docs/connect-trello-to-ai-assistants-with-trello-mcp/",
+    "source": "https://github.com/atlassian/trello-mcp-server"
+  },
+  "licence": "hosted, closed",
+  "product_logo": {
+    "permission": "granted",
+    "terms": "https://www.atlassian.com/legal/trademark"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "firecrawl",
+  "maker": "firecrawl",
+  "kind": "official",
+  "category": "Search and web",
+  "about": "Scrape, search, crawl and map websites; parse documents",
+  "description": "Firecrawl's server for its web data service. It scrapes pages to clean text, searches, crawls and maps sites, parses PDFs, interacts with pages, runs research jobs and watches pages for changes. Scrape and search work without a key at low limits; crawl, map and research need a key.",
+  "reads": [
+    "web pages",
+    "search results",
+    "crawled sites and site maps",
+    "documents such as PDFs",
+    "account credit use"
+  ],
+  "changes": [
+    "click and type on pages",
+    "create page monitors"
+  ],
+  "sign_in_note": "Firecrawl API key as a Bearer header; OAuth address /v2/mcp-oauth and search-only address /v2/mcp-search also exist. Local: npx -y firecrawl-mcp with FIRECRAWL_API_KEY; can point at a self-hosted Firecrawl.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.firecrawl.dev",
+    "docs": "https://github.com/firecrawl/firecrawl-mcp-server",
+    "source": "https://github.com/firecrawl/firecrawl-mcp-server"
+  },
+  "licence": "MIT",
+  "status": "generally available"
+}

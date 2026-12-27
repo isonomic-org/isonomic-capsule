@@ -1,0 +1,30 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "zoom",
+  "maker": "zoom",
+  "kind": "official",
+  "category": "Communication",
+  "about": "Search Zoom meetings, summaries, chat and calendar",
+  "description": "Zoom's hosted workspace server. It can read meeting content such as summaries, transcripts and whiteboard snapshots, plus chat, calendar, clips and docs, and help schedule events. Meetings must have summaries or smart recording turned on to be searchable.",
+  "reads": [
+    "meeting summaries and transcripts",
+    "team chat",
+    "calendar",
+    "clips",
+    "whiteboards",
+    "docs"
+  ],
+  "changes": [
+    "schedule events",
+    "draft emails",
+    "track tasks"
+  ],
+  "plan_needed": "Zoom Workplace Pro or higher (licensed user); some tools need extra licences",
+  "links": {
+    "website": "https://zoom.us",
+    "docs": "https://developers.zoom.us/docs/mcp/"
+  },
+  "licence": "hosted, closed"
+}

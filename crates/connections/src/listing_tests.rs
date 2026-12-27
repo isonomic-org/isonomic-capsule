@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::clients::Clients;
+use crate::facts::Facts;
 
 /// Three registered clients: one that signs in on loopback with no secret,
 /// one whose secret only a server could keep, one through a relay.
@@ -55,7 +56,30 @@ fn catalogue() -> Catalogue {
     ];
     let text = format!(r#"{{"version": 1, "entries": [{}]}}"#, entries.join(","));
     let clients = Clients::parse(CLIENTS, &|_| None).unwrap();
-    Catalogue::parse_with(&[("test.json", &text)], clients).unwrap()
+    let catalogue = Catalogue::parse_with(&[("test.json", &text)], clients).unwrap();
+    let keys = catalogue.entries().iter().map(|e| e.key.clone()).collect();
+    catalogue.with_facts(facts_for(keys)).unwrap()
+}
+
+/// Facts for each of `keys`, all made by one maker.
+fn facts_for(keys: Vec<String>) -> Facts {
+    let makers = r#"{"version": 1, "makers": [{"id": "someone", "name": "Someone",
+        "logo": {"permission": "not_asked"}}]}"#;
+    let texts: Vec<(String, String)> = keys
+        .into_iter()
+        .map(|key| {
+            let text = format!(
+                r#"{{"version": 1, "key": "{key}", "maker": "someone", "kind": "official",
+                    "category": "Productivity", "about": "A test", "description": "A test."}}"#
+            );
+            (format!("{key}.json"), text)
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = texts
+        .iter()
+        .map(|(n, t)| (n.as_str(), t.as_str()))
+        .collect();
+    Facts::parse(&files, makers).unwrap()
 }
 
 #[test]
@@ -94,13 +118,27 @@ fn every_entry_is_listed_in_order_and_says_whether_it_can_be_added() {
 }
 
 #[test]
-fn every_built_in_entry_is_listed() {
-    let built = Catalogue::builtin();
-    let listed = built.listing();
-    assert_eq!(listed.len(), built.entries().len());
+fn an_entry_without_facts_is_not_listed() {
+    let all = catalogue();
+    let keys = ["docs", "data"].map(String::from).to_vec();
+    assert!(all
+        .clone()
+        .with_facts(Facts::none())
+        .unwrap()
+        .listing()
+        .is_empty());
+    let files = all.clone().with_facts(facts_for(keys)).unwrap();
+    let listed: Vec<_> = files.listing().into_iter().map(|l| l.entry.key).collect();
+    assert_eq!(listed, ["docs", "data"]);
+    // Still known, so a connection to it is signed in to as before.
+    assert!(files.get("notes").is_some());
+}
+
+#[test]
+fn the_built_in_listing_starts_with_the_curated_groups() {
     // The files that give an order come first, by it: the curated groups
     // ahead of the directory ones.
-    assert_eq!(listed[0].entry.key, "notion");
+    assert_eq!(Catalogue::builtin().listing()[0].entry.key, "notion");
 }
 
 #[test]
@@ -127,7 +165,7 @@ fn an_entry_from_a_file_not_checked_yet_is_coming_soon() {
 #[test]
 fn only_the_directory_files_are_not_checked_yet() {
     let built = Catalogue::builtin();
-    for key in ["notion", "github", "datadog", "morningstar"] {
+    for key in ["notion", "github", "linear", "morningstar"] {
         assert!(!built.get(key).unwrap().unchecked, "{key}");
     }
     assert!(built.entries().iter().any(|e| e.unchecked));

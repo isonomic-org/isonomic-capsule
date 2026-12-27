@@ -1,0 +1,33 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "intuit-quickbooks",
+  "maker": "intuit",
+  "kind": "official",
+  "category": "Money and payments",
+  "about": "Ask about QuickBooks Online books and draft invoices and estimates",
+  "description": "Intuit runs a hosted QuickBooks Online server behind its official assistant integrations. It reads profit, cash flow, invoices and payroll details, and drafts invoices, estimates and reminders for approval; payroll cannot be run. Intuit does not publish the address; a separate local server is early preview and sandbox only.",
+  "reads": [
+    "profit, cash flow, unpaid invoices",
+    "invoices, estimates, customers, products",
+    "payroll details and payslip history"
+  ],
+  "changes": [
+    "create, update, send and delete invoices and estimates",
+    "recurring invoices and reminders",
+    "payment links",
+    "add customers and products"
+  ],
+  "plan_needed": "paid plan: QuickBooks Online",
+  "links": {
+    "website": "https://quickbooks.intuit.com",
+    "docs": "https://quickbooks.intuit.com/ai-integrations/",
+    "source": "https://github.com/intuit/quickbooks-online-mcp-server"
+  },
+  "licence": "hosted, closed",
+  "product_logo": {
+    "permission": "granted",
+    "terms": "https://intuit.com/legal/trademark"
+  }
+}

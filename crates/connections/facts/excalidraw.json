@@ -1,0 +1,24 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "excalidraw",
+  "maker": "excalidraw",
+  "kind": "official",
+  "category": "Design",
+  "about": "Draw hand-drawn style Excalidraw diagrams inside the chat",
+  "description": "Open-source server from the Excalidraw GitHub organisation that generates diagrams and shows them interactively, with fullscreen editing. A free hosted copy runs at mcp.excalidraw.com, or it can run locally or on Vercel.",
+  "reads": [
+    "saved diagram checkpoints"
+  ],
+  "changes": [
+    "create diagrams",
+    "save diagram checkpoints"
+  ],
+  "plan_needed": "free",
+  "links": {
+    "website": "https://excalidraw.com",
+    "docs": "https://github.com/excalidraw/excalidraw-mcp",
+    "source": "https://github.com/excalidraw/excalidraw-mcp"
+  }
+}

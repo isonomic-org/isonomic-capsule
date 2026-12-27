@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "hugging-face",
+  "maker": "hugging-face",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Search models, datasets, Spaces and papers on Hugging Face",
+  "description": "Hugging Face's hosted server for the Hub. An assistant can search and read models, datasets, Spaces, papers and docs, and use community Spaces as tools. Signed in, it can also create repositories, run jobs and use sandboxes.",
+  "reads": [
+    "models, datasets and Spaces",
+    "papers",
+    "Hugging Face docs"
+  ],
+  "changes": [
+    "create repositories and write files",
+    "run and schedule jobs",
+    "use sandboxes"
+  ],
+  "sign_in_note": "OAuth, or a Hugging Face token as a bearer token; anonymous use is allowed for reading. Tool choice is set at huggingface.co/settings/mcp.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://huggingface.co",
+    "docs": "https://huggingface.co/docs/hub/agents-mcp",
+    "source": "https://github.com/huggingface/hf-mcp-server"
+  },
+  "licence": "MIT"
+}

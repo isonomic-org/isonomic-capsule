@@ -1,8 +1,11 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The catalogue as the person picks from it: every entry, each either
-//! available now or coming soon, with the reason in plain words.
+//! The catalogue as the person picks from it: every entry with facts
+//! ([`crate::facts`]), each either available now or coming soon, with the
+//! reason in plain words. An entry without facts is not listed: the window
+//! never shows a connector it cannot describe, though a connection to it
+//! still works as before.
 //!
 //! An entry is coming soon when its sign-in cannot be done by this copy of
 //! the engine: its server has not been checked yet, or it needs an app
@@ -12,11 +15,11 @@
 //! does not have yet. Such an entry is
 //! listed so the window can show it, and adding it is refused
 //! ([`Connections::add`]) in the same words, as is its sign-in.
-//! This is the engine's half of serving the catalogue to the window, so
-//! the window keeps no copy of its own; the call that carries it is not on
-//! the wire yet.
+//! The window reads it with `connections.catalogue`, so it keeps no copy
+//! of its own.
 
 use crate::catalogue::{Auth, Catalogue, Entry};
+use crate::facts::ConnectorFacts;
 use crate::Connections;
 
 /// Whether an entry can be added now.
@@ -33,17 +36,23 @@ pub enum Availability {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
     pub entry: Entry,
+    pub facts: ConnectorFacts,
     pub availability: Availability,
 }
 
 impl Catalogue {
-    /// Every entry, in the catalogue's order, with whether it is available.
+    /// Every entry with facts, in the catalogue's order, with whether it
+    /// is available.
     pub fn listing(&self) -> Vec<Listed> {
         self.entries()
             .iter()
-            .map(|entry| Listed {
-                availability: self.availability(entry),
-                entry: entry.clone(),
+            .filter_map(|entry| {
+                let facts = self.facts().of(&entry.key)?;
+                Some(Listed {
+                    availability: self.availability(entry),
+                    facts: facts.clone(),
+                    entry: entry.clone(),
+                })
             })
             .collect()
     }

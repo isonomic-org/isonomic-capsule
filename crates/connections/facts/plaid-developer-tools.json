@@ -1,0 +1,23 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "plaid-developer-tools",
+  "maker": "plaid",
+  "kind": "official",
+  "category": "Developer tools",
+  "about": "Diagnose Plaid Items and read Link and usage metrics for your team",
+  "description": "Plaid's hosted server is for developers running Plaid in production, not for reading anyone's bank accounts. It debugs Items and reports Link funnel and API usage. It is under active development with limited support.",
+  "reads": [
+    "Item diagnostics",
+    "Link conversion and error metrics",
+    "product usage and API volumes",
+    "teams"
+  ],
+  "plan_needed": "paid plan: Plaid Production access",
+  "links": {
+    "website": "https://plaid.com",
+    "docs": "https://plaid.com/docs/resources/mcp/"
+  },
+  "licence": "hosted, closed"
+}

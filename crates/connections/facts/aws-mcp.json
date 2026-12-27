@@ -1,0 +1,25 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "aws-mcp",
+  "maker": "aws",
+  "kind": "official",
+  "category": "Cloud and infrastructure",
+  "about": "Call any AWS API, run sandboxed scripts and search AWS docs",
+  "description": "AWS's managed MCP server. It can call any of 15,000+ AWS API operations with your IAM rights, run short Python scripts in a sandbox without network, search and read AWS docs and follow AWS-written skills. Everything is logged in CloudTrail and CloudWatch; limit it with IAM policies.",
+  "reads": [
+    "any AWS resource your IAM rights allow",
+    "AWS documentation",
+    "AWS skills"
+  ],
+  "changes": [
+    "any AWS API action your IAM rights allow (create, change, delete resources)"
+  ],
+  "plan_needed": "AWS account (no charge for the server; pay for resources used)",
+  "links": {
+    "docs": "https://docs.aws.amazon.com/aws-mcp/latest/userguide/mcp-server.html"
+  },
+  "licence": "hosted, closed",
+  "status": "generally available"
+}

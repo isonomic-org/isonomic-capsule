@@ -1,0 +1,30 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "raindrop-io",
+  "maker": "raindrop-io",
+  "kind": "official",
+  "category": "Knowledge and research",
+  "about": "Find, save and organise Raindrop.io bookmarks and highlights",
+  "description": "Raindrop.io's hosted server. It can find bookmarks, read saved page content, and create, edit, tag, merge and delete bookmarks, collections, tags and highlights. Text and semantic search need a Pro plan.",
+  "reads": [
+    "bookmarks and saved content",
+    "collections",
+    "tags",
+    "highlights"
+  ],
+  "changes": [
+    "create, edit and delete bookmarks",
+    "create, edit, merge and delete collections",
+    "edit and delete tags",
+    "create, edit and delete highlights"
+  ],
+  "sign_in_note": "OAuth 2.1 in the browser; or a test token from Settings > Integrations > For Developers as a bearer token (full account access).",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://raindrop.io",
+    "docs": "https://help.raindrop.io/integrations/mcp"
+  },
+  "licence": "hosted, closed"
+}

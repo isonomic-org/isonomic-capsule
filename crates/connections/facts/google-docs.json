@@ -1,0 +1,28 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "google-docs",
+  "maker": "google",
+  "kind": "official",
+  "category": "Files and documents",
+  "about": "Read and edit Google Docs documents",
+  "description": "Google's hosted MCP server for Docs. It has just two tools: read a document and update it. Finding documents is done through the Drive server.",
+  "reads": [
+    "document content"
+  ],
+  "changes": [
+    "edit document content"
+  ],
+  "sign_in_note": "Needs a Google Cloud project with the product's API and MCP enabled, and an OAuth client marked for AI-agent use; personal Google accounts work through a quick-setup path. Admins can limit OAuth apps and audit agent use. Scopes include documents and drive.file.",
+  "plan_needed": "free",
+  "links": {
+    "docs": "https://developers.google.com/workspace/docs/api/reference/mcp"
+  },
+  "licence": "hosted, closed",
+  "status": "generally available",
+  "product_logo": {
+    "permission": "granted",
+    "terms": "https://partnermarketinghub.withgoogle.com/brands/google/use-cases/product-co-branding/"
+  }
+}

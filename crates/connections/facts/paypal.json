@@ -1,0 +1,26 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "paypal",
+  "maker": "paypal",
+  "kind": "official",
+  "category": "Money and payments",
+  "about": "Create invoices and work with PayPal orders, payments and disputes",
+  "description": "PayPal hosts a production and a sandbox server, and also publishes a local npm package. Both expose PayPal's tool catalog, such as listing and creating invoices. PayPal warns the technology may have early performance issues.",
+  "reads": [
+    "invoices",
+    "orders and transactions"
+  ],
+  "changes": [
+    "create and send invoices"
+  ],
+  "sign_in_note": "Remote: send a PayPal access token built from your app's client ID and secret as a bearer header. Local: npx -y @paypal/mcp --tools=all with PAYPAL_ACCESS_TOKEN. Sandbox at mcp.sandbox.paypal.com. SSE also offered at /sse.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.paypal.com",
+    "docs": "https://developer.paypal.com/ai-tools/mcp-server",
+    "source": "https://github.com/paypal/paypal-mcp-server"
+  },
+  "licence": "hosted, closed"
+}

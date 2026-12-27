@@ -1,0 +1,33 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "outlook",
+  "maker": "microsoft",
+  "kind": "official",
+  "category": "Communication",
+  "about": "Read, draft and send Outlook mail and calendar items in Microsoft 365",
+  "description": "Outlook is reached through Microsoft's Work IQ MCP server, a single hosted server over Microsoft 365 data. It reads mail and calendar through generic fetch and search tools and, once an admin allows writes, can create messages, send mail and create events. Work accounts only; consumer Outlook.com is not covered by these pages.",
+  "reads": [
+    "mail messages",
+    "calendar events and views",
+    "search across Microsoft 365"
+  ],
+  "changes": [
+    "create draft messages",
+    "send mail",
+    "create, update and delete items (after admin allows writes)"
+  ],
+  "sign_in_note": "Microsoft has no separate MCP server for this product today; it is reached through Microsoft's Work IQ server, which covers all of Microsoft 365. Delegated Entra ID sign-in only (scope WorkIQAgent.Ask); a global admin must consent for the tenant and turn on usage billing. All writes are blocked by tenant policy until an admin allows them. A local version runs with npx -y @microsoft/workiq mcp (proprietary, EULA). Older per-product Agent 365 servers exist but Microsoft marks them legacy preview, not for new work.",
+  "plan_needed": "Microsoft 365 work tenant with Work IQ usage-based billing (Microsoft metered credits)",
+  "links": {
+    "docs": "https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview",
+    "source": "https://github.com/microsoft/work-iq-mcp"
+  },
+  "licence": "hosted, closed",
+  "status": "generally available",
+  "product_logo": {
+    "permission": "granted",
+    "terms": "https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks"
+  }
+}

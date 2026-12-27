@@ -1,0 +1,25 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "composio",
+  "maker": "composio",
+  "kind": "official",
+  "category": "Automation",
+  "about": "Reach 1,500+ apps through one server with on-demand sign-ins",
+  "description": "Composio Connect, a hosted server that finds and runs tools across more than 1,500 apps through a few meta-tools, and can run code in remote sandboxes. Each app is authorised by OAuth link the first time it is needed; several accounts per app are allowed.",
+  "reads": [
+    "data from connected apps"
+  ],
+  "changes": [
+    "actions in connected apps",
+    "run code in remote sandboxes"
+  ],
+  "sign_in_note": "Generic clients send a consumer API key in the x-consumer-api-key header; some directory clients sign in through the browser. Free tier: 10,000 tool calls a month.",
+  "plan_needed": "free",
+  "links": {
+    "website": "https://composio.dev",
+    "docs": "https://docs.composio.dev/docs/composio-connect"
+  },
+  "licence": "hosted, closed"
+}

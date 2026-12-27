@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "cal-com",
+  "maker": "cal-com",
+  "kind": "official",
+  "category": "Productivity",
+  "about": "Manage Cal.com bookings, event types and availability",
+  "description": "Cal.com's server, hosted and as an npm package. Its 72 tools cover bookings, event types, availability and team settings, including creating and cancelling bookings.",
+  "reads": [
+    "bookings",
+    "event types",
+    "availability",
+    "team and organisation data"
+  ],
+  "changes": [
+    "create bookings",
+    "cancel and reschedule bookings",
+    "edit event types",
+    "edit availability"
+  ],
+  "sign_in_note": "Hosted: OAuth 2.1. Local package (npx @calcom/cal-mcp@latest) uses CAL_API_KEY from Cal.com settings.",
+  "links": {
+    "website": "https://cal.com",
+    "docs": "https://cal.com/docs/mcp-server",
+    "source": "https://github.com/calcom/companion"
+  }
+}

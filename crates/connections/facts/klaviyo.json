@@ -1,0 +1,25 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "klaviyo",
+  "maker": "klaviyo",
+  "kind": "official",
+  "category": "Sales and marketing",
+  "about": "Report on Klaviyo campaigns and flows, and create campaigns and profiles",
+  "description": "Klaviyo hosts the recommended server and also ships a local Python server run with uvx. Each person signs in with their own login since Dec 17 2026; older connections were cut and must reconnect. Beta tools are opt-in.",
+  "reads": [
+    "accounts, campaigns, flows, metrics",
+    "lists, segments, profiles, catalogs, tags"
+  ],
+  "changes": [
+    "create and edit campaigns, templates, images",
+    "profiles, events, segments, subscriptions"
+  ],
+  "sign_in_note": "OAuth (CIMD or dynamic registration). Owner, Admin, Manager or Integrations roles; first connection in a company needs an Admin to approve the app. Local: uvx klaviyo-mcp-server@latest with a private API key and listed scopes.",
+  "links": {
+    "website": "https://www.klaviyo.com",
+    "docs": "https://developers.klaviyo.com/en/docs/klaviyo_mcp_server"
+  },
+  "licence": "hosted, closed"
+}

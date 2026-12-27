@@ -1,0 +1,27 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "spotify",
+  "maker": "spotify",
+  "kind": "official",
+  "category": "Media",
+  "about": "Get music and podcast picks from your listening, save tracks, control playback",
+  "description": "Spotify's own hosted connector. After you link your Spotify account it recommends music and podcasts from your taste, previews and saves tracks, and shows and controls playback on your Spotify Connect devices. Mood-based playlists need Premium.",
+  "reads": [
+    "listening history and taste",
+    "recommendations",
+    "devices playing Spotify"
+  ],
+  "changes": [
+    "save tracks to your library",
+    "start and control playback",
+    "create playlists (Premium)"
+  ],
+  "plan_needed": "free",
+  "links": {
+    "website": "https://www.spotify.com"
+  },
+  "licence": "hosted, closed",
+  "status": "generally available"
+}

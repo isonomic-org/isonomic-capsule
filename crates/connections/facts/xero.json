@@ -1,0 +1,29 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "xero",
+  "maker": "xero",
+  "kind": "official",
+  "category": "Money and payments",
+  "about": "Read and write Xero contacts, invoices, payments and reports",
+  "description": "Xero hosts a remote server with per-tool scopes, and also publishes a local npm server (MIT). Version 1 tools write without asking the user, so the client should confirm first. Rate limits are 1,000 calls a day per organisation on free app tiers and 5,000 on paid.",
+  "reads": [
+    "accounts, contacts, invoices, payments",
+    "profit and loss, balance sheet, trial balance",
+    "payroll data and timesheets"
+  ],
+  "changes": [
+    "create and update contacts, invoices, quotes, credit notes",
+    "manual journals, bank transactions, items",
+    "approve or change payroll timesheets"
+  ],
+  "sign_in_note": "Xero OAuth 2.0 with PKCE under your own Xero app; each organisation consents. Free app tiers reach only the demo organisation. Local: npx -y @xeroapi/xero-mcp-server@latest with a custom connection client ID/secret or a bearer token.",
+  "plan_needed": "paid plan: paid Xero developer app tier for real organisations",
+  "links": {
+    "website": "https://www.xero.com",
+    "docs": "https://developer.xero.com/faq/remote-mcp",
+    "source": "https://github.com/XeroAPI/xero-mcp-server"
+  },
+  "licence": "hosted, closed"
+}

@@ -1,9 +1,11 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Writes two files the crate includes:
+//! Writes three files the crate includes:
 //! - `catalogue_files.rs`: every data file under `catalogue/`, by name, so
 //!   a new file is compiled in without being listed anywhere else;
+//! - `facts_files.rs`: every connector's facts file under `facts/`, the
+//!   same way;
 //! - `oauth_secrets.rs`: the installed-app secrets of the registered
 //!   clients in `oauth-clients.json`: for each client whose `secret` is
 //!   `installed-app`, the value of `ISONOMIC_OAUTH_<CLIENT>_SECRET` when
@@ -14,6 +16,7 @@ use std::path::Path;
 
 fn main() {
     catalogue_files();
+    facts_files();
     oauth_secrets();
 }
 
@@ -22,21 +25,40 @@ fn main() {
 /// listing keeps the curated groups ahead of the rest.
 fn catalogue_files() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("catalogue");
-    println!("cargo:rerun-if-changed={}", dir.display());
-    let mut names: Vec<String> = std::fs::read_dir(&dir)
-        .expect("the catalogue folder is readable")
-        .map(|e| e.expect("a catalogue entry").file_name())
-        .filter_map(|n| n.into_string().ok())
-        .filter(|n| n.ends_with(".json"))
-        .collect();
+    let mut names = json_files(&dir);
     let order = |name: &String| {
         let text = std::fs::read_to_string(dir.join(name)).unwrap_or_default();
         let parsed: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
         parsed["order"].as_u64().unwrap_or(u64::MAX)
     };
     names.sort_by_cached_key(|name| (order(name), name.clone()));
+    write("catalogue_files.rs", &included(&dir, &names));
+}
+
+/// `FILES: [(&str, &str); N]`, each connector's facts file name and text,
+/// by name.
+fn facts_files() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("facts");
+    let mut names = json_files(&dir);
+    names.sort();
+    write("facts_files.rs", &included(&dir, &names));
+}
+
+/// The `.json` files in `dir`, by file name, in no order.
+fn json_files(dir: &Path) -> Vec<String> {
+    println!("cargo:rerun-if-changed={}", dir.display());
+    std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("{} is readable: {e}", dir.display()))
+        .map(|e| e.expect("a folder entry").file_name())
+        .filter_map(|n| n.into_string().ok())
+        .filter(|n| n.ends_with(".json"))
+        .collect()
+}
+
+/// `FILES`, the named files of `dir` in the order given, each compiled in.
+fn included(dir: &Path, names: &[String]) -> String {
     let mut out = format!("const FILES: [(&str, &str); {}] = [\n", names.len());
-    for name in &names {
+    for name in names {
         let path = dir.join(name);
         println!("cargo:rerun-if-changed={}", path.display());
         out.push_str(&format!(
@@ -45,7 +67,7 @@ fn catalogue_files() {
         ));
     }
     out.push_str("];\n");
-    write("catalogue_files.rs", &out);
+    out
 }
 
 fn oauth_secrets() {

@@ -1,0 +1,23 @@
+{
+  "copyright": "Copyright 2026 Anud Inc.",
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "version": 1,
+  "key": "exa",
+  "maker": "exa",
+  "kind": "official",
+  "category": "Search and web",
+  "about": "Search the web and read pages as clean text, built for agents",
+  "description": "Exa's hosted search server. It runs web searches that return page content, reads full pages as Markdown, and can run longer research tasks. Works without an account at low limits; a key or sign-in raises limits and unlocks the research tool.",
+  "reads": [
+    "web search results with page text",
+    "full pages by address"
+  ],
+  "plan_needed": "free",
+  "links": {
+    "website": "https://exa.ai",
+    "docs": "https://github.com/exa-labs/exa-mcp-server",
+    "source": "https://github.com/exa-labs/exa-mcp-server"
+  },
+  "licence": "MIT",
+  "status": "generally available"
+}
