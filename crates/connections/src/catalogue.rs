@@ -29,7 +29,8 @@ use crate::{http, oauth, Server, ToolInfo};
 
 // The built-in data files, one per group of connectors
 // (`FILES: [(&str, &str); N]`, each its name and text), written by the
-// build script from every file under `catalogue/`.
+// build script from every file under `catalogue/`: the files that give an
+// `order` first, by it, then the rest by name.
 include!(concat!(env!("OUT_DIR"), "/catalogue_files.rs"));
 
 /// Where an entry's server is.
@@ -139,6 +140,11 @@ struct File {
     #[allow(dead_code)]
     license: Option<String>,
     version: u32,
+    /// Where the file comes in the listing, before files without one
+    /// (read by the build script).
+    #[serde(default)]
+    #[allow(dead_code)]
+    order: Option<u32>,
     entries: Vec<Entry>,
 }
 

@@ -96,5 +96,9 @@ fn every_entry_is_listed_in_order_and_says_whether_it_can_be_added() {
 #[test]
 fn every_built_in_entry_is_listed() {
     let built = Catalogue::builtin();
-    assert_eq!(built.listing().len(), built.entries().len());
+    let listed = built.listing();
+    assert_eq!(listed.len(), built.entries().len());
+    // The files that give an order come first, by it: the curated groups
+    // ahead of the directory ones.
+    assert_eq!(listed[0].entry.key, "notion");
 }

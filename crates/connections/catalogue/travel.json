@@ -4,6 +4,114 @@
   "version": 1,
   "entries": [
     {
+      "key": "expedia",
+      "name": "Expedia",
+      "vendor": "Expedia Group",
+      "server": {
+        "url": "https://www.expedia.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "trivago",
+      "name": "Trivago",
+      "vendor": "trivago",
+      "server": {
+        "url": "https://mcp.trivago.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "navan",
+      "name": "Navan",
+      "vendor": "Navan",
+      "server": {
+        "url": "https://mcp.navan.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "slicktrip",
+      "name": "SlickTrip",
+      "vendor": "SlickTrip",
+      "server": {
+        "url": "https://mcp.slicktrip.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mapbox",
+      "name": "Mapbox",
+      "vendor": "Mapbox",
+      "server": {
+        "url": "https://mcp.mapbox.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "letsfg",
+      "name": "LetsFG",
+      "vendor": "LetsFG",
+      "server": {
+        "url": "https://letsfg.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "supercom",
+      "name": "Super.com",
+      "vendor": "Super.com",
+      "server": {
+        "url": "https://www.super.com/travel/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "brek",
+      "name": "Brek",
+      "vendor": "Brek",
+      "server": {
+        "url": "https://mcp.brek.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "turo",
+      "name": "Turo",
+      "vendor": "Turo Inc",
+      "server": {
+        "url": "https://mcp.turo.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
       "key": "all-accor",
       "name": "ALL Accor",
       "vendor": "Accor",
@@ -28,83 +136,11 @@
       }
     },
     {
-      "key": "brek",
-      "name": "Brek",
-      "vendor": "Brek",
+      "key": "travexp",
+      "name": "TravExp",
+      "vendor": "TravExp Inc",
       "server": {
-        "url": "https://mcp.brek.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "open"
-      }
-    },
-    {
-      "key": "cottages",
-      "name": "Cottages",
-      "vendor": "Alpic",
-      "server": {
-        "url": "https://mcp.cottages.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "open"
-      }
-    },
-    {
-      "key": "expedia",
-      "name": "Expedia",
-      "vendor": "Expedia Group",
-      "server": {
-        "url": "https://www.expedia.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "open"
-      }
-    },
-    {
-      "key": "letsfg",
-      "name": "LetsFG",
-      "vendor": "LetsFG",
-      "server": {
-        "url": "https://letsfg.co/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "mapbox",
-      "name": "Mapbox",
-      "vendor": "Mapbox",
-      "server": {
-        "url": "https://mcp.mapbox.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "navan",
-      "name": "Navan",
-      "vendor": "Navan",
-      "server": {
-        "url": "https://mcp.navan.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "novasol",
-      "name": "Novasol",
-      "vendor": "Alpic",
-      "server": {
-        "url": "https://mcp.novasol.com/mcp"
+        "url": "https://travexpserver-1-5480123242.us-central1.run.app/mcp-standard"
       },
       "transport": "http",
       "auth": {
@@ -124,6 +160,30 @@
       }
     },
     {
+      "key": "novasol",
+      "name": "Novasol",
+      "vendor": "Alpic",
+      "server": {
+        "url": "https://mcp.novasol.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "cottages",
+      "name": "Cottages",
+      "vendor": "Alpic",
+      "server": {
+        "url": "https://mcp.cottages.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
       "key": "saily",
       "name": "Saily",
       "vendor": "Nord Security",
@@ -133,66 +193,6 @@
       "transport": "http",
       "auth": {
         "kind": "register"
-      }
-    },
-    {
-      "key": "slicktrip",
-      "name": "SlickTrip",
-      "vendor": "SlickTrip",
-      "server": {
-        "url": "https://mcp.slicktrip.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "supercom",
-      "name": "Super.com",
-      "vendor": "Super.com",
-      "server": {
-        "url": "https://www.super.com/travel/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "open"
-      }
-    },
-    {
-      "key": "travexp",
-      "name": "TravExp",
-      "vendor": "TravExp Inc",
-      "server": {
-        "url": "https://travexpserver-1-5480123242.us-central1.run.app/mcp-standard"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "open"
-      }
-    },
-    {
-      "key": "trivago",
-      "name": "Trivago",
-      "vendor": "trivago",
-      "server": {
-        "url": "https://mcp.trivago.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "open"
-      }
-    },
-    {
-      "key": "turo",
-      "name": "Turo",
-      "vendor": "Turo Inc",
-      "server": {
-        "url": "https://mcp.turo.com/v1/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "open"
       }
     }
   ]

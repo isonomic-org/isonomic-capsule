@@ -4,11 +4,11 @@
   "version": 1,
   "entries": [
     {
-      "key": "airfield-directory",
-      "name": "Airfield Directory",
-      "vendor": "Airfield Directory",
+      "key": "tomorrowio-weather-mcp-app",
+      "name": "Tomorrow.io Weather MCP App",
+      "vendor": "Tomorrow.io",
       "server": {
-        "url": "https://airfield.directory/mcp"
+        "url": "https://api.tomorrow.io/v4/weather-intelligence/mcp"
       },
       "transport": "http",
       "auth": {
@@ -16,72 +16,15 @@
       }
     },
     {
-      "key": "dragonboat",
-      "name": "Dragonboat",
-      "vendor": "Dragonboat",
+      "key": "stack-overflow",
+      "name": "Stack Overflow",
+      "vendor": "Stack Overflow",
       "server": {
-        "url": "https://demo.dragonboat.io/mcp"
+        "url": "https://mcp.stackoverflow.com"
       },
       "transport": "http",
       "auth": {
         "kind": "register"
-      }
-    },
-    {
-      "key": "isometric",
-      "name": "Isometric",
-      "vendor": "Isometric HQ Ltd",
-      "server": {
-        "url": "https://api.isometric.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "jupiterone",
-      "name": "JupiterOne",
-      "vendor": "JupiterOne",
-      "server": {
-        "regions": [
-          {
-            "name": "US",
-            "url": "https://mcp.us.jupiterone.io/mcp"
-          },
-          {
-            "name": "EU",
-            "url": "https://mcp.eu.jupiterone.io/mcp"
-          }
-        ]
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "mygeotab-mcp",
-      "name": "MyGeotab MCP",
-      "vendor": "Geotab",
-      "server": {
-        "url": "https://mcp.geotab.com/mygeotab"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "pga",
-      "name": "PGA",
-      "vendor": "PGA of America",
-      "server": {
-        "url": "https://mcp.pga.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "open"
       }
     },
     {
@@ -114,11 +57,32 @@
       }
     },
     {
-      "key": "stack-overflow",
-      "name": "Stack Overflow",
-      "vendor": "Stack Overflow",
+      "key": "mygeotab-mcp",
+      "name": "MyGeotab MCP",
+      "vendor": "Geotab",
       "server": {
-        "url": "https://mcp.stackoverflow.com"
+        "url": "https://mcp.geotab.com/mygeotab"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jupiterone",
+      "name": "JupiterOne",
+      "vendor": "JupiterOne",
+      "server": {
+        "regions": [
+          {
+            "name": "US",
+            "url": "https://mcp.us.jupiterone.io/mcp"
+          },
+          {
+            "name": "EU",
+            "url": "https://mcp.eu.jupiterone.io/mcp"
+          }
+        ]
       },
       "transport": "http",
       "auth": {
@@ -138,6 +102,18 @@
       }
     },
     {
+      "key": "isometric",
+      "name": "Isometric",
+      "vendor": "Isometric HQ Ltd",
+      "server": {
+        "url": "https://api.isometric.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
       "key": "theysaid",
       "name": "Theysaid",
       "vendor": "Theysaid",
@@ -150,27 +126,15 @@
       }
     },
     {
-      "key": "tomorrowio-weather-mcp-app",
-      "name": "Tomorrow.io Weather MCP App",
-      "vendor": "Tomorrow.io",
+      "key": "pga",
+      "name": "PGA",
+      "vendor": "PGA of America",
       "server": {
-        "url": "https://api.tomorrow.io/v4/weather-intelligence/mcp"
+        "url": "https://mcp.pga.com/mcp"
       },
       "transport": "http",
       "auth": {
         "kind": "open"
-      }
-    },
-    {
-      "key": "trustfull",
-      "name": "Trustfull",
-      "vendor": "Trustfull",
-      "server": {
-        "url": "https://mcp.trustfull.com/connector"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
       }
     },
     {
@@ -179,6 +143,42 @@
       "vendor": "Twinkle AI",
       "server": {
         "url": "https://api.twinkleai.tw/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "airfield-directory",
+      "name": "Airfield Directory",
+      "vendor": "Airfield Directory",
+      "server": {
+        "url": "https://airfield.directory/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "dragonboat",
+      "name": "Dragonboat",
+      "vendor": "Dragonboat",
+      "server": {
+        "url": "https://demo.dragonboat.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "trustfull",
+      "name": "Trustfull",
+      "vendor": "Trustfull",
+      "server": {
+        "url": "https://mcp.trustfull.com/connector"
       },
       "transport": "http",
       "auth": {

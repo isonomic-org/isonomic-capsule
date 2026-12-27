@@ -4,51 +4,16 @@
   "version": 1,
   "entries": [
     {
-      "key": "agentmail",
-      "name": "AgentMail",
-      "vendor": "AgentMail, Inc.",
+      "key": "gmail",
+      "name": "Gmail",
+      "vendor": "Google",
       "server": {
-        "url": "https://mcp.agentmail.to/mcp"
+        "url": "https://gmailmcp.googleapis.com/mcp/v1"
       },
       "transport": "http",
       "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "allo",
-      "name": "Allo",
-      "vendor": "The Mobile-First Company",
-      "server": {
-        "url": "https://mcp.withallo.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "circleback",
-      "name": "Circleback",
-      "vendor": "Circleback",
-      "server": {
-        "url": "https://circleback.ai/api/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "fellowai",
-      "name": "Fellow.ai",
-      "vendor": "Fellow.ai",
-      "server": {
-        "url": "https://fellow.app/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
+        "kind": "app_needed",
+        "register_at": "https://console.cloud.google.com/auth/clients"
       }
     },
     {
@@ -64,24 +29,23 @@
       }
     },
     {
-      "key": "gmail",
-      "name": "Gmail",
-      "vendor": "Google",
+      "key": "resend",
+      "name": "Resend",
+      "vendor": "Resend",
       "server": {
-        "url": "https://gmailmcp.googleapis.com/mcp/v1"
+        "url": "https://mcp.resend.com/"
       },
       "transport": "http",
       "auth": {
-        "kind": "app_needed",
-        "register_at": "https://console.cloud.google.com/auth/clients"
+        "kind": "register"
       }
     },
     {
-      "key": "infobip-documentation",
-      "name": "Infobip Documentation",
-      "vendor": "Infobip",
+      "key": "twilio",
+      "name": "Twilio",
+      "vendor": "Twilio",
       "server": {
-        "url": "https://mcp.infobip.com/search"
+        "url": "https://mcp.twilio.com/docs"
       },
       "transport": "http",
       "auth": {
@@ -89,11 +53,11 @@
       }
     },
     {
-      "key": "infobip-message",
-      "name": "Infobip Message",
-      "vendor": "Infobip",
+      "key": "moda",
+      "name": "Moda",
+      "vendor": "Moda",
       "server": {
-        "url": "https://mcp.infobip.com/message"
+        "url": "https://agents.moda.app/mcp"
       },
       "transport": "http",
       "auth": {
@@ -113,71 +77,23 @@
       }
     },
     {
+      "key": "fellowai",
+      "name": "Fellow.ai",
+      "vendor": "Fellow.ai",
+      "server": {
+        "url": "https://fellow.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
       "key": "meltwater",
       "name": "Meltwater",
       "vendor": "Meltwater",
       "server": {
         "url": "https://api.meltwater.com/v2/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "moda",
-      "name": "Moda",
-      "vendor": "Moda",
-      "server": {
-        "url": "https://agents.moda.app/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "onesignal",
-      "name": "OneSignal",
-      "vendor": "OneSignal",
-      "server": {
-        "url": "https://api.onesignal.com/mcp/oauth"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "polly",
-      "name": "Polly",
-      "vendor": "Polly",
-      "server": {
-        "url": "https://mcp.polly.ai/"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "popcorn",
-      "name": "Popcorn",
-      "vendor": "Popcorn Labs, Inc",
-      "server": {
-        "url": "https://api.popcorn.space/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "pylon",
-      "name": "Pylon",
-      "vendor": "Pylon",
-      "server": {
-        "url": "https://mcp.usepylon.com/"
       },
       "transport": "http",
       "auth": {
@@ -197,11 +113,59 @@
       }
     },
     {
-      "key": "resend",
-      "name": "Resend",
-      "vendor": "Resend",
+      "key": "pylon",
+      "name": "Pylon",
+      "vendor": "Pylon",
       "server": {
-        "url": "https://mcp.resend.com/"
+        "url": "https://mcp.usepylon.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "agentmail",
+      "name": "AgentMail",
+      "vendor": "AgentMail, Inc.",
+      "server": {
+        "url": "https://mcp.agentmail.to/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "taplio",
+      "name": "Taplio",
+      "vendor": "Taplio",
+      "server": {
+        "url": "https://mcp.taplio.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "circleback",
+      "name": "Circleback",
+      "vendor": "Circleback",
+      "server": {
+        "url": "https://circleback.ai/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sent",
+      "name": "Sent",
+      "vendor": "Sent, Inc.",
+      "server": {
+        "url": "https://mcp.sent.dm/mcp"
       },
       "transport": "http",
       "auth": {
@@ -233,11 +197,47 @@
       }
     },
     {
-      "key": "sent",
-      "name": "Sent",
-      "vendor": "Sent, Inc.",
+      "key": "onesignal",
+      "name": "OneSignal",
+      "vendor": "OneSignal",
       "server": {
-        "url": "https://mcp.sent.dm/mcp"
+        "url": "https://api.onesignal.com/mcp/oauth"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "thunderphone",
+      "name": "ThunderPhone",
+      "vendor": "ThunderPhone",
+      "server": {
+        "url": "https://api.thunderphone.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "allo",
+      "name": "Allo",
+      "vendor": "The Mobile-First Company",
+      "server": {
+        "url": "https://mcp.withallo.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "infobip-message",
+      "name": "Infobip Message",
+      "vendor": "Infobip",
+      "server": {
+        "url": "https://mcp.infobip.com/message"
       },
       "transport": "http",
       "auth": {
@@ -270,39 +270,39 @@
       }
     },
     {
-      "key": "taplio",
-      "name": "Taplio",
-      "vendor": "Taplio",
+      "key": "infobip-documentation",
+      "name": "Infobip Documentation",
+      "vendor": "Infobip",
       "server": {
-        "url": "https://mcp.taplio.com/"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "thunderphone",
-      "name": "ThunderPhone",
-      "vendor": "ThunderPhone",
-      "server": {
-        "url": "https://api.thunderphone.com/v1/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "twilio",
-      "name": "Twilio",
-      "vendor": "Twilio",
-      "server": {
-        "url": "https://mcp.twilio.com/docs"
+        "url": "https://mcp.infobip.com/search"
       },
       "transport": "http",
       "auth": {
         "kind": "open"
+      }
+    },
+    {
+      "key": "polly",
+      "name": "Polly",
+      "vendor": "Polly",
+      "server": {
+        "url": "https://mcp.polly.ai/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "popcorn",
+      "name": "Popcorn",
+      "vendor": "Popcorn Labs, Inc",
+      "server": {
+        "url": "https://api.popcorn.space/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
       }
     }
   ]

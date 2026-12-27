@@ -17,8 +17,9 @@ fn main() {
     oauth_secrets();
 }
 
-/// `FILES: [(&str, &str); N]`, each data file's name and text, in name
-/// order.
+/// `FILES: [(&str, &str); N]`, each data file's name and text: the files
+/// that give an `order` first, by it, then the rest by name, so the
+/// listing keeps the curated groups ahead of the rest.
 fn catalogue_files() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("catalogue");
     println!("cargo:rerun-if-changed={}", dir.display());
@@ -28,7 +29,12 @@ fn catalogue_files() {
         .filter_map(|n| n.into_string().ok())
         .filter(|n| n.ends_with(".json"))
         .collect();
-    names.sort_unstable();
+    let order = |name: &String| {
+        let text = std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+        let parsed: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        parsed["order"].as_u64().unwrap_or(u64::MAX)
+    };
+    names.sort_by_cached_key(|name| (order(name), name.clone()));
     let mut out = format!("const FILES: [(&str, &str); {}] = [\n", names.len());
     for name in &names {
         let path = dir.join(name);

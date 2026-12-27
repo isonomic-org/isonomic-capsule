@@ -60,6 +60,23 @@ fn every_data_file_is_built_in() {
 }
 
 #[test]
+fn the_files_that_give_an_order_come_first() {
+    let named: Vec<&str> = FILES.iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        named[..4],
+        [
+            "work-and-docs.json",
+            "developer-and-data.json",
+            "analytics-meetings-and-money.json",
+            "finance-and-science.json"
+        ]
+    );
+    let mut rest = named[4..].to_vec();
+    rest.sort_unstable();
+    assert_eq!(rest, named[4..], "the rest come by name");
+}
+
+#[test]
 fn every_built_in_address_is_https_without_credentials() {
     for entry in Catalogue::builtin().entries() {
         // One address, or each regional one; no built-in entry is a

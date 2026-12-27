@@ -4,50 +4,50 @@
   "version": 1,
   "entries": [
     {
-      "key": "zoho-sprints",
-      "name": "Zoho Sprints",
+      "key": "zoho-payroll",
+      "name": "Zoho Payroll",
       "vendor": "Zoho Corporation",
       "server": {
         "regions": [
           {
             "name": "US Region (.com)",
-            "url": "https://sprints.zohomcp.com/mcp/message"
+            "url": "https://payroll.zohomcp.com/mcp/message"
           },
           {
             "name": "Europe Region (.eu)",
-            "url": "https://sprints.zohomcp.eu/mcp/message"
+            "url": "https://payroll.zohomcp.eu/mcp/message"
           },
           {
             "name": "India Region (.in)",
-            "url": "https://sprints.zohomcp.in/mcp/message"
+            "url": "https://payroll.zohomcp.in/mcp/message"
           },
           {
             "name": "Australia Region (.com.au)",
-            "url": "https://sprints.zohomcp.com.au/mcp/message"
+            "url": "https://payroll.zohomcp.com.au/mcp/message"
           },
           {
             "name": "Canada Region (.ca)",
-            "url": "https://sprints.zohomcp.ca/mcp/message"
+            "url": "https://payroll.zohomcp.ca/mcp/message"
           },
           {
             "name": "Saudi Arabia Region (.sa)",
-            "url": "https://sprints.zohomcp.sa/mcp/message"
+            "url": "https://payroll.zohomcp.sa/mcp/message"
           },
           {
             "name": "Japan (.jp)",
-            "url": "https://sprints.zohomcp.jp/mcp/message"
+            "url": "https://payroll.zohomcp.jp/mcp/message"
           },
           {
             "name": "UAE Region (.ae)",
-            "url": "https://sprints.zohomcp.ae/mcp/message"
+            "url": "https://payroll.zohomcp.ae/mcp/message"
           },
           {
             "name": "Singapore Region (.sg)",
-            "url": "https://sprints.zohomcp.sg/mcp/message"
+            "url": "https://payroll.zohomcp.sg/mcp/message"
           },
           {
             "name": "UK Region (.uk)",
-            "url": "https://sprints.zohomcp.uk/mcp/message"
+            "url": "https://payroll.zohomcp.uk/mcp/message"
           }
         ]
       },
@@ -57,52 +57,11 @@
       }
     },
     {
-      "key": "zoho-workdrive",
-      "name": "Zoho WorkDrive",
-      "vendor": "Zoho Corporation",
+      "key": "kolena",
+      "name": "Kolena",
+      "vendor": "Kolena",
       "server": {
-        "regions": [
-          {
-            "name": "US Region (.com)",
-            "url": "https://workdrive.zohomcp.com/mcp/message"
-          },
-          {
-            "name": "Europe Region (.eu)",
-            "url": "https://workdrive.zohomcp.eu/mcp/message"
-          },
-          {
-            "name": "India Region (.in)",
-            "url": "https://workdrive.zohomcp.in/mcp/message"
-          },
-          {
-            "name": "Australia Region (.com.au)",
-            "url": "https://workdrive.zohomcp.com.au/mcp/message"
-          },
-          {
-            "name": "Canada Region (.ca)",
-            "url": "https://workdrive.zohomcp.ca/mcp/message"
-          },
-          {
-            "name": "Saudi Arabia Region (.sa)",
-            "url": "https://workdrive.zohomcp.sa/mcp/message"
-          },
-          {
-            "name": "Japan (.jp)",
-            "url": "https://workdrive.zohomcp.jp/mcp/message"
-          },
-          {
-            "name": "UAE Region (.ae)",
-            "url": "https://workdrive.zohomcp.ae/mcp/message"
-          },
-          {
-            "name": "Singapore Region (.sg)",
-            "url": "https://workdrive.zohomcp.sg/mcp/message"
-          },
-          {
-            "name": "UK Region (.uk)",
-            "url": "https://workdrive.zohomcp.uk/mcp/message"
-          }
-        ]
+        "url": "https://agents-api.kolena.com/mcp"
       },
       "transport": "http",
       "auth": {
@@ -110,11 +69,11 @@
       }
     },
     {
-      "key": "zoom",
-      "name": "Zoom",
-      "vendor": "Zoom",
+      "key": "vylo",
+      "name": "Vylo",
+      "vendor": "WheelsEye Technology India Private Limited",
       "server": {
-        "url": "https://mcp.zoom.us/mcp/zoom/streamable"
+        "url": "https://mcp.vylo.one/mcp"
       },
       "transport": "http",
       "auth": {
@@ -122,11 +81,11 @@
       }
     },
     {
-      "key": "zoom-canvas",
-      "name": "Zoom Canvas",
-      "vendor": "Zoom",
+      "key": "bota",
+      "name": "Bota",
+      "vendor": "Bota",
       "server": {
-        "url": "https://mcp.zoom.us/mcp/canvas/streamable"
+        "url": "https://mcp.getbota.com/mcp"
       },
       "transport": "http",
       "auth": {
@@ -134,15 +93,88 @@
       }
     },
     {
-      "key": "zoom-whiteboard",
-      "name": "Zoom Whiteboard",
-      "vendor": "Zoom Inc.",
+      "key": "countersignatory",
+      "name": "Countersignatory",
+      "vendor": "Countersignatory Ltd",
       "server": {
-        "url": "https://mcp.zoom.us/mcp/whiteboard/streamable"
+        "url": "https://countersignatory.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "oneteam",
+      "name": "Oneteam",
+      "vendor": "Oneteam",
+      "server": {
+        "url": "https://api.oneteam.io/mcp"
       },
       "transport": "http",
       "auth": {
         "kind": "register"
+      }
+    },
+    {
+      "key": "mybiils-ai",
+      "name": "MyBiils AI",
+      "vendor": "Recipto",
+      "server": {
+        "url": "https://backend.recip.to/api/mcp/bills"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "auxi",
+      "name": "auxi",
+      "vendor": "auxi",
+      "server": {
+        "url": "https://mcp.auxi.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "dealpuffin",
+      "name": "dealpuffin",
+      "vendor": "Dealpuffun",
+      "server": {
+        "url": "https://mcp.dealpuffin.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "areta",
+      "name": "Areta",
+      "vendor": "Areta",
+      "server": {
+        "url": "https://mcp.areta.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "microsoft-entra",
+      "name": "Microsoft Entra",
+      "vendor": "Microsoft",
+      "server": {
+        "url": "https://mcp.svc.cloud.microsoft/enterprise"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://learn.microsoft.com/graph/mcp-server/get-started"
       }
     }
   ]

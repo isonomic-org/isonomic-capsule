@@ -3,7 +3,7 @@
 
 # The connector catalogue
 
-The engine knows some tool servers by a short key, such as `notion` or `linear`. What it knows about each is an entry in its catalogue (`connections::catalogue`), compiled in from the data files under `crates/connections/catalogue/`. Each file holds one group of connectors and stays under 20 KB. The build script compiles in every `.json` file in that folder, so a new file needs no other change.
+The engine knows some tool servers by a short key, such as `notion` or `linear`. What it knows about each is an entry in its catalogue (`connections::catalogue`), compiled in from the data files under `crates/connections/catalogue/`. Each file holds one group of connectors and stays under 20 KB. The build script compiles in every `.json` file in that folder, so a new file needs no other change. A file may give an `order` (a number): those files are listed first, by it, and the rest after them by name. The four curated files give 1 to 4.
 
 ## An entry
 

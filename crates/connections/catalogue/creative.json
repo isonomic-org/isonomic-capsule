@@ -4,30 +4,6 @@
   "version": 1,
   "entries": [
     {
-      "key": "adobe",
-      "name": "Adobe",
-      "vendor": "Adobe Inc.",
-      "server": {
-        "url": "https://adobe-creativity.adobe.io/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "beehiiv",
-      "name": "beehiiv",
-      "vendor": "beehiiv",
-      "server": {
-        "url": "https://mcp.beehiiv.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
       "key": "figma",
       "name": "Figma",
       "vendor": "Figma",
@@ -41,83 +17,11 @@
       }
     },
     {
-      "key": "flipsnack",
-      "name": "Flipsnack",
-      "vendor": "Flipsnack",
+      "key": "adobe",
+      "name": "Adobe",
+      "vendor": "Adobe Inc.",
       "server": {
-        "url": "https://mcp.flipsnack.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "jitter",
-      "name": "Jitter",
-      "vendor": "Jitter",
-      "server": {
-        "url": "https://mcp.jitter.video/"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "orshot",
-      "name": "Orshot",
-      "vendor": "Orshot",
-      "server": {
-        "url": "https://mcp.orshot.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "shutterstock",
-      "name": "Shutterstock",
-      "vendor": "Shutterstock",
-      "server": {
-        "url": "https://www.shutterstock.com/cciq/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "open"
-      }
-    },
-    {
-      "key": "sparxxio",
-      "name": "spArxx.io",
-      "vendor": "spArxx.io",
-      "server": {
-        "url": "https://gateway.sparxx.io/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "splice",
-      "name": "Splice",
-      "vendor": "Splice",
-      "server": {
-        "url": "https://mcp.splice.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "stewdio",
-      "name": "Stewdio",
-      "vendor": "Cekura, Inc.",
-      "server": {
-        "url": "https://mcp.stewdio.ai/mcp"
+        "url": "https://adobe-creativity.adobe.io/mcp"
       },
       "transport": "http",
       "auth": {
@@ -161,11 +65,107 @@
       }
     },
     {
+      "key": "stewdio",
+      "name": "Stewdio",
+      "vendor": "Cekura, Inc.",
+      "server": {
+        "url": "https://mcp.stewdio.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "orshot",
+      "name": "Orshot",
+      "vendor": "Orshot",
+      "server": {
+        "url": "https://mcp.orshot.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "beehiiv",
+      "name": "beehiiv",
+      "vendor": "beehiiv",
+      "server": {
+        "url": "https://mcp.beehiiv.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "shutterstock",
+      "name": "Shutterstock",
+      "vendor": "Shutterstock",
+      "server": {
+        "url": "https://www.shutterstock.com/cciq/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "splice",
+      "name": "Splice",
+      "vendor": "Splice",
+      "server": {
+        "url": "https://mcp.splice.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "jitter",
+      "name": "Jitter",
+      "vendor": "Jitter",
+      "server": {
+        "url": "https://mcp.jitter.video/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
       "key": "wonder",
       "name": "Wonder",
       "vendor": "Aquila Labs, Inc",
       "server": {
         "url": "https://mcp.wonder.so/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "flipsnack",
+      "name": "Flipsnack",
+      "vendor": "Flipsnack",
+      "server": {
+        "url": "https://mcp.flipsnack.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sparxxio",
+      "name": "spArxx.io",
+      "vendor": "spArxx.io",
+      "server": {
+        "url": "https://gateway.sparxx.io/mcp"
       },
       "transport": "http",
       "auth": {

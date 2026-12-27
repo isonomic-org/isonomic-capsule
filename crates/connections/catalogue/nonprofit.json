@@ -4,71 +4,11 @@
   "version": 1,
   "entries": [
     {
-      "key": "benevity",
-      "name": "Benevity",
-      "vendor": "Benevity",
-      "server": {
-        "url": "https://mcp.benevity.org/general/v1/nonprofit"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "open"
-      }
-    },
-    {
       "key": "candid",
       "name": "Candid",
       "vendor": "Candid",
       "server": {
         "url": "https://mcp.candid.org/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "chariot",
-      "name": "Chariot",
-      "vendor": "Chariot",
-      "server": {
-        "url": "https://api.givechariot.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "daffy-mcp",
-      "name": "Daffy MCP",
-      "vendor": "Daffy",
-      "server": {
-        "url": "https://public.daffy.org/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "open"
-      }
-    },
-    {
-      "key": "fundraise-up-for-organizations",
-      "name": "Fundraise Up for Organizations",
-      "vendor": "Fundraise Up Inc.",
-      "server": {
-        "url": "https://mcp.fundraiseup.com/org"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "givebutter",
-      "name": "Givebutter",
-      "vendor": "Givebutter",
-      "server": {
-        "url": "https://mcp.givebutter.com/mcp"
       },
       "transport": "http",
       "auth": {
@@ -88,6 +28,18 @@
       }
     },
     {
+      "key": "chariot",
+      "name": "Chariot",
+      "vendor": "Chariot",
+      "server": {
+        "url": "https://api.givechariot.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
       "key": "instrumentl",
       "name": "Instrumentl",
       "vendor": "Instrumentl",
@@ -100,11 +52,59 @@
       }
     },
     {
+      "key": "benevity",
+      "name": "Benevity",
+      "vendor": "Benevity",
+      "server": {
+        "url": "https://mcp.benevity.org/general/v1/nonprofit"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "givebutter",
+      "name": "Givebutter",
+      "vendor": "Givebutter",
+      "server": {
+        "url": "https://mcp.givebutter.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
       "key": "kindora-funder-discovery",
       "name": "Kindora Funder Discovery",
       "vendor": "Kindora",
       "server": {
         "url": "https://mcp.kindora.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "fundraise-up-for-organizations",
+      "name": "Fundraise Up for Organizations",
+      "vendor": "Fundraise Up Inc.",
+      "server": {
+        "url": "https://mcp.fundraiseup.com/org"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "daffy-mcp",
+      "name": "Daffy MCP",
+      "vendor": "Daffy",
+      "server": {
+        "url": "https://public.daffy.org/mcp"
       },
       "transport": "http",
       "auth": {

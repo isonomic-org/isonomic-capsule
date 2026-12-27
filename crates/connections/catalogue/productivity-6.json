@@ -4,11 +4,11 @@
   "version": 1,
   "entries": [
     {
-      "key": "zite",
-      "name": "Zite",
-      "vendor": "Zite",
+      "key": "plus-ai-mcp",
+      "name": "Plus AI MCP",
+      "vendor": "Plus Docs, Inc.",
       "server": {
-        "url": "https://mcp.zite.com/mcp"
+        "url": "https://mcp.plusai.com/"
       },
       "transport": "http",
       "auth": {
@@ -16,52 +16,23 @@
       }
     },
     {
-      "key": "zoho-analytics-cloud",
-      "name": "Zoho Analytics Cloud",
-      "vendor": "Zoho Corporation",
+      "key": "alpic",
+      "name": "Alpic",
+      "vendor": "Alpic",
       "server": {
-        "regions": [
-          {
-            "name": "US Region (.com)",
-            "url": "https://analytics.zohomcp.com/mcp/message"
-          },
-          {
-            "name": "Europe Region (.eu)",
-            "url": "https://analytics.zohomcp.eu/mcp/message"
-          },
-          {
-            "name": "India Region (.in)",
-            "url": "https://analytics.zohomcp.in/mcp/message"
-          },
-          {
-            "name": "Australia Region (.com.au)",
-            "url": "https://analytics.zohomcp.com.au/mcp/message"
-          },
-          {
-            "name": "Canada Region (.ca)",
-            "url": "https://analytics.zohomcp.ca/mcp/message"
-          },
-          {
-            "name": "Saudi Arabia Region (.sa)",
-            "url": "https://analytics.zohomcp.sa/mcp/message"
-          },
-          {
-            "name": "Japan (.jp)",
-            "url": "https://analytics.zohomcp.jp/mcp/message"
-          },
-          {
-            "name": "UAE Region (.ae)",
-            "url": "https://analytics.zohomcp.ae/mcp/message"
-          },
-          {
-            "name": "Singapore Region (.sg)",
-            "url": "https://analytics.zohomcp.sg/mcp/message"
-          },
-          {
-            "name": "UK Region (.uk)",
-            "url": "https://analytics.zohomcp.uk/mcp/message"
-          }
-        ]
+        "url": "https://mcp.alpic.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "logmein-resolve",
+      "name": "LogMeIn Resolve",
+      "vendor": "GoTo Technologies USA, LLC",
+      "server": {
+        "url": "https://mcp.console.gotoresolve.com/mcp"
       },
       "transport": "http",
       "auth": {
@@ -122,50 +93,218 @@
       }
     },
     {
-      "key": "zoho-crm",
-      "name": "Zoho CRM",
-      "vendor": "Zoho Corporation",
+      "key": "ploy",
+      "name": "Ploy",
+      "vendor": "Ploy",
+      "server": {
+        "url": "https://ploy.ai/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "agility-cms",
+      "name": "Agility CMS",
+      "vendor": "Agility CMS",
+      "server": {
+        "url": "https://mcp.agilitycms.com/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "grtwo-docs",
+      "name": "grtwo-docs",
+      "vendor": "GRTwo Digital LLC",
+      "server": {
+        "url": "https://www.grtwo.app/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "clutchco",
+      "name": "Clutch.co",
+      "vendor": "Clutch Co LLC",
+      "server": {
+        "url": "https://bot.clutch.co/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "astravue-app",
+      "name": "Astravue App",
+      "vendor": "Astravue",
+      "server": {
+        "url": "https://api.astravue.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "easypost",
+      "name": "EasyPost",
+      "vendor": "EasyPost",
+      "server": {
+        "url": "https://app-api.easypost.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ncino-mortgage-admin-mcp",
+      "name": "nCino Mortgage Admin MCP",
+      "vendor": "nCino",
+      "server": {
+        "url": "https://ncinomortgage.com/mcp/admin"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "infotrack",
+      "name": "InfoTrack",
+      "vendor": "InfoTrack Australia",
+      "server": {
+        "url": "https://mcp.infotrack.ai/servers/infotrack-all/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "optilogic",
+      "name": "Optilogic",
+      "vendor": "Optilogic",
+      "server": {
+        "url": "https://mcp.optilogic.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "promptless",
+      "name": "Promptless",
+      "vendor": "Promptless",
+      "server": {
+        "url": "https://api.gopromptless.ai/mcp/with-direct-edits"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "coefficient-superagent",
+      "name": "Coefficient SuperAgent",
+      "vendor": "Coefficient",
+      "server": {
+        "url": "https://superagent.app.coefficient.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mojo",
+      "name": "Mojo",
+      "vendor": "Mojo Systems LLC",
+      "server": {
+        "url": "https://mcp.mojosystems.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "find-your-great",
+      "name": "Find Your Great",
+      "vendor": "Find Your Great",
+      "server": {
+        "url": "https://findyourgreat.com/mcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rsvpify",
+      "name": "RSVPify",
+      "vendor": "RSVPify Inc.",
+      "server": {
+        "url": "https://mcp.rsvpify.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "backstory",
+      "name": "Backstory",
+      "vendor": "Backstory",
+      "server": {
+        "url": "https://mcp.backstory.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "rapid7-platform-mcp",
+      "name": "Rapid7 Platform MCP",
+      "vendor": "Rapid7",
       "server": {
         "regions": [
           {
-            "name": "US Region (.com)",
-            "url": "https://crm.zohomcp.com/mcp/message"
+            "name": "US",
+            "url": "https://us.mcp.rapid7.com/mcp"
           },
           {
-            "name": "Europe Region (.eu)",
-            "url": "https://crm.zohomcp.eu/mcp/message"
+            "name": "US2",
+            "url": "https://us2.mcp.rapid7.com/mcp"
           },
           {
-            "name": "India Region (.in)",
-            "url": "https://crm.zohomcp.in/mcp/message"
+            "name": "US3",
+            "url": "https://us3.mcp.rapid7.com/mcp"
           },
           {
-            "name": "Australia Region (.com.au)",
-            "url": "https://crm.zohomcp.com.au/mcp/message"
+            "name": "CA",
+            "url": "https://ca.mcp.rapid7.com/mcp"
           },
           {
-            "name": "Canada Region (.ca)",
-            "url": "https://crm.zohomcp.ca/mcp/message"
+            "name": "AU",
+            "url": "https://au.mcp.rapid7.com/mcp"
           },
           {
-            "name": "Saudi Arabia Region (.sa)",
-            "url": "https://crm.zohomcp.sa/mcp/message"
+            "name": "EU",
+            "url": "https://eu.mcp.rapid7.com/mcp"
           },
           {
-            "name": "Japan (.jp)",
-            "url": "https://crm.zohomcp.jp/mcp/message"
-          },
-          {
-            "name": "UAE Region (.ae)",
-            "url": "https://crm.zohomcp.ae/mcp/message"
-          },
-          {
-            "name": "Singapore Region (.sg)",
-            "url": "https://crm.zohomcp.sg/mcp/message"
-          },
-          {
-            "name": "UK Region (.uk)",
-            "url": "https://crm.zohomcp.uk/mcp/message"
+            "name": "AP",
+            "url": "https://ap.mcp.rapid7.com/mcp"
           }
         ]
       },
@@ -175,52 +314,11 @@
       }
     },
     {
-      "key": "zoho-desk",
-      "name": "Zoho Desk",
-      "vendor": "Zoho Corporation",
+      "key": "risotto",
+      "name": "Risotto",
+      "vendor": "Risotto",
       "server": {
-        "regions": [
-          {
-            "name": "US Region (.com)",
-            "url": "https://desk.zohomcp.com/mcp/message"
-          },
-          {
-            "name": "Europe Region (.eu)",
-            "url": "https://desk.zohomcp.eu/mcp/message"
-          },
-          {
-            "name": "India Region (.in)",
-            "url": "https://desk.zohomcp.in/mcp/message"
-          },
-          {
-            "name": "Australia Region (.com.au)",
-            "url": "https://desk.zohomcp.com.au/mcp/message"
-          },
-          {
-            "name": "Canada Region (.ca)",
-            "url": "https://desk.zohomcp.ca/mcp/message"
-          },
-          {
-            "name": "Saudi Arabia Region (.sa)",
-            "url": "https://desk.zohomcp.sa/mcp/message"
-          },
-          {
-            "name": "Japan (.jp)",
-            "url": "https://desk.zohomcp.jp/mcp/message"
-          },
-          {
-            "name": "UAE Region (.ae)",
-            "url": "https://desk.zohomcp.ae/mcp/message"
-          },
-          {
-            "name": "Singapore Region (.sg)",
-            "url": "https://desk.zohomcp.sg/mcp/message"
-          },
-          {
-            "name": "UK Region (.uk)",
-            "url": "https://desk.zohomcp.uk/mcp/message"
-          }
-        ]
+        "url": "https://dashboard.tryrisotto.com/settings/integrations/mcp"
       },
       "transport": "http",
       "auth": {
@@ -228,52 +326,47 @@
       }
     },
     {
-      "key": "zoho-mail",
-      "name": "Zoho Mail",
-      "vendor": "Zoho Corporation",
+      "key": "cora",
+      "name": "Cora",
+      "vendor": "Cora AI, Inc",
       "server": {
-        "regions": [
-          {
-            "name": "US Region (.com)",
-            "url": "https://mail.zohomcp.com/mcp/message"
-          },
-          {
-            "name": "Europe Region (.eu)",
-            "url": "https://mail.zohomcp.eu/mcp/message"
-          },
-          {
-            "name": "India Region (.in)",
-            "url": "https://mail.zohomcp.in/mcp/message"
-          },
-          {
-            "name": "Australia Region (.com.au)",
-            "url": "https://mail.zohomcp.com.au/mcp/message"
-          },
-          {
-            "name": "Canada Region (.ca)",
-            "url": "https://mail.zohomcp.ca/mcp/message"
-          },
-          {
-            "name": "Saudi Arabia Region (.sa)",
-            "url": "https://mail.zohomcp.sa/mcp/message"
-          },
-          {
-            "name": "Japan (.jp)",
-            "url": "https://mail.zohomcp.jp/mcp/message"
-          },
-          {
-            "name": "UAE Region (.ae)",
-            "url": "https://mail.zohomcp.ae/mcp/message"
-          },
-          {
-            "name": "Singapore Region (.sg)",
-            "url": "https://mail.zohomcp.sg/mcp/message"
-          },
-          {
-            "name": "UK Region (.uk)",
-            "url": "https://mail.zohomcp.uk/mcp/message"
-          }
-        ]
+        "url": "https://mcp.cora.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lawy",
+      "name": "LawY",
+      "vendor": "LawY",
+      "server": {
+        "url": "https://mcp.connected-agents.lawy.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "aditus-evo",
+      "name": "ADITUS Evo",
+      "vendor": "ADITUS GmbH",
+      "server": {
+        "url": "https://mcp.aditus.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "tsehaio",
+      "name": "Tseha.io",
+      "vendor": "MH Mariusz Henn",
+      "server": {
+        "url": "https://tseha.io/mcp"
       },
       "transport": "http",
       "auth": {
@@ -334,50 +427,78 @@
       }
     },
     {
-      "key": "zoho-payroll",
-      "name": "Zoho Payroll",
-      "vendor": "Zoho Corporation",
+      "key": "signeasy",
+      "name": "Signeasy",
+      "vendor": "Signeasy",
+      "server": {
+        "url": "https://mcp.signeasy.com/mcp/sse"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "geekbot",
+      "name": "Geekbot",
+      "vendor": "Geekbot",
+      "server": {
+        "url": "https://mcp.geekbot.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "item",
+      "name": "item",
+      "vendor": "item",
+      "server": {
+        "url": "https://mcp.item.app/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "plotly-cloud",
+      "name": "Plotly Cloud",
+      "vendor": "Plotly",
+      "server": {
+        "url": "https://cloud.plotly.com/_mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "qualia-connect",
+      "name": "Qualia Connect",
+      "vendor": "Qualia",
+      "server": {
+        "url": "https://connect.qualia.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ontora",
+      "name": "Ontora",
+      "vendor": "Ontora Inc.",
       "server": {
         "regions": [
           {
-            "name": "US Region (.com)",
-            "url": "https://payroll.zohomcp.com/mcp/message"
+            "name": "Europe (EU)",
+            "url": "https://api.eu.ontora.com/mcp/directory"
           },
           {
-            "name": "Europe Region (.eu)",
-            "url": "https://payroll.zohomcp.eu/mcp/message"
-          },
-          {
-            "name": "India Region (.in)",
-            "url": "https://payroll.zohomcp.in/mcp/message"
-          },
-          {
-            "name": "Australia Region (.com.au)",
-            "url": "https://payroll.zohomcp.com.au/mcp/message"
-          },
-          {
-            "name": "Canada Region (.ca)",
-            "url": "https://payroll.zohomcp.ca/mcp/message"
-          },
-          {
-            "name": "Saudi Arabia Region (.sa)",
-            "url": "https://payroll.zohomcp.sa/mcp/message"
-          },
-          {
-            "name": "Japan (.jp)",
-            "url": "https://payroll.zohomcp.jp/mcp/message"
-          },
-          {
-            "name": "UAE Region (.ae)",
-            "url": "https://payroll.zohomcp.ae/mcp/message"
-          },
-          {
-            "name": "Singapore Region (.sg)",
-            "url": "https://payroll.zohomcp.sg/mcp/message"
-          },
-          {
-            "name": "UK Region (.uk)",
-            "url": "https://payroll.zohomcp.uk/mcp/message"
+            "name": "United States (US)",
+            "url": "https://api.ontora.com/mcp/directory"
           }
         ]
       },
@@ -387,52 +508,11 @@
       }
     },
     {
-      "key": "zoho-people",
-      "name": "Zoho People",
-      "vendor": "Zoho Corporation",
+      "key": "chaser",
+      "name": "Chaser",
+      "vendor": "Chaser",
       "server": {
-        "regions": [
-          {
-            "name": "US Region (.com)",
-            "url": "https://people.zohomcp.com/mcp/message"
-          },
-          {
-            "name": "Europe Region (.eu)",
-            "url": "https://people.zohomcp.eu/mcp/message"
-          },
-          {
-            "name": "India Region (.in)",
-            "url": "https://people.zohomcp.in/mcp/message"
-          },
-          {
-            "name": "Australia Region (.com.au)",
-            "url": "https://people.zohomcp.com.au/mcp/message"
-          },
-          {
-            "name": "Canada Region (.ca)",
-            "url": "https://people.zohomcp.ca/mcp/message"
-          },
-          {
-            "name": "Saudi Arabia Region (.sa)",
-            "url": "https://people.zohomcp.sa/mcp/message"
-          },
-          {
-            "name": "Japan (.jp)",
-            "url": "https://people.zohomcp.jp/mcp/message"
-          },
-          {
-            "name": "UAE Region (.ae)",
-            "url": "https://people.zohomcp.ae/mcp/message"
-          },
-          {
-            "name": "Singapore Region (.sg)",
-            "url": "https://people.zohomcp.sg/mcp/message"
-          },
-          {
-            "name": "UK Region (.uk)",
-            "url": "https://people.zohomcp.uk/mcp/message"
-          }
-        ]
+        "url": "https://api.trychaser.com/mcp"
       },
       "transport": "http",
       "auth": {
@@ -440,52 +520,11 @@
       }
     },
     {
-      "key": "zoho-projects",
-      "name": "Zoho Projects",
-      "vendor": "Zoho Corporation",
+      "key": "agri-mcptcitcl",
+      "name": "agri-mcp.tcit.cl",
+      "vendor": "AGRI SpA",
       "server": {
-        "regions": [
-          {
-            "name": "US Region (.com)",
-            "url": "https://projects.zohomcp.com/mcp/message"
-          },
-          {
-            "name": "Europe Region (.eu)",
-            "url": "https://projects.zohomcp.eu/mcp/message"
-          },
-          {
-            "name": "India Region (.in)",
-            "url": "https://projects.zohomcp.in/mcp/message"
-          },
-          {
-            "name": "Australia Region (.com.au)",
-            "url": "https://projects.zohomcp.com.au/mcp/message"
-          },
-          {
-            "name": "Canada Region (.ca)",
-            "url": "https://projects.zohomcp.ca/mcp/message"
-          },
-          {
-            "name": "Saudi Arabia Region (.sa)",
-            "url": "https://projects.zohomcp.sa/mcp/message"
-          },
-          {
-            "name": "Japan (.jp)",
-            "url": "https://projects.zohomcp.jp/mcp/message"
-          },
-          {
-            "name": "UAE Region (.ae)",
-            "url": "https://projects.zohomcp.ae/mcp/message"
-          },
-          {
-            "name": "Singapore Region (.sg)",
-            "url": "https://projects.zohomcp.sg/mcp/message"
-          },
-          {
-            "name": "UK Region (.uk)",
-            "url": "https://projects.zohomcp.uk/mcp/message"
-          }
-        ]
+        "url": "https://agri-mcp.tcit.cl/mcp"
       },
       "transport": "http",
       "auth": {
@@ -493,52 +532,167 @@
       }
     },
     {
-      "key": "zoho-show",
-      "name": "Zoho Show",
-      "vendor": "Zoho",
+      "key": "tracy-ai-interviewer",
+      "name": "Tracy AI Interviewer",
+      "vendor": "Qode",
       "server": {
-        "regions": [
-          {
-            "name": "https://show.zoho.com/mcp",
-            "url": "https://show.zoho.com/mcp"
-          },
-          {
-            "name": "https://show.zoho.in/mcp",
-            "url": "https://show.zoho.in/mcp"
-          },
-          {
-            "name": "https://show.zoho.eu/mcp",
-            "url": "https://show.zoho.eu/mcp"
-          },
-          {
-            "name": "https://show.zohocloud.ca/mcp",
-            "url": "https://show.zohocloud.ca/mcp"
-          },
-          {
-            "name": "https://show.zoho.ae/mcp",
-            "url": "https://show.zoho.ae/mcp"
-          },
-          {
-            "name": "https://show.zoho.sa/mcp",
-            "url": "https://show.zoho.sa/mcp"
-          },
-          {
-            "name": "https://show.zoho.com.cn/mcp",
-            "url": "https://show.zoho.com.cn/mcp"
-          },
-          {
-            "name": "https://show.zoho.jp/mcp",
-            "url": "https://show.zoho.jp/mcp"
-          },
-          {
-            "name": "https://show.zoho.com.au/mcp",
-            "url": "https://show.zoho.com.au/mcp"
-          },
-          {
-            "name": "https://show.zoho.sg/mcp",
-            "url": "https://show.zoho.sg/mcp"
-          }
-        ]
+        "url": "https://tracyinterview.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "kepler",
+      "name": "Kepler",
+      "vendor": "Kepler",
+      "server": {
+        "url": "https://mcp.kepler.ai/api/mcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "entendre",
+      "name": "Entendre",
+      "vendor": "Entendre AI",
+      "server": {
+        "url": "https://mcp.entendre.finance/api/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "community-funding-nz",
+      "name": "Community Funding NZ",
+      "vendor": "All Too Human",
+      "server": {
+        "url": "https://funding.alltoohuman.nz/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "robutler",
+      "name": "Robutler",
+      "vendor": "Robutler",
+      "server": {
+        "url": "https://robutler.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "creparser-lease-abstraction",
+      "name": "CREparser Lease Abstraction",
+      "vendor": "Superdocs",
+      "server": {
+        "url": "https://mcp.creparser.com/leases/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mantic",
+      "name": "Mantic",
+      "vendor": "Mantic Technologies Ltd",
+      "server": {
+        "url": "https://api.mantic.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "billingmart",
+      "name": "BillingMart",
+      "vendor": "BillingMart.com LLC",
+      "server": {
+        "url": "https://api.billingmart.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mgt-quoting",
+      "name": "MGT Quoting",
+      "vendor": "MGT Insurance",
+      "server": {
+        "url": "https://mcp.mgtinsurance.ai/api/external/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "type",
+      "name": "Type",
+      "vendor": "Type",
+      "server": {
+        "url": "https://api.type.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "versine",
+      "name": "Versine",
+      "vendor": "Versine",
+      "server": {
+        "url": "https://mcp.versine.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "voltn",
+      "name": "Voltn",
+      "vendor": "NetExplorer SAS",
+      "server": {
+        "url": "https://mcp.voltn.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "koalafix",
+      "name": "KoalaFix",
+      "vendor": "KoalaFix PTY LTD",
+      "server": {
+        "url": "https://mcp.koalafix.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "ria-sign",
+      "name": "RIA Sign",
+      "vendor": "RIA",
+      "server": {
+        "url": "https://sign.riasistemas.com.br/mcp"
       },
       "transport": "http",
       "auth": {

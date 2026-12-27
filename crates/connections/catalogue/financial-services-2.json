@@ -4,11 +4,20 @@
   "version": 1,
   "entries": [
     {
-      "key": "franklin-templeton-funds-and-insights",
-      "name": "Franklin Templeton Funds and Insights",
-      "vendor": "Franklin Templeton",
+      "key": "ontra",
+      "name": "Ontra",
+      "vendor": "Ontra",
       "server": {
-        "url": "https://api.frk.com/mcp/v1/ft-funds-insights/mcp"
+        "regions": [
+          {
+            "name": "United States",
+            "url": "https://mcp.ontra.ai/mcp"
+          },
+          {
+            "name": "Europe",
+            "url": "https://mcp-eu.ontra.ai/mcp"
+          }
+        ]
       },
       "transport": "http",
       "auth": {
@@ -16,11 +25,11 @@
       }
     },
     {
-      "key": "gemini",
-      "name": "Gemini",
-      "vendor": "Gemini Space Station, LLC",
+      "key": "ice-data-services",
+      "name": "ICE Data Services",
+      "vendor": "Intercontinental Exchange, Inc.",
       "server": {
-        "url": "https://api.gemini.com/mcp"
+        "url": "https://fids-mcp.ice.com/mcp"
       },
       "transport": "http",
       "auth": {
@@ -28,11 +37,11 @@
       }
     },
     {
-      "key": "glg",
-      "name": "GLG",
-      "vendor": "Gerson Lehrman Group",
+      "key": "abacum",
+      "name": "Abacum",
+      "vendor": "Abacum",
       "server": {
-        "url": "https://mcp.glgresearch.com/myglg/mcp"
+        "url": "https://mcp.abacum.ai/"
       },
       "transport": "http",
       "auth": {
@@ -45,6 +54,578 @@
       "vendor": "GoCardless",
       "server": {
         "url": "https://mcp.gocardless.com"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "verisk-underwriting-intelligence",
+      "name": "Verisk Underwriting Intelligence",
+      "vendor": "Verisk Analytics",
+      "server": {
+        "url": "https://gatewaymcp.verisk.com/underwriting/intelligencemcp/v1"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "morningstar-credit-analytics",
+      "name": "Morningstar Credit Analytics",
+      "vendor": "Morningstar Credit Analytics",
+      "server": {
+        "url": "https://mcp.analytics.credit.morningstar.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "cube-software",
+      "name": "Cube Software",
+      "vendor": "Cube",
+      "server": {
+        "url": "https://mcp.cubesoftware.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "sumsub",
+      "name": "Sumsub",
+      "vendor": "Sumsub",
+      "server": {
+        "url": "https://api.sumsub.com/mcp/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "pinegap",
+      "name": "Pinegap",
+      "vendor": "PineGap",
+      "server": {
+        "url": "https://mcp.pinegap.ai/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "airwallex-developer",
+      "name": "Airwallex Developer",
+      "vendor": "Airwallex",
+      "server": {
+        "url": "https://mcp-demo.airwallex.com/developer"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "moneytree",
+      "name": "Moneytree",
+      "vendor": "Moneytree K.K.",
+      "server": {
+        "url": "https://mcp.getmoneytree.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "dext",
+      "name": "Dext",
+      "vendor": "Dext",
+      "server": {
+        "url": "https://app.dext.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "belvo-mcp",
+      "name": "Belvo MCP",
+      "vendor": "Belvo",
+      "server": {
+        "url": "https://panorama-mcp.belvo.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zocks",
+      "name": "Zocks",
+      "vendor": "Zocks",
+      "server": {
+        "url": "https://mcp.zocks.io/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "intralinks-dealcentre-ai",
+      "name": "Intralinks DealCentre AI",
+      "vendor": "SS&C Intralinks",
+      "server": {
+        "url": "https://deals.intralinks.com/mcp/dealcentre"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "tabs",
+      "name": "Tabs",
+      "vendor": "Tabs Platform, Inc.",
+      "server": {
+        "url": "https://integrators.prod.api.tabsplatform.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "digits",
+      "name": "Digits",
+      "vendor": "Digits Financial, Inc.",
+      "server": {
+        "url": "https://api.digits.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "orion",
+      "name": "Orion",
+      "vendor": "Orion",
+      "server": {
+        "url": "https://gateway.oriondenali.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "revolut-x",
+      "name": "Revolut X",
+      "vendor": "Revolut",
+      "server": {
+        "url": "https://mcp.revolut.com/revolut-x"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "myob",
+      "name": "MYOB",
+      "vendor": "MYOB",
+      "server": {
+        "url": "https://mcp.myob.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "treppmcp",
+      "name": "TreppMCP",
+      "vendor": "Trepp",
+      "server": {
+        "url": "https://mcp.trepp.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "d-and-b-risk-analytics",
+      "name": "D&B Risk Analytics",
+      "vendor": "Dun & Bradstreet",
+      "server": {
+        "url": "https://agents.riskanalytics.dnb.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://view.highspot.com/viewer/2b3c0624606b4d64eb092106b47ad14c"
+      }
+    },
+    {
+      "key": "anrok",
+      "name": "Anrok",
+      "vendor": "Anrok",
+      "server": {
+        "url": "https://mcp.anrok.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "meridian-connector-for-xero",
+      "name": "Meridian Connector for Xero",
+      "vendor": "Pilot.com, Inc.",
+      "server": {
+        "url": "https://xero-connector.meridian.pilot.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "angellist",
+      "name": "AngelList",
+      "vendor": "AngelList",
+      "server": {
+        "url": "https://mcp.angellist.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "light",
+      "name": "Light",
+      "vendor": "Light",
+      "server": {
+        "url": "https://api.light.inc/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zoho-invoice",
+      "name": "Zoho Invoice",
+      "vendor": "Zoho Corporation",
+      "server": {
+        "regions": [
+          {
+            "name": "US Region (.com)",
+            "url": "https://invoice.zohomcp.com/mcp/message"
+          },
+          {
+            "name": "Europe Region (.eu)",
+            "url": "https://invoice.zohomcp.eu/mcp/message"
+          },
+          {
+            "name": "India Region (.in)",
+            "url": "https://invoice.zohomcp.in/mcp/message"
+          },
+          {
+            "name": "Australia Region (.com.au)",
+            "url": "https://invoice.zohomcp.com.au/mcp/message"
+          },
+          {
+            "name": "Canada Region (.ca)",
+            "url": "https://invoice.zohomcp.ca/mcp/message"
+          },
+          {
+            "name": "Saudi Arabia Region (.sa)",
+            "url": "https://invoice.zohomcp.sa/mcp/message"
+          },
+          {
+            "name": "Japan (.jp)",
+            "url": "https://invoice.zohomcp.jp/mcp/message"
+          },
+          {
+            "name": "UAE Region (.ae)",
+            "url": "https://invoice.zohomcp.ae/mcp/message"
+          },
+          {
+            "name": "Singapore Region (.sg)",
+            "url": "https://invoice.zohomcp.sg/mcp/message"
+          },
+          {
+            "name": "UK Region (.uk)",
+            "url": "https://invoice.zohomcp.uk/mcp/message"
+          }
+        ]
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "addepar-mcp",
+      "name": "Addepar MCP",
+      "vendor": "Addepar",
+      "server": {
+        "url": "https://mcp.addepar.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "questrade",
+      "name": "Questrade",
+      "vendor": "Questrade",
+      "server": {
+        "url": "https://mcp.questrade.com/v1/brokerage/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "wealthcom",
+      "name": "Wealth.com",
+      "vendor": "Wealth.com",
+      "server": {
+        "url": "https://mcp.wealth.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "vianexus-vast",
+      "name": "viaNexus vAST",
+      "vendor": "viaNexus",
+      "server": {
+        "url": "https://vast.blueskyapi.com/vianexus/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "black-diamond",
+      "name": "Black Diamond",
+      "vendor": "SS&C Black Diamond",
+      "server": {
+        "url": "https://bd3.bdreporting.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "lukka-prediction-markets-data-mcp",
+      "name": "Lukka Prediction Markets Data MCP",
+      "vendor": "Lukka Inc",
+      "server": {
+        "url": "https://predmar.mcp.lukka.tech/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "zacks-data",
+      "name": "Zacks Data",
+      "vendor": "Zacks Investment Research",
+      "server": {
+        "url": "https://mcp.zacksdata.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "mollie",
+      "name": "Mollie",
+      "vendor": "Mollie B.V.",
+      "server": {
+        "url": "https://mcp.mollie.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "fitch-solutions",
+      "name": "Fitch Solutions",
+      "vendor": "Fitch Solutions",
+      "server": {
+        "url": "https://api.fitch.group/nexus/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://api.fitch.group/mcp-reference"
+      }
+    },
+    {
+      "key": "paddle",
+      "name": "Paddle",
+      "vendor": "Paddle",
+      "server": {
+        "url": "https://mcp.paddle.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "atlar",
+      "name": "Atlar",
+      "vendor": "Atlar AB",
+      "server": {
+        "url": "https://mcp.atlar.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "okx-global-atk-simple",
+      "name": "OKX-Global-ATK-Simple",
+      "vendor": "OKX",
+      "server": {
+        "url": "https://www.okx.com/api/v1/mcp/trading-oauth-simple"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "aiwyn-tax-formerly-column-tax",
+      "name": "Aiwyn Tax (formerly Column Tax)",
+      "vendor": "Aiwyn, Inc.",
+      "server": {
+        "url": "https://mcp.columnapi.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "embat",
+      "name": "Embat",
+      "vendor": "Embat",
+      "server": {
+        "url": "https://tellme.embat.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "verisk-xactrestore",
+      "name": "Verisk XactRestore",
+      "vendor": "Verisk Analytics, Inc.",
+      "server": {
+        "url": "https://xactrestore-xactremodelserver-usw2-prod.propsol.io/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "clear-street",
+      "name": "Clear Street",
+      "vendor": "Clear Street, LLC.",
+      "server": {
+        "url": "https://api.clearstreet.com/v1/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "clarity-ai",
+      "name": "Clarity AI",
+      "vendor": "Clarity AI",
+      "server": {
+        "url": "https://clarity-sfdr20-mcp.pro.clarity.ai/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "specter",
+      "name": "Specter",
+      "vendor": "Specter Labs",
+      "server": {
+        "url": "https://mcp.tryspecter.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "register"
+      }
+    },
+    {
+      "key": "schwab-advisor-services",
+      "name": "Schwab Advisor Services",
+      "vendor": "Charles Schwab",
+      "server": {
+        "url": "https://agent.schwabinstitutional.com/mcp"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "app_needed",
+        "register_at": "https://sac.schwabinstitutional.com/SI2/Published/ask/resource/AS-connector-guide"
+      }
+    },
+    {
+      "key": "mastercard-developers",
+      "name": "Mastercard Developers",
+      "vendor": "Mastercard",
+      "server": {
+        "url": "https://developer.mcp.mastercard.com/"
+      },
+      "transport": "http",
+      "auth": {
+        "kind": "open"
+      }
+    },
+    {
+      "key": "jump",
+      "name": "Jump",
+      "vendor": "Jump",
+      "server": {
+        "url": "https://my.jumpapp.com/mcp"
       },
       "transport": "http",
       "auth": {
@@ -76,11 +657,11 @@
       }
     },
     {
-      "key": "guidepoint",
-      "name": "Guidepoint",
-      "vendor": "Guidepoint",
+      "key": "paytm-payment-gateway",
+      "name": "Paytm Payment Gateway",
+      "vendor": "Paytm Payments Services Limited",
       "server": {
-        "url": "https://clapi.guidepoint.io/mcp-server/v1/mcp"
+        "url": "https://mcp.paytmpayments.com/mcp"
       },
       "transport": "http",
       "auth": {
@@ -88,83 +669,11 @@
       }
     },
     {
-      "key": "hanover-park",
-      "name": "Hanover Park",
-      "vendor": "Hanover Park",
+      "key": "contract-factory",
+      "name": "Contract-Factory",
+      "vendor": "Contract-Factory",
       "server": {
-        "url": "https://app.hanoverpark.com/api/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "ibisworld",
-      "name": "IBISWorld",
-      "vendor": "IBISWorld",
-      "server": {
-        "url": "https://mcp.ibisworld.com"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "ice-data-services",
-      "name": "ICE Data Services",
-      "vendor": "Intercontinental Exchange, Inc.",
-      "server": {
-        "url": "https://fids-mcp.ice.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "interactive-brokers-ibkr",
-      "name": "Interactive Brokers (IBKR)",
-      "vendor": "Interactive Brokers",
-      "server": {
-        "url": "https://api.ibkr.com/v1/api/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "intralinks-dealcentre-ai",
-      "name": "Intralinks DealCentre AI",
-      "vendor": "SS&C Intralinks",
-      "server": {
-        "url": "https://deals.intralinks.com/mcp/dealcentre"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "intuit-accountant-suite",
-      "name": "Intuit Accountant Suite",
-      "vendor": "Intuit QuickBooks",
-      "server": {
-        "url": "https://mcp.quickbooks.intuit.com/mcp/accountant"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "intuit-quickbooks",
-      "name": "Intuit QuickBooks",
-      "vendor": "Intuit QuickBooks",
-      "server": {
-        "url": "https://mcp.quickbooks.intuit.com/mcp/smb"
+        "url": "https://www.contract-factory.com/mcp.php"
       },
       "transport": "http",
       "auth": {
@@ -172,131 +681,11 @@
       }
     },
     {
-      "key": "intuit-turbotax",
-      "name": "Intuit TurboTax",
-      "vendor": "Intuit",
+      "key": "taxact",
+      "name": "TaxAct",
+      "vendor": "TaxAct",
       "server": {
-        "url": "https://ai-inc.turbotax.intuit.com/358A1C1B-F73B-46A7-B130-4B14916E6843/v1/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "invesco-for-advisors",
-      "name": "Invesco for Advisors",
-      "vendor": "Invesco",
-      "server": {
-        "url": "https://financial-professional-mcp.invesco.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "jump",
-      "name": "Jump",
-      "vendor": "Jump",
-      "server": {
-        "url": "https://my.jumpapp.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "justworks-official-mcp-server",
-      "name": "Justworks Official MCP Server",
-      "vendor": "Justworks",
-      "server": {
-        "url": "https://mcp.justworks.com/"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "kick",
-      "name": "Kick",
-      "vendor": "Kick",
-      "server": {
-        "url": "https://use.kick.co/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "light",
-      "name": "Light",
-      "vendor": "Light",
-      "server": {
-        "url": "https://api.light.inc/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "lseg",
-      "name": "LSEG",
-      "vendor": "LSEG",
-      "server": {
-        "url": "https://api.analytics.lseg.com/lfa/mcp/server-cl"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "lukka-prediction-markets-data-mcp",
-      "name": "Lukka Prediction Markets Data MCP",
-      "vendor": "Lukka Inc",
-      "server": {
-        "url": "https://predmar.mcp.lukka.tech/"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "lumonic",
-      "name": "Lumonic",
-      "vendor": "Lumonic",
-      "server": {
-        "url": "https://mcp.lumonic.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "lunarcrush",
-      "name": "LunarCrush",
-      "vendor": "LunarCrush",
-      "server": {
-        "url": "https://lunarcrush.ai/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "mastercard-developers",
-      "name": "Mastercard Developers",
-      "vendor": "Mastercard",
-      "server": {
-        "url": "https://developer.mcp.mastercard.com/"
+        "url": "https://mcp.taxact.com/mcp"
       },
       "transport": "http",
       "auth": {
@@ -304,11 +693,11 @@
       }
     },
     {
-      "key": "melio",
-      "name": "Melio",
-      "vendor": "Melio",
+      "key": "privacycom",
+      "name": "Privacy.com",
+      "vendor": "Privacy.com",
       "server": {
-        "url": "https://mcp.melio.com/mcp"
+        "url": "https://mcp.privacy.com"
       },
       "transport": "http",
       "auth": {
@@ -316,167 +705,11 @@
       }
     },
     {
-      "key": "mercury",
-      "name": "Mercury",
-      "vendor": "Mercury",
+      "key": "bwg-global-research",
+      "name": "BWG Global Research",
+      "vendor": "BWG Global",
       "server": {
-        "url": "https://mcp.mercury.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "meridian-connector-for-quickbooks",
-      "name": "Meridian Connector for QuickBooks",
-      "vendor": "Pilot.com, Inc.",
-      "server": {
-        "url": "https://qbo-connector.meridian.pilot.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "meridian-connector-for-xero",
-      "name": "Meridian Connector for Xero",
-      "vendor": "Pilot.com, Inc.",
-      "server": {
-        "url": "https://xero-connector.meridian.pilot.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "mollie",
-      "name": "Mollie",
-      "vendor": "Mollie B.V.",
-      "server": {
-        "url": "https://mcp.mollie.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "moneytree",
-      "name": "Moneytree",
-      "vendor": "Moneytree K.K.",
-      "server": {
-        "url": "https://mcp.getmoneytree.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "monk",
-      "name": "Monk",
-      "vendor": "Monk",
-      "server": {
-        "url": "https://app.monk.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "moody-s-credit-mcp",
-      "name": "Moody's Credit MCP",
-      "vendor": "Moody's Analytics",
-      "server": {
-        "url": "https://mcp.moodys.com/genai-ready-data/Credit/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "morningstar-credit-analytics",
-      "name": "Morningstar Credit Analytics",
-      "vendor": "Morningstar Credit Analytics",
-      "server": {
-        "url": "https://mcp.analytics.credit.morningstar.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "msci-connector",
-      "name": "MSCI Connector",
-      "vendor": "MSCI Inc",
-      "server": {
-        "url": "https://mcp.msci.com/mcp/v1.0/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "mt-newswires",
-      "name": "MT Newswires",
-      "vendor": "MT Newswires",
-      "server": {
-        "url": "https://mcp.mtnewswires.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "myob",
-      "name": "MYOB",
-      "vendor": "MYOB",
-      "server": {
-        "url": "https://mcp.myob.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "ncino-mcp",
-      "name": "nCino MCP",
-      "vendor": "nCino",
-      "server": {
-        "url": "https://mcp.ncino.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "ncino-mortgage-lo-mcp",
-      "name": "nCino Mortgage LO MCP",
-      "vendor": "nCino",
-      "server": {
-        "url": "https://ncinomortgage.com/mcp/lo"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "nevis",
-      "name": "Nevis",
-      "vendor": "Nevis Inc.",
-      "server": {
-        "url": "https://app.neviswealth.com/mcp"
+        "url": "https://mcp.bwgglobal.com/mcp"
       },
       "transport": "http",
       "auth": {
@@ -496,80 +729,11 @@
       }
     },
     {
-      "key": "numbersgame-mcp-square",
-      "name": "NumbersGame MCP Square",
-      "vendor": "Numbers Game B.V.",
+      "key": "public-holdings",
+      "name": "Public Holdings",
+      "vendor": "Public.com",
       "server": {
-        "url": "https://square.numbersgame.xyz/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "numbersgame-ramp",
-      "name": "NumbersGame Ramp",
-      "vendor": "Numbers Game B.V.",
-      "server": {
-        "url": "https://ramp.numbersgame.xyz/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "okx-global-atk-simple",
-      "name": "OKX-Global-ATK-Simple",
-      "vendor": "OKX",
-      "server": {
-        "url": "https://www.okx.com/api/v1/mcp/trading-oauth-simple"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "omega-point",
-      "name": "Omega Point",
-      "vendor": "Omega Point",
-      "server": {
-        "url": "https://mcp.ompnt.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "ontra",
-      "name": "Ontra",
-      "vendor": "Ontra",
-      "server": {
-        "regions": [
-          {
-            "name": "United States",
-            "url": "https://mcp.ontra.ai/mcp"
-          },
-          {
-            "name": "Europe",
-            "url": "https://mcp-eu.ontra.ai/mcp"
-          }
-        ]
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "orion",
-      "name": "Orion",
-      "vendor": "Orion",
-      "server": {
-        "url": "https://gateway.oriondenali.ai/mcp"
+        "url": "https://mcp.public.com/read-only/mcp"
       },
       "transport": "http",
       "auth": {
@@ -589,66 +753,6 @@
       }
     },
     {
-      "key": "paddle",
-      "name": "Paddle",
-      "vendor": "Paddle",
-      "server": {
-        "url": "https://mcp.paddle.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "paycor-wise-assistant",
-      "name": "Paycor WISE Assistant",
-      "vendor": "Paycor",
-      "server": {
-        "url": "https://apis.paycor.com/mcp/wise-assistant/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "payhawk",
-      "name": "Payhawk",
-      "vendor": "Payhawk",
-      "server": {
-        "url": "https://mcp.payhawk.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "paytm-payment-gateway",
-      "name": "Paytm Payment Gateway",
-      "vendor": "Paytm Payments Services Limited",
-      "server": {
-        "url": "https://mcp.paytmpayments.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "pennylane",
-      "name": "Pennylane",
-      "vendor": "Pennylane",
-      "server": {
-        "url": "https://mcp.pennylane.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
       "key": "picpay",
       "name": "PicPay",
       "vendor": "PicPay",
@@ -661,11 +765,11 @@
       }
     },
     {
-      "key": "pine-labs-payments-assistant",
-      "name": "Pine Labs Payments Assistant",
-      "vendor": "Pine Labs",
+      "key": "cashfree",
+      "name": "Cashfree",
+      "vendor": "Cashfree Payments Pvt. Ltd.",
       "server": {
-        "url": "https://mcp.pinelabs.com/mcp"
+        "url": "https://mcp.cashfree.com/mcp"
       },
       "transport": "http",
       "auth": {
@@ -673,11 +777,11 @@
       }
     },
     {
-      "key": "pinegap",
-      "name": "Pinegap",
-      "vendor": "PineGap",
+      "key": "lumonic",
+      "name": "Lumonic",
+      "vendor": "Lumonic",
       "server": {
-        "url": "https://mcp.pinegap.ai/"
+        "url": "https://mcp.lumonic.com/mcp"
       },
       "transport": "http",
       "auth": {
@@ -685,131 +789,11 @@
       }
     },
     {
-      "key": "pitchbook-premium",
-      "name": "PitchBook Premium",
-      "vendor": "PitchBook",
+      "key": "kick",
+      "name": "Kick",
+      "vendor": "Kick",
       "server": {
-        "url": "https://premium.mcp.pitchbook.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "plaid-developer-tools",
-      "name": "Plaid Developer Tools",
-      "vendor": "Plaid",
-      "server": {
-        "url": "https://api.dashboard.plaid.com/mcp/sse"
-      },
-      "transport": "sse",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "pliant",
-      "name": "Pliant",
-      "vendor": "Pliant",
-      "server": {
-        "url": "https://mcp.getpliant.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "privacycom",
-      "name": "Privacy.com",
-      "vendor": "Privacy.com",
-      "server": {
-        "url": "https://mcp.privacy.com"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "public-holdings",
-      "name": "Public Holdings",
-      "vendor": "Public.com",
-      "server": {
-        "url": "https://mcp.public.com/read-only/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "qonto",
-      "name": "Qonto",
-      "vendor": "Qonto",
-      "server": {
-        "url": "https://mcp.qonto.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "quartr",
-      "name": "Quartr",
-      "vendor": "Quartr",
-      "server": {
-        "url": "https://mcp.quartr.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "questrade",
-      "name": "Questrade",
-      "vendor": "Questrade",
-      "server": {
-        "url": "https://mcp.questrade.com/v1/brokerage/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "quickstart",
-      "name": "QuickStart",
-      "vendor": "Oracle NetSuite",
-      "server": {
-        "url": "https://my.quickstartapi.netsuite.com/mcp"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "revolut-x",
-      "name": "Revolut X",
-      "vendor": "Revolut",
-      "server": {
-        "url": "https://mcp.revolut.com/revolut-x"
-      },
-      "transport": "http",
-      "auth": {
-        "kind": "register"
-      }
-    },
-    {
-      "key": "rillet",
-      "name": "Rillet",
-      "vendor": "Rillet",
-      "server": {
-        "url": "https://api.rillet.com/mcp"
+        "url": "https://use.kick.co/mcp"
       },
       "transport": "http",
       "auth": {
