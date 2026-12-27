@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use archive::Folder;
-use backup::{BackupService, CloudVault, NoPause, Options, Seal, Store};
+use backup::{BackupService, BoxFuture, CloudVault, NoPause, Options, Pause, Seal, Still, Store};
 use broker::Backup as _;
 use capsule_core::{CapsulePaths, ManualClock};
 use isonomic_proto::backup::{
@@ -55,26 +55,45 @@ impl CloudVault for StandIn {
     }
 }
 
+/// Turns "Only this device" on as a save's services are stilled, then
+/// lets the save run.
+struct SwitchOff(Arc<AtomicBool>);
+
+impl Pause for SwitchOff {
+    fn still(&self, work: Still) -> BoxFuture<'_, Result<(), String>> {
+        self.0.store(false, Ordering::SeqCst);
+        NoPause.still(work)
+    }
+}
+
 struct Computer {
     service: BackupService,
     remote: Arc<AtomicBool>,
 }
 
 fn computer(root: &Path, cloud: Option<Arc<StandIn>>) -> Computer {
+    computer_with(root, cloud, |_| Arc::new(NoPause))
+}
+
+fn computer_with(
+    root: &Path,
+    cloud: Option<Arc<StandIn>>,
+    pause: impl FnOnce(Arc<AtomicBool>) -> Arc<dyn Pause>,
+) -> Computer {
     let paths = CapsulePaths::new(root);
     let capsule_id = capsule_core::format::open(&paths, "0.9.0")
         .unwrap()
         .capsule_id;
     drop(registry::Store::open(&paths.registry_db()).unwrap());
     let remote = Arc::new(AtomicBool::new(true));
-    let on = Arc::clone(&remote);
+    let (on, pause) = (Arc::clone(&remote), pause(Arc::clone(&remote)));
     let service = BackupService::new(Options {
         paths,
         capsule_id,
         engine: "0.9.0".into(),
         vault: Arc::new(vault::MemoryVault::default()),
         seal: Arc::new(Kit),
-        pause: Arc::new(NoPause),
+        pause,
         clock: Arc::new(ManualClock::at(1_800_000_000)),
         cloud: cloud.map(|c| c as Arc<dyn CloudVault>),
         remote: Arc::new(move || on.load(Ordering::SeqCst)),
@@ -192,4 +211,23 @@ async fn a_save_to_vault_is_listed_and_restored_on_a_new_computer() {
     };
     assert_eq!(ready.snapshot, saved);
     assert!(new.service.state().restore.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_under_way_stops_reaching_vault_once_only_this_device_is_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = stand_in(dir.path());
+    let switch = |remote| Arc::new(SwitchOff(remote)) as Arc<dyn Pause>;
+    let one = computer_with(&dir.path().join("one"), Some(Arc::clone(&cloud)), switch);
+    one.to_vault().await.unwrap();
+    let error = one.now().await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::BackupFailed, "{error:?}");
+    assert!(
+        error.message.contains("Only this device"),
+        "{}",
+        error.message
+    );
+    // Nothing reached it: no snapshot there.
+    one.remote.store(true, Ordering::SeqCst);
+    assert!(one.list(true).await.unwrap().is_empty());
 }

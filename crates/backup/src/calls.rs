@@ -35,11 +35,22 @@ pub(crate) async fn answer(inner: Arc<Inner>, call: Call) -> Result<Reply, WireE
 }
 
 async fn configure(inner: &Arc<Inner>, change: Configure) -> Result<State, WireError> {
+    let _turn = inner.configuring.lock().await;
+    // Vault is reached before it is kept as the destination; what runs
+    // and what is kept are read after that wait.
+    let leaving = |kept: &kept::Kept| {
+        change
+            .destination
+            .as_ref()
+            .is_some_and(|to| Some(to) != kept.destination.as_ref())
+    };
+    if let Some(to @ Destination::Vault {}) = change.destination.as_ref() {
+        if leaving(&inner.kept.lock().unwrap_or_else(|p| p.into_inner())) {
+            inner.open_off(to).await?;
+        }
+    }
     let kept = inner.kept.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    let moves = change
-        .destination
-        .as_ref()
-        .is_some_and(|to| Some(to) != kept.destination.as_ref());
+    let moves = leaving(&kept);
     if moves
         && inner
             .running
@@ -52,10 +63,6 @@ async fn configure(inner: &Arc<Inner>, change: Configure) -> Result<State, WireE
     let has_destination = change.destination.is_some() || kept.destination.is_some();
     if change.automatic == Some(true) && !has_destination {
         return Err(errors::no_destination());
-    }
-    // Vault is reached before it is kept as the destination.
-    if let Some(to @ Destination::Vault {}) = change.destination.as_ref().filter(|_| moves) {
-        inner.open_off(to).await?;
     }
     let now = inner.now();
     inner.keep(|kept| {

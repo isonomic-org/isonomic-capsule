@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use archive::{Folder, Head, Refused};
+use archive::{Folder, Found, Head, PackId, Refused};
 use isonomic_proto::backup::{Destination, Vault};
 use isonomic_proto::{ErrorCode, WireError};
 
@@ -49,8 +49,67 @@ pub trait CloudVault: Send + Sync {
     /// A way to the account's Vault now, or why the network doesn't reach
     /// it, in plain words.
     fn open(&self) -> Result<Arc<dyn Store>, String>;
-    /// The plan and the bytes used, as last heard from it.
+    /// The plan and the bytes used, as last heard from it. Never blocks:
+    /// `backup.get` and every change ask it.
     fn usage(&self) -> Option<Vault>;
+}
+
+/// The remote switch as a store sees it.
+type Remote = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// A store reached over the network, which stops reaching it as soon as
+/// "Only this device" is turned on: a save or a fetch under way then fails
+/// at its next call, before anything more is sent or read.
+struct Switched {
+    store: Arc<dyn Store>,
+    remote: Remote,
+}
+
+impl Switched {
+    fn allowed(&self) -> Result<&dyn Store, Refused> {
+        match (self.remote)() {
+            true => Ok(&*self.store),
+            false => Err(Refused::Other(ONLY_THIS_DEVICE.into())),
+        }
+    }
+}
+
+const ONLY_THIS_DEVICE: &str = "Only this device was turned on, so Cloud Vault was not reached";
+
+impl archive::Destination for Switched {
+    fn has(&self, ids: &[PackId]) -> Result<Vec<bool>, Refused> {
+        self.allowed()?.has(ids)
+    }
+    fn put_pack(&self, id: PackId, bytes: &[u8]) -> Result<(), Refused> {
+        self.allowed()?.put_pack(id, bytes)
+    }
+    fn get_pack(&self, id: PackId) -> Result<Vec<u8>, Refused> {
+        self.allowed()?.get_pack(id)
+    }
+    fn head(&self, capsule: &str) -> Result<Option<Found>, Refused> {
+        self.allowed()?.head(capsule)
+    }
+    fn put_head(&self, capsule: &str, after: Option<&Head>, next: &Head) -> Result<(), Refused> {
+        self.allowed()?.put_head(capsule, after, next)
+    }
+    fn head_numbered(&self, capsule: &str, number: u64) -> Result<Option<Head>, Refused> {
+        self.allowed()?.head_numbered(capsule, number)
+    }
+}
+
+impl Store for Switched {
+    fn backups(&self) -> Result<Vec<String>, Refused> {
+        self.allowed()?.backups()
+    }
+    fn snapshots(&self, capsule: &str) -> Result<Vec<Head>, Refused> {
+        self.allowed()?.snapshots(capsule)
+    }
+    fn note(&self, capsule: &str) -> Result<Option<Vec<u8>>, Refused> {
+        self.allowed()?.note(capsule)
+    }
+    fn put_note(&self, capsule: &str, bytes: &[u8]) -> Result<(), Refused> {
+        self.allowed()?.put_note(capsule, bytes)
+    }
 }
 
 impl Inner {
@@ -79,12 +138,14 @@ impl Inner {
                          for now.",
                     ));
                 };
-                cloud.open().map_err(|why| {
+                let store = cloud.open().map_err(|why| {
                     code(
                         ErrorCode::BackupUnreachable,
                         format!("Isonomic can't reach Cloud Vault ({why}). Try again in a moment."),
                     )
-                })
+                })?;
+                let remote = Arc::clone(&self.options.remote);
+                Ok(Arc::new(Switched { store, remote }))
             }
             _ => Err(code(
                 ErrorCode::BadRequest,

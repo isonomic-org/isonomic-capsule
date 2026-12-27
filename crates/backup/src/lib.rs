@@ -90,6 +90,8 @@ pub(crate) struct Inner {
     options: Options,
     kept: Mutex<kept::Kept>,
     running: Mutex<Option<Run>>,
+    /// One `backup.configure` at a time, across its wait for Vault.
+    configuring: tokio::sync::Mutex<()>,
     changes: broadcast::Sender<State>,
     /// The settings or the last snapshot changed: the schedule looks again.
     wake: Notify,
@@ -112,6 +114,7 @@ impl BackupService {
             options,
             kept: Mutex::new(kept),
             running: Mutex::new(None),
+            configuring: tokio::sync::Mutex::new(()),
             changes,
             wake: Notify::new(),
         }))
@@ -150,13 +153,14 @@ impl Inner {
 
     fn state(&self) -> State {
         let kept = self.kept.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let vault = self.vault_usage(kept.destination.as_ref());
         let running = self.running.lock().unwrap_or_else(|p| p.into_inner());
         let restore = archive::waiting(&self.options.paths)
             .then(|| kept::read_waiting(self.root()))
             .flatten();
         State {
             next_at: schedule::next_at(&kept),
-            vault: self.vault_usage(kept.destination.as_ref()),
+            vault,
             destination: kept.destination,
             automatic: kept.automatic,
             every: kept.every,

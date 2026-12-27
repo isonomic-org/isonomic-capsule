@@ -31,9 +31,9 @@
 
 A destination is a folder or the account's Cloud Vault (`Destination::Vault`). Each call opens the place it names (`place.rs`) and then works on it through `Store`: the archive's `Destination` plus listing and the key's note. A folder is `archive::Folder`. Vault is whatever `Options::cloud` gives (`CloudVault`): it keeps the same packs, heads and note a folder does, encrypted with the same key, and never opens them.
 
-- While "Only this device" is on (`Options::remote`), choosing Vault, listing it, saving to it and restoring from it are `remote_disabled`; a save keeps that as its problem.
-- Vault is reached before it is kept as the destination. One the network does not reach is `backup_unreachable`, on every call.
-- `backup.get` shows `vault` (plan and bytes used) while Vault is the destination, as `CloudVault::usage` last heard it.
+- While "Only this device" is on (`Options::remote`), choosing Vault, listing it, saving to it and restoring from it are `remote_disabled`; a save keeps that as its problem. A save or a fetch under way stops reaching Vault at its next call once the switch is turned on, and fails there.
+- Vault is reached before it is kept as the destination, one `backup.configure` at a time. One the network does not reach is `backup_unreachable`, on every call.
+- `backup.get` shows `vault` (plan and bytes used) while Vault is the destination, as `CloudVault::usage` last heard it; that call never blocks.
 - **No build links a Vault client yet** (`cloud: None` in the engine): choosing Vault answers `backup_unreachable` and says so, and the destination stays as it was. The client comes from its own open repository; once it is linked, nothing else here changes.
 - A snapshot in Vault opens, like one in a folder, with the key's note sealed to the recovery kit. Opening it with the account's wallet or email sign-in instead, when no computer is left, waits on the identity library.
 
