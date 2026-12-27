@@ -41,9 +41,6 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Ok(addr) = listener.local_addr() {
-        eprintln!("standin: listening on {addr}");
-    }
     let key = std::env::var(API_KEY_ENV).ok();
     standin_server::serve(listener, script, key, dir);
     ExitCode::SUCCESS

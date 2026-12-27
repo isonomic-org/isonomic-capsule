@@ -1748,11 +1748,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "isonomic-estimate"
+version = "0.1.0"
+dependencies = [
+ "isonomic-probe",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "isonomic-inference-core"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "tokio",
 ]
 
@@ -1769,17 +1778,22 @@ dependencies = [
 name = "isonomic-llama"
 version = "0.1.0"
 dependencies = [
+ "isonomic-estimate",
  "isonomic-inference-core",
+ "isonomic-probe",
  "isonomic-worker",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "isonomic-model-library"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "bytes",
  "futures-util",
  "hex",
+ "isonomic-estimate",
  "isonomic-inference-core",
  "libc",
  "reqwest",
@@ -1796,6 +1810,13 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "isonomic-probe"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

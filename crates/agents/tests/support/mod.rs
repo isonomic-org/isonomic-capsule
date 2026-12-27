@@ -121,6 +121,8 @@ pub async fn engine_and_gateway(
         Gateway::new(catalogue(), models, Some(program), Arc::new(Open), false).with_configure(
             Box::new(move |config| {
                 config.port = Some(port);
+                // The stand-in logs no listening line; the fake server answers for it.
+                config.wait_for_listening_line = false;
                 config.idle_unload = None;
                 config.probe_interval = Duration::from_millis(20);
             }),

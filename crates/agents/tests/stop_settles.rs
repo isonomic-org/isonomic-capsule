@@ -96,6 +96,8 @@ async fn a_stop_drops_the_reply_at_once_and_the_next_reply_waits_for_its_slot() 
             .with_stop_clock(clock.clone())
             .with_configure(Box::new(move |config| {
                 config.port = Some(port);
+                // The stand-in logs no listening line; the fake server answers for it.
+                config.wait_for_listening_line = false;
                 config.idle_unload = None;
                 config.probe_interval = Duration::from_millis(20);
             })),

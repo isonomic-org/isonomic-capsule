@@ -45,7 +45,7 @@ impl Server {
         let mut stderr = BufReader::new(child.stderr.take().unwrap());
         let line = next_line(&mut stderr);
         let addr = line
-            .strip_prefix("standin: listening on ")
+            .strip_prefix("main: server is listening on http://")
             .unwrap_or_else(|| panic!("unexpected first line: {line}"))
             .to_string();
         Self {

@@ -52,6 +52,8 @@ async fn a_chat_turn_streams_from_the_gateway_into_the_log() {
         Gateway::new(catalogue(), models, Some(program), Arc::new(Open), false).with_configure(
             Box::new(move |config| {
                 config.port = Some(port);
+                // The stand-in logs no listening line; the fake server answers for it.
+                config.wait_for_listening_line = false;
                 config.idle_unload = None;
                 config.probe_interval = Duration::from_millis(20);
             }),
@@ -166,6 +168,8 @@ async fn a_stopped_reply_continues_from_its_partial_text() {
         Gateway::new(catalogue(), models, Some(program), Arc::new(Open), false).with_configure(
             Box::new(move |config| {
                 config.port = Some(port);
+                // The stand-in logs no listening line; the fake server answers for it.
+                config.wait_for_listening_line = false;
                 config.idle_unload = None;
                 config.probe_interval = Duration::from_millis(20);
             }),

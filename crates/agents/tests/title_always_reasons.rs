@@ -85,6 +85,8 @@ async fn a_title_on_a_model_that_always_reasons_carries_no_reasoning_choice() {
         .with_reasoning_policy(ReasoningPolicy::PerRequest)
         .with_configure(Box::new(move |config| {
             config.port = Some(port);
+            // The stand-in logs no listening line; the fake server answers for it.
+            config.wait_for_listening_line = false;
             config.idle_unload = None;
             config.probe_interval = Duration::from_millis(20);
         }));

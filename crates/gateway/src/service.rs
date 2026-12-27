@@ -192,7 +192,11 @@ impl Gateway {
                 if !self.answers_here(entry) {
                     return Err(crate::cannot_answer_here(&d.model));
                 }
-                let (total_bytes, start) = if self.catalogue().installed(entry) {
+                let installed = self.catalogue().installed(entry);
+                if !installed && !self.catalogue().facts().picked(entry) {
+                    return Err(crate::facts::licence_has_limits(&d.model));
+                }
+                let (total_bytes, start) = if installed {
                     crate::downloads::already_installed(entry)
                 } else {
                     let dir = self.catalogue().dir().to_path_buf();
@@ -225,6 +229,13 @@ impl Gateway {
             Call::ModelsCatalogue(_) => {
                 shell_only(manifest, "models.catalogue")?;
                 Reply::Catalogue(self.catalogue_entries())
+            }
+            Call::ModelsMaker(m) => {
+                shell_only(manifest, "models.maker")?;
+                let maker = self.catalogue().facts().maker(&m.id).ok_or_else(|| {
+                    WireError::new(ErrorCode::NotFound, format!("no maker {}", m.id))
+                })?;
+                Reply::Maker(maker)
             }
             Call::ModelsRemove(r) => {
                 shell_only(manifest, "models.remove")?;
