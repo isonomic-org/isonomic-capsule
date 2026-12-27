@@ -31,22 +31,22 @@ impl Gateway {
         fit
     }
 
-    /// `models.catalogue`: every chat and embedding model in the manifest,
-    /// installed or not, each with its state and its label for this
-    /// machine. The manifest is the only source of local models, so an
-    /// installed model is always one of its entries.
+    /// `models.catalogue`: every model in the manifest, of every kind,
+    /// installed or not, each with its state, its label for this machine
+    /// and what the catalogue records of it. The manifest is the only
+    /// source of local models, so an installed model is always one of its
+    /// entries. A model whose licence sets limits on commercial use is not
+    /// offered; one already installed stays listed, so it can be removed.
     pub fn catalogue_entries(&self) -> Vec<CatalogueEntry> {
         let machine = self.machine_fit();
         let recommended = self.recommended_id();
         self.catalogue()
             .entries()
             .iter()
-            .filter(|e| {
-                e.meta.supports(Capability::Chat) || e.meta.supports(Capability::Embeddings)
-            })
-            // A model that could not answer on this machine is not offered;
-            // one already on it stays listed, so it can be removed.
-            .filter(|e| self.answers_here(e) || self.state(e) != ModelState::NotInstalled)
+            // A model that could not answer on this machine, or whose
+            // licence sets limits, is not offered; one already on it stays
+            // listed, so it can be removed.
+            .filter(|e| self.offered(e) || self.state(e) != ModelState::NotInstalled)
             .map(|e| {
                 let id = e.meta.id.as_str();
                 let chat = e.meta.supports(Capability::Chat);
@@ -61,9 +61,16 @@ impl Gateway {
                 entry.about = e.about.clone();
                 entry.publisher = e.publisher.clone();
                 entry.fit_reason = Some(reason);
+                entry.facts = self.catalogue().facts().of(e);
                 entry
             })
             .collect()
+    }
+
+    /// Whether `models.catalogue` offers `entry` to install: it can answer
+    /// here and its licence is one for the picked list.
+    fn offered(&self, entry: &ModelEntry) -> bool {
+        self.answers_here(entry) && self.catalogue().facts().picked(entry)
     }
 
     /// `models.remove`: delete an installed model's file. A model whose
@@ -216,3 +223,7 @@ pub(crate) fn removed(id: &str) -> WireError {
 pub(crate) fn stopping() -> WireError {
     crate::unavailable("the engine is stopping; send this again once it is back")
 }
+
+#[cfg(test)]
+#[path = "setup_tests.rs"]
+mod tests;

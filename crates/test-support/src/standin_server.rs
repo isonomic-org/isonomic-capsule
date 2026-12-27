@@ -116,8 +116,13 @@ struct State {
 }
 
 /// Serve on `listener` until the process ends. Each connection gets its own
-/// thread; a held stream waits on its own socket only.
+/// thread; a held stream waits on its own socket only. First it says where
+/// it listens, in llama-server's words: the model worker counts a start
+/// only once it reads that line with the address it gave.
 pub fn serve(listener: TcpListener, script: Script, key: Option<String>, dir: Option<PathBuf>) {
+    if let Ok(addr) = listener.local_addr() {
+        eprintln!("main: server is listening on http://{addr}");
+    }
     let state = Arc::new(State {
         script,
         key: key.filter(|k| !k.is_empty()),

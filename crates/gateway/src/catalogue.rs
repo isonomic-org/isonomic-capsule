@@ -11,6 +11,8 @@ use isonomic_model_library::{Manifest, ModelEntry};
 use isonomic_proto::models::{ModelDetail, ModelInfo, ModelState};
 use isonomic_provider::ReasoningPolicy;
 
+use crate::facts::Facts;
+
 /// The chat model for slow machines (Intel Macs, the low profile): the
 /// smallest that answers usably. The 0.8B model is faster but invents
 /// facts; it stays for titles (`local:smallest`).
@@ -25,6 +27,8 @@ pub struct Catalogue {
     /// Whether a request may turn reasoning on here: a model that always
     /// reasons cannot answer where it is always off.
     reasoning: ReasoningPolicy,
+    /// What the library's records say of each model and its maker.
+    facts: Facts,
 }
 
 impl Catalogue {
@@ -34,7 +38,19 @@ impl Catalogue {
             dir,
             slow,
             reasoning: ReasoningPolicy::for_this_machine(),
+            facts: Facts::builtin(),
         }
+    }
+
+    /// Replace the records the facts come from (tests).
+    pub fn with_facts(mut self, facts: Facts) -> Self {
+        self.facts = facts;
+        self
+    }
+
+    /// What the library's records say of each model and its maker.
+    pub fn facts(&self) -> &Facts {
+        &self.facts
     }
 
     /// Replace this machine's reasoning policy (tests, or an engine that

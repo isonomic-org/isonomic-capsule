@@ -23,6 +23,7 @@ mod chat;
 mod chat_worker;
 mod disk;
 mod downloads;
+mod facts;
 pub mod fetch;
 mod fit;
 pub use fit::machine_kind;
@@ -59,6 +60,7 @@ use isonomic_provider::{GatewayError, LocalLlama};
 pub use catalogue::{Catalogue, SLOW_CHAT_MODEL};
 pub use chat_worker::{CHAT_SAMPLING, CHAT_SLOTS, SLOT_CONTEXT};
 pub use disk::{DiskSpace, FixedDisk, SystemDisk, DISK_HEADROOM};
+pub use facts::Facts;
 pub use isonomic_provider::ReasoningPolicy;
 pub(crate) use reasons::cannot_answer_here;
 pub use reasons::{answers_under, CANNOT_ANSWER_HERE};
@@ -204,6 +206,13 @@ impl Gateway {
     /// this gateway's own over the gate it was made with.
     pub fn with_ledger(mut self, ledger: Arc<capsule_core::RamLedger>) -> Self {
         self.ledger = ledger;
+        self
+    }
+
+    /// Take model facts and makers from `facts` in place of the library's
+    /// built-in records (tests).
+    pub fn with_facts(mut self, facts: Facts) -> Self {
+        self.catalogue = self.catalogue.with_facts(facts);
         self
     }
 

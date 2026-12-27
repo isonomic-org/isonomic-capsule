@@ -62,6 +62,8 @@ async fn a_stream_during_a_removal_is_refused_and_starts_no_worker() {
         }))
         .with_configure(Box::new(move |config| {
             config.port = Some(port);
+            // The stand-in logs no listening line; the fake server answers for it.
+            config.wait_for_listening_line = false;
             config.idle_unload = None;
             config.probe_interval = Duration::from_millis(20);
             config.stop_grace = Duration::from_secs(600);

@@ -175,6 +175,8 @@ exit 1
     let bin = script(capsule.path(), "stand-in-model-server", &body);
     let mut config = LlamaConfig::new(bin, write_model(capsule.path()));
     config.port = Some(server.port());
+    // The stand-in logs no listening line; the fake server answers for it.
+    config.wait_for_listening_line = false;
     config.idle_unload = None;
     config.backoff = |_| Duration::from_secs(1);
     let worker = Arc::new(LlamaSupervisor::with_clock(
