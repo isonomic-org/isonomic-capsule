@@ -98,6 +98,8 @@ fn computer_with(root: &Path, seal: Kit, vault: Arc<dyn vault::Vault>) -> Comput
         seal: Arc::new(seal),
         pause: Arc::clone(&pause) as Arc<dyn Pause>,
         clock: Arc::new(ManualClock::at(1_800_000_000)),
+        cloud: None,
+        remote: Arc::new(|| true),
     });
     Computer {
         paths,
@@ -243,7 +245,8 @@ async fn while_a_save_runs_another_save_a_restore_or_a_move_waits_its_turn() {
         ErrorCode::BackupRunning,
     );
     let restore = Restore {
-        folder: folder.display().to_string(),
+        folder: Some(folder.display().to_string()),
+        vault: false,
         backup: "c0".into(),
         number: 1,
     };
@@ -335,6 +338,7 @@ async fn a_new_computer_lists_the_folder_restores_with_the_kit_and_puts_it_in_pl
     let new = computer(&dir.path().join("new"), Kit(None));
     let list = ListSnapshots {
         folder: Some(folder.display().to_string()),
+        vault: false,
     };
     let Reply::Snapshots(listed) = new.call(Call::BackupSnapshots(list)).await.unwrap() else {
         panic!()
@@ -356,6 +360,7 @@ async fn a_new_computer_lists_the_folder_restores_with_the_kit_and_puts_it_in_pl
     assert!(none.items.is_empty());
     let missing = ListSnapshots {
         folder: Some("/not/plugged/in".into()),
+        vault: false,
     };
     refused(
         new.call(Call::BackupSnapshots(missing)).await,
@@ -363,7 +368,8 @@ async fn a_new_computer_lists_the_folder_restores_with_the_kit_and_puts_it_in_pl
     );
 
     let restore = Restore {
-        folder: folder.display().to_string(),
+        folder: Some(folder.display().to_string()),
+        vault: false,
         backup: older.backup.clone(),
         number: older.number,
     };
@@ -426,7 +432,8 @@ async fn a_new_computer_lists_the_folder_restores_with_the_kit_and_puts_it_in_pl
 
     // Now it holds chats: a restore never merges.
     let again = Restore {
-        folder: folder.display().to_string(),
+        folder: Some(folder.display().to_string()),
+        vault: false,
         backup: id,
         number: 2,
     };
@@ -472,7 +479,8 @@ async fn a_restore_that_cannot_begin_at_start_is_thrown_away_and_the_start_goes_
     old.now(None).await.unwrap();
     let new = computer(&dir.path().join("new"), kit());
     let restore = Restore {
-        folder: folder.display().to_string(),
+        folder: Some(folder.display().to_string()),
+        vault: false,
         backup: old.service.state().last.unwrap().backup,
         number: 1,
     };

@@ -18,14 +18,24 @@
 |---|---|
 | `backup.get` | The settings, the last snapshot, the next time it runs on its own, what runs and how far, the last failure, a restore waiting for the restart. |
 | `backup.configure` | Keeps the change. Turning `automatic` on with no destination is `backup_no_destination`. A new destination while a save or a fetch runs is `backup_running`. |
-| `backup.now` | One save to the folder. A folder that is not there is `backup_unreachable`. A conflict or a folder that went back is found before anything is stopped. A newest head this Capsule's key opens is its own (a save whose answer was lost, or a folder chosen again), and the save goes on from it. `after` saves on top of that snapshot only: if yet another came since, it is `backup_conflict` again. A failure is kept as the problem, only while the destination is the one it was for; the next save that works clears it. |
-| `backup.snapshots` | This Capsule's snapshots at its folder, or with `folder` every Capsule's there, newest first. Never `as_of`: a folder proves nothing. |
+| `backup.now` | One save to the destination. A folder that is not there, or a Vault out of reach, is `backup_unreachable`. A conflict or a folder that went back is found before anything is stopped. A newest head this Capsule's key opens is its own (a save whose answer was lost, or a folder chosen again), and the save goes on from it. `after` saves on top of that snapshot only: if yet another came since, it is `backup_conflict` again. A failure is kept as the problem, only while the destination is the one it was for; the next save that works clears it. |
+| `backup.snapshots` | This Capsule's snapshots at its destination, or with `folder` (or `vault: true`) every Capsule's there, newest first. Never `as_of`: neither proves the newest yet. |
 | `backup.restore` | Reads the snapshot by its number, opens its key ([below](#the-key)) and fetches it into `restore/`. The engine runs on meanwhile. A computer that holds chats, memory, automations or files is `backup_not_fresh`. |
 | `backup.restore_cancel` | Stops a fetch before its next pack (its `backup.restore` answers `backup_cancelled`; a later fetch of it goes on where it stopped). A fetch that ends as the cancel comes is thrown away and answers `backup_cancelled` too. With no fetch running, throws away a fetched restore. While a save runs, `backup_running`. |
 
 `backup.now` and `backup.restore` are answered when they end; the connection serves other calls meanwhile. One save or fetch runs at a time, and a save counts as running until its outcome is kept. Each change, and progress at most four times a second, goes to the shell's status subscription as `backup_change`. A save's `total` is known only at its end; a fetch knows it from the start.
 
 `computer` is never set: a head at a folder is in the clear, so it holds no name of a computer.
+
+## Where snapshots go
+
+A destination is a folder or the account's Cloud Vault (`Destination::Vault`). Each call opens the place it names (`place.rs`) and then works on it through `Store`: the archive's `Destination` plus listing and the key's note. A folder is `archive::Folder`. Vault is whatever `Options::cloud` gives (`CloudVault`): it keeps the same packs, heads and note a folder does, encrypted with the same key, and never opens them.
+
+- While "Only this device" is on (`Options::remote`), choosing Vault, listing it, saving to it and restoring from it are `remote_disabled`; a save keeps that as its problem.
+- Vault is reached before it is kept as the destination. One the network does not reach is `backup_unreachable`, on every call.
+- `backup.get` shows `vault` (plan and bytes used) while Vault is the destination, as `CloudVault::usage` last heard it.
+- **No build links a Vault client yet** (`cloud: None` in the engine): choosing Vault answers `backup_unreachable` and says so, and the destination stays as it was. The client comes from its own open repository; once it is linked, nothing else here changes.
+- A snapshot in Vault opens, like one in a folder, with the key's note sealed to the recovery kit. Opening it with the account's wallet or email sign-in instead, when no computer is left, waits on the identity library.
 
 ## Saving while the engine runs
 
@@ -49,7 +59,7 @@ With `automatic` on and a destination, the first save runs at once and the next 
 ## Not there yet
 
 - Dropping old snapshots (Desktop's 7 daily, 4 weekly and 12 monthly); every snapshot is kept.
-- A cloud destination. A paid one will check the person's subscription before it takes a save, behind `Destination`; a destination of a kind this build does not know is refused already.
+- A Vault client in the build, and a paid Vault plan (it is `testing`, free, for now).
 - Two computers that copied one Capsule (one Capsule ID) each make their own key, so the last to save writes the note.
 - A save that the engine's stop cuts short may have written its head; the next save finds it is its own and goes on.
 - A run on a Mac, and the whole engine with a real database and vector store.

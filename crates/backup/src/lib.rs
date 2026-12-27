@@ -20,6 +20,7 @@ mod calls;
 mod errors;
 mod kept;
 mod key;
+mod place;
 mod progress;
 mod schedule;
 
@@ -35,6 +36,7 @@ use tokio::sync::{broadcast, Notify};
 use vault::Vault;
 
 pub use key::{NoSeal, Seal};
+pub use place::{CloudVault, Store};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
@@ -73,6 +75,11 @@ pub struct Options {
     pub seal: Arc<dyn Seal>,
     pub pause: Arc<dyn Pause>,
     pub clock: Arc<dyn Clock>,
+    /// The account's Cloud Vault, where this build reaches it.
+    pub cloud: Option<Arc<dyn CloudVault>>,
+    /// Whether the network may be used now: false while "Only this
+    /// device" is on.
+    pub remote: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 /// The backup, shared by the broker and the schedule.
@@ -149,6 +156,7 @@ impl Inner {
             .flatten();
         State {
             next_at: schedule::next_at(&kept),
+            vault: self.vault_usage(kept.destination.as_ref()),
             destination: kept.destination,
             automatic: kept.automatic,
             every: kept.every,

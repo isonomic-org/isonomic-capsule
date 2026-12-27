@@ -121,6 +121,7 @@ pub(crate) fn serve(
     secrets: Arc<dyn vault::Vault>,
     identity: identity::IdentityService,
     stack: Arc<Stack>,
+    remote: Arc<dyn Fn() -> bool + Send + Sync>,
 ) -> Backups {
     let closing = Arc::new(AtomicBool::new(false));
     let service = BackupService::new(Options {
@@ -134,6 +135,10 @@ pub(crate) fn serve(
             closing: Arc::clone(&closing),
         }),
         clock: Arc::new(capsule_core::SystemClock),
+        // No client for the account's Cloud Vault is linked into this
+        // build yet: choosing it says so.
+        cloud: None,
+        remote,
     });
     let schedule = service.schedule();
     Backups {
