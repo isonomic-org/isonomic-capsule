@@ -11,11 +11,15 @@ pub mod head;
 mod reply;
 mod request;
 
-pub use args::{FindArgs, HeadGetArgs, HeadPutArgs, OpenArgs, PackGetArgs, PackIds, WrapsArgs};
+pub use args::{
+    FindArgs, HeadGetArgs, HeadPutArgs, OpenArgs, PackFetchArgs, PackGetArgs, PackIds,
+    PackLinkArgs, PackSentArgs, WrapsArgs,
+};
 pub use failure::{Code, Failure};
 pub use head::{Checkpoint, Head, HeadRow, Row};
 pub use reply::{
-    AccountReply, CapsuleInfo, FindReply, HasReply, HeadReply, PackStatus, PointerVersion, Usage,
+    AccountReply, CapsuleInfo, FetchReply, FindReply, HasReply, HeadReply, Link, PackStatus,
+    PointerVersion, Usage,
 };
 pub use request::{body_digest, Header, Op, RequestFields, SignedRequest};
 
@@ -30,6 +34,16 @@ pub mod limits {
     const MIB: usize = 1024 * KIB;
     pub const HEADER_BYTES: usize = 64 * KIB;
     pub const PACK_BYTES: usize = 56 * MIB;
+    /// The largest pack sent inside `pack.put` or answered inside
+    /// `pack.fetch`. A bigger one goes by link, because a front door such
+    /// as a cloud's API gateway takes only a few megabytes a request.
+    pub const DIRECT_PACK_BYTES: usize = 3 * MIB;
+    /// A link's address, which carries a signature.
+    pub const LINK_URL_BYTES: usize = 8 * KIB;
+    /// A link's method, or one name or value of its headers.
+    pub const LINK_HEADER_BYTES: usize = KIB;
+    /// Headers sent with a link.
+    pub const LINK_HEADERS: usize = 8;
     pub const PACK_IDS: usize = 4096;
     pub const WRAPS_BYTES: usize = MIB;
     pub const POINTER_BYTES: usize = 64 * KIB;

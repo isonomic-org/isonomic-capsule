@@ -4,6 +4,8 @@
 //! An account at Vault as a backup uses it: opened by this computer, or
 //! read with the opening key on a computer that isn't in it.
 
+mod packs;
+
 use std::sync::{Arc, Mutex, PoisonError};
 
 use zeroize::Zeroizing;
@@ -19,8 +21,8 @@ use crate::transport::Endpoint;
 use crate::wire::head::chain;
 use crate::wire::{
     AccountReply, CapsuleId, Checkpoint, Code, FindArgs, FindReply, HasReply, HeadGetArgs,
-    HeadPutArgs, HeadReply, HeadRow, Op, OpenArgs, PackGetArgs, PackId, PackIds, PackStatus, Row,
-    Usage, WrapsArgs,
+    HeadPutArgs, HeadReply, HeadRow, Op, OpenArgs, PackId, PackIds, PackStatus, Row, Usage,
+    WrapsArgs,
 };
 
 /// Where this computer keeps the seed of its keys at Vault.
@@ -279,22 +281,6 @@ impl Account {
             .iter()
             .map(|p| *p == PackStatus::Present)
             .collect())
-    }
-
-    /// Stores a pack under its SHA-256.
-    pub fn put_pack(&self, id: PackId, bytes: &[u8]) -> Result<(), Error> {
-        self.computer()?;
-        self.call(Op::PackPut, &id, bytes).map(drop)
-    }
-
-    /// A whole pack.
-    pub fn get_pack(&self, id: PackId) -> Result<Vec<u8>, Error> {
-        let args = PackGetArgs {
-            id,
-            start: 0,
-            len: u64::MAX,
-        };
-        self.call(Op::PackGet, &args.to_bytes(), &[])
     }
 
     /// The heads of `capsule`, checked, or None before its first.
