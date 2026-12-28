@@ -10,10 +10,24 @@ use harness_host::{
     memory_config, BlobStore, Deps, Host, InProcessExecutor, MemoryBlobs, ModelClient, Spawner,
 };
 use harness_log::all_meta;
-use harness_toolkit::toolkit;
+use harness_toolkit::{toolkit, ConnectorsKit, FilesKit};
+use harness_tools::{Kit, MemoryResults};
 
 use crate::deps::{EngineLocale, TokioSpawner, WallClock};
 use crate::{ConnectedApps, EngineAgents, EngineBlobs, EngineScopes, SqliteSessionStore};
+
+/// The tool kits the engine serves, in the order their tools are offered:
+/// the files kit over the person's linked folders, then the connectors kit
+/// over their connected apps. Skills, the web and browser kits and the
+/// shell kit are not served yet.
+fn kits(
+    files: Option<Arc<dyn harness_toolkit::files::FileSystem>>,
+    connections: Option<Arc<dyn harness_toolkit::services::Connections>>,
+) -> Vec<Arc<dyn Kit>> {
+    let files = files.map(|fs| FilesKit::new(fs) as Arc<dyn Kit>);
+    let connections = connections.map(|c| ConnectorsKit::new(c) as Arc<dyn Kit>);
+    files.into_iter().chain(connections).collect()
+}
 
 /// What the engine supplies to the agents host.
 pub struct Parts {
@@ -99,6 +113,9 @@ pub async fn start_with_files(
     }
     let spawner: Arc<dyn Spawner> = Arc::new(TokioSpawner);
     let clients = Arc::new(ConnectedApps::default());
+    // The fields the harness deprecated in favour of kits must still be
+    // named; each is left empty, and the kits carry what they did.
+    #[allow(deprecated)]
     let deps = Deps {
         store: parts.store.clone(),
         model: parts.model,
@@ -112,13 +129,14 @@ pub async fn start_with_files(
         clock: Arc::new(WallClock),
         executor: Arc::new(InProcessExecutor::new(spawner)),
         locale: Arc::new(parts.locale.clone()),
-        // Skills and the tool kits added since are not served yet.
-        kits: Vec::new(),
+        kits: kits(files, parts.connections),
+        // Cut results are kept in memory: they live and die with the
+        // engine's run, so `result_read` finds none after a restart.
+        results: Arc::new(MemoryResults::new()),
         presets: parts.store.clone(),
         grants,
-        files,
+        files: None,
         skills: None,
-        // Neither the web kits nor the shell kit are served yet.
         web: Default::default(),
         exec: None,
     };
@@ -127,9 +145,6 @@ pub async fn start_with_files(
         true => toolkit(Arc::new(parts.locale)),
         false => Vec::new(),
     };
-    if let Some(service) = parts.connections {
-        config.tools.extend(harness_toolkit::connected(service));
-    }
     if let Some(commands) = &parts.commands {
         config
             .tools

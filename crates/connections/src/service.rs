@@ -104,10 +104,13 @@ impl services::Connections for Service {
                 if self.list.offers_resources(&c.id) {
                     operations.extend(resources::OPERATIONS.iter().map(|o| o.to_string()));
                 }
+                // Only ready connections are reached, so each is ready.
                 services::Connection {
+                    verified: self.list.reviewed(&c),
                     handle: c.id,
                     label: c.name,
                     operations,
+                    state: services::ConnState::Ready,
                 }
             })
             .collect();

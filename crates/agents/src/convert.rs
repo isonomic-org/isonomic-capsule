@@ -56,6 +56,13 @@ pub(crate) fn error(e: host::HostError) -> WireError {
             format!("the preset {} is not kept", preset.id),
         ),
         H::Memory { message, .. } => (ErrorCode::MemoryRefused, message),
+        H::Busy => (
+            ErrorCode::SessionBusy,
+            "as many messages wait for this session as it takes".into(),
+        ),
+        // Captures, undo through the host and compaction are not served
+        // through the host yet, so nothing else reaches here from a call.
+        other => (ErrorCode::Internal, format!("{other:?}")),
     };
     WireError::new(code, message)
 }

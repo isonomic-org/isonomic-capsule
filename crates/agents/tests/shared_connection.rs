@@ -54,6 +54,8 @@ async fn engine(root: &Path) -> Engine {
     let clock = Arc::new(ManualClock::new(START));
     let clients = Arc::new(ConnectedApps::default());
     let spawner = Arc::new(TokioSpawner);
+    // The deprecated fields must still be named; all are left empty.
+    #[allow(deprecated)]
     let deps = Deps {
         store: store.clone(),
         model: model.clone(),
@@ -65,6 +67,7 @@ async fn engine(root: &Path) -> Engine {
         executor: Arc::new(InProcessExecutor::new(spawner)),
         locale: Arc::new(FixedLocale),
         kits: Vec::new(),
+        results: Arc::new(harness_tools::MemoryResults::new()),
         presets: store.clone(),
         grants: None,
         files: None,

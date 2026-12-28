@@ -145,8 +145,18 @@ impl ScopeResolver for EngineScopes {
         };
         minted.scope == caller.scope
             && &minted.session == session
-            && &minted.target == target
+            && minted.target == minted_as(target)
             && self.clock.now_unix() < minted.expires_unix
+    }
+}
+
+/// The target a token for `asked` was minted for. The window mints an
+/// approval's token by its id, with no digest of the card it showed, so an
+/// approval as shown is decided by the approval's own token.
+fn minted_as(asked: &Target) -> Target {
+    match asked {
+        Target::Shown { approval, .. } => Target::Approval(approval.clone()),
+        other => other.clone(),
     }
 }
 

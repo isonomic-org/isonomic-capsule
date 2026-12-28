@@ -1,29 +1,15 @@
 # Agents: status
 
-Newest first. The host for agent sessions (`crates/agents`), over the harness host. Earlier entries of 9 Dec 2026 are in [agents-2026-12-09.md](agents-2026-12-09.md), of 7 Dec and 27 Nov 2026 in [agents-2026-12-07.md](agents-2026-12-07.md), of 16 Nov 2026 in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
+Newest first. The host for agent sessions (`crates/agents`), over the harness host. Entries of 23 Dec 2026 are in [agents-2026-12-23.md](agents-2026-12-23.md), earlier entries of 9 Dec 2026 are in [agents-2026-12-09.md](agents-2026-12-09.md), of 7 Dec and 27 Nov 2026 in [agents-2026-12-07.md](agents-2026-12-07.md), of 16 Nov 2026 in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
 
-## 2026-12-23 · The components text an app sends reaches the model
+## 2026-12-28 · Built on SDK 1b0fafd and harness 73a470b
 
-- **`components` on `sessions.create`** (`components.rs`) goes to the host, which records it in the session's log and puts it in the system text while the session offers a display or an ask tool. It holds over a restart and in a fork. It changes what the model reads, not which tools it is offered.
-- **Refused:** a text over 4,096 bytes, and a stored preset with a prompt section named `components` (both `invalid_preset`); a text with a control character other than a newline or a tab, and a text from the window itself rather than an app (both `bad_request`, the host's rules). A blank text counts as none.
-- **Tests:** `chats_after_restart.rs` reads the text in the model's requests before and after a stop, after a kill and in a branch; the SDK's `agents.components` check now runs.
-
-## 2026-12-23 · Built on SDK 654392c, harness beefcda and identity baf8e07
-
-- **Pins:** `SDK_REF` `654392c`, the harness crates at `beefcda` (the SDK's), `ID_REF` `baf8e07`.
-- **For the window and apps:** `questions.answer`, a `tools.result` that answers an ask card with values, and a `sessions.send` that carries a component action are now refused (`missing_user_action`) without a token. The window mints it with `questions.user_action` or `calls.user_action`, which the engine serves, as it serves `approvals.user_action`.
-- **Presets** an app stores are now kept in `registry.db` (`session_presets`), because a chat no longer loads on any preset but its own. Storing the same text again is the same version; changed text needs a higher `version`. A chat made before this on an app's own preset loads once the app has stored the version it was made from, and not if the app has moved past it.
-- **Not yet:** removing an app does not delete its stored presets, and a user-action token is minted even for a target that is not open (the host still accepts it for nothing else).
-- **Undo from the chat:** the files service lists a session's changes, so `undo_change` has what it needs.
-- **Files:** a write can name the text it was made from, and is refused (`files.changed`) if the file no longer holds it.
-- **Apps' database:** in a schema an app lists but does not own, `sql.query` and `sql.subscribe` take one plain read only, as the SDK now states.
-- **Not served yet**, so the calls answer `unknown_method` and the conformance run leaves their checks out: `account.*`, `agent.*`, `memory.*`, `settings.*`, `skills.*`, `files.changes`, and editing or testing a model provider.
-- **Accepted and not acted on yet:** `batch` and `project` (checked, not counted) on `sessions.create`.
-
-## 2026-12-23 · Chats across restarts, checked on the engine's own program
-
-- **Chats survive:** `bin/isonomic-capsule/tests/chats_after_restart.rs` runs the engine's program three times on one Capsule, asked to stop once and killed once in the middle of a reply. After each, an app under the token it already had finds its chats with their titles, archived state and model, every earlier event unchanged, the cut-off turn ended, and the next message reaches the model with the conversation before it. No engine change was needed. What it shares with `model_turn.rs` is in `tests/whole_engine`.
-- **Not kept, by design:** an app's client tools (it registers them again) and unused user-action tokens.
+- **Pins:** `SDK_REF` `1b0fafd`, the harness crates at `73a470b` (the SDK's). Session events are at schema revision 7.
+- **Kits:** the files tools and the connected-app tools are registered as the harness's `FilesKit` and `ConnectorsKit`. Cut results are kept in memory for `result_read`, so none is found after a restart.
+- **Connected apps:** a connection is reviewed (`verified`) only when it is signed in to as a checked catalogue entry at that entry's address (`Connections::reviewed`). Others, such as a server the person added, are read through `connection_act`, which asks the person.
+- **Files:** the protected places are the harness's list (`harness_toolkit::files::protect`): settings and key folders and the shell's start-up files are protected too, as well as version-control metadata and `AGENTS.md`. The write tool refuses a file over 4 MiB, so the engine's 16 MiB undo limit is reached only through the service.
+- **Approvals:** the host now asks for an approval as its card showed it; the window's token, minted by the approval's id, decides it.
+- **Wire:** the host's `Busy` is answered `session_busy`. The host's live context fill, capture progress and command output have no wire event yet and are dropped. `shared.*` and `documents.*` are not served yet, so the conformance run leaves their checks out.
 
 ## 2026-12-09 · Files: an undo the person confirmed may overwrite; moved folders followed
 

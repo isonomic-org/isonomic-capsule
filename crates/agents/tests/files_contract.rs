@@ -124,6 +124,8 @@ impl FileSystem for Contract {
         text: bool,
     ) -> BoxFuture<'a, FsResult<Vec<Hit>>> {
         let at = self.real(at);
+        // The trait still asks for it; forwarded as it is.
+        #[allow(deprecated)]
         Box::pin(async move { self.fs().search(&at, query, text).await })
     }
 

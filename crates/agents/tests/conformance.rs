@@ -127,12 +127,14 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
 
     // Not served yet; each comes with the change that serves it.
     // `account.local` asks for the account's computers too.
-    const NOT_SERVED: [&str; 6] = [
+    const NOT_SERVED: [&str; 8] = [
         "account.local",
         "agent.",
+        "documents.",
         "files.scoped",
         "memory.",
         "settings.",
+        "shared.",
         "skills.",
     ];
     let served = |name: &str| !NOT_SERVED.iter().any(|not| name.starts_with(not));

@@ -155,6 +155,9 @@ fn world() -> World {
     let spawner = Arc::new(MemorySpawner::new(host_clock.clone()));
     let model = Arc::new(ScriptedModel::default());
     let store = Arc::new(MemoryStore::new());
+    // The deprecated fields must still be named; the files kit carries
+    // what `files` did.
+    #[allow(deprecated)]
     let deps = Deps {
         store: store.clone(),
         model: model.clone(),
@@ -165,10 +168,11 @@ fn world() -> World {
         clock: host_clock,
         executor: Arc::new(InProcessExecutor::new(spawner.clone())),
         locale: Arc::new(FixedLocale),
-        kits: Vec::new(),
+        kits: vec![harness_toolkit::FilesKit::new(fs)],
+        results: Arc::new(harness_tools::MemoryResults::new()),
         presets: Arc::new(harness_host::MemoryPresets::default()),
         grants: Some(Arc::new(EngineGrants(permissions.clone()))),
-        files: Some(fs),
+        files: None,
         skills: None,
         web: Default::default(),
         exec: None,

@@ -166,3 +166,24 @@ fn a_token_for_one_kind_of_target_acts_on_no_other() {
         }
     }
 }
+
+/// The host asks for an approval as its card showed it; the approval's own
+/// token decides it, and decides no other approval.
+#[test]
+fn an_approval_token_decides_that_approval_as_shown() {
+    let (_, _, scopes) = setup();
+    let chat = Caller::app("com.isonomic.chat", AppKind::FirstParty);
+    let s1 = session("ses_1");
+    let shown = |id: &str| Target::Shown {
+        approval: approval(id),
+        digest: "d".into(),
+    };
+    let token = scopes
+        .mint(&chat, &s1, Target::Approval(approval("x")))
+        .unwrap();
+    assert!(!scopes.verify_action(&chat, &token, &s1, &shown("y")));
+    let token = scopes
+        .mint(&chat, &s1, Target::Approval(approval("x")))
+        .unwrap();
+    assert!(scopes.verify_action(&chat, &token, &s1, &shown("x")));
+}

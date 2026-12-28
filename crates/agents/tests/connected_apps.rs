@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Connected apps in a chat turn, end to end: the engine's connections
-//! start a stand-in tool server over standard input and output, the chat
-//! session is offered the connected-app tools, the model (scripted) calls
-//! `connection_read`, and the server's answer reaches the model as the
-//! tool's result. `connection_act` on a tool that changes something waits
-//! for the person's approval instead of running. Hermetic: no network.
+//! start a stand-in tool server over standard input and output, and the
+//! chat session is offered the connected-app tools. The server is the
+//! person's own, not a reviewed catalogue entry, so the engine does not
+//! vouch for it: the model's (scripted) `connection_read` is sent back to
+//! `connection_act`, and `connection_act` waits for the person's approval
+//! instead of running. Hermetic: no network.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -71,7 +72,7 @@ async fn until(stream: &mut isonomic_client::SessionStream, wanted: &str) -> Vec
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
+async fn a_chat_turn_asks_before_using_a_connection_the_engine_does_not_vouch_for() {
     let dir = tempfile::tempdir().unwrap();
     let paths = CapsulePaths::new(dir.path());
     let script = dir.path().join("stand-in.sh");
@@ -191,14 +192,16 @@ async fn a_chat_turn_reads_through_a_connection_and_asks_before_acting() {
     }
     assert!(seen.iter().any(|k| k == "title"), "{seen:?}");
 
-    // The tools were offered, and the server's answer reached the model.
+    // The tools were offered, and a read of a connection the engine does
+    // not vouch for was sent to the tool that asks, never to the server.
     let requests = model.requests.lock().unwrap().clone();
     let offered: Vec<_> = requests[0].tools.iter().map(|t| t.name.as_str()).collect();
     for tool in ["connections", "connection_read", "connection_act"] {
         assert!(offered.contains(&tool), "{offered:?}");
     }
     let answer = serde_json::to_string(&requests[1].messages).unwrap();
-    assert!(answer.contains("Lunch with Ana on Friday"), "{answer}");
+    assert!(answer.contains("use connection_act"), "{answer}");
+    assert!(!answer.contains("Lunch with Ana on Friday"), "{answer}");
 
     // Acting asks first: nothing is sent while the approval waits.
     let act = serde_json::json!({"connection": notes.id, "operation": "send_note",
