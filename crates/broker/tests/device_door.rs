@@ -80,6 +80,7 @@ fn engine(limits: Limits) -> Engine {
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
         backup: Arc::new(broker::NoBackup),
+        wallet: Arc::new(broker::NoWallet),
     });
     let system = Arc::new(Quiet::default());
     let door = DeviceDoor::new(system.clone(), services, limits);

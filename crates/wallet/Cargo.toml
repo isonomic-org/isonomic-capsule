@@ -1,6 +1,6 @@
 [package]
 name = "wallet"
-description = "The Isonomic wallet in the engine: the person's account shown as a wallet, and the check that the person is present before money moves or keys change"
+description = "The Isonomic wallet in the engine: the person's account shown as a wallet, the requests asked of the person (wallet.*), and the check that the person is present before money moves or keys change"
 version.workspace = true
 edition.workspace = true
 license = "AGPL-3.0-or-later"
@@ -8,7 +8,11 @@ publish.workspace = true
 
 [dependencies]
 account.workspace = true
+broker.workspace = true
+capsule-core.workspace = true
+isonomic-proto.workspace = true
 reqwest.workspace = true
+ring.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
@@ -31,6 +35,10 @@ objc2-local-authentication = { version = "0.3", default-features = false, featur
 ] }
 
 [dev-dependencies]
-capsule-core.workspace = true
+futures-util.workspace = true
+appdb.workspace = true
+isonomic-client.workspace = true
+registry.workspace = true
+supervisor.workspace = true
 identity.workspace = true
 tempfile.workspace = true

@@ -115,6 +115,7 @@ async fn rig(total: u64, floor: Option<u64>) -> Rig {
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
         backup: Arc::new(broker::NoBackup),
+        wallet: Arc::new(broker::NoWallet),
     };
     let system = StackSystem::new(
         Arc::new(supervisor::Stack::new(None)),

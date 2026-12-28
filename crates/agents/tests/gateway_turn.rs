@@ -92,6 +92,7 @@ async fn a_chat_turn_streams_from_the_gateway_into_the_log() {
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
         backup: Arc::new(broker::NoBackup),
+        wallet: Arc::new(broker::NoWallet),
     };
     let stack = Arc::new(supervisor::Stack::new(None));
     let system = StackSystem::new(
@@ -211,6 +212,7 @@ async fn a_stopped_reply_continues_from_its_partial_text() {
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
         backup: Arc::new(broker::NoBackup),
+        wallet: Arc::new(broker::NoWallet),
     };
     let stack = Arc::new(supervisor::Stack::new(None));
     let system = StackSystem::new(

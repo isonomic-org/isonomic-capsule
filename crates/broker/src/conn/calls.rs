@@ -154,6 +154,7 @@ mod tests {
             connections: Arc::new(crate::NoConnections),
             account: Arc::new(crate::NoAccount),
             backup: Arc::new(crate::NoBackup),
+            wallet: Arc::new(crate::NoWallet),
         })
     }
 

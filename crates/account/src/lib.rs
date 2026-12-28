@@ -68,7 +68,7 @@ pub use page::{parse_address, show as show_address, Page, Way};
 pub use phone::{PhoneError, PhonePairing, PhoneSetup, PhoneStatus, PhoneStep, Purpose};
 use record::{NotKept, Record};
 pub use waiting::Ended;
-pub use wire::Wire;
+pub use wire::{key_store, Wire};
 
 /// The account the person is signed in to on this computer.
 #[derive(Debug, Clone, PartialEq, Eq)]

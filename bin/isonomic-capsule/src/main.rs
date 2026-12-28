@@ -382,7 +382,7 @@ async fn run() -> Result<(), AnyError> {
     // app runs; a store that cannot be read places nothing yet, and each
     // app is placed as it is set up.
     let approved = apps.manifests().unwrap_or_default();
-    let account = sign_in::serve(paths.root(), identity.clone(), gateway.clone());
+    let (account, wallet) = sign_in::serve(paths.root(), identity.clone(), gateway.clone());
     let (id, stack2) = (&marker.capsule_id, Arc::clone(&stack));
     let remote = Arc::clone(&gateway);
     let remote = Arc::new(move || remote.remote_models_on());
@@ -390,6 +390,7 @@ async fn run() -> Result<(), AnyError> {
     let services = broker::Services {
         account,
         backup: Arc::new(backups.service.clone()),
+        wallet,
         apps,
         blobs,
         events: broker::Events::default(),

@@ -17,6 +17,7 @@ fn op(effect: Effect, reason: &str) -> Operation {
     Operation {
         effect,
         reason: reason.into(),
+        calls: Vec::new(),
     }
 }
 

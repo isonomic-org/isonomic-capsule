@@ -71,6 +71,7 @@ async fn a_long_save_leaves_the_connection_free_and_its_changes_reach_the_shell(
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
         backup: Arc::new(backup),
+        wallet: Arc::new(broker::NoWallet),
     };
     let stack = Arc::new(supervisor::Stack::new(None));
     let hardware = Arc::new(FixedHardware::with_total(16 << 30));

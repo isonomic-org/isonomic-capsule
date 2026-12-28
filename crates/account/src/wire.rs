@@ -411,7 +411,7 @@ fn kind(way: Way) -> AccountKind {
 
 /// The wire's name for where this computer's keys are. Keys in memory
 /// (tests, a scratch Capsule) are in neither, so none is said.
-fn key_store(place: identity::KeyPlace) -> Option<isonomic_proto::account::KeyStore> {
+pub fn key_store(place: identity::KeyPlace) -> Option<isonomic_proto::account::KeyStore> {
     use isonomic_proto::account::KeyStore;
     match place {
         identity::KeyPlace::SecureEnclave => Some(KeyStore::SecureChip),

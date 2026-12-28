@@ -16,7 +16,15 @@ pub enum Op {
     WrapsPut,
     PackHas,
     PackPut,
+    /// A link to send one pack straight to storage, for a pack bigger than
+    /// a request may carry.
+    PackLink,
+    /// The pack sent by link is there: Vault checks it and adds it.
+    PackSent,
     PackGet,
+    /// A pack whole: its bytes when a reply may carry them, a link to read
+    /// it straight from storage when not.
+    PackFetch,
     HeadPut,
     HeadGet,
 }
@@ -30,7 +38,10 @@ impl Op {
             Self::WrapsPut => "wraps.put",
             Self::PackHas => "pack.has",
             Self::PackPut => "pack.put",
+            Self::PackLink => "pack.link",
+            Self::PackSent => "pack.sent",
             Self::PackGet => "pack.get",
+            Self::PackFetch => "pack.fetch",
             Self::HeadPut => "head.put",
             Self::HeadGet => "head.get",
         }

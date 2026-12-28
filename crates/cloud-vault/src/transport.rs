@@ -8,6 +8,11 @@
 //! body, and answers 200 with the reply or 422 with the failure.
 //! `GET <url>/vault/machine` gives the fingerprint a request names. Each
 //! carries the test key as `x-api-key`.
+//!
+//! A pack too big for a request or a reply goes straight to storage and
+//! back by a [`Link`] Vault hands out, sent as it is: never with the test
+//! key, never followed elsewhere, over https whenever Vault is, and never
+//! with a time limit on the whole transfer, only on a stall.
 
 use std::io::Read as _;
 use std::sync::Mutex;
@@ -15,12 +20,15 @@ use std::time::Duration;
 
 use crate::error::Error;
 use crate::keys::Fingerprint;
-use crate::wire::{Code, Failure};
+use crate::wire::{limits, Code, Failure, Link};
 
 /// A way to Vault.
 pub trait Endpoint: Send + Sync {
     /// Sends one request whole, and waits for its answer.
     fn call(&self, header: &[u8], body: &[u8]) -> Result<Vec<u8>, Error>;
+    /// Sends `body` by a link Vault handed out, and gives back what storage
+    /// answered: nothing after a send, the pack after a read.
+    fn follow(&self, link: &Link, body: &[u8]) -> Result<Vec<u8>, Error>;
     /// The fingerprint of the machine requests are for now.
     fn machine(&self) -> Result<Fingerprint, Error>;
     /// Ask for the machine again next time: it was replaced.
@@ -38,6 +46,9 @@ pub struct Http {
     url: String,
     key: String,
     agent: ureq::Agent,
+    /// For links: a pack of tens of megabytes takes as long as the line
+    /// needs, and only a stall ends it.
+    links: ureq::Agent,
     machine: Mutex<Option<Fingerprint>>,
 }
 
@@ -57,10 +68,18 @@ impl Http {
             .timeout_connect(Duration::from_secs(10))
             .timeout(Duration::from_secs(120))
             .build();
+        let links = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(10))
+            .timeout_read(Duration::from_secs(60))
+            .timeout_write(Duration::from_secs(60))
+            // A link names the one place to go.
+            .redirects(0)
+            .build();
         Self {
             url: url.trim_end_matches('/').to_owned(),
             key: key.to_owned(),
             agent,
+            links,
             machine: Mutex::new(None),
         }
     }
@@ -71,24 +90,34 @@ impl Http {
             .request(method, &format!("{}/vault{path}", self.url))
             .set("content-type", "application/octet-stream")
             .set("x-api-key", &self.key);
-        let answer = match request.send_bytes(body) {
-            Ok(answer) | Err(ureq::Error::Status(_, answer)) => answer,
-            Err(ureq::Error::Transport(e)) => {
-                return Err(Error::Unreachable(format!(
-                    "the network didn't reach it: {}",
-                    e.kind()
-                )));
-            }
-        };
-        let status = answer.status();
-        let mut bytes = Vec::new();
-        answer
-            .into_reader()
-            .take(REPLY_LIMIT)
-            .read_to_end(&mut bytes)
-            .map_err(|_| Error::Unreachable("its answer was cut off".into()))?;
-        Ok((status, bytes))
+        exchange(request, body, REPLY_LIMIT)
     }
+}
+
+/// Sends one request and reads its answer, whatever its status, up to
+/// `limit` bytes.
+fn exchange(request: ureq::Request, body: &[u8], limit: u64) -> Result<(u16, Vec<u8>), Error> {
+    let sent = match request.method() {
+        "GET" if body.is_empty() => request.call(),
+        _ => request.send_bytes(body),
+    };
+    let answer = match sent {
+        Ok(answer) | Err(ureq::Error::Status(_, answer)) => answer,
+        Err(ureq::Error::Transport(e)) => {
+            return Err(Error::Unreachable(format!(
+                "the network didn't reach it: {}",
+                e.kind()
+            )));
+        }
+    };
+    let status = answer.status();
+    let mut bytes = Vec::new();
+    answer
+        .into_reader()
+        .take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::Unreachable("its answer was cut off".into()))?;
+    Ok((status, bytes))
 }
 
 impl Endpoint for Http {
@@ -106,6 +135,26 @@ impl Endpoint for Http {
                 "its gateway took less than a whole pack".into(),
             )),
             (status, _) => Err(Error::Unreachable(format!("it answered {status}"))),
+        }
+    }
+
+    fn follow(&self, link: &Link, body: &[u8]) -> Result<Vec<u8>, Error> {
+        // A link goes no less safely than Vault itself is reached: over
+        // https when Vault is.
+        let secure = |url: &str| url.starts_with("https://");
+        if secure(&self.url) && !secure(&link.url) {
+            return Err(Error::Damaged(
+                "Cloud Vault handed out a link that isn't private on the way".into(),
+            ));
+        }
+        let request = link.headers.iter().fold(
+            self.links.request(&link.method, &link.url),
+            |request, (name, value)| request.set(name, value),
+        );
+        // One byte over the largest pack, so that a longer answer shows.
+        match exchange(request, body, limits::PACK_BYTES as u64 + 1)? {
+            (200..=299, bytes) => Ok(bytes),
+            (status, _) => Err(Error::Unreachable(format!("its storage answered {status}"))),
         }
     }
 

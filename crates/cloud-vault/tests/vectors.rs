@@ -5,11 +5,12 @@
 //! compared with what Vault's own encoder made from the same (by SHA-256 of
 //! the bytes, or the value itself). A change here is a change of format.
 
-use cloud_vault::codec::Put as _;
+use cloud_vault::codec::{Put as _, Take as _};
 use cloud_vault::keys::{sha256, Digest, Finder, Fingerprint, SignKey};
 use cloud_vault::log::{Change, Commitment, Device, Entry, EntryBody, Role, Tip};
 use cloud_vault::wire::{
-    body_digest, Checkpoint, HeadPutArgs, HeadRow, Header, Op, RequestFields, Row, SignedRequest,
+    body_digest, Checkpoint, FetchReply, HeadPutArgs, HeadRow, Header, Link, Op, PackFetchArgs,
+    PackLinkArgs, PackSentArgs, RequestFields, Row, SignedRequest,
 };
 use cloud_vault::Opening;
 
@@ -134,5 +135,57 @@ fn a_signed_request_header_and_a_head() {
     assert_eq!(
         hex(&sha256(&args.to_bytes())),
         "18d97f923d27fac2d010ef391318719f9a44e2f6692a59c48d0ec2edf92610b4"
+    );
+}
+
+fn unhex(s: &str) -> Vec<u8> {
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_pack_sent_and_read_by_link() {
+    let (id, len, until) = ([12; 32], 33_554_432, 1_800_000_900);
+    assert_eq!(
+        hex(&sha256(&PackLinkArgs { id, len }.to_bytes())),
+        "e295d65757900e4c9f1755b19dc9d422d14a6b9fa5a034648ea94c68a42d66ea"
+    );
+    assert_eq!(
+        hex(&sha256(&PackSentArgs { id, len, until }.to_bytes())),
+        "0aad1756864018fab651f318a64d06cec0f73e298a5bd204e4cc2b8f55226b8f"
+    );
+    assert_eq!(
+        hex(&sha256(&PackFetchArgs { id }.to_bytes())),
+        "308c1cf897a05c3584d7186e30bb80ba686ce171f54cb380b20fab93799f7341"
+    );
+
+    let link = Link {
+        method: "PUT".into(),
+        url: "https://s.example/p?sig=1".into(),
+        headers: vec![("content-length".into(), "5".into())],
+        until,
+    };
+    // Bytes from Vault's own encoder.
+    let reply = "000000035055540000001968747470733a2f2f732e6578616d706c652f703f7369673d31\
+                 000000010000000e636f6e74656e742d6c656e6774680000000135000000006b49d584";
+    let reply = reply.replace(' ', "");
+    assert_eq!(Link::from_bytes(&unhex(&reply)), Ok(link.clone()));
+    let fetched = FetchReply::from_bytes(&unhex(&format!("0000000001{reply}")));
+    assert_eq!(
+        fetched,
+        Ok(FetchReply {
+            bytes: Vec::new(),
+            link: Some(link),
+        })
+    );
+    let inline = FetchReply::from_bytes(&unhex("0000000361626300"));
+    assert_eq!(
+        inline,
+        Ok(FetchReply {
+            bytes: b"abc".to_vec(),
+            link: None,
+        })
     );
 }

@@ -14,7 +14,7 @@
 | `log` | The key log the account is opened with, and reading one back to learn which devices signed a head |
 | `identity` | The opening key (`Opening`), from the 32-byte secret the recovery kit gives backups, and this computer's keys (`Computer`), from a seed |
 | `wire` | The request header, the arguments and replies of the calls below, the head and its stream, the failure codes |
-| `transport` | How a request reaches Vault. `Http`: `POST <url>/vault/call` with the header's length, the header and the body; `GET <url>/vault/machine` for the machine a request names |
+| `transport` | How a request reaches Vault. `Http`: `POST <url>/vault/call` with the header's length, the header and the body; `GET <url>/vault/machine` for the machine a request names; a link Vault hands out, sent as it is |
 | `account` | The calls, checked |
 
 ## The account
@@ -28,10 +28,20 @@
 
 | Engine | Vault |
 | --- | --- |
-| A pack | `pack.put` under its SHA-256; `pack.has`, `pack.get` |
+| A pack | Under its SHA-256: `pack.put` up to 3 MiB, by link above that; `pack.has`; `pack.fetch` |
 | A Capsule | The digest of its name; its label is the name, sealed |
 | A head | One row of the Capsule's stream: the engine's head as JSON, the pack it names as its list, the key log's newest entry and the digest of the wraps blob, with a checkpoint signed by this computer |
 | The key's note | In the account's wraps blob: version 1, then each Capsule's name and note |
+
+## Packs over 3 MiB
+
+A request through a cloud's front door carries a few megabytes (an API gateway about 4 MB), short of the engine's packs of up to 32 MiB. So a pack over 3 MiB (`limits::DIRECT_PACK_BYTES`) goes straight to storage:
+
+1. `pack.link` with the pack's name and length answers with a link: a method, an address, headers to send as they are, and when it ends (15 minutes on).
+2. The pack goes by the link as it is. The link carries a signature, so it goes nowhere else and the client prints it nowhere. It is refused unless it is a `PUT` (a `GET` to read), and over https whenever Vault is; it is never redirected.
+3. `pack.sent` with the name, the length and the link's end. Vault reads the pack back and adds it only when it is the one named. Storage refusing the send because the pack is there already is no error: `pack.sent` finds it. When `pack.sent` answers `PackMissing` (the link ended on a slow line, say), the client asks for one more link.
+
+`pack.fetch` answers a pack up to 3 MiB in its reply, and a bigger one with a link to read it from storage for 5 minutes. The client checks every pack it reads against its name. A Vault that hands out no links answers `UnknownOp`, and the client sends the pack inside `pack.put`, or reads it with `pack.get`, after all. A transfer by link has no time limit as a whole; one that stalls for a minute ends.
 
 A head is written only after the one the engine took to be the newest: the client reads the stream first, and answers a conflict without writing when the head at the position to restore is another. Each read checks that the rows follow one another, that the checkpoint is over the newest, and that a device of the account signed it.
 
@@ -39,5 +49,4 @@ A head is written only after the one the engine took to be the newest: the clien
 
 - Vault's statements are not checked, so a head's freshness is `NotProved`; an undo is taken as the account reports it.
 - A second computer saving to the same account (it would join the key log), and opening the account by wallet or email sign-in.
-- Vault's test version takes about 4 MB a request through its gateway, short of the engine's largest packs.
 - The real service, in a build people download.

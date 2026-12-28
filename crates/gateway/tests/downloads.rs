@@ -165,6 +165,7 @@ async fn rig_on(total_memory_bytes: u64, free: u64, prepare: impl FnOnce(&std::p
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
         backup: Arc::new(broker::NoBackup),
+        wallet: Arc::new(broker::NoWallet),
     };
     let stack = Arc::new(supervisor::Stack::new(None));
     let system = StackSystem::new(

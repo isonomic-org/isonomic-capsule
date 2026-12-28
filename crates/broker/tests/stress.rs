@@ -63,6 +63,7 @@ fn services(paths: &CapsulePaths) -> Services {
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
         backup: Arc::new(broker::NoBackup),
+        wallet: Arc::new(broker::NoWallet),
     }
 }
 

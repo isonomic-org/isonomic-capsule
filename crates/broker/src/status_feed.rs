@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! `system.subscribe`'s feed: service status changes, each connection's
-//! changes, the account's, the backup's and each turn of "Only this
-//! device" (`remote_state`), forwarded to one subscriber.
+//! changes, the account's, the backup's, the wallet's and each turn of
+//! "Only this device" (`remote_state`), forwarded to one subscriber.
 //!
 //! Listening and forwarding are two steps. The feed listens before the
 //! snapshot is taken, so no change falls between the two, and forwards
@@ -15,6 +15,7 @@ use std::sync::Arc;
 use isonomic_proto::account::AccountChange;
 use isonomic_proto::backup::Backup;
 use isonomic_proto::connections::Connection;
+use isonomic_proto::wallet::WalletChange;
 use isonomic_proto::{Event, ServerMessage, ServiceStatus};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, watch};
@@ -31,6 +32,7 @@ pub(crate) struct StatusFeed {
     /// The remote switch, and the state the subscriber last heard of.
     remote: Option<(watch::Receiver<bool>, bool)>,
     backup: Option<broadcast::Receiver<Backup>>,
+    wallet: Option<broadcast::Receiver<WalletChange>>,
 }
 
 /// The next change `from` hears; none ever once its sender is gone.
@@ -72,6 +74,7 @@ impl StatusFeed {
                 (rx, on)
             }),
             backup: services.backup.changes(),
+            wallet: services.wallet.changes(),
         }
     }
 
@@ -85,6 +88,7 @@ impl StatusFeed {
             mut account,
             mut remote,
             mut backup,
+            mut wallet,
         } = self;
         tokio::spawn(async move {
             loop {
@@ -129,6 +133,14 @@ impl StatusFeed {
                         Err(RecvError::Lagged(_)) => continue,
                         Err(RecvError::Closed) => {
                             backup = None;
+                            continue;
+                        }
+                    },
+                    change = heard(&mut wallet) => match change {
+                        Ok(change) => vec![Event::WalletChange(change)],
+                        Err(RecvError::Lagged(_)) => continue,
+                        Err(RecvError::Closed) => {
+                            wallet = None;
                             continue;
                         }
                     },
