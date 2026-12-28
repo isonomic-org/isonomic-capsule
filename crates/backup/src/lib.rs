@@ -108,6 +108,9 @@ pub(crate) struct Inner {
     phone: tokio::sync::Mutex<()>,
     /// Who opens the backup, as kept last ([`openers::kept`]).
     shown: Mutex<Option<isonomic_proto::backup::Openers>>,
+    /// Held while who opens the backup changes: what this computer keeps of
+    /// it and the list at the destination, read and written as one.
+    openers: Mutex<()>,
 }
 
 /// A save or a fetch that runs.
@@ -134,6 +137,7 @@ impl BackupService {
             signing: Mutex::new(None),
             phone: tokio::sync::Mutex::new(()),
             shown: Mutex::new(shown),
+            openers: Mutex::new(()),
         }))
     }
 

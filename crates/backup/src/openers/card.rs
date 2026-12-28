@@ -41,8 +41,8 @@ struct Card {
 }
 
 /// This computer's opening key: made once and kept.
-pub(crate) fn own(vault: &Arc<dyn Vault>, capsule_id: &str) -> Result<Secret, String> {
-    let name = vault::names::backup_opener(capsule_id);
+pub(crate) fn own(vault: &Arc<dyn Vault>, this: &PublicKey) -> Result<Secret, String> {
+    let name = vault::names::backup_opener(&this.fingerprint().to_hex());
     if let Some(kept) = vault.get(&name)? {
         let kept = Zeroizing::new(kept);
         let bytes: [u8; 32] = kept
@@ -142,9 +142,12 @@ mod tests {
     #[test]
     fn a_card_reads_back_only_for_the_key_that_signed_it_and_the_secret_is_kept() {
         let vault: Arc<dyn Vault> = Arc::new(vault::MemoryVault::default());
-        let secret = own(&vault, "c1").unwrap();
-        assert_eq!(own(&vault, "c1").unwrap().public_key(), secret.public_key());
         let (me, other) = (key(1), key(2));
+        let secret = own(&vault, &me.public_key()).unwrap();
+        let again = own(&vault, &me.public_key()).unwrap();
+        assert_eq!(again.public_key(), secret.public_key());
+        let theirs = own(&vault, &other.public_key()).unwrap();
+        assert_ne!(theirs.public_key(), secret.public_key());
         let card = write(&secret, &me).unwrap();
         let read_back = read(&card, &me.public_key()).unwrap();
         assert_eq!(read_back[0], P256);

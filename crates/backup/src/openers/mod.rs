@@ -39,10 +39,6 @@ use tokio::sync::watch;
 
 use crate::BoxFuture;
 
-/// How long a computer that joined the account stays on probation: it
-/// records no root and approves no other computer until then.
-pub const PROBATION_SECS: u64 = 30 * 24 * 60 * 60;
-
 /// The account this computer is in, as backups need it. The engine gives
 /// it. Calls without a future may block on the key store.
 pub trait Account: Send + Sync + 'static {
@@ -78,8 +74,6 @@ pub struct Computer {
     /// The number of the key log entry that added it: 0 for the computer
     /// that made the account.
     pub added_in: u64,
-    /// When it was added, in Unix seconds.
-    pub added_at: u64,
 }
 
 /// The owner phone wallet.
@@ -124,10 +118,12 @@ impl Member {
             .find(|c| c.key.fingerprint().to_hex() == id)
     }
 
-    /// Whether the computer with `key` is past its probation at `now`: the
-    /// one that made the account always is.
-    pub fn established(&self, key: &PublicKey, now: u64) -> bool {
-        self.computer(key)
-            .is_some_and(|c| c.added_in == 0 || now >= c.added_at.saturating_add(PROBATION_SECS))
+    /// Whether the computer with `key` is established: for now, only the
+    /// one that made the account. Every other is on probation, as the key
+    /// log's time of a join is the joining entry's own; its end waits on a
+    /// join time the account's contract keeps. Until then it records no
+    /// root, approves no computer, and is sealed to only once approved.
+    pub fn established(&self, key: &PublicKey) -> bool {
+        self.computer(key).is_some_and(|c| c.added_in == 0)
     }
 }

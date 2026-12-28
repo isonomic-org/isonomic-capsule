@@ -29,12 +29,11 @@ use crate::place::Store;
 pub(crate) const SHELF: &str = "wraps";
 
 /// Where a list is read or written: the destination, the backup's name,
-/// and this computer's place in the account at `now`.
+/// and this computer's place in the account.
 pub(crate) struct At<'a> {
     pub store: &'a dyn Store,
     pub backup: &'a str,
     pub member: &'a Member,
-    pub now: u64,
 }
 
 fn failed(e: impl std::fmt::Display) -> WireError {
@@ -52,7 +51,7 @@ impl At<'_> {
         let Some(bytes) = self.store.side(SHELF, self.backup).map_err(refused)? else {
             return Ok(None);
         };
-        let established = |key: &id_core::PublicKey| self.member.established(key, self.now);
+        let established = |key: &id_core::PublicKey| self.member.established(key);
         let reader = wraps::Account {
             state: &self.member.state,
             established: &established,
@@ -70,6 +69,16 @@ impl At<'_> {
                 Ok(None)
             }
         }
+    }
+
+    /// The generation of a list there that is not used (its writer left the
+    /// account, say), so the next one still follows it: 0 for none.
+    fn generation_left(&self) -> u64 {
+        let bytes = self.store.side(SHELF, self.backup).ok().flatten();
+        bytes
+            .and_then(|bytes| from_cbor::<Signed>(&bytes).ok())
+            .and_then(|signed| from_cbor::<Wraps>(signed.payload()).ok())
+            .map_or(0, |list| list.generation)
     }
 
     /// Put this computer's card there, if it is not the one there now.
@@ -127,7 +136,7 @@ impl At<'_> {
         for computer in &self.member.computers {
             let fingerprint = computer.key.fingerprint();
             let opens = computer.key == this
-                || self.member.established(&computer.key, self.now)
+                || self.member.established(&computer.key)
                 || approved.contains(&fingerprint.to_hex())
                 || wrapped(fingerprint);
             if opens {
@@ -138,16 +147,24 @@ impl At<'_> {
         let by = &*self.member.this;
         let epoch = u64::from(key.epoch());
         let signed = match current {
-            // On probation, the root and its wrap stay as they are.
-            Some(list) if !self.member.established(&this, self.now) && list.key == epoch => {
+            // On probation, the root and its wrap stay as they are, and a
+            // list a wallet opens keeps its key.
+            Some(list) if !self.member.established(&this) && list.key == epoch => {
                 list.rewrite(key.expose(), &to, by)
             }
+            Some(list) if !self.member.established(&this) && list.root.is_some() => {
+                return Err(failed(
+                    "a computer on probation can't move a backup the wallet opens to a new key",
+                ));
+            }
             _ => {
-                let established = self.member.established(&this, self.now);
+                let established = self.member.established(&this);
                 let root = root
                     .or_else(|| current.and_then(|list| list.root.clone()))
                     .filter(|_| established);
-                let generation = current.map_or(1, |list| list.generation.saturating_add(1));
+                let generation = current
+                    .map_or_else(|| self.generation_left(), |list| list.generation)
+                    .saturating_add(1);
                 Wraps::write(
                     (self.backup, epoch, generation),
                     key.expose(),

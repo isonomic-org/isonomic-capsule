@@ -60,11 +60,11 @@ pub fn owner_key() -> EthKey {
 
 pub const CHAIN: u64 = 31337;
 
-/// A made-up account: its computers (key seed, entry that added it, when),
+/// A made-up account: its computers (key seed, entry that added it),
 /// whether a phone wallet owns it, and how that wallet signs. Shared by
 /// the computers in it.
 pub struct Book {
-    pub computers: Vec<(u8, u64, u64)>,
+    pub computers: Vec<(u8, u64)>,
     pub owned: bool,
     pub wallet: Wallet,
     /// What each approval asked: false refuses it.
@@ -75,7 +75,7 @@ pub struct Book {
 pub type Shared = Arc<Mutex<Book>>;
 
 /// An account of `computers`, owned by the phone wallet if `owned`.
-pub fn account(owned: bool, computers: Vec<(u8, u64, u64)>) -> Shared {
+pub fn account(owned: bool, computers: Vec<(u8, u64)>) -> Shared {
     Arc::new(Mutex::new(Book {
         computers,
         owned,
@@ -103,7 +103,7 @@ impl super::Account for Account {
             .computers
             .iter()
             .zip(1..)
-            .map(|(&(seed, added_in, added_at), number)| {
+            .map(|(&(seed, added_in), number)| {
                 let key = Key::new(seed).public_key();
                 Member {
                     name: match key == this {
@@ -112,7 +112,6 @@ impl super::Account for Account {
                     },
                     key,
                     added_in,
-                    added_at,
                 }
             })
             .collect();

@@ -9,12 +9,9 @@
 mod common;
 
 use backup::openers::stand_in::{account, fingerprint, Shared, Wallet};
-use common::{disk, in_account, refused, Computer, NOW};
+use common::{disk, in_account, refused, Computer};
 use isonomic_proto::backup::{Approve, Restore, Snapshot, WalletLink};
 use isonomic_proto::{Call, ErrorCode, Reply};
-
-/// When the computer that made the account joined it.
-const LONG_AGO: u64 = 1_700_000_000;
 
 fn link() -> Call {
     Call::BackupWalletLink(WalletLink {})
@@ -22,7 +19,7 @@ fn link() -> Call {
 
 /// An account whose first computer, seed 1, saved once to `folder`.
 async fn saved(root: &std::path::Path, owned: bool) -> (Shared, Computer, Snapshot) {
-    let book = account(owned, vec![(1, 0, LONG_AGO)]);
+    let book = account(owned, vec![(1, 0)]);
     let old = in_account(&root.join("old"), &book, 1);
     old.session("s1");
     old.to(&disk(root)).await;
@@ -31,15 +28,15 @@ async fn saved(root: &std::path::Path, owned: bool) -> (Shared, Computer, Snapsh
     (book, old, last)
 }
 
-/// A new computer, seed 3, joined today, with every older one lost but
+/// A new computer, seed 3, joined, with every older one lost but
 /// still in the account.
 fn a_new_one(book: &Shared) {
-    book.lock().unwrap().computers.push((3, 5, NOW));
+    book.lock().unwrap().computers.push((3, 5));
 }
 
-/// Every computer of `book` removed but a new one, seed 3, joined today.
+/// Every computer of `book` removed but a new one, seed 3, that joined.
 fn only_a_new_one(book: &Shared) {
-    book.lock().unwrap().computers = vec![(3, 5, NOW)];
+    book.lock().unwrap().computers = vec![(3, 5)];
 }
 
 fn sign_as(book: &Shared, wallet: Wallet) {
@@ -142,7 +139,7 @@ async fn a_computer_on_probation_adds_no_wallet_and_opens_nothing_until_approved
     let dir = tempfile::tempdir().unwrap();
     let (book, old, snapshot) = saved(dir.path(), true).await;
     old.call(link()).await.unwrap();
-    book.lock().unwrap().computers.push((2, 3, NOW));
+    book.lock().unwrap().computers.push((2, 3));
     let new = in_account(&dir.path().join("new"), &book, 2);
 
     refused(new.call(link()).await, ErrorCode::AccountRefused);

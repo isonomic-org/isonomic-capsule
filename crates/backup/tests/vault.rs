@@ -176,7 +176,7 @@ async fn only_this_device_keeps_vault_off() {
 async fn a_save_to_vault_is_listed_and_restored_on_a_new_computer() {
     let dir = tempfile::tempdir().unwrap();
     let cloud = stand_in(dir.path());
-    let book = account(false, vec![(1, 0, 1_700_000_000), (2, 3, common::NOW)]);
+    let book = account(false, vec![(1, 0), (2, 3)]);
     let one = in_account(&dir.path().join("one"), &cloud, &book, 1);
     one.to_vault().await.unwrap();
     let state = one.service.state();

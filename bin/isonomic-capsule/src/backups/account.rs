@@ -32,7 +32,6 @@ impl backup::Account for BackupAccount {
                 name: computer_name(device.key == this, number),
                 key: device.key,
                 added_in: device.added_in,
-                added_at: device.added_at,
             })
             .collect();
         Ok(Member {

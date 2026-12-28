@@ -133,8 +133,8 @@ async fn a_save_with_a_big_pack_is_listed_and_restored_on_a_new_computer() {
     let (one_root, new_root) = (dir.path().join("one"), dir.path().join("new"));
 
     let vault = (&kit, url.as_str(), key.as_str());
-    // The first computer made the account; the new one joined it today.
-    let book = stand_in::account(true, vec![(1, 0, 1_700_000_000), (2, 3, 1_800_000_000)]);
+    // The first computer made the account; the new one joined it.
+    let book = stand_in::account(true, vec![(1, 0), (2, 3)]);
     let one = computer(&one_root, &book, 1, vault);
     let big = noise(BIG);
     let at = one_root.join(BIG_PATH);

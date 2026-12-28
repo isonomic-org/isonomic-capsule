@@ -58,7 +58,6 @@ impl Inner {
             store,
             backup: &self.options.capsule_id,
             member: &opening.member,
-            now: self.now(),
         }
     }
 
@@ -79,7 +78,7 @@ impl Inner {
     }
 
     /// Write the list for `key` at `store` now, with `root` if one was just
-    /// recorded, and show it.
+    /// recorded, and show it. With [`Inner::changing_openers`] held.
     fn rewrite(
         &self,
         store: &dyn Store,
@@ -87,7 +86,7 @@ impl Inner {
         key: &ArchiveKey,
         root: Option<RootRecord>,
     ) -> Result<(), WireError> {
-        let own = card::own(&self.options.vault, &self.options.capsule_id).map_err(internal)?;
+        let own = card::own(&self.options.vault, &opening.member.this_key()).map_err(internal)?;
         let at = self.at(store, opening);
         at.publish(&own)?;
         let current = at.read()?;
@@ -104,6 +103,7 @@ impl Inner {
         let Ok(opening) = self.opening() else {
             return;
         };
+        let _changing = self.changing_openers();
         if self
             .shown
             .lock()
@@ -119,9 +119,10 @@ impl Inner {
 /// After a save to `store` with `key`: the list there written again. A
 /// save still counts without it; the log says why.
 pub(crate) fn after_save(inner: &Inner, store: &dyn Store, key: &ArchiveKey) {
-    let written = inner
-        .opening()
-        .and_then(|opening| inner.rewrite(store, &opening, key, None));
+    let written = inner.opening().and_then(|opening| {
+        let _changing = inner.changing_openers();
+        inner.rewrite(store, &opening, key, None)
+    });
     if let Err(e) = written {
         capsule_core::log::line(&format!(
             "backup: who can open the backups was not written beside them ({})",
@@ -140,8 +141,11 @@ pub(crate) fn open_key(
     backup: &str,
     head: &Head,
 ) -> Result<ArchiveKey, Closed> {
-    let own_key =
-        key::kept(&inner.options.vault, backup).map_err(|e| Closed::Error(internal(e)))?;
+    // A key kept here that is damaged is as none: another way may open it.
+    let own_key = key::kept(&inner.options.vault, backup).unwrap_or_else(|e| {
+        capsule_core::log::line(&format!("backup: {e}; trying who else opens it"));
+        None
+    });
     if let Some(own) = own_key.filter(|k| k.epoch() == head.epoch) {
         return Ok(own);
     }
@@ -150,9 +154,8 @@ pub(crate) fn open_key(
         store,
         backup,
         member: &opening.member,
-        now: inner.now(),
     };
-    let own = card::own(&inner.options.vault, &inner.options.capsule_id)
+    let own = card::own(&inner.options.vault, &opening.member.this_key())
         .map_err(|e| Closed::Error(internal(e)))?;
     let Some(found) = at.read().map_err(Closed::Error)? else {
         return Err(Closed::Error(isonomic_proto::backup::open::closed(
@@ -238,11 +241,10 @@ pub(crate) async fn open_with_wallet(
 /// recorded, and the list at the destination is written again.
 pub(crate) async fn wallet_link(inner: &Arc<Inner>) -> Result<State, WireError> {
     let opening = off(inner, |inner| inner.opening()).await?;
-    let now = inner.now();
-    if !opening.member.established(&opening.member.this_key(), now) {
+    if !opening.member.established(&opening.member.this_key()) {
         return Err(refused(
-            "A computer that joined your account in the last 30 days can't connect a wallet to \
-             your backups.",
+            "Only the computer that made your account can connect a wallet to your backups for \
+             now.",
         ));
     }
     let owner = opening.owner.ok_or_else(|| {
@@ -262,6 +264,7 @@ pub(crate) async fn wallet_link(inner: &Arc<Inner>) -> Result<State, WireError> 
     )
     .map_err(internal)?;
     off(inner, move |inner| {
+        let _changing = inner.changing_openers();
         let mut kept = kept::read(inner.root());
         kept.root = Some(record.clone());
         kept::write(inner.root(), &kept).map_err(internal)?;
@@ -288,15 +291,16 @@ pub(crate) async fn approve(inner: &Arc<Inner>, approve: Approve) -> Result<Stat
             "This computer opens its own backups.",
         ));
     }
-    if !opening.member.established(&this, inner.now()) {
+    if !opening.member.established(&this) {
         return Err(refused(
-            "A computer that joined your account in the last 30 days can't let another one open \
-             your backups.",
+            "Only the computer that made your account can let another one open your backups for \
+             now.",
         ));
     }
     let reason = format!("let {} open your backups", computer.name);
     opening.account.confirm(reason).await?;
     off(inner, move |inner| {
+        let _changing = inner.changing_openers();
         let mut kept = kept::read(inner.root());
         kept.approved.insert(approve.device.clone());
         kept::write(inner.root(), &kept).map_err(internal)?;
@@ -352,6 +356,8 @@ async fn ask_phone(inner: &Arc<Inner>, message: Vec<u8>, times: u8) -> Result<Si
     })?;
     let account = inner.opening_account()?;
     let phone = account.sign(message, times).await?;
+    // Not shown any more once this ends, however it ends.
+    let _shown = Signing(Arc::clone(inner));
     let pairing = phone.pairing.clone();
     let mut steps = phone.steps;
     let follow = {
@@ -377,8 +383,16 @@ async fn ask_phone(inner: &Arc<Inner>, message: Vec<u8>, times: u8) -> Result<Si
         answer = &mut answer => answer,
         () = follow => answer.await,
     };
-    inner.set_signing(None);
     answer
+}
+
+/// The phone's request, shown in `backup.get` until dropped.
+struct Signing(Arc<Inner>);
+
+impl Drop for Signing {
+    fn drop(&mut self) {
+        self.0.set_signing(None);
+    }
 }
 
 impl Inner {
@@ -389,6 +403,11 @@ impl Inner {
                 "this engine keeps no account to open backups with",
             )
         })
+    }
+
+    /// Who opens the backup, changed by this caller alone until dropped.
+    fn changing_openers(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.openers.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     fn set_signing(&self, signing: Option<WalletSigning>) {
