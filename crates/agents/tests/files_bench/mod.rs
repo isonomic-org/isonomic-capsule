@@ -16,8 +16,9 @@ use agents::EngineFiles;
 use broker::{Apps, TokenKey};
 use capsule_core::ManualClock;
 use harness_core::access::Scope;
+use harness_core::future::BoxFuture;
 use harness_core::{AppId, Effect, ScopeKind};
-use harness_toolkit::files::Place;
+use harness_toolkit::files::{FileSystem, FsResult, Hit, Mode, Place, Query};
 use identity::permissions::Permissions;
 use identity::{memory_backend, IdentityService, Person};
 use isonomic_proto::manifest::AgentsAccess;
@@ -222,4 +223,25 @@ pub fn at(app: &str, folder: &str, label: &str, path: &str) -> Place {
         read_only: false,
         path: path.into(),
     }
+}
+
+/// Names (`text` false) or plain text found under `at`, every hit, through
+/// the service's `find`.
+pub fn search<'a>(
+    fs: &'a impl FileSystem,
+    at: &'a Place,
+    query: &'a str,
+    text: bool,
+) -> BoxFuture<'a, FsResult<Vec<Hit>>> {
+    Box::pin(async move {
+        let mode = if text { Mode::Text } else { Mode::Names };
+        let q = Query {
+            mode,
+            query,
+            only: None,
+            after: None,
+            limit: usize::MAX,
+        };
+        fs.find(at, &q).await.map(|found| found.hits)
+    })
 }

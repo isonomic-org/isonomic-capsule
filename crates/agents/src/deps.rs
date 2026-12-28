@@ -145,6 +145,8 @@ impl ModelClient for NoModel {
             reasoning: false,
             tools: false,
             context_tokens: 0,
+            // Not measured with the model's tokenizer: the harness's estimate.
+            tokens_per_kchar: None,
         }
     }
 

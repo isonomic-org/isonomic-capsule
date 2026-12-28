@@ -12,7 +12,7 @@ mod files_bench;
 
 use std::path::{Component, Path, PathBuf};
 
-use files_bench::{at, Bench, CHAT, SECRET};
+use files_bench::{at, search, Bench, CHAT, SECRET};
 use harness_core::AppId;
 use harness_toolkit::files::contract::wait;
 use harness_toolkit::files::{resolve, FileSystem};
@@ -132,9 +132,9 @@ proptest! {
                 prop_assert!(inside(&root, &real), "{path} is {real:?}");
             }
             for text in [false, true] {
-                let hits = wait(b.files.search(&place, "zz", text)).unwrap_or_default();
+                let hits = wait(search(&b.files, &place, "zz", text)).unwrap_or_default();
                 prop_assert!(hits.iter().all(|h| !h.path.contains(OUTSIDE_NAME)), "{path}");
-                let lines = wait(b.files.search(&place, "SECRET", true)).unwrap_or_default();
+                let lines = wait(search(&b.files, &place, "SECRET", true)).unwrap_or_default();
                 prop_assert!(lines.is_empty(), "{path}");
             }
         }

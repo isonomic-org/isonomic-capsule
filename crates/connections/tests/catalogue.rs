@@ -156,3 +156,33 @@ fn the_engine_knows_the_built_in_entries_by_default() {
         .to_string();
     assert!(!found(&url.replacen(&host, &format!("{host}.example"), 1)));
 }
+
+/// The engine vouches only for a connection signed in to as a checked
+/// entry: the same key at another address, a connection with no key, or
+/// an entry whose server is not checked yet is not reviewed.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_checked_entry_at_its_own_address_is_reviewed() {
+    let known = fake::start().await;
+    let other = fake::start().await;
+    let (_dir, list) = open(catalogue(&known, TOKEN, ""));
+    let entry = list.add(notes(known.url(), Some("key-1"))).unwrap();
+    assert!(list.reviewed(&entry));
+    let elsewhere = list.add(notes(other.url(), Some("key-1"))).unwrap();
+    assert!(!list.reviewed(&elsewhere));
+    let mut custom = notes(known.url(), Some("key-1"));
+    custom.key = None;
+    assert!(!list.reviewed(&list.add(custom).unwrap()));
+
+    // One kept from before its file was marked unchecked.
+    let text = format!(
+        r#"{{"version": 1, "checked": false, "entries": [{{"key": "notes", "name": "Notes",
+            "vendor": "Notes Inc", "server": {{"url": "https://notes.example/tools"}},
+            "transport": "http", "auth": {TOKEN}}}]}}"#
+    );
+    let unchecked = Catalogue::parse(&[("test.json", &text)])
+        .unwrap()
+        .rebased(&format!("http://127.0.0.1:{}", known.port))
+        .unwrap();
+    let (_dir, list) = open(unchecked);
+    assert!(!list.reviewed(&entry));
+}

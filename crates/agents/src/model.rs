@@ -162,6 +162,8 @@ impl ModelClient for GatewayModel {
                 reasoning: true,
                 tools: true,
                 context_tokens: u64::from(remote.context_length.unwrap_or(gateway::REMOTE_CONTEXT)),
+                // Not measured with the model's tokenizer: the harness's estimate.
+                tokens_per_kchar: None,
             };
         }
         // What one conversation can hold: the model's own window, cut to
@@ -182,6 +184,8 @@ impl ModelClient for GatewayModel {
             // Tools reach the local model server, which calls them back.
             tools: true,
             context_tokens: u64::from(context),
+            // Not measured with the model's tokenizer: the harness's estimate.
+            tokens_per_kchar: None,
         }
     }
 

@@ -11,12 +11,13 @@ mod files_bench;
 
 use std::sync::Arc;
 
-use files_bench::{at, Bench, CHAT, NOTES, SECRET};
+use files_bench::{at, search, Bench, CHAT, NOTES, SECRET};
 use harness_core::access::Scope;
 use harness_core::kits::files_errors as code;
 use harness_core::{AppId, CallId, ScopeKind, SessionId};
 use harness_toolkit::files::contract::wait;
 use harness_toolkit::files::{ChangeId, FileSystem, FsResult};
+use harness_toolkit::FilesKit;
 use isonomic_proto::permissions::FolderAccess;
 
 fn err<T: std::fmt::Debug>(r: FsResult<T>) -> &'static str {
@@ -126,10 +127,10 @@ fn a_revoke_during_a_search_stops_it() {
         }
     });
     let root = at(CHAT, &a.design, "Design", "");
-    let before = wait(a.b.files.search(&root, "match", false)).unwrap();
+    let before = wait(search(&a.b.files, &root, "match", false)).unwrap();
     assert_eq!(before.len(), 2);
     assert_eq!(
-        err(wait(files.search(&root, "match", false))),
+        err(wait(search(&files, &root, "match", false))),
         code::NOT_LINKED
     );
     assert_eq!(checks.load(std::sync::atomic::Ordering::SeqCst), 5);
@@ -250,13 +251,13 @@ fn search_never_leads_out() {
     let a = arranged();
     let (b, fs) = (&a.b, &a.b.files);
     let icons = at(CHAT, &a.design, "Design", "icons");
-    let own = wait(fs.search(&icons, "icons", false)).expect("a name search");
+    let own = wait(search(fs, &icons, "icons", false)).expect("a name search");
     assert!(own.iter().any(|h| h.path == "icons" && h.dir), "{own:?}");
     b.symlink("Design", "out", b.base().join("outside"));
     let root = at(CHAT, &a.design, "Design", "");
-    let all = wait(fs.search(&root, "secret", false)).unwrap();
+    let all = wait(search(fs, &root, "secret", false)).unwrap();
     assert!(all.is_empty(), "{all:?}");
-    assert!(wait(fs.search(&root, "TOP", true)).unwrap().is_empty());
+    assert!(wait(search(fs, &root, "TOP", true)).unwrap().is_empty());
 }
 
 /// Beyond the contract: version control read directly, in any case.
@@ -288,7 +289,7 @@ fn a_folder_swapped_for_a_link_is_not_reached() {
 async fn the_kit_is_served_over_the_linked_folders() {
     let a = arranged();
     let fs: Arc<dyn FileSystem> = Arc::new(a.b.files.clone());
-    let tools = harness_toolkit::files::files_kit(Arc::clone(&fs));
+    let tools = FilesKit::new(Arc::clone(&fs)).tools();
     assert_eq!(tools.len(), 8);
     let app = AppId::from(CHAT);
     let linked = fs.linked(&app);

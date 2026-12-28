@@ -17,9 +17,8 @@ pub(crate) fn stream(mut sub: Subscription, session: SessionId) -> Starter {
         tokio::spawn(async move {
             // `None` once the session is purged and every event is out.
             while let Some(update) = sub.next_update().await {
-                let event = match update {
-                    Update::Event(event) => Event::SessionEvent(Box::new(event)),
-                    Update::Delta(delta) => Event::LiveDelta(delta),
+                let Some(event) = wire_event(update) else {
+                    continue;
                 };
                 let message = ServerMessage::Event {
                     subscription,
@@ -42,4 +41,16 @@ pub(crate) fn stream(mut sub: Subscription, session: SessionId) -> Starter {
             let _ = outbox.send(message).await;
         })
     })
+}
+
+/// A host update as the wire event that carries it: durable events and
+/// live deltas. The host's live context fill, capture progress and command
+/// output have no wire event yet (the SDK's open point), and are never
+/// stored, so they are dropped.
+fn wire_event(update: Update) -> Option<Event> {
+    match update {
+        Update::Event(event) => Some(Event::SessionEvent(Box::new(event))),
+        Update::Delta(delta) => Some(Event::LiveDelta(delta)),
+        Update::Context(_) | Update::Capture(_) | Update::Output(_) => None,
+    }
 }

@@ -42,6 +42,8 @@ async fn call(commands: AgentCommands, session: &str, program: &Path) -> ToolDon
         now: 0,
         child: None,
         result_cap: None,
+        turn: None,
+        asker: None,
     };
     let args = ["--exact", "command::tests::stand_in", "--nocapture"];
     let input = Value::object([

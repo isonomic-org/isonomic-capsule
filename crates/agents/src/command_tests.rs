@@ -32,6 +32,8 @@ fn ctx(session: &str) -> ToolCtx {
         now: 0,
         child: None,
         result_cap: None,
+        turn: None,
+        asker: None,
     }
 }
 

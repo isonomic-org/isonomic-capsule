@@ -203,6 +203,16 @@ impl Connections {
             .map(Live::view)
     }
 
+    /// Whether `connection` is signed in to as a catalogue entry whose
+    /// server has been checked, so the engine vouches for who operates it.
+    /// A custom connection, or one to an unchecked entry, is not.
+    pub fn reviewed(&self, connection: &Connection) -> bool {
+        self.options
+            .catalogue
+            .lookup(connection.key.as_deref(), &connection.server)
+            .is_some_and(|entry| !entry.unchecked)
+    }
+
     /// Keep a new connection, then start connecting it.
     pub fn add(self: &Arc<Self>, new: NewConnection) -> Result<Connection, String> {
         if new.name.trim().is_empty() {

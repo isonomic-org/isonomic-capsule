@@ -2,6 +2,15 @@
 
 Newest first. The host for agent sessions (`crates/agents`), over the harness host. Earlier entries of 9 Dec 2026 are in [agents-2026-12-09.md](agents-2026-12-09.md), of 7 Dec and 27 Nov 2026 in [agents-2026-12-07.md](agents-2026-12-07.md), of 16 Nov 2026 in [agents-2026-11-16.md](agents-2026-11-16.md), of 15 Nov and earlier in [agents-2026-11-15.md](agents-2026-11-15.md).
 
+## 2026-12-28 · Built on SDK 1b0fafd and harness 73a470b
+
+- **Pins:** `SDK_REF` `1b0fafd`, the harness crates at `73a470b` (the SDK's). Session events are at schema revision 7.
+- **Kits:** the files tools and the connected-app tools are registered as the harness's `FilesKit` and `ConnectorsKit`. Cut results are kept in memory for `result_read`, so none is found after a restart.
+- **Connected apps:** a connection is reviewed (`verified`) only when it is signed in to as a checked catalogue entry at that entry's address (`Connections::reviewed`). Others, such as a server the person added, are read through `connection_act`, which asks the person.
+- **Files:** the protected places are the harness's list (`harness_toolkit::files::protect`): settings and key folders and the shell's start-up files are protected too, as well as version-control metadata and `AGENTS.md`. The write tool refuses a file over 4 MiB, so the engine's 16 MiB undo limit is reached only through the service.
+- **Approvals:** the host now asks for an approval as its card showed it; the window's token, minted by the approval's id, decides it.
+- **Wire:** the host's `Busy` is answered `session_busy`. The host's live context fill, capture progress and command output have no wire event yet and are dropped. `shared.*` and `documents.*` are not served yet, so the conformance run leaves their checks out.
+
 ## 2026-12-23 · The components text an app sends reaches the model
 
 - **`components` on `sessions.create`** (`components.rs`) goes to the host, which records it in the session's log and puts it in the system text while the session offers a display or an ask tool. It holds over a restart and in a fork. It changes what the model reads, not which tools it is offered.

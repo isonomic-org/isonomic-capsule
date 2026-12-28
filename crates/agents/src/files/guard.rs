@@ -1,23 +1,35 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The protected places, for changes: version-control metadata and the
-//! project instruction file (`AGENTS.md`, `AGENTS.override.md`), at any
-//! depth. A name is compared in every spelling a file system may treat as
-//! the same: without case, all of Unicode, and with the letters that fold
-//! to plain ones (a long s, a dotless i, a Kelvin sign) folded. What was
-//! opened is compared too: a name that reaches the same file as one of the
-//! protected names beside it is protected, whatever its spelling.
+//! The protected places, for changes: the harness's list
+//! (`harness_toolkit::files::protect`), so the two never differ.
+//! Version-control metadata and settings and key folders at any depth,
+//! and the instruction file, the shell's start-up files and the connector
+//! list wherever they are. A name is compared in every spelling a file
+//! system may treat as the same: without case, all of Unicode, and with
+//! the letters that fold to plain ones (a long s, a dotless i, a Kelvin
+//! sign) folded. What was opened is compared too: a name that reaches the
+//! same file as one of the protected names beside it is protected,
+//! whatever its spelling.
 
 use std::io;
 
 use cap_std::fs::Dir;
+use harness_toolkit::files::protect;
 
 use super::sys::{id_at, Id};
-use super::walk::{open_dir, VCS_NAMES};
+use super::walk::open_dir;
 
-/// The project instruction file and its override.
-pub const INSTRUCTIONS: &[&str] = &["AGENTS.md", "AGENTS.override.md"];
+/// Folders protected at any depth: version-control metadata, settings
+/// and keys.
+fn folders() -> impl Iterator<Item = &'static str> {
+    protect::VCS.iter().chain(protect::SETTINGS).copied()
+}
+
+/// Files protected wherever they are.
+fn files() -> impl Iterator<Item = &'static str> {
+    protect::FILES.iter().copied()
+}
 
 /// The most entries a folder that is moved or trashed may hold, for the
 /// check that it holds no protected place.
@@ -37,27 +49,27 @@ pub fn fold(name: &str) -> String {
         .collect()
 }
 
-fn spelled(name: &str, names: &[&str]) -> bool {
+fn spelled<'a>(name: &str, mut names: impl Iterator<Item = &'a str>) -> bool {
     let folded = fold(name);
-    names.iter().any(|p| fold(p) == folded)
+    names.any(|p| fold(p) == folded)
 }
 
-/// Whether `name` is spelled as a metadata folder.
-pub fn vcs_named(name: &str) -> bool {
-    spelled(name, VCS_NAMES)
+/// Whether `name` is spelled as a protected folder.
+fn folder_named(name: &str) -> bool {
+    spelled(name, folders())
 }
 
 /// Whether `name` is spelled as a protected name.
 pub fn named(name: &str) -> bool {
-    vcs_named(name) || spelled(name, INSTRUCTIONS)
+    folder_named(name) || spelled(name, files())
 }
 
-/// Whether `path` is protected by its spelling: a metadata folder at any
-/// step, or the instruction file as its last.
+/// Whether `path` is protected by its spelling: a protected folder at any
+/// step, or a protected file as its last.
 pub fn path_named(path: &str) -> bool {
     let mut steps = path.split('/').filter(|s| !s.is_empty()).peekable();
     while let Some(step) = steps.next() {
-        if vcs_named(step) || (steps.peek().is_none() && spelled(step, INSTRUCTIONS)) {
+        if folder_named(step) || (steps.peek().is_none() && spelled(step, files())) {
             return true;
         }
     }
@@ -65,12 +77,16 @@ pub fn path_named(path: &str) -> bool {
 }
 
 /// Whether `opened`, found in `dir`, is a protected place beside it under
-/// another spelling.
+/// another name: an entry beside it spelled as a protected name, in any
+/// spelling, that is the same file.
 pub fn same_as_protected(dir: &Dir, opened: &Id) -> bool {
-    VCS_NAMES
-        .iter()
-        .chain(INSTRUCTIONS)
-        .any(|name| matches!(id_at(dir, name), Ok(Some(id)) if id.same(opened)))
+    let Ok(entries) = dir.entries() else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let name = super::walk::shown(&entry.file_name());
+        named(&name) && matches!(id_at(dir, &name), Ok(Some(id)) if id.same(opened))
+    })
 }
 
 /// Why a folder may not be moved or trashed.
@@ -130,6 +146,12 @@ mod tests {
             ".Hg",
             ".SVN",
             ".jJ",
+            ".Bzr",
+            ".ssh",
+            ".VSCode",
+            ".bashrc",
+            ".ZSHRC",
+            "Connectors.json",
         ] {
             assert!(named(name), "{name}");
         }
@@ -146,6 +168,9 @@ mod tests {
         assert!(path_named("sub/agents.md"));
         assert!(!path_named("sub/agents/x.md"));
         assert!(!path_named("AGENTS.md/x.md"));
+        assert!(path_named("a/.idea/workspace.xml"));
+        assert!(path_named("home/.profile"));
+        assert!(!path_named(".profile/x.md"));
     }
 
     /// Everything the harness protects is protected here too.
@@ -153,13 +178,13 @@ mod tests {
     fn the_harness_names_are_all_here() {
         use harness_core::AppId;
         use harness_toolkit::files::Place;
-        for name in VCS_NAMES.iter().chain(INSTRUCTIONS) {
+        for name in folders().chain(files()) {
             let at = Place {
                 app: AppId::from("a"),
                 folder: "f".into(),
                 label: "F".into(),
                 read_only: false,
-                path: (*name).to_owned(),
+                path: name.to_owned(),
             };
             assert!(at.protected(), "{name}");
         }

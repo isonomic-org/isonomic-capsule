@@ -50,7 +50,10 @@ async fn a_turn_is_stopped_and_continued_on_a_downloaded_model() {
         agents.cancel(&session).await.unwrap();
     })
     .await;
-    assert_eq!(first, "One, ");
+    // The live text may stop short of white space the host had not sent
+    // yet when the turn stopped; the reply kept to continue from has it
+    // (checked below).
+    assert_eq!(first.trim_end(), "One,");
     assert_ne!(ended["stop"], "done", "{ended}");
 
     agents.continue_reply(&session).await.unwrap();

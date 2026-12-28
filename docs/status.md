@@ -27,6 +27,10 @@ Newest first. This file is the engine's status from now on. The history of each 
 - [Backup and restore](archive.md): saving a whole Capsule as encrypted packs and restoring it on another computer, and [the backup interface](backup.md) the engine serves over it, to a folder or (test builds) the account's Cloud Vault through [its client](cloud-vault.md). The formats are drafts.
 - [23 Dec](status/later-2026-12-23.md), [13 Dec](status/later-2026-12-13.md), [9 Dec, later](status/later-2026-12-09.md), [9 Dec, earlier](status/earlier-2026-12-09.md), [7 and 8 Dec](status/earlier-2026-12-08.md) and [earlier entries](status/earlier.md): older entries, moved out of this file.
 
+## 2026-12-28 · SDK 1b0fafd and harness 73a470b
+
+- `SDK_REF` moves to 1b0fafd and the harness crates to 73a470b (the SDK's), so a reply followed mid-way starts from its beginning. A 17th waiting message is refused with `session_busy`. Files and connected apps are served as the harness's kits, and the files service protects the harness's full list of places. A read of a connection the engine does not vouch for (one the person added) goes through `connection_act`, which asks. Tested on Linux. See [Agents](status/agents.md).
+
 ## 2026-12-27 · Two fixes from Desktop testing
 
 - **A refused join** (an email or wallet sign-in on a computer with apps or chats of its own) now says what to do next (Desktop #284, [#283]). See [Account](status/account.md).
