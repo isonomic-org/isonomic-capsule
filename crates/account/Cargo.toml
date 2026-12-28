@@ -22,7 +22,8 @@ capsule-core.workspace = true
 connections.workspace = true
 email-login-test = { workspace = true, optional = true }
 iam-account.workspace = true
-iam-email-login.workspace = true
+# `hosted`: the way to the sign-in service a build is given (`built_in`).
+iam-email-login = { workspace = true, features = ["hosted"] }
 id-core = { workspace = true, optional = true }
 id-eth.workspace = true
 identity.workspace = true

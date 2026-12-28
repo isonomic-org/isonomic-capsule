@@ -3,13 +3,14 @@
 
 //! The person's Isonomic Account as the engine serves it (`account.*`).
 //!
-//! No sign-in page and no email sign-in service exist yet, so an ordinary
-//! build reads the account, makes Isonomic's built-in wallet with the
-//! recovery kit, pairs a phone wallet by QR code once a WalletConnect
-//! project ID is set, and signs out. A build with the `test-sign-in`
-//! feature signs in by email against the stand-in service on this computer, and with
-//! a wallet on a page it serves itself (`account::service`), or, with a
-//! chain on this computer, on the identity library's (`account::chain`).
+//! An ordinary build reads the account, signs in by email against the
+//! sign-in service it was built with, makes Isonomic's built-in wallet with
+//! the recovery kit, pairs a phone wallet by QR code once it has a
+//! WalletConnect project ID, and signs out (`account::built_in`). A build
+//! with the `test-sign-in` feature signs in by email against the stand-in
+//! service on this computer, and with a wallet on a page it serves itself
+//! (`account::service`), or, with a chain on this computer, on the
+//! identity library's (`account::chain`).
 //!
 //! The account's wallet (`wallet.*`) is served beside it: it reads the
 //! chain at `ISONOMIC_CHAIN_RPC` when one is set, and can't send yet.
@@ -17,7 +18,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use account::{phone, service, Accounts, PhoneSetup, Wire};
+use account::{built_in, phone, service, Accounts, PhoneSetup, Wire};
 use gateway::Gateway;
 use identity::IdentityService;
 
@@ -48,13 +49,19 @@ pub fn serve(
     for note in [note, no_page].into_iter().flatten() {
         crate::log(note);
     }
-    // A phone wallet by QR code, through WalletConnect's relay.
+    // A phone wallet by QR code, through WalletConnect's relay, with the
+    // project ID set when the engine starts, or else the one it was built
+    // with.
     let project = std::env::var(phone::ENV_PROJECT_ID).ok();
+    let project = project
+        .as_deref()
+        .filter(|p| !p.trim().is_empty())
+        .or(built_in::walletconnect_project_id());
     let relay = std::env::var(phone::ENV_RELAY).ok();
-    let setup = PhoneSetup::from_env(project.as_deref(), relay.as_deref(), &computer_name());
+    let setup = PhoneSetup::from_env(project, relay.as_deref(), &computer_name());
     if setup.project_id.is_none() {
         crate::log(format!(
-            "sign-in: no {}; a phone wallet can't connect",
+            "sign-in: no {}, when built or now; a phone wallet is not set up",
             phone::ENV_PROJECT_ID
         ));
     }

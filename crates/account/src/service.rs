@@ -3,11 +3,14 @@
 
 //! Which sign-in service the engine asks.
 //!
-//! The real one does not exist yet, so an ordinary build has none and does
-//! not serve the calls that sign in. A build with the `test-sign-in` feature asks
-//! the stand-in on this computer, a program for test accounts that protects
-//! nothing, or a hosted test service that says it is in test mode. An ordinary build refuses the stand-in whatever its
-//! environment says: its code is not in it.
+//! An ordinary build, the one people download, asks the service it was
+//! given when it was built ([`crate::built_in`]), for email sign-in, and
+//! none if it was given none. It refuses the stand-in and every test
+//! variable whatever its environment says: their code is not in it. A
+//! build with the `test-sign-in` feature asks the stand-in on this
+//! computer, a program for test accounts that protects nothing, or a
+//! hosted test service that says it is in test mode, as its environment
+//! says.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -17,6 +20,10 @@ use iam_email_login::Service as EmailService;
 use identity::{IdentityService, WalletLogs};
 
 use crate::Accounts;
+
+#[cfg(any(test, not(feature = "test-sign-in")))]
+mod built;
+
 #[cfg(feature = "test-sign-in")]
 use wallet_login_test::{Chain, ChainError, LocalChain};
 
@@ -44,7 +51,9 @@ pub type Connect = Arc<dyn Fn() -> Box<dyn EmailService> + Send + Sync>;
 /// wallet accounts it keeps.
 pub struct Service {
     pub emails: Connect,
-    pub wallets: Arc<dyn WalletLogs>,
+    /// None where the service keeps none for this build: the identity
+    /// library serves wallet accounts' key logs to test builds only.
+    pub wallets: Option<Arc<dyn WalletLogs>>,
     /// A chain that holds wallets' accounts, in place of `wallets`.
     #[cfg(feature = "test-sign-in")]
     pub chain: Option<crate::chain::Open>,
@@ -53,7 +62,8 @@ pub struct Service {
 /// The account kept in the Capsule at `root`, and what to log, if anything.
 /// In a test build with a `service` it has a page to sign in on with a
 /// wallet, which this engine serves on 127.0.0.1. An ordinary build has
-/// none: the real one does not exist yet. Call it on the runtime.
+/// no page: a wallet signs in there by phone or is Isonomic's own. Call it
+/// on the runtime.
 pub fn open(
     root: &Path,
     service: Option<&Service>,
@@ -66,10 +76,10 @@ pub fn open(
             let chain = Arc::clone(chain);
             return (Accounts::open_on_chain(root, chain, identity, clock), None);
         }
-        let logs = Arc::clone(&service.wallets);
+        let logs = service.wallets.clone();
         return match crate::test_page::bind() {
             Ok((listener, page)) => {
-                let accounts = Accounts::open_with(root, Some(page), Some(logs), identity, clock);
+                let accounts = Accounts::open_with(root, Some(page), logs, identity, clock);
                 crate::test_page::serve(listener, &accounts);
                 (accounts, None)
             }
@@ -79,9 +89,8 @@ pub fn open(
             }
         };
     }
-    #[cfg(not(feature = "test-sign-in"))]
-    let _ = service;
-    (Accounts::open(root, None, identity, clock), None)
+    let logs = service.and_then(|service| service.wallets.clone());
+    (Accounts::open_with(root, None, logs, identity, clock), None)
 }
 
 /// The service for this build, given the values of [`ENV_TEST_PORT`] and
@@ -91,7 +100,9 @@ pub fn choose(port: Option<&str>, chain: Option<&str>) -> (Option<Service>, Opti
 }
 
 /// As [`choose`], with the values of [`ENV_TEST_URL`] and [`ENV_TEST_KEY`]
-/// too. A hosted service is asked whether it is in test mode first.
+/// too. A hosted test service is asked whether it is in test mode first.
+/// An ordinary build refuses all four and takes the service it was built
+/// with, if any.
 pub fn choose_from(
     port: Option<&str>,
     chain: Option<&str>,
@@ -104,10 +115,51 @@ pub fn choose_from(
             .filter(|v| !v.is_empty())
             .map(String::from)
     };
-    if let Some(url) = set(url) {
-        return hosted(&url, set(key).as_deref(), set(chain).as_deref());
+    #[cfg(not(feature = "test-sign-in"))]
+    {
+        let refused = refused(&[
+            (ENV_TEST_URL, set(url).is_some()),
+            (ENV_TEST_KEY, set(key).is_some()),
+            (ENV_TEST_PORT, set(port).is_some()),
+            (ENV_TEST_CHAIN, set(chain).is_some()),
+        ]);
+        let (service, note) = built_in(crate::built_in::sign_in_service());
+        let notes: Vec<String> = refused.into_iter().chain(note).collect();
+        (service, (!notes.is_empty()).then(|| notes.join("; ")))
     }
-    pick(set(port).as_deref(), set(chain).as_deref())
+    #[cfg(feature = "test-sign-in")]
+    {
+        if let Some(url) = set(url) {
+            return hosted(&url, set(key).as_deref(), set(chain).as_deref());
+        }
+        pick(set(port).as_deref(), set(chain).as_deref())
+    }
+}
+
+/// The service an ordinary build was given, if any, and the line to log.
+/// Tested in every build.
+#[cfg(any(test, not(feature = "test-sign-in")))]
+fn built_in(
+    given: Result<Option<crate::built_in::SignInService>, String>,
+) -> (Option<Service>, Option<String>) {
+    match given {
+        Ok(Some(given)) => {
+            let at = built::OnFirstUse::new(given);
+            let service = Service {
+                emails: Arc::new(move || Box::new(at.clone())),
+                wallets: None,
+                #[cfg(feature = "test-sign-in")]
+                chain: None,
+            };
+            let note = format!("sign-in: email sign-in asks {}", given.url);
+            (Some(service), Some(note))
+        }
+        Ok(None) => (
+            None,
+            Some("sign-in: built without a sign-in service; email sign-in is off".into()),
+        ),
+        Err(note) => (None, Some(note)),
+    }
 }
 
 #[cfg(feature = "test-sign-in")]
@@ -132,18 +184,11 @@ fn hosted(url: &str, key: Option<&str>, chain: Option<&str>) -> (Option<Service>
     let emails = at.clone();
     let service = Service {
         emails: Arc::new(move || Box::new(emails.clone())),
-        wallets: Arc::new(crate::test_logs::TestLogs::Hosted(at)),
+        wallets: Some(Arc::new(crate::test_logs::TestLogs::Hosted(at))),
         chain: None,
     };
     let note = "sign-in: TEST BUILD, test accounts only, asking a hosted test service";
     (Some(service), Some(note.to_string()))
-}
-
-#[cfg(not(feature = "test-sign-in"))]
-fn hosted(_: &str, _: Option<&str>, _: Option<&str>) -> (Option<Service>, Option<String>) {
-    let note =
-        format!("sign-in: {ENV_TEST_URL} refused: this build takes no stand-in sign-in service");
-    (None, Some(note))
 }
 
 #[cfg(feature = "test-sign-in")]
@@ -158,7 +203,7 @@ fn pick(port: Option<&str>, chain: Option<&str>) -> (Option<Service>, Option<Str
     };
     let service = Service {
         emails: Arc::new(move || Box::new(email_login_test::LocalService::new(port))),
-        wallets: Arc::new(crate::test_logs::TestLogs::Local(port)),
+        wallets: Some(Arc::new(crate::test_logs::TestLogs::Local(port))),
         chain: chain.map(|file| {
             let file = std::path::PathBuf::from(file);
             // Opened for each use: the chain may start after the engine.
@@ -178,33 +223,67 @@ fn pick(port: Option<&str>, chain: Option<&str>) -> (Option<Service>, Option<Str
     (Some(service), Some(note))
 }
 
-/// What a build without `test-sign-in` answers. Tested in every build.
+/// What a build without `test-sign-in` says of the test variables that
+/// are set: it takes none of them. Tested in every build.
 #[cfg(any(test, not(feature = "test-sign-in")))]
-fn refuse(port: Option<&str>, chain: Option<&str>) -> (Option<Service>, Option<String>) {
-    let named = port
-        .map(|_| ENV_TEST_PORT)
-        .or(chain.map(|_| ENV_TEST_CHAIN));
-    let refused =
-        |name| format!("sign-in: {name} refused: this build takes no stand-in sign-in service");
-    (None, named.map(refused))
+fn refused(variables: &[(&str, bool)]) -> Option<String> {
+    let named: Vec<&str> = variables
+        .iter()
+        .filter(|(_, set)| *set)
+        .map(|(name, _)| *name)
+        .collect();
+    (!named.is_empty()).then(|| {
+        format!(
+            "sign-in: {} refused: this build takes no test sign-in service",
+            named.join(", ")
+        )
+    })
 }
-
-#[cfg(not(feature = "test-sign-in"))]
-use refuse as pick;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn an_ordinary_build_refuses_the_stand_in() {
-        let (service, note) = refuse(None, None);
-        assert!(service.is_none() && note.is_none());
-        for (port, chain) in [(Some("47620"), None), (None, Some("/tmp/devnet.json"))] {
-            let (service, note) = refuse(port, chain);
-            assert!(service.is_none());
-            assert!(note.unwrap().contains("refused"));
+    fn an_ordinary_build_refuses_every_test_variable() {
+        assert_eq!(
+            refused(&[(ENV_TEST_URL, false), (ENV_TEST_PORT, false)]),
+            None
+        );
+        let note = refused(&[
+            (ENV_TEST_URL, true),
+            (ENV_TEST_KEY, true),
+            (ENV_TEST_PORT, false),
+            (ENV_TEST_CHAIN, true),
+        ])
+        .unwrap();
+        for name in [ENV_TEST_URL, ENV_TEST_KEY, ENV_TEST_CHAIN, "refused"] {
+            assert!(note.contains(name), "{note}");
         }
+        assert!(!note.contains(ENV_TEST_PORT), "{note}");
+    }
+
+    #[test]
+    fn an_ordinary_build_takes_the_service_it_was_built_with() {
+        use crate::built_in::SignInService;
+        let given = SignInService {
+            url: "https://login.example.com",
+            key: "secret-key",
+        };
+        let (service, note) = built_in(Ok(Some(given)));
+        let service = service.unwrap();
+        assert!(service.wallets.is_none());
+        let note = note.unwrap();
+        assert!(
+            note.contains(given.url) && !note.contains(given.key),
+            "{note}"
+        );
+        // Nothing is asked until a sign-in needs it.
+        let _emails = (service.emails)();
+        let (service, note) = built_in(Ok(None));
+        assert!(service.is_none() && note.unwrap().contains("email sign-in is off"));
+        let (service, note) = built_in(Err("half".into()));
+        assert!(service.is_none() && note.as_deref() == Some("half"));
     }
 
     #[cfg(feature = "test-sign-in")]

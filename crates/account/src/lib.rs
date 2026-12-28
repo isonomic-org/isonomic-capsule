@@ -32,6 +32,7 @@
 //! **An account on a chain.** A test build can sign in with a wallet whose
 //! account a chain on this computer holds, on another page (`chain`).
 
+pub mod built_in;
 #[cfg(feature = "test-sign-in")]
 pub mod chain;
 #[cfg(not(feature = "test-sign-in"))]
