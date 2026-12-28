@@ -52,7 +52,7 @@ pub use beside::SignInKey;
 pub use email::EmailError;
 pub use key_place::KeyPlace;
 pub use wallet::LinkError;
-pub use wallet_account::{WalletAsk, WalletLogs, WalletLogsError};
+pub use wallet_account::{Member, WalletAsk, WalletLogs, WalletLogsError};
 
 /// The key store and secrets a person's ID is made with.
 #[derive(Clone)]

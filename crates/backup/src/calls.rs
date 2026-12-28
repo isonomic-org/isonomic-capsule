@@ -16,6 +16,7 @@ use isonomic_proto::backup::{
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 
 use crate::errors::{self, code};
+use crate::opening::{self, Closed};
 use crate::place::Store;
 use crate::progress::Progress;
 use crate::{kept, key, Inner};
@@ -30,6 +31,12 @@ pub(crate) async fn answer(inner: Arc<Inner>, call: Call) -> Result<Reply, WireE
         Call::BackupSnapshots(list) => snapshots(&inner, list).await.map(Reply::Snapshots),
         Call::BackupRestore(restore) => fetch(&inner, restore).await.map(Reply::RestoreReady),
         Call::BackupRestoreCancel(_) => cancel(&inner).map(|()| Reply::Done {}),
+        Call::BackupWalletLink(_) => opening::wallet_link(&inner)
+            .await
+            .map(|b| Reply::Backup(Box::new(b))),
+        Call::BackupApprove(approve) => opening::approve(&inner, approve)
+            .await
+            .map(|b| Reply::Backup(Box::new(b))),
         other => Err(broker::account::not_served(&other)),
     }
 }
@@ -199,7 +206,7 @@ async fn saving(
             archive::save_watched(&quiet, &key, to, last.as_ref(), engine, now, &*progress)
         });
         if saved.is_ok() {
-            keep_note(&saving, to, &saving.options.capsule_id, &key);
+            opening::after_save(&saving, to, &key);
         }
         let _ = answer.send(saved);
     });
@@ -210,27 +217,6 @@ async fn saving(
     let id = &inner.options.capsule_id;
     let saved = saved.map_err(|e| errors::of_save(e, |head| inner.snapshot(id, head)))?;
     Ok(saved.head)
-}
-
-/// The key's copy for the person's kit, beside the snapshots. A save
-/// without one still counts: only a restore elsewhere needs it.
-fn keep_note(inner: &Inner, to: &dyn Store, id: &str, key: &archive::ArchiveKey) {
-    let Some((kit, seal)) = inner.options.seal.current() else {
-        capsule_core::log::line(
-            "backup: no recovery kit on this computer yet, so the key was not left beside the \
-             snapshots; another computer cannot open them until one is",
-        );
-        return;
-    };
-    let there = to.note(id).ok().flatten();
-    if key::current(there.as_deref(), key, &kit) {
-        return;
-    }
-    if let Err(e) = to.put_note(id, &key::seal(key, &kit, &seal, id)) {
-        capsule_core::log::line(&format!(
-            "backup: the key's sealed copy was not written ({e})"
-        ));
-    }
 }
 
 async fn snapshots(inner: &Arc<Inner>, list: ListSnapshots) -> Result<Snapshots, WireError> {
@@ -291,20 +277,44 @@ async fn fetching(
     progress: Arc<Progress>,
 ) -> Result<RestoreReady, WireError> {
     let place = restore.place()?;
-    let (fetching, restore) = (Arc::clone(inner), restore.clone());
+    let (finding, backup, number) = (Arc::clone(inner), restore.backup.clone(), restore.number);
     // Opening, finding the head and its key, and fetching may each block
     // on the network: all off the runtime.
-    tokio::task::spawn_blocking(move || {
-        let to = fetching.open(&place)?;
+    let found = tokio::task::spawn_blocking(move || {
+        let to = finding.open(&place)?;
         let failed = |e: archive::Refused| code(ErrorCode::BackupFailed, e.to_string());
         let head = to
-            .head_numbered(&restore.backup, restore.number)
+            .head_numbered(&backup, number)
             .map_err(failed)?
             .ok_or_else(|| code(ErrorCode::NotFound, "there is no such snapshot there"))?;
-        let key = open_key(&fetching, &*to, &restore.backup, &head)?;
+        archive::fresh(&finding.options.paths).map_err(errors::of_fetch)?;
+        let key = opening::open_key(&finding, &*to, &backup, &head);
+        Ok::<_, WireError>((to, head, key))
+    })
+    .await
+    .map_err(|e| code(ErrorCode::Internal, e.to_string()))??;
+    let (to, head, key) = found;
+    let key = match key {
+        Ok(key) => key,
+        Err(Closed::Sealed {
+            owner: Some(owner),
+            list,
+            ..
+        }) if restore.wallet => opening::open_with_wallet(inner, owner, *list).await?,
+        Err(closed) => return Err(closed.error()),
+    };
+    let (fetching, restore) = (Arc::clone(inner), restore.clone());
+    tokio::task::spawn_blocking(move || {
         let fetched =
             archive::fetch_watched(&fetching.options.paths, &key, &*to, &head, &*progress)
                 .map_err(errors::of_fetch)?;
+        // This computer goes on with the backup it restored.
+        if let Err(e) = key::keep(&fetching.options.vault, &restore.backup, &key) {
+            capsule_core::log::line(&format!(
+                "backup: the restored backup's key was not kept here ({e}); the next save \
+                 starts a new key"
+            ));
+        }
         let ready = RestoreReady {
             snapshot: fetching.snapshot(&restore.backup, &head),
             files: fetched.files as u64,
@@ -315,37 +325,6 @@ async fn fetching(
     })
     .await
     .map_err(|e| code(ErrorCode::Internal, e.to_string()))?
-}
-
-/// The key of `backup`: this Capsule's own, or the copy beside the
-/// snapshots, opened with the person's kit.
-fn open_key(
-    inner: &Inner,
-    to: &dyn Store,
-    backup: &str,
-    head: &Head,
-) -> Result<archive::ArchiveKey, WireError> {
-    if backup == inner.options.capsule_id {
-        if let Some(own) =
-            key::kept(&inner.options.vault, backup).filter(|k| k.epoch() == head.epoch)
-        {
-            return Ok(own);
-        }
-    }
-    let note = to
-        .note(backup)
-        .map_err(|e| code(ErrorCode::BackupFailed, e.to_string()))?;
-    key::open(note.as_deref(), inner.options.seal.as_ref(), backup).map_err(|why| match why {
-        key::Unsealed::Missing => code(
-            ErrorCode::BackupKeyMissing,
-            "This computer does not have the key to this backup. Restore your recovery kit first, \
-             then try again.",
-        ),
-        key::Unsealed::Damaged => code(
-            ErrorCode::BackupRefused,
-            "The key beside this backup is damaged or is not opened by your recovery kit.",
-        ),
-    })
 }
 
 fn cancel(inner: &Arc<Inner>) -> Result<(), WireError> {

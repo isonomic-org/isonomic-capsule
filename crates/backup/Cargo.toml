@@ -1,6 +1,6 @@
 [package]
 name = "backup"
-description = "Serves the backup interface over crates/archive: settings, saves while the engine runs, a schedule, restores and the key sealed for the recovery kit"
+description = "Serves the backup interface over crates/archive: settings, saves while the engine runs, a schedule, restores, and the key sealed to whoever may open it"
 version.workspace = true
 edition.workspace = true
 license = "AGPL-3.0-or-later"
@@ -11,9 +11,13 @@ archive.workspace = true
 broker.workspace = true
 capsule-core.workspace = true
 cloud-vault.workspace = true
+id-backup.workspace = true
+id-core.workspace = true
+id-eth.workspace = true
 isonomic-proto.workspace = true
 ring.workspace = true
 serde.workspace = true
+serde_bytes.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 vault.workspace = true
@@ -21,6 +25,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 appdb.workspace = true
+ring.workspace = true
 isonomic-client.workspace = true
 supervisor.workspace = true
 registry.workspace = true

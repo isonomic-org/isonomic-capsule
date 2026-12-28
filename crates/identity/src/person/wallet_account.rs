@@ -385,4 +385,25 @@ impl Person {
         });
         Ok(shown.collect())
     }
+
+    /// This computer's place in its account (or its local ID): the key log
+    /// as it stands, this computer's key in it, and its computers.
+    pub fn member(&self) -> Result<Member, IdentityError> {
+        self.get()?;
+        let (side, log) = self.account_log()?;
+        Ok(Member {
+            computers: iam_account::devices(&log),
+            this: self.side_device(side)?,
+            state: log.state().clone(),
+        })
+    }
+}
+
+/// A computer's place in its account.
+pub struct Member {
+    pub state: id_core::log::State,
+    /// This computer's key in the log, which signs for it.
+    pub this: id_keys::StoredKey,
+    /// The computers in the log, oldest first.
+    pub computers: Vec<iam_account::Device>,
 }

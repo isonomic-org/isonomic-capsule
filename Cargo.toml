@@ -71,6 +71,8 @@ cap-std = "4.0.3"
 proptest = { version = "1", default-features = false, features = ["std"] }
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }
+# Byte strings in the identity library's CBOR (already built for it).
+serde_bytes = "0.11"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 tar = "0.4"
@@ -111,6 +113,7 @@ iam-email-login = { path = "../isonomic-id/crates/iam-email-login" }
 email-login-test = { path = "../isonomic-id/crates/email-login-test" }
 # Wallet sign-in against a chain on this computer, the same way.
 wallet-login-test = { path = "../isonomic-id/crates/wallet-login-test" }
+id-backup = { path = "../isonomic-id/crates/id-backup" }
 id-check = { path = "../isonomic-id/crates/id-check" }
 id-core = { path = "../isonomic-id/crates/id-core" }
 id-eth = { path = "../isonomic-id/crates/id-eth" }

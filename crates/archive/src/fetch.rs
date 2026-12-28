@@ -72,6 +72,16 @@ pub fn fetch(
     fetch_watched(paths, key, from, head, &Unwatched)
 }
 
+/// Whether a restore may go over this Capsule: [`Error::NotFresh`] once it
+/// holds chats, memory, automations or files.
+pub fn fresh(paths: &CapsulePaths) -> Result<(), Error> {
+    let registry = paths.registry_db();
+    if registry.exists() && registry_file::used(&registry)? {
+        return Err(Error::NotFresh);
+    }
+    Ok(())
+}
+
 /// [`fetch`], telling `watch` the bytes read as each pack comes, and
 /// stopping before the next pack once `watch.stopped`: then
 /// [`Error::Stopped`], and a later fetch of the same snapshot goes on
@@ -87,10 +97,7 @@ pub fn fetch_watched(
     if staging.adapted().exists() {
         return Err(Error::Unfinished);
     }
-    let registry = paths.registry_db();
-    if registry.exists() && registry_file::used(&registry)? {
-        return Err(Error::NotFresh);
-    }
+    fresh(paths)?;
     if head.epoch != key.epoch() {
         return Err(Error::WrongKey);
     }

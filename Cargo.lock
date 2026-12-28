@@ -237,12 +237,16 @@ dependencies = [
  "broker",
  "capsule-core",
  "cloud-vault",
+ "id-backup",
+ "id-core",
+ "id-eth",
  "isonomic-client",
  "isonomic-proto",
  "registry",
  "ring",
  "rusqlite",
  "serde",
+ "serde_bytes",
  "serde_json",
  "supervisor",
  "tempfile",
@@ -833,6 +837,7 @@ dependencies = [
  "ff",
  "generic-array",
  "group",
+ "hkdf",
  "pkcs8",
  "rand_core 0.6.4",
  "sec1",
@@ -1316,6 +1321,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
+name = "hkdf"
+version = "0.12.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b5f8eb2ad728638ea2c7d47a21db23b7b58a72ed6a38256b8a1849f15fbbdf7"
+dependencies = [
+ "hmac 0.12.1",
+]
+
+[[package]]
 name = "hmac"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1559,6 +1573,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "id-backup"
+version = "0.0.0"
+dependencies = [
+ "id-core",
+ "id-eth",
+ "k256",
+ "p256",
+ "ring",
+ "serde",
+ "serde_bytes",
+ "x25519-dalek",
+ "zeroize",
+]
+
+[[package]]
 name = "id-check"
 version = "0.0.0"
 dependencies = [
@@ -1585,6 +1614,8 @@ dependencies = [
  "k256",
  "p256",
  "ring",
+ "serde",
+ "serde_bytes",
  "sha3",
 ]
 

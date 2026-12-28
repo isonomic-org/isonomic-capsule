@@ -9,8 +9,9 @@
 //!   snapshot.
 //! - A save runs while the engine runs: the apps' database and the vector
 //!   store are stopped for it ([`Pause`]), and the registry is copied whole.
-//! - The key is kept in the key store, and a copy beside the snapshots is
-//!   sealed for the person's recovery kit ([`Seal`]).
+//! - The key is kept in the key store, and sealed beside the snapshots to
+//!   every computer of the account that may open it and to the owner
+//!   phone wallet ([`openers`]); no service and no recovery kit holds it.
 //! - A restore is fetched while the engine runs and put in place at its
 //!   next start, by [`apply_at_start`], before anything opens the data.
 //! - Every change, progress included, goes to the shell's status
@@ -21,6 +22,8 @@ mod cloud;
 mod errors;
 mod kept;
 mod key;
+pub mod openers;
+mod opening;
 mod place;
 mod progress;
 mod schedule;
@@ -31,13 +34,13 @@ use std::sync::{Arc, Mutex};
 
 use archive::Head;
 use capsule_core::{CapsulePaths, Clock};
-use isonomic_proto::backup::{Backup as State, Running, Snapshot, Work};
+use isonomic_proto::backup::{Backup as State, Running, Snapshot, WalletSigning, Work};
 use isonomic_proto::{Call, Reply, WireError};
 use tokio::sync::{broadcast, Notify};
 use vault::Vault;
 
-pub use cloud::Cloud;
-pub use key::{NoSeal, Seal};
+pub use cloud::{Cloud, Seal};
+pub use openers::Account;
 pub use place::{CloudVault, Store, Unopened};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
@@ -74,7 +77,9 @@ pub struct Options {
     /// This build's version, written in each snapshot.
     pub engine: String,
     pub vault: Arc<dyn Vault>,
-    pub seal: Arc<dyn Seal>,
+    /// The account this computer is in, which says who opens its backups;
+    /// none for an engine that keeps none (it opens only its own).
+    pub account: Option<Arc<dyn Account>>,
     pub pause: Arc<dyn Pause>,
     pub clock: Arc<dyn Clock>,
     /// The account's Cloud Vault, where this build reaches it.
@@ -97,6 +102,12 @@ pub(crate) struct Inner {
     changes: broadcast::Sender<State>,
     /// The settings or the last snapshot changed: the schedule looks again.
     wake: Notify,
+    /// The phone wallet while a call waits on it.
+    signing: Mutex<Option<WalletSigning>>,
+    /// One phone signing at a time.
+    phone: tokio::sync::Mutex<()>,
+    /// Who opens the backup, as kept last ([`openers::kept`]).
+    shown: Mutex<Option<isonomic_proto::backup::Openers>>,
 }
 
 /// A save or a fetch that runs.
@@ -111,6 +122,7 @@ pub(crate) struct Run {
 impl BackupService {
     pub fn new(options: Options) -> Self {
         let kept = kept::read(options.paths.root());
+        let shown = openers::kept::read(options.paths.root()).shown;
         let (changes, _) = broadcast::channel(64);
         Self(Arc::new(Inner {
             options,
@@ -119,6 +131,9 @@ impl BackupService {
             configuring: tokio::sync::Mutex::new(()),
             changes,
             wake: Notify::new(),
+            signing: Mutex::new(None),
+            phone: tokio::sync::Mutex::new(()),
+            shown: Mutex::new(shown),
         }))
     }
 
@@ -130,6 +145,8 @@ impl BackupService {
     /// Runs backups on their own, as the settings say, until the task is
     /// aborted.
     pub fn schedule(&self) -> tokio::task::JoinHandle<()> {
+        let looking = Arc::clone(&self.0);
+        tokio::task::spawn_blocking(move || looking.look_at_openers());
         tokio::spawn(schedule::run(Arc::clone(&self.0)))
     }
 }
@@ -177,6 +194,16 @@ impl Inner {
             }),
             problem: kept.problem,
             restore,
+            openers: self
+                .options
+                .account
+                .as_ref()
+                .and_then(|_| self.shown.lock().unwrap_or_else(|p| p.into_inner()).clone()),
+            signing: self
+                .signing
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone(),
         }
     }
 

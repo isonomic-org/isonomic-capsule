@@ -12,9 +12,9 @@ use capsule_core::durable;
 use crate::destination::{Destination, Found, Freshness, Head, Refused};
 use crate::PackId;
 
-/// `packs/<name>`, `heads/<capsule>/<number>.json`, and `notes/<capsule>`:
-/// a small file the caller keeps beside a Capsule's snapshots (the sealed
-/// key, for one).
+/// `packs/<name>`, `heads/<capsule>/<number>.json`, and `<shelf>/<name>`:
+/// small files the caller keeps beside the snapshots (who can open a
+/// Capsule's backup, for one).
 #[derive(Debug)]
 pub struct Folder {
     root: PathBuf,
@@ -70,9 +70,10 @@ impl Folder {
         Ok(heads)
     }
 
-    /// The note kept for `capsule`, if any.
-    pub fn note(&self, capsule: &str) -> Result<Option<Vec<u8>>, Refused> {
-        let file = self.note_file(capsule)?;
+    /// The small file `name` kept on the shelf `shelf` beside the
+    /// snapshots, if any.
+    pub fn side(&self, shelf: &str, name: &str) -> Result<Option<Vec<u8>>, Refused> {
+        let file = self.side_file(shelf, name)?;
         match std::fs::read(file) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
@@ -80,16 +81,17 @@ impl Folder {
         }
     }
 
-    /// Keeps `bytes` as the note for `capsule`, in place of the last.
-    pub fn put_note(&self, capsule: &str, bytes: &[u8]) -> Result<(), Refused> {
-        durable::write(&self.note_file(capsule)?, bytes).map_err(other)
+    /// Keeps `bytes` as the file `name` on the shelf `shelf`, in place of
+    /// the last.
+    pub fn put_side(&self, shelf: &str, name: &str, bytes: &[u8]) -> Result<(), Refused> {
+        durable::write(&self.side_file(shelf, name)?, bytes).map_err(other)
     }
 
-    fn note_file(&self, capsule: &str) -> Result<PathBuf, Refused> {
-        if !named(capsule) {
-            return Err(other("not a Capsule's name"));
+    fn side_file(&self, shelf: &str, name: &str) -> Result<PathBuf, Refused> {
+        if !named(shelf) || !named(name) {
+            return Err(other("not a name a folder keeps"));
         }
-        Ok(self.root.join("notes").join(capsule))
+        Ok(self.root.join(shelf).join(name))
     }
 }
 

@@ -21,6 +21,7 @@ use supervisor::postgres::{self, PostgresLayout};
 use supervisor::vector::{self, VectorLayout};
 use supervisor::ChildEnv;
 
+mod backup_account;
 mod backups;
 mod catalogue;
 mod commands;
@@ -382,11 +383,22 @@ async fn run() -> Result<(), AnyError> {
     // app runs; a store that cannot be read places nothing yet, and each
     // app is placed as it is set up.
     let approved = apps.manifests().unwrap_or_default();
-    let (account, wallet) = sign_in::serve(paths.root(), identity.clone(), gateway.clone());
+    let signed_in = sign_in::serve(paths.root(), identity.clone(), gateway.clone());
+    let (account, wallet) = (signed_in.wire, signed_in.wallet);
     let (id, stack2) = (&marker.capsule_id, Arc::clone(&stack));
     let remote = Arc::clone(&gateway);
     let remote = Arc::new(move || remote.remote_models_on());
-    let backups = backups::serve(paths, id, backup_secrets, identity.clone(), stack2, remote);
+    let backups = backups::serve(
+        paths,
+        id,
+        backup_secrets,
+        backups::Who {
+            identity: identity.clone(),
+            account: signed_in.backups,
+        },
+        stack2,
+        remote,
+    );
     let services = broker::Services {
         account,
         backup: Arc::new(backups.service.clone()),

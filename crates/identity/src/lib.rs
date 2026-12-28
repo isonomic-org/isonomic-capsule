@@ -44,7 +44,7 @@ use isonomic_proto::{ErrorCode, WireError};
 
 pub use id_keys::Protection;
 pub use person::SignInKey;
-pub use person::{AccountKeys, WalletAsk, WalletLogs, WalletLogsError};
+pub use person::{AccountKeys, Member, WalletAsk, WalletLogs, WalletLogsError};
 pub use person::{Backend, EmailError, IdentityError, KeyPlace, LinkError, OpenBackend, Person};
 pub use wallet::WalletAddress;
 

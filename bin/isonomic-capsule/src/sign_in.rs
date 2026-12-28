@@ -27,13 +27,17 @@ use identity::IdentityService;
 const JOINS_FIRST: std::time::Duration = std::time::Duration::from_secs(5);
 const JOINS_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// The account as the engine serves it: its wire, its wallet's, and what
+/// backups need of it.
+pub struct Served {
+    pub wire: Arc<Wire>,
+    pub wallet: Arc<wallet::Wire>,
+    pub backups: Arc<dyn backup::Account>,
+}
+
 /// The account kept in the Capsule at `root`, the ways to sign in, and its
 /// wallet. "Only this device" is the gateway's switch for remote models.
-pub fn serve(
-    root: &Path,
-    identity: IdentityService,
-    gateway: Arc<Gateway>,
-) -> (Arc<Wire>, Arc<wallet::Wire>) {
+pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> Served {
     let clock = Arc::new(capsule_core::SystemClock);
     let port = std::env::var(service::ENV_TEST_PORT).ok();
     let chain = std::env::var(service::ENV_TEST_CHAIN).ok();
@@ -73,11 +77,21 @@ pub fn serve(
     });
     // A computer that joined the account elsewhere is told to the window.
     wire.watch_joins(JOINS_FIRST, JOINS_EVERY);
-    let wallet = wallet(accounts, gateway);
+    let wallet = wallet(Arc::clone(&accounts), gateway);
     if let Some(changes) = broker::Account::changes(&wire) {
         wallet.follow(changes);
     }
-    (Arc::new(wire), Arc::new(wallet))
+    let wire = Arc::new(wire);
+    let backups = Arc::new(crate::backup_account::BackupAccount {
+        accounts,
+        wire: Arc::clone(&wire),
+        presence: wallet::system_presence(),
+    });
+    Served {
+        wire,
+        wallet: Arc::new(wallet),
+        backups,
+    }
 }
 
 /// The wallet of the account in `accounts`, reading the chain while

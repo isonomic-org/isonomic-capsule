@@ -3,8 +3,8 @@
 
 //! The backup in the engine (`crates/backup`): a fetched restore put in
 //! place at the start, saves that stop the apps' database and the vector
-//! store while they read them, the key sealed for the person's recovery
-//! kit, and the schedule.
+//! store while they read them, who opens the backups (the account), and
+//! the schedule.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -96,7 +96,8 @@ impl StackPause {
     }
 }
 
-/// The person's recovery kit, from the engine's identity.
+/// The person's recovery kit, from the engine's identity: only Cloud
+/// Vault's stand-in way in still asks for it.
 struct Kit(identity::IdentityService);
 
 impl Seal for Kit {
@@ -115,23 +116,30 @@ pub(crate) struct Backups {
     closing: Arc<AtomicBool>,
 }
 
+/// Who the backups are for: the engine's identity (for Cloud Vault's way
+/// in) and the account, which says who opens them.
+pub(crate) struct Who {
+    pub identity: identity::IdentityService,
+    pub account: Arc<dyn backup::Account>,
+}
+
 pub(crate) fn serve(
     paths: &CapsulePaths,
     capsule_id: &str,
     secrets: Arc<dyn vault::Vault>,
-    identity: identity::IdentityService,
+    who: Who,
     stack: Arc<Stack>,
     remote: Arc<dyn Fn() -> bool + Send + Sync>,
 ) -> Backups {
     let closing = Arc::new(AtomicBool::new(false));
-    let seal: Arc<dyn Seal> = Arc::new(Kit(identity));
+    let seal: Arc<dyn Seal> = Arc::new(Kit(who.identity));
     let cloud = cloud(capsule_id, &secrets, &seal);
     let service = BackupService::new(Options {
         paths: paths.clone(),
         capsule_id: capsule_id.to_string(),
         engine: env!("CARGO_PKG_VERSION").to_string(),
         vault: secrets,
-        seal,
+        account: Some(who.account),
         pause: Arc::new(StackPause {
             stack,
             closing: Arc::clone(&closing),

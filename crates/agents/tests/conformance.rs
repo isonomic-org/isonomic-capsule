@@ -88,13 +88,13 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
         Arc::new(|| true),
     );
     let wallet = wallet::Wire::new(read, Arc::new(wallet::NotLive), Arc::new(SystemClock));
-    // The engine's backup, with nothing to pause and no kit.
+    // The engine's backup, with nothing to pause and no account.
     let backup = Arc::new(backup::BackupService::new(backup::Options {
         paths: paths.clone(),
         capsule_id,
         engine: "0.9.0".into(),
         vault: Arc::new(vault::MemoryVault::default()),
-        seal: Arc::new(backup::NoSeal),
+        account: None,
         pause: Arc::new(backup::NoPause),
         clock: Arc::new(SystemClock),
         cloud: None,

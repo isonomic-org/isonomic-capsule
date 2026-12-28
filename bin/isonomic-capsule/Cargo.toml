@@ -33,6 +33,10 @@ capsule-core.workspace = true
 connections.workspace = true
 vault.workspace = true
 identity.workspace = true
+# This computer's key in the account, for who opens the backups.
+id-core.workspace = true
+# The errors of the calls backups ask of the account.
+isonomic-proto.workspace = true
 packaging.workspace = true
 registry.workspace = true
 reports.workspace = true
@@ -45,14 +49,12 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-id-core.workspace = true
 id-eth.workspace = true
 reqwest.workspace = true
 email-login-test = { workspace = true, features = ["read-codes"] }
 iam-account.workspace = true
 harness-core.workspace = true
 isonomic-client.workspace = true
-isonomic-proto.workspace = true
 sha2.workspace = true
 libc.workspace = true
 test-support.workspace = true

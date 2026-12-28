@@ -29,6 +29,7 @@ use walletconnect::{Error as WcError, Metadata, Pairing, Proposal, Session};
 
 use crate::{blocking, page, waiting, Accounts};
 
+pub mod sign;
 mod steps;
 
 use steps::step;
@@ -185,6 +186,15 @@ impl Phones {
         Ok((session, stopped))
     }
 
+    /// Forget the run `session` names, if it is still current.
+    fn close(&self, session: &str) {
+        let mut run = self.lock();
+        if run.as_ref().is_some_and(|r| r.session == session) {
+            *run = None;
+            self.changed.send_modify(|n| *n += 1);
+        }
+    }
+
     fn cancelled(&self, session: &str) -> bool {
         let run = self.lock();
         run.as_ref()
@@ -242,8 +252,28 @@ impl Accounts {
                 crate::AccountError::OnChain.to_string(),
             ));
         }
+        let (signed_in, fingerprint) = self.this_computer().await?;
+        match (purpose, signed_in) {
+            (Purpose::Link, false) => return Err(PhoneError::NotSignedIn),
+            (Purpose::SignUp | Purpose::Join, true) => return Err(PhoneError::SignedIn),
+            _ => {}
+        }
+        if purpose == Purpose::Link {
+            let pairing = self.pairing(setup, fingerprint)?;
+            // Ended before anything reaches the relay.
+            let why = LINK_NOT_YET.to_string();
+            let states = vec![PhoneStatus::Waiting, PhoneStatus::Refused { why }];
+            return Ok(pairing.shown(self.phone.open(states)?.0));
+        }
+        self.propose(setup, &project, fingerprint, Job::SignIn(purpose))
+            .await
+    }
+
+    /// Whether this computer is signed in, and its key's fingerprint as
+    /// `account.devices` gives it.
+    async fn this_computer(self: &Arc<Self>) -> Result<(bool, String), PhoneError> {
         let this = Arc::clone(self);
-        let (signed_in, fingerprint) = blocking(move || {
+        blocking(move || {
             let failed = |e: identity::IdentityError| PhoneError::Failed(e.to_string());
             let signed_in = this.account().map_err(failed)?.is_some();
             let computers = this.identity.computers().map_err(failed)?;
@@ -251,28 +281,35 @@ impl Accounts {
             Ok((signed_in, this_one.unwrap_or_default()))
         })
         .await
-        .unwrap_or_else(|| Err(PhoneError::Failed(crate::STOPPED.into())))?;
-        match (purpose, signed_in) {
-            (Purpose::Link, false) => return Err(PhoneError::NotSignedIn),
-            (Purpose::SignUp | Purpose::Join, true) => return Err(PhoneError::SignedIn),
-            _ => {}
-        }
-        let now = self.now();
-        let pairing = Pairing::new(now).map_err(failed)?;
-        let shown = |session: String| PhonePairing {
-            session,
-            uri: pairing.uri(),
-            expires_at: pairing.expires_at,
+        .unwrap_or_else(|| Err(PhoneError::Failed(crate::STOPPED.into())))
+    }
+
+    /// A pairing whose code the window draws, for this computer.
+    fn pairing(&self, setup: &PhoneSetup, fingerprint: String) -> Result<Paired, PhoneError> {
+        Ok(Paired {
+            pairing: Pairing::new(self.now()).map_err(failed)?,
             computer_name: setup.computer_name.clone(),
-            fingerprint: fingerprint.clone(),
-        };
-        if purpose == Purpose::Link {
-            // Ended before anything reaches the relay.
-            let why = LINK_NOT_YET.to_string();
-            let states = vec![PhoneStatus::Waiting, PhoneStatus::Refused { why }];
-            return Ok(shown(self.phone.open(states)?.0));
-        }
-        let proposal = Proposal::send(&setup.relay, &project, &pairing, &setup.metadata, now);
+            fingerprint,
+        })
+    }
+
+    /// Pair, send the proposal, and run `job` once a wallet connects, in
+    /// place of a pairing under way.
+    async fn propose(
+        self: &Arc<Self>,
+        setup: &PhoneSetup,
+        project: &str,
+        fingerprint: String,
+        job: Job,
+    ) -> Result<PhonePairing, PhoneError> {
+        let paired = self.pairing(setup, fingerprint)?;
+        let proposal = Proposal::send(
+            &setup.relay,
+            project,
+            &paired.pairing,
+            &setup.metadata,
+            self.now(),
+        );
         let proposal = tokio::select! {
             proposal = proposal => proposal.map_err(failed)?,
             () = (setup.wait)(CONNECT_WAIT) => return Err(failed(WcError::Unreachable("no answer".into()))),
@@ -281,12 +318,12 @@ impl Accounts {
         tokio::spawn(go(
             Arc::downgrade(self),
             session.clone(),
-            purpose,
+            job,
             proposal,
-            pairing.expires_at,
+            paired.pairing.expires_at,
             stopped,
         ));
-        Ok(shown(session))
+        Ok(paired.shown(session))
     }
 
     /// The state of the pairing `session` names: the latest now, or with
@@ -325,6 +362,33 @@ impl Accounts {
     }
 }
 
+/// A pairing made, and what the window is shown of it.
+struct Paired {
+    pairing: Pairing,
+    computer_name: String,
+    fingerprint: String,
+}
+
+impl Paired {
+    fn shown(&self, session: String) -> PhonePairing {
+        PhonePairing {
+            session,
+            uri: self.pairing.uri(),
+            expires_at: self.pairing.expires_at,
+            computer_name: self.computer_name.clone(),
+            fingerprint: self.fingerprint.clone(),
+        }
+    }
+}
+
+/// What a connected wallet is asked for.
+enum Job {
+    /// A sign-in, for this purpose.
+    SignIn(Purpose),
+    /// Signatures for someone else on this computer ([`sign`]).
+    Sign(sign::Asked),
+}
+
 /// Once the run is told to stop, or is gone.
 async fn told_to_stop(mut stop: watch::Receiver<bool>) {
     let _ = stop.wait_for(|stop| *stop).await;
@@ -334,7 +398,7 @@ async fn told_to_stop(mut stop: watch::Receiver<bool>) {
 async fn go(
     accounts: Weak<Accounts>,
     session: String,
-    purpose: Purpose,
+    job: Job,
     proposal: Proposal,
     expires_at: u64,
     stop: watch::Receiver<bool>,
@@ -360,12 +424,30 @@ async fn go(
     let Some(accounts) = accounts.upgrade() else {
         return;
     };
-    let (end, wallet) = match settled {
-        Ok(mut wallet) => {
+    let (end, wallet) = match (settled, job) {
+        (Ok(mut wallet), Job::SignIn(purpose)) => {
             let end = signed(&accounts, &session, purpose, &mut wallet, &wait, stop).await;
+            (Some(end), Some(wallet))
+        }
+        (Ok(mut wallet), Job::Sign(asked)) => {
+            let end = sign::run(&accounts, &session, asked, &mut wallet, &wait, stop).await;
             (end, Some(wallet))
         }
-        Err(e) => (ended(e), None),
+        (Err(e), Job::SignIn(_)) => (Some(ended(e)), None),
+        (Err(e), Job::Sign(asked)) => (asked.end(ended(e)), None),
+    };
+    // Signatures for someone else end with the pairing gone: its answer
+    // went to whoever asked.
+    let Some(end) = end else {
+        accounts.phone.close(&session);
+        drop(accounts);
+        if let Some(wallet) = wallet {
+            tokio::select! {
+                () = wallet.delete() => {}
+                () = wait(CLOSE_WAIT) => {}
+            }
+        }
+        return;
     };
     let end = match end {
         PhoneStatus::Refused { why } if why == TURNED_DOWN => PhoneStatus::Declined,

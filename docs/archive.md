@@ -63,7 +63,7 @@ A Capsule that holds chats, memory, automations or files is refused: a restore n
 
 ## Destinations
 
-`Destination` has six calls: which packs are there, store one, read one, read the newest head, read a head by its number, replace the head if it is still the one named. A `Folder` also lists the Capsules it holds, every snapshot of one, and keeps one small note per Capsule (the engine's sealed key). Signing, proving that a head is the newest and paying belong behind it. `Folder` is a destination on a disk and cannot prove that a head is the newest (`Freshness::NotProved`); the person must be told the snapshot's age before a restore.
+`Destination` has six calls: which packs are there, store one, read one, read the newest head, read a head by its number, replace the head if it is still the one named. A `Folder` also lists the Capsules it holds, every snapshot of one, and keeps small files beside them on named shelves (who can open each Capsule's backup). Signing, proving that a head is the newest and paying belong behind it. `Folder` is a destination on a disk and cannot prove that a head is the newest (`Freshness::NotProved`); the person must be told the snapshot's age before a restore.
 
 ## Not there yet
 

@@ -108,11 +108,15 @@ fn a_folder_lists_each_capsule_and_every_snapshot_and_an_older_one_restores() {
         b"first"
     );
 
-    assert_eq!(to.note(&names[0]).unwrap(), None);
-    to.put_note(&names[0], b"sealed").unwrap();
-    to.put_note(&names[0], b"sealed again").unwrap();
-    assert_eq!(to.note(&names[0]).unwrap().unwrap(), b"sealed again");
-    // A note is not a Capsule.
+    assert_eq!(to.side("wraps", &names[0]).unwrap(), None);
+    to.put_side("wraps", &names[0], b"sealed").unwrap();
+    to.put_side("wraps", &names[0], b"sealed again").unwrap();
+    assert_eq!(
+        to.side("wraps", &names[0]).unwrap().unwrap(),
+        b"sealed again"
+    );
+    assert!(to.side("../x", &names[0]).is_err());
+    // A shelf is not a Capsule.
     assert_eq!(to.backups().unwrap(), names);
 }
 
