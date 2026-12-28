@@ -11,7 +11,8 @@
 //!
 //! A pack too big for a request or a reply goes straight to storage and
 //! back by a [`Link`] Vault hands out, sent as it is: never with the test
-//! key, and never with a time limit on the whole transfer, only on a stall.
+//! key, never followed elsewhere, over https whenever Vault is, and never
+//! with a time limit on the whole transfer, only on a stall.
 
 use std::io::Read as _;
 use std::sync::Mutex;
@@ -71,6 +72,8 @@ impl Http {
             .timeout_connect(Duration::from_secs(10))
             .timeout_read(Duration::from_secs(60))
             .timeout_write(Duration::from_secs(60))
+            // A link names the one place to go.
+            .redirects(0)
             .build();
         Self {
             url: url.trim_end_matches('/').to_owned(),
@@ -136,6 +139,14 @@ impl Endpoint for Http {
     }
 
     fn follow(&self, link: &Link, body: &[u8]) -> Result<Vec<u8>, Error> {
+        // A link goes no less safely than Vault itself is reached: over
+        // https when Vault is.
+        let secure = |url: &str| url.starts_with("https://");
+        if secure(&self.url) && !secure(&link.url) {
+            return Err(Error::Damaged(
+                "Cloud Vault handed out a link that isn't private on the way".into(),
+            ));
+        }
         let request = link.headers.iter().fold(
             self.links.request(&link.method, &link.url),
             |request, (name, value)| request.set(name, value),

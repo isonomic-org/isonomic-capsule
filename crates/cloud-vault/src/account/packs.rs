@@ -21,6 +21,14 @@ use super::{damaged, Account};
 /// while a slow line is still sending by it.
 const LINK_TRIES: usize = 2;
 
+/// A link to send a pack is a `PUT`, one to read it a `GET`: nothing else.
+fn expect(link: &Link, method: &str) -> Result<(), Error> {
+    match link.method == method {
+        true => Ok(()),
+        false => Err(damaged("it handed out a link that does something else")),
+    }
+}
+
 impl Account {
     /// Stores a pack under its SHA-256.
     pub fn put_pack(&self, id: PackId, bytes: &[u8]) -> Result<(), Error> {
@@ -45,6 +53,7 @@ impl Account {
             tries += 1;
             let asked = PackLinkArgs { id, len }.to_bytes();
             let link = Link::from_bytes(&self.call(Op::PackLink, &asked, &[])?)?;
+            expect(&link, "PUT")?;
             let send = self.session.endpoint.follow(&link, bytes);
             let sent = PackSentArgs {
                 id,
@@ -70,7 +79,10 @@ impl Account {
             fetched => match FetchReply::from_bytes(&fetched?)? {
                 FetchReply {
                     link: Some(link), ..
-                } => self.session.endpoint.follow(&link, &[])?,
+                } => {
+                    expect(&link, "GET")?;
+                    self.session.endpoint.follow(&link, &[])?
+                }
                 FetchReply { bytes, link: None } => bytes,
             },
         };

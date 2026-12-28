@@ -79,8 +79,8 @@ pub struct AccountReply {
 
 /// A request to send to storage as it is, until `until`: `PUT` with the
 /// pack as its body after `pack.link`, `GET` with none after `pack.fetch`.
-/// Whoever holds it can send or read the pack, so it goes nowhere else and
-/// into no log.
+/// Whoever holds it can send or read the pack, so it goes nowhere else, and
+/// this client prints it nowhere.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Link {
     pub method: String,

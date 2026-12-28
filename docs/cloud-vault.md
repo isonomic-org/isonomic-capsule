@@ -38,7 +38,7 @@
 A request through a cloud's front door carries a few megabytes (an API gateway about 4 MB), short of the engine's packs of up to 32 MiB. So a pack over 3 MiB (`limits::DIRECT_PACK_BYTES`) goes straight to storage:
 
 1. `pack.link` with the pack's name and length answers with a link: a method, an address, headers to send as they are, and when it ends (15 minutes on).
-2. The pack goes by the link as it is. The link carries a signature, so it goes nowhere else and into no log.
+2. The pack goes by the link as it is. The link carries a signature, so it goes nowhere else and the client prints it nowhere. It is refused unless it is a `PUT` (a `GET` to read), and over https whenever Vault is; it is never redirected.
 3. `pack.sent` with the name, the length and the link's end. Vault reads the pack back and adds it only when it is the one named. Storage refusing the send because the pack is there already is no error: `pack.sent` finds it. When `pack.sent` answers `PackMissing` (the link ended on a slow line, say), the client asks for one more link.
 
 `pack.fetch` answers a pack up to 3 MiB in its reply, and a bigger one with a link to read it from storage for 5 minutes. The client checks every pack it reads against its name. A Vault that hands out no links answers `UnknownOp`, and the client sends the pack inside `pack.put`, or reads it with `pack.get`, after all. A transfer by link has no time limit as a whole; one that stalls for a minute ends.
