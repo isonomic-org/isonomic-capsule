@@ -9,7 +9,8 @@
 //! snapshot is listed there, and the wallet is linked to it. Then that
 //! computer is lost: a fresh one the wallet lets into the account finds the
 //! backup with the wallet, restores it, the file comes back whole, and,
-//! started again as that Capsule, it saves there in turn. Built with `test-sign-in`, like the engine's other
+//! started again as that Capsule, it saves there in turn. Another Capsule
+//! of the account then saves a backup of its own beside it. Built with `test-sign-in`, like the engine's other
 //! hosted tests. Runs only when `ISONOMIC_TEST_VAULT_URL` (the Vault's web
 //! address, without `/vault`) and `ISONOMIC_TEST_VAULT_KEY` name such a
 //! Vault, with a made-up wallet no run used before, so each run opens a new
@@ -170,6 +171,16 @@ async fn a_fresh_computer_the_wallet_lets_in_restores_a_big_save_and_saves() {
         "it goes on with the restored backup"
     );
     assert!(listed(&new).await.contains(&again));
+
+    // Another Capsule of the account, on the same computer, has a backup of
+    // its own there beside it.
+    let other_root = dir.path().join("other");
+    let other = computer((&other_root, &new_keys), &book, 3, vault);
+    to_vault(&other).await;
+    let its = save(&other).await;
+    assert_ne!(its.backup, again.backup);
+    let both = listed(&other).await;
+    assert!(both.contains(&its) && both.contains(&again), "{both:?}");
 }
 
 fn keys() -> Arc<dyn vault::Vault> {

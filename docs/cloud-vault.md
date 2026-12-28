@@ -32,7 +32,7 @@
 | A pack | Under its SHA-256: `pack.put` up to 3 MiB, by link above that; `pack.has`; `pack.fetch` |
 | A backup | The digest of its name is the Vault Capsule's id; its label is the name, sealed to the root |
 | A head | One row of the Capsule's stream: the engine's head as JSON, the pack it names as its list, the key log's newest entry and the digest of the wraps list, with a checkpoint signed by this computer |
-| The wraps list | The account's wraps blob: the one backup's signed `id_backup` list. Vault keeps one per account, so a second backup of the same account is refused there |
+| The wraps list | That Capsule's wraps blob: the backup's signed `id_backup` list, one per Capsule, put with the Capsule's id (`wraps.put`) |
 | A computer's card | Not kept: a list there seals to the computers it already holds while the backup's key stays the same |
 
 ## Packs over 3 MiB

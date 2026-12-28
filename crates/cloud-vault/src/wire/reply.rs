@@ -76,7 +76,8 @@ pub struct AccountReply {
     pub log: KeyLog,
     /// The backup-auth key of the root that opens the backup.
     pub auth: PublicKey,
-    pub wraps: Vec<u8>,
+    /// Each Capsule's wraps list, for those that have one.
+    pub wraps: Vec<CapsuleWraps>,
     pub capsules: Vec<CapsuleInfo>,
     pub usage: Usage,
 }
@@ -199,9 +200,26 @@ impl Take for Usage {
     }
 }
 
+/// One Capsule's wraps list, as the account holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapsuleWraps {
+    pub capsule: CapsuleId,
+    pub blob: Vec<u8>,
+}
+
+impl Take for CapsuleWraps {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        Ok(Self {
+            capsule: from.array()?,
+            blob: from.bytes(limits::WRAPS_BYTES)?,
+        })
+    }
+}
+
 fn past_wraps(from: &mut In<'_>) -> Result<(), Malformed> {
     let n = from.u32()?;
     for _ in 0..n {
+        from.take(32)?;
         from.u64()?;
         from.bytes(limits::WRAPS_BYTES)?;
     }
@@ -226,7 +244,7 @@ impl Take for AccountReply {
         let position = from.u64()?;
         let log = from.get()?;
         let auth = from.get()?;
-        let wraps = from.bytes(limits::WRAPS_BYTES)?;
+        let wraps = from.list(MANY)?;
         past_wraps(from)?;
         let capsules = from.list(MANY)?;
         past_history(from)?;

@@ -43,8 +43,9 @@ pub enum Purge {
     Capsule(CapsuleId),
 }
 
-/// `wraps.put`
+/// `wraps.put`: one Capsule's wraps list.
 pub struct WrapsArgs {
+    pub capsule: CapsuleId,
     pub blob: Vec<u8>,
 }
 
@@ -114,7 +115,7 @@ args! {
         Purge::Packs(ids) => out.u8(1).list(ids),
         Purge::Capsule(id) => out.u8(2).raw(id),
     };
-    WrapsArgs => |s, out| out.bytes(&s.blob);
+    WrapsArgs => |s, out| out.raw(&s.capsule).bytes(&s.blob);
     PackIds => |s, out| out.list(&s.ids);
     PackGetArgs => |s, out| out.raw(&s.id).u64(s.start).u64(s.len);
     PackLinkArgs => |s, out| out.raw(&s.id).u64(s.len);

@@ -11,11 +11,11 @@
 //! written after the one the caller took to be the newest, or not at all
 //! ([`Refused::Conflict`]).
 //!
-//! Beside the snapshots Vault keeps one file: a list of wraps, which it
-//! takes only as the identity library writes one, signed by a computer of
-//! the account's key log and sealed to computers of it alone. So it keeps
-//! the list of one Capsule, the one that saves there, and that Capsule's
-//! name is the one a list names. Computers' cards are not kept there: a
+//! Beside each Capsule's snapshots Vault keeps one file: its list of
+//! wraps, which it takes only as the identity library writes one, signed
+//! by a computer of the account's key log and sealed to computers of it
+//! alone. A Capsule there is listed by the backup its list names, where
+//! that name is the Capsule's own. Computers' cards are not kept there: a
 //! computer seals to its own key, the computers the list already opens
 //! for, and the wallet's root.
 
@@ -36,19 +36,9 @@ impl VaultStore {
         Self { account }
     }
 
-    /// The heads of `capsule`, the backup the account's list there is
-    /// for. Vault keeps one list per account, so another backup is
-    /// refused before anything of it is sent.
     fn heads(&self, capsule: &str) -> Result<Option<Heads>, Refused> {
-        if named(&self.account.wraps()).is_some_and(|list| list.backup != capsule) {
-            return Err(another());
-        }
         self.account.heads(&capsule_id(capsule)).map_err(refused)
     }
-}
-
-fn another() -> Refused {
-    Refused::Other("Cloud Vault keeps another Capsule's backups for your account".into())
 }
 
 /// Why an account couldn't be opened, for the window.
@@ -161,23 +151,24 @@ impl archive::Destination for VaultStore {
     }
 }
 
-/// The list in the wraps blob `blob`, as it names itself, before any check
-/// of who wrote it: its Capsule's name and generation.
-fn named(blob: &[u8]) -> Option<Wraps> {
+/// The backup the wraps blob `blob` names itself for, before any check of
+/// who wrote it.
+fn named(blob: &[u8]) -> Option<String> {
     let signed = cloud_vault::log::canonical(blob)?;
-    id_core::from_cbor(signed.payload()).ok()
+    let list: Wraps = id_core::from_cbor(signed.payload()).ok()?;
+    Some(list.backup)
 }
 
 impl Store for VaultStore {
     fn backups(&self) -> Result<Vec<String>, Refused> {
+        // Each saved Capsule there, by the backup its list names, where
+        // that name is the Capsule's.
         let capsules = self.account.capsules().map_err(refused)?;
-        let Some(name) = named(&self.account.wraps()).map(|list| list.backup) else {
-            return Ok(Vec::new());
-        };
-        let saved = capsules
-            .iter()
-            .any(|c| !c.deleted && c.id == capsule_id(&name));
-        Ok(saved.then_some(name).into_iter().collect())
+        let names = capsules.iter().filter(|c| !c.deleted).filter_map(|c| {
+            let name = named(&self.account.wraps(&c.id)?)?;
+            (capsule_id(&name) == c.id).then_some(name)
+        });
+        Ok(names.collect())
     }
 
     fn snapshots(&self, capsule: &str) -> Result<Vec<Head>, Refused> {
@@ -198,9 +189,8 @@ impl Store for VaultStore {
     fn side(&self, shelf: &str, name: &str) -> Result<Option<Vec<u8>>, Refused> {
         match shelf {
             list::SHELF => {
-                let blob = self.account.wraps();
-                let of_this = named(&blob).is_some_and(|list| list.backup == name);
-                Ok(of_this.then_some(blob))
+                let blob = self.account.wraps(&capsule_id(name));
+                Ok(blob.filter(|blob| named(blob).as_deref() == Some(name)))
             }
             card::SHELF => Ok(None),
             _ => Err(Refused::Other(format!("Cloud Vault keeps no {shelf}"))),
@@ -209,13 +199,10 @@ impl Store for VaultStore {
 
     fn put_side(&self, shelf: &str, name: &str, bytes: &[u8]) -> Result<(), Refused> {
         match shelf {
-            list::SHELF => {
-                let there = named(&self.account.wraps());
-                if there.is_some_and(|list| list.backup != name) {
-                    return Err(another());
-                }
-                self.account.put_wraps(bytes.to_vec()).map_err(refused)
-            }
+            list::SHELF => self
+                .account
+                .put_wraps(&capsule_id(name), bytes.to_vec())
+                .map_err(refused),
             // Not kept there: a list seals to the computers it opens for
             // already.
             card::SHELF => Ok(()),

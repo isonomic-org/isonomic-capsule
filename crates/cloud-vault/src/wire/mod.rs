@@ -18,8 +18,8 @@ pub use args::{
 pub use failure::{Code, Failure};
 pub use head::{Checkpoint, Head, HeadRow, Row};
 pub use reply::{
-    AccountReply, CapsuleInfo, FetchReply, FindReply, HasReply, HeadReply, Link, LogReply,
-    PackStatus, PointerVersion, UndoProof, Usage,
+    AccountReply, CapsuleInfo, CapsuleWraps, FetchReply, FindReply, HasReply, HeadReply, Link,
+    LogReply, PackStatus, PointerVersion, UndoProof, Usage,
 };
 pub use request::{body_digest, Header, Op};
 

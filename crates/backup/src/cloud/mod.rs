@@ -13,8 +13,8 @@
 //!   ([`Unopened::NeedsWallet`] until it does).
 //! - A computer the owner wallet let into the account after the others were
 //!   lost is let in at Vault by its key log, and saves there.
-//! - Beside the snapshots Vault keeps one file: the list of wraps of the
-//!   Capsule that saves there, which it checks against the key log
+//! - Beside each Capsule's snapshots Vault keeps one file: its list of
+//!   wraps, which it checks against the key log
 //!   ([`store`]). It opens nothing of the backups: their key is opened only
 //!   as a folder's is ([`crate::openers`]).
 

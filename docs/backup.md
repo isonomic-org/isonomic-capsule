@@ -75,7 +75,7 @@ With `wallet: true` it pairs the phone and asks for one signature, then opens wi
 ## Not there yet
 
 - Dropping old snapshots (Desktop's 7 daily, 4 weekly and 12 monthly); every snapshot is kept.
-- Vault in a build people download (it waits on the real service), a second backup in the same account at Vault (refused before anything of it is sent), and a paid plan (it is `testing`, free, for now).
+- Vault in a build people download (it waits on the real service), and a paid plan (it is `testing`, free, for now).
 - Two computers that copied one Capsule (one Capsule ID) each make their own key, so the last to save writes the list.
 - A list is read against the account's key log as it is now: a computer removed from the account must have its lists written again by another computer first. Dropping a removed computer from older lists, the end of probation, and a wallet that changes are not there yet.
 - A list seals the newest key only: snapshots under an older key restore only on the computer that made them.

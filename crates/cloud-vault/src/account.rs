@@ -17,6 +17,7 @@
 
 mod packs;
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use id_backup::{BackupAuthKey, Root};
@@ -31,9 +32,9 @@ use crate::session::{self, find, Session};
 use crate::transport::Endpoint;
 use crate::wire::head::chain;
 use crate::wire::{
-    body_digest, AccountReply, CapsuleId, Checkpoint, Code, Failure, FindArgs, FindReply, HasReply,
-    HeadGetArgs, HeadPutArgs, HeadReply, HeadRow, LogArgs, Op, OpenArgs, PackId, PackIds,
-    PackStatus, Purge, Row, UndoArgs, UndoProof, Usage, WrapsArgs,
+    body_digest, AccountReply, CapsuleId, CapsuleWraps, Checkpoint, Code, Failure, FindArgs,
+    FindReply, HasReply, HeadGetArgs, HeadPutArgs, HeadReply, HeadRow, LogArgs, Op, OpenArgs,
+    PackId, PackIds, PackStatus, Purge, Row, UndoArgs, UndoProof, Usage, WrapsArgs,
 };
 
 /// Where this computer keeps the finder of its account's record.
@@ -98,8 +99,13 @@ impl Heads {
 /// What the account held when it was last read.
 struct Read {
     log: KeyLog,
-    wraps: Vec<u8>,
+    /// Each Capsule's wraps list.
+    wraps: BTreeMap<CapsuleId, Vec<u8>>,
     usage: Usage,
+}
+
+fn lists(wraps: Vec<CapsuleWraps>) -> BTreeMap<CapsuleId, Vec<u8>> {
+    wraps.into_iter().map(|w| (w.capsule, w.blob)).collect()
 }
 
 pub struct Account {
@@ -200,7 +206,7 @@ impl Account {
             opening,
             read: Mutex::new(Read {
                 log: reply.log,
-                wraps: reply.wraps,
+                wraps: lists(reply.wraps),
                 usage: reply.usage,
             }),
             refused: None,
@@ -329,7 +335,7 @@ impl Account {
         }
         *lock(&self.read) = Read {
             log: reply.log,
-            wraps: reply.wraps,
+            wraps: lists(reply.wraps),
             usage: reply.usage,
         };
         Ok(())
@@ -471,7 +477,8 @@ impl Account {
         self.computer()?;
         let (tip, wraps) = {
             let read = lock(&self.read);
-            (read.log.tip(), digest(domain::WRAPS, &read.wraps))
+            let list = read.wraps.get(capsule).map_or(&[][..], Vec::as_slice);
+            (read.log.tip(), digest(domain::WRAPS, list))
         };
         let row = HeadRow {
             head: engine_head,
@@ -502,20 +509,23 @@ impl Account {
         self.call(Op::HeadPut, &args.to_bytes(), &[]).map(drop)
     }
 
-    /// The wraps blob, as last read: the one signed list Vault keeps.
-    pub fn wraps(&self) -> Vec<u8> {
-        lock(&self.read).wraps.clone()
+    /// `capsule`'s wraps list, as last read, if it has one.
+    pub fn wraps(&self, capsule: &CapsuleId) -> Option<Vec<u8>> {
+        lock(&self.read).wraps.get(capsule).cloned()
     }
 
-    /// Keeps `blob` as the wraps list. When another list got there first
-    /// ([`Code::Contended`]), the account is read again before the error
-    /// comes back, so the next list follows the one there now.
-    pub fn put_wraps(&self, blob: Vec<u8>) -> Result<(), Error> {
+    /// Keeps `blob` as `capsule`'s wraps list. When another list got there
+    /// first ([`Code::Contended`]), the account is read again before the
+    /// error comes back, so the next list follows the one there now.
+    pub fn put_wraps(&self, capsule: &CapsuleId, blob: Vec<u8>) -> Result<(), Error> {
         self.computer()?;
-        let args = WrapsArgs { blob: blob.clone() };
+        let args = WrapsArgs {
+            capsule: *capsule,
+            blob: blob.clone(),
+        };
         match self.call(Op::WrapsPut, &args.to_bytes(), &[]) {
             Ok(_) => {
-                lock(&self.read).wraps = blob;
+                lock(&self.read).wraps.insert(*capsule, blob);
                 Ok(())
             }
             Err(e) if e.code() == Some(Code::Contended) => {
