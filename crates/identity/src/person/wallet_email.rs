@@ -12,22 +12,22 @@ use iam_account::{Email, Reach};
 use iam_email_login::{Challenge, Client, Code, LoginError, Service, Verified};
 use id_core::log::Log;
 
-use super::{EmailError, IdentityError, Person};
+use super::{EmailError, Person};
 
 impl Person {
-    /// Run `ask` with this computer's client and the account's key log,
-    /// newest here, under the kit's lock: the service is told of the log
-    /// the computer has, and no restore runs beside it.
+    /// Run `ask` with the key that signs for the account this computer is
+    /// in (the own ID's, or the one it joined beside it by) and the
+    /// account's key log, newest here, under the kit's lock: the service is
+    /// told of the log the computer has, and no restore runs beside it.
     fn with_wallet_log<T>(
         &self,
         ask: impl FnOnce(&Client<'_>, &Log, u64) -> Result<T, LoginError>,
     ) -> Result<T, EmailError> {
-        let (_, device) = self.signer()?;
+        self.get()?;
         let _kit = self.kit_lock();
         self.finish_stopped()?;
-        let log = self
-            .read()?
-            .ok_or_else(|| IdentityError::Unreadable("it is gone".into()))?;
+        let (side, log) = self.account_log()?;
+        let device = self.side_device(side)?;
         let client = Client::new(&device, Reach::default());
         ask(&client, &log, self.now()).map_err(|e| match e {
             LoginError::NotOwnedByWallet => EmailError::NoWallet,

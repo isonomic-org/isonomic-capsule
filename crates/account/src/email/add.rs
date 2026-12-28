@@ -12,6 +12,7 @@
 //! add is not refused, and the service then changes the address.
 
 use iam_account::Email;
+use identity::SignInKey;
 use isonomic_proto::account as wire;
 use isonomic_proto::{ErrorCode, WireError};
 
@@ -47,7 +48,7 @@ impl Emails {
         self.may_add()?;
         let email = address(email)?;
         let mut slot = self.pending();
-        let challenge = self.send(&email)?;
+        let challenge = self.send(&email, SignInKey::Account)?;
         Ok(under_way(&mut slot, challenge, email, Purpose::Add))
     }
 

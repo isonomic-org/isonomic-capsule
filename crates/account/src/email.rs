@@ -12,30 +12,31 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use iam_account::Email;
 use iam_email_login::{Challenge, Code, Held, LoginError, Refusal, Service, Verified};
-use identity::EmailError;
+use identity::{EmailError, SignInKey};
 use isonomic_proto::account::{self as wire, EmailOutcome, EmailVerified};
 use isonomic_proto::{ErrorCode, WireError};
 
 use crate::keeper::Keeper;
-use crate::record::{self, Record};
+use crate::record::{self, NotKept, Record};
 use crate::service::Connect;
 use crate::{AccountError, Accounts, Way};
 
 mod add;
 mod change;
+mod said_no;
+
+use said_no::login;
 
 /// What a code under way is for.
 enum Purpose {
-    SignIn,
+    /// Signing in, by a code asked for with the key given.
+    SignIn(SignInKey),
     /// Adding the address to a wallet account (`add`).
     Add,
     /// Changing a wallet account's address for this one (`change`): `old`
     /// is the code sent to the address it has, and `proven` whether it was
     /// right (the service ends it then).
-    Change {
-        old: Challenge,
-        proven: bool,
-    },
+    Change { old: Challenge, proven: bool },
 }
 
 /// The email sign-in, or the step on a wallet account's address, under way.
@@ -48,7 +49,16 @@ struct Pending {
 
 impl Pending {
     fn signing_in(&self) -> bool {
-        matches!(self.purpose, Purpose::SignIn)
+        matches!(self.purpose, Purpose::SignIn(_))
+    }
+
+    /// The key the code was asked for with: a step on a wallet account's
+    /// address is asked for with the account's.
+    fn key(&self) -> SignInKey {
+        match self.purpose {
+            Purpose::SignIn(key) => key,
+            Purpose::Add | Purpose::Change { .. } => SignInKey::Account,
+        }
     }
 }
 
@@ -57,6 +67,10 @@ pub struct Emails {
     accounts: Arc<Accounts>,
     connect: Connect,
     pending: Mutex<Option<Pending>>,
+    /// An address whose sign-in needs one more code, and the key it is
+    /// asked for with: the own ID's, or one made for an account beside it.
+    /// In memory only, as the sign-in is.
+    next: Mutex<Option<(Email, SignInKey)>>,
 }
 
 fn error(code: ErrorCode, message: impl Into<String>) -> WireError {
@@ -154,7 +168,12 @@ impl Emails {
             accounts,
             connect,
             pending: Mutex::default(),
+            next: Mutex::default(),
         }
+    }
+
+    fn next(&self) -> MutexGuard<'_, Option<(Email, SignInKey)>> {
+        self.next.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     fn pending(&self) -> MutexGuard<'_, Option<Pending>> {
@@ -164,21 +183,36 @@ impl Emails {
     /// Forget the sign-in under way.
     pub(crate) fn clear(&self) {
         *self.pending() = None;
+        *self.next() = None;
     }
 
     pub(crate) fn begin(&self, email: &str) -> Result<wire::Challenge, WireError> {
         not_signed_in(&self.accounts)?;
         let email = address(email)?;
         let mut slot = self.pending();
-        let challenge = self.send(&email)?;
-        Ok(under_way(&mut slot, challenge, email, Purpose::SignIn))
+        let key = self.sign_in_key(&email)?;
+        let challenge = self.send(&email, key)?;
+        Ok(under_way(&mut slot, challenge, email, Purpose::SignIn(key)))
     }
 
-    /// Send a code to `email`.
-    fn send(&self, email: &Email) -> Result<Challenge, WireError> {
+    /// The key a code to `email` is asked for with, to sign in: the one a
+    /// sign-in that needs one more code said, else the identity's choice.
+    fn sign_in_key(&self, email: &Email) -> Result<SignInKey, WireError> {
+        match &*self.next() {
+            Some((next, key)) if next == email => Ok(*key),
+            _ => self
+                .accounts
+                .identity
+                .email_sign_in_key()
+                .map_err(|e| self.wire(e)),
+        }
+    }
+
+    /// Send a code to `email`, asked for with `key`.
+    fn send(&self, email: &Email, key: SignInKey) -> Result<Challenge, WireError> {
         self.accounts
             .identity
-            .email_begin(&mut *(self.connect)(), email)
+            .email_begin(&mut *(self.connect)(), email, key)
             .map_err(|e| self.wire(e))
     }
 
@@ -193,7 +227,11 @@ impl Emails {
         let found = self
             .accounts
             .identity
-            .email_verify(&mut *(self.connect)(), &pending.challenge, &code)
+            .email_verify(
+                &mut *(self.connect)(),
+                (&pending.challenge, pending.key()),
+                &code,
+            )
             .map_err(|e| self.wire(e))?;
         let (outcome, address) = match &found {
             Verified::NoAccount => (EmailOutcome::New, None),
@@ -249,11 +287,26 @@ impl Emails {
             .ok_or_else(|| error(ErrorCode::BadRequest, "check the code first"))?;
         let held = pick(found).map_err(|why| error(ErrorCode::BadRequest, why))?;
         let (identity, mut service) = (&self.accounts.identity, (self.connect)());
+        let (challenge, key) = (&pending.challenge, pending.key());
         let id = match held {
-            Some(held) => identity.email_join(&mut *service, &pending.challenge, held),
-            None => identity.email_create(&mut *service, &pending.challenge),
-        }
-        .map_err(|e| self.wire(e))?;
+            Some(held) => {
+                identity.email_join(&mut *service, (challenge, &pending.email, key), held)
+            }
+            None => identity.email_create(&mut *service, (challenge, key)),
+        };
+        let id = match id {
+            Ok(id) => id,
+            Err(e) => {
+                let Some(key) = e.next_code() else {
+                    return Err(self.wire(e));
+                };
+                // One more code, asked for with `key`, finishes it.
+                *self.next() = Some((pending.email.clone(), key));
+                *slot = None;
+                return Err(error(ErrorCode::CodeExpired, e.to_string()));
+            }
+        };
+        *self.next() = None;
         let kept = Record {
             version: record::VERSION,
             address: id.clone(),
@@ -272,13 +325,14 @@ impl Emails {
                 format!("Isonomic couldn't save your account in its data folder ({why}). Sign in again."),
             )
         };
-        record::write(&self.accounts.root, &kept).map_err(not_kept)?;
-        // Said to have worked only once it reads back.
-        match self.accounts.account() {
-            Ok(Some(_)) => Ok(kept),
-            Ok(None) => Err(not_kept("it didn't read back".into())),
-            Err(e) => Err(not_kept(e.to_string())),
-        }
+        let why = |e| match e {
+            NotKept::Unsaved(why) | NotKept::Unread(Some(why)) => why,
+            NotKept::Unread(None) => "it didn't read back".into(),
+        };
+        self.accounts
+            .keep_record(&kept)
+            .map_err(|e| not_kept(why(e)))?;
+        Ok(kept)
     }
 
     /// Read the account from the service: keep its longer key log, and
@@ -351,7 +405,8 @@ impl Emails {
         let identity = &self.accounts.identity;
         let pending = slot.as_ref().ok_or_else(start_again)?;
         if pending.found.is_none() {
-            let found = identity.email_verify(service, &pending.challenge, code);
+            let asked = (&pending.challenge, pending.key());
+            let found = identity.email_verify(service, asked, code);
             let found = self.checked(slot, found)?;
             if let Verified::Account(_) = found {
                 *slot = None;
@@ -390,90 +445,4 @@ impl Emails {
 
 fn refused(why: impl std::fmt::Display) -> WireError {
     error(ErrorCode::AccountRefused, why.to_string())
-}
-
-/// What the person reads when the service said no or did not answer.
-fn login(e: LoginError) -> WireError {
-    let why = match e {
-        LoginError::Refused(why) => why,
-        LoginError::Unreachable => {
-            return error(
-                ErrorCode::ServiceUnreachable,
-                "Isonomic can't reach the sign-in service. Try again in a moment.",
-            )
-        }
-        LoginError::OnlyThisDevice => {
-            return error(
-                ErrorCode::RemoteDisabled,
-                "Turn off Only this device first.",
-            )
-        }
-        LoginError::DatedAhead => {
-            return refused(
-                "Your account's record is dated in the future. Check this computer's clock, then \
-                 ask for a new code.",
-            )
-        }
-        LoginError::BadCode => return error(ErrorCode::BadRequest, "a code is six digits"),
-        LoginError::NotThisAccount | LoginError::Fork | LoginError::Behind => {
-            return refused("This computer and the sign-in service disagree about your account.")
-        }
-        other => {
-            capsule_core::log::line(&format!("account: the sign-in service's answer: {other}"));
-            return error(
-                ErrorCode::ServiceUnreachable,
-                "The sign-in service gave an answer Isonomic can't use. Try again in a moment.",
-            );
-        }
-    };
-    match why {
-        Refusal::WrongCode(left) => error(
-            ErrorCode::CodeWrong,
-            match left {
-                1 => "That code isn't right. 1 try is left.".to_string(),
-                left => format!("That code isn't right. {left} tries are left."),
-            },
-        ),
-        Refusal::TooSoon(seconds) => error(
-            ErrorCode::RateLimited,
-            format!(
-                "A code was just sent. Ask for another in {} seconds.",
-                seconds.max(1)
-            ),
-        ),
-        Refusal::TooManyCodes => error(
-            ErrorCode::RateLimited,
-            "Too many codes were sent to this address. Try again in an hour.",
-        ),
-        Refusal::TooManyComputers => error(
-            ErrorCode::RateLimited,
-            "Too many computers signed in to this account today. Try again tomorrow.",
-        ),
-        Refusal::BadEmail => error(ErrorCode::BadRequest, "that is not an email address"),
-        Refusal::TestAddressOnly => error(
-            ErrorCode::BadRequest,
-            "This is a test sign-in: use an address that ends in .test.",
-        ),
-        Refusal::Clock => {
-            refused("This computer's clock is wrong. Set it, then ask for a new code.")
-        }
-        Refusal::NeedsApproval | Refusal::BadApproval => refused(
-            "This account lets a new computer in only with another of its computers, or its \
-             recovery kit.",
-        ),
-        Refusal::HasAccount => refused("This email or this computer already has an account."),
-        Refusal::NoChallenge
-        | Refusal::OtherComputer
-        | Refusal::NoTriesLeft
-        | Refusal::NotVerified
-        | Refusal::NoAccount
-        | Refusal::NotAContinuation => start_again(),
-        // A new code would not help with the rest.
-        why => {
-            capsule_core::log::line(&format!("account: the sign-in service refused: {why}"));
-            refused(format!(
-                "The sign-in service can't sign this computer in ({why})."
-            ))
-        }
-    }
 }

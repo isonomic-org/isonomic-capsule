@@ -43,6 +43,7 @@ use isonomic_proto::identity::Identity;
 use isonomic_proto::{ErrorCode, WireError};
 
 pub use id_keys::Protection;
+pub use person::SignInKey;
 pub use person::{AccountKeys, WalletAsk, WalletLogs, WalletLogsError};
 pub use person::{Backend, EmailError, IdentityError, KeyPlace, LinkError, OpenBackend, Person};
 pub use wallet::WalletAddress;
@@ -160,6 +161,16 @@ impl Inner {
         *self.resources.lock().unwrap_or_else(|p| p.into_inner()) = None;
         self.permissions.forget();
         self.misses.changed();
+    }
+
+    /// An account was joined. With the own ID set aside, what was read
+    /// about apps and grants was that ID's and is forgotten; joined beside
+    /// it, the own ID and its grants stay the person's as they were.
+    pub(crate) fn joined(&self) {
+        let beside = self.person.account_side();
+        if !matches!(beside, Ok(person::Side::Beside(_))) {
+            self.forget();
+        }
     }
 
     fn granted(&self, manifest: &isonomic_proto::Manifest) -> Result<(), IdentityError> {

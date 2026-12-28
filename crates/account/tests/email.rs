@@ -231,8 +231,7 @@ fn approve_an_app(root: &Path) {
 #[tokio::test]
 async fn a_new_address_keeps_the_id_and_a_restart_keeps_the_account() {
     let (login, computer) = (Login::new(), Computer::new(1));
-    // Data of its own does not stand in the way of a new account.
-    approve_an_app(computer.dir.path());
+    // A computer not in use: one code (one in use: tests/beside.rs).
     let engine = computer.engine(&login);
     let local = engine.get().await;
     assert_eq!(local.kind, AccountKind::Local);
@@ -330,32 +329,17 @@ async fn a_second_computer_joins_and_its_own_id_is_set_aside() {
 }
 
 #[tokio::test]
-async fn a_computer_with_an_app_does_not_join() {
+async fn a_computer_with_an_app_joins_beside_with_one_code() {
     let login = Login::new();
     let (first, second) = (Computer::new(1), Computer::new(2));
-    first.engine(&login).sign_in(&login).await.unwrap();
+    let account = first.engine(&login).sign_in(&login).await.unwrap();
     approve_an_app(second.dir.path());
     let engine = second.engine(&login);
     let own = engine.get().await;
-    let refused = engine.sign_in(&login).await.unwrap_err();
-    assert_eq!(refused.code, ErrorCode::AccountRefused);
-    // It says why, and what can be done instead (Desktop #284).
-    assert!(
-        refused.message.contains("apps or chats"),
-        "{}",
-        refused.message
-    );
-    assert!(
-        refused.message.contains("on its own"),
-        "{}",
-        refused.message
-    );
-    assert!(
-        refused.message.contains("no account yet"),
-        "{}",
-        refused.message
-    );
-    assert_eq!(engine.get().await, own);
+    // The code was asked for with a key made for the account (tests/beside.rs
+    // goes on).
+    assert_eq!(engine.sign_in(&login).await.unwrap(), account);
+    assert_eq!(engine.identity.person_id().unwrap(), own.address);
     assert_eq!(second.entries(), 1);
 }
 

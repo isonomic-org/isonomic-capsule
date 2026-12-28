@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::page::Way;
+use crate::Accounts;
 
 /// The version this build writes and reads.
 pub(crate) const VERSION: u32 = 1;
@@ -129,4 +130,51 @@ pub(crate) fn forget_added_email(root: &Path, id: &str) -> Result<(), String> {
         _ => {}
     }
     capsule_core::durable::sync_folder(&root.join("identity")).map_err(|e| e.to_string())
+}
+
+/// Why a record was not kept.
+pub(crate) enum NotKept {
+    /// It could not be written.
+    Unsaved(String),
+    /// It was written, and doesn't read back as the account signed in to:
+    /// why, if reading failed.
+    Unread(Option<String>),
+}
+
+impl Accounts {
+    /// Keep `kept` as the account signed in to: said to have worked once it
+    /// reads back. If it doesn't, an account just joined beside the own ID
+    /// is let go again, so that none stays joined that no record names.
+    pub(crate) fn keep_record(&self, kept: &Record) -> Result<(), NotKept> {
+        let done = match write(&self.root, kept) {
+            Err(e) => Err(NotKept::Unsaved(e)),
+            Ok(()) => match self.account() {
+                Ok(Some(_)) => Ok(()),
+                Ok(None) => Err(NotKept::Unread(None)),
+                Err(e) => Err(NotKept::Unread(Some(e.to_string()))),
+            },
+        };
+        if done.is_err() {
+            self.leave_beside();
+        }
+        done
+    }
+
+    /// At the start: with no record, nobody is signed in, and an account
+    /// joined beside the own ID is let go. An engine stopped after the
+    /// identity kept the account and before this record was.
+    pub(crate) fn leave_unrecorded(&self) {
+        if !matches!(read(&self.root), Ok(Some(_))) {
+            self.leave_beside();
+        }
+    }
+
+    fn leave_beside(&self) {
+        if let Err(e) = self.identity.leave_beside() {
+            capsule_core::log::line(&format!(
+                "account: an account joined beside this computer's own ID with no record of \
+                 it was not let go ({e})"
+            ));
+        }
+    }
 }

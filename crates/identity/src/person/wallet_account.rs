@@ -14,18 +14,20 @@
 //!    leaves the log with whoever keeps the logs.
 //!
 //! Joining sets this computer's own ID aside, never deleted and never
-//! merged, and only while no app has data under it, as for an email account
-//! (`email`). The entry that lets a computer in on the wallet's word is a
-//! draft of the identity library, which only a test build takes.
+//! merged, while no app has data under it, as for an email account
+//! (`email`). Once apps have data under it, the own ID stays as it is and
+//! the account is joined beside it, by a key of its own (`beside`). The
+//! entry that lets a computer in on the wallet's word is a draft of the
+//! identity library, which only a test build takes.
 
 use iam_account::{Account, WalletJoin};
 use id_core::log::{Binding, BindingCheck, Log};
-use id_core::{KeyAlg, PrincipalId, Signer};
+use id_core::{PrincipalId, Signer};
 use id_eth::Address;
 use serde::{Deserialize, Serialize};
 
-use super::email::JOINED_ROTATION;
-use super::{key, EmailError, IdentityError, LinkError, Person};
+use super::beside::{may_stand_beside, Joining, Side};
+use super::{EmailError, IdentityError, LinkError, Person};
 
 /// How long the wallet's word to let a computer in counts, in seconds: as
 /// long as a sign-in page waits.
@@ -72,10 +74,11 @@ enum AskWay {
         /// The log the service keeps of it.
         held: Option<Log>,
     },
-    /// Sign in to the account of this log, which has this computer in it.
-    Inside(Log),
-    /// Let this computer into the account of this log.
-    Join(Log, Box<WalletJoin>),
+    /// Sign in to the account of this log, which has this computer in it,
+    /// on this side.
+    Inside(Log, Side),
+    /// Let this computer into the account of this log, on this side.
+    Join(Log, Box<WalletJoin>, Side),
 }
 
 impl WalletAsk {
@@ -143,15 +146,21 @@ impl Person {
             // This computer's ID is that wallet's too: two accounts of one.
             return Err(EmailError::Apart.into());
         }
-        self.unused()?;
-        let device = self.device_key()?;
+        let side = match self.in_use()? {
+            false => Side::Own,
+            true => {
+                may_stand_beside(&own, &held, &Joining::Wallet)?;
+                self.leave_stale(Some(&held))?;
+                Side::Beside(self.join_set())
+            }
+        };
+        let device = self.join_device(side)?;
         if held.state().keys.contains_key(&device.public_key()) {
             // Let in before, and it was not kept here.
-            return Ok(ask(&held.id().clone(), AskWay::Inside(held)));
+            return Ok(ask(&held.id().clone(), AskWay::Inside(held, side)));
         }
         let logs = logs.ok_or(WalletLogsError::Unreachable)?;
-        let label = self.label(JOINED_ROTATION);
-        let rotation = key(&self.backend()?.keys, &label, KeyAlg::P256)?;
+        let rotation = self.join_rotation(side)?;
         let join = WalletJoin {
             account: *wallet,
             wallet: *wallet,
@@ -165,7 +174,7 @@ impl Person {
         Ok(WalletAsk {
             wallet: *wallet,
             message: join.message(),
-            way: AskWay::Join(held, Box::new(join)),
+            way: AskWay::Join(held, Box::new(join), side),
         })
     }
 
@@ -235,21 +244,24 @@ impl Person {
         go: &dyn Fn() -> Result<(), String>,
     ) -> Result<PrincipalId, LinkError> {
         let WalletAsk { wallet, way, .. } = ask;
-        let (held, join) = match way {
+        let (held, join, side) = match way {
             AskWay::Own { ours, held } => {
                 return self.own_sign_in(&wallet, proof, held, ours, logs, go);
             }
-            AskWay::Inside(held) => (held, None),
-            AskWay::Join(held, join) => (held, Some(join)),
+            AskWay::Inside(held, side) => (held, None, side),
+            AskWay::Join(held, join, side) => (held, Some(join), side),
         };
-        let device = self.device_key()?;
+        let device = self.side_device(side)?;
         let _kit = self.kit_lock();
         // Looked at again: the person took their time.
         let own = self.own_wallet_log(&wallet)?;
         if id_eth::bound_address(own.state()).is_some() || own.id() == held.id() {
             return Err(EmailError::Apart.into());
         }
-        self.unused()?;
+        match side {
+            Side::Own => self.unused()?,
+            Side::Beside(_) => may_stand_beside(&own, &held, &Joining::Wallet)?,
+        }
         let mut log = held;
         match join {
             None => {
@@ -273,10 +285,18 @@ impl Person {
                 // sign-in finds this computer in the log.
                 logs.keep(&log)?;
                 // An app may have been approved while the service answered.
-                self.unused()?;
+                if side == Side::Own {
+                    self.unused()?;
+                }
             }
         }
-        self.become_account(&own, &log, None)?;
+        match side {
+            Side::Own => self.become_account(&own, &log, None)?,
+            Side::Beside(_) => {
+                let device = device.public_key();
+                self.keep_beside(side, &own, &log, &Joining::Wallet, &device)?;
+            }
+        }
         Ok(log.id().clone())
     }
 
@@ -353,13 +373,11 @@ impl Person {
     /// this computer's. Asks the key store only when there are several.
     pub fn computers(&self) -> Result<Vec<(String, u64, bool)>, IdentityError> {
         self.get()?;
-        let log = self
-            .read()?
-            .ok_or_else(|| IdentityError::Unreadable("it is gone".into()))?;
+        let (side, log) = self.account_log()?;
         let found = iam_account::devices(&log);
         let this = match found.len() {
             1 => None,
-            _ => Some(self.device_key()?.public_key()),
+            _ => Some(self.side_device(side)?.public_key()),
         };
         let shown = found.into_iter().map(|d| {
             let ours = this.as_ref().is_none_or(|this| *this == d.key);

@@ -70,9 +70,11 @@ impl LinkError {
 }
 
 impl Person {
-    /// The person's ID and the wallet its log binds, if it has them.
+    /// The account's ID and the wallet its log binds, if it has them: the
+    /// own ID's, or those of the account joined beside it.
     pub fn wallet(&self) -> Result<Option<(PrincipalId, Address)>, IdentityError> {
-        Ok(self.read()?.and_then(|log| {
+        let side = self.account_side()?;
+        Ok(self.read_side(side)?.and_then(|log| {
             let address = id_eth::bound_address(log.state())?;
             Some((log.id().clone(), address))
         }))

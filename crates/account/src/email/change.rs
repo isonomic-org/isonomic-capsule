@@ -19,7 +19,7 @@
 
 use iam_account::Email;
 use iam_email_login::{LoginError, Refusal};
-use identity::EmailError;
+use identity::{EmailError, SignInKey};
 use isonomic_proto::account as wire;
 use isonomic_proto::{ErrorCode, WireError};
 
@@ -82,8 +82,8 @@ impl Emails {
             return Err(refused("That is your account's email already."));
         }
         let mut slot = self.pending();
-        let challenge = self.send(&email)?;
-        let old = self.send(&old)?;
+        let challenge = self.send(&email, SignInKey::Account)?;
+        let old = self.send(&old, SignInKey::Account)?;
         let mut sent = under_way(
             &mut slot,
             challenge,

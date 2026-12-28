@@ -14,9 +14,9 @@
 //! sign-in service through the identity library's client. The calls the
 //! window makes for both are in `wire`.
 //!
-//! **Signing out** ([`Accounts::sign_out`]) forgets the account's record on
-//! this computer and nothing else: the ID, its log and its keys stay, so
-//! the same email or wallet signs in again, and nothing asks for a kit.
+//! **Signing out** ([`Accounts::sign_out`]) forgets the account here and no
+//! more: the own ID, its log and its keys stay, so the same email or
+//! wallet signs in again, and nothing asks for a kit.
 //!
 //! An account is a person's, not a workspace's: nothing here names or
 //! counts workspaces, so an account can hold any number of them.
@@ -65,7 +65,7 @@ pub use identity::WalletAddress;
 use page::Answer;
 pub use page::{parse_address, show as show_address, Page, Way};
 pub use phone::{PhoneError, PhonePairing, PhoneSetup, PhoneStatus, PhoneStep, Purpose};
-use record::Record;
+use record::{NotKept, Record};
 pub use waiting::Ended;
 pub use wire::Wire;
 
@@ -214,7 +214,7 @@ impl Accounts {
         identity: IdentityService,
         clock: Arc<dyn Clock>,
     ) -> Arc<Self> {
-        Arc::new(Self {
+        let accounts = Arc::new(Self {
             root: root.to_path_buf(),
             page,
             logs,
@@ -225,7 +225,9 @@ impl Accounts {
             progress: watch::Sender::default(),
             window: OnceLock::new(),
             phone: phone::Phones::default(),
-        })
+        });
+        accounts.leave_unrecorded();
+        accounts
     }
 
     /// The account the person is signed in to, if any. Reads the Capsule,
@@ -457,17 +459,15 @@ impl Accounts {
     }
 
     fn keep(&self, kept: &Record) -> Result<(), String> {
-        // The wallet stays linked if this fails; signing in again finds it
-        // linked and only keeps the account.
-        record::write(&self.root, kept).map_err(|e| {
-            format!("Isonomic couldn't save your account in its data folder ({e}). Try again.")
-        })?;
-        // Said to have worked only once it reads back.
-        match self.account() {
-            Ok(Some(_)) => Ok(()),
-            Ok(None) => Err(STOPPED.to_string()),
-            Err(e) => Err(e.to_string()),
-        }
+        // An own ID's wallet stays linked if this fails; signing in again
+        // finds it linked and only keeps the account.
+        self.keep_record(kept).map_err(|e| match e {
+            NotKept::Unsaved(e) => {
+                format!("Isonomic couldn't save your account in its data folder ({e}). Try again.")
+            }
+            NotKept::Unread(None) => STOPPED.to_string(),
+            NotKept::Unread(Some(e)) => e,
+        })
     }
 
     /// Tell how sign-in `number` ended: the window first.
@@ -493,9 +493,11 @@ impl Accounts {
         self.identity.key_place()
     }
 
-    /// Forget on this computer that the person is signed in. The ID stays
-    /// the account's, so only the same email or wallet signs in again.
+    /// Forget on this computer that the person is signed in: an account
+    /// joined beside the own ID whole (`identity`'s `beside`), else the
+    /// record alone, so only the same email or wallet signs in again.
     pub fn sign_out(&self) -> Result<(), String> {
+        self.identity.leave_beside().map_err(|e| e.to_string())?;
         record::forget(&self.root)
     }
 

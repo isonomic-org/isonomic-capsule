@@ -19,6 +19,7 @@ dependencies = [
  "isonomic-proto",
  "registry",
  "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
@@ -1440,6 +1441,7 @@ dependencies = [
  "ciborium",
  "id-core",
  "id-eth",
+ "p256",
  "serde",
  "serde_bytes",
 ]

@@ -13,9 +13,19 @@
 //! it and takes the service's copy, which goes on from the log kept here.
 //!
 //! **An address with an account** ([`Person::email_join`]) puts this
-//! computer in that account. Its own ID is set aside, never deleted and
-//! never merged, as for a recovery kit, and only while no app has data
-//! under it. The device key stays the one the code was asked for with.
+//! computer in that account. While no app has data under its own ID, that
+//! ID is set aside, never deleted and never merged, as for a recovery kit,
+//! and the device key stays the one the code was asked for with. Once apps
+//! have data under it, the own ID stays as it is and the account is joined
+//! beside it, with a key of its own (`beside`): the code is then asked for
+//! with that key ([`SignInKey::Beside`]).
+//!
+//! **Which key asks** ([`Person::email_sign_in_key`]): on a computer in
+//! use whose own ID is in no email account, the first code is asked for
+//! with the key made for an account beside it, so the own ID's key asks
+//! for an address only to make it that address's account. A new address
+//! then takes one more code, asked for with the own ID's key
+//! ([`EmailError::OwnCode`]).
 //!
 //! **The address of this very ID** ([`Person::email_join`] too) signs in
 //! again when the account's record here was lost, and after the recovery
@@ -23,24 +33,21 @@
 //! key out, so the service is told, forgets the account, and has it anew.
 //!
 //! `identity/email-login.json` says which managed key is the service's,
-//! since the log cannot. It counts only while `person.log` commits that key.
+//! since the log cannot (`email_login`).
 
 use iam_account::managed::{commit_managed_entry, commitment, has_managed};
 use iam_account::Reach;
 use iam_email_login::{Challenge, Client, Held, LoginError, Refusal, Service};
 use id_core::log::{Commitment, Log};
 use id_core::{Digest, KeyAlg, PrincipalId, Signer};
-use serde::{Deserialize, Serialize};
+use id_keys::StoredKey;
 
+use super::beside::{Side, SignInKey};
 use super::{key, IdentityError, LinkError, Person};
-use crate::kit::{app_data, AppData};
 
 /// The label of the rotation key an account commits when this computer
 /// joins it.
 pub(super) const JOINED_ROTATION: &str = "device-rotation-joined";
-
-/// The version of `email-login.json` this build writes and reads.
-const VERSION: u32 = 1;
 
 /// Why an email sign-in did not finish. Nothing was changed here.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -72,6 +79,34 @@ pub enum EmailError {
          wallet that has no account yet to give it an account of its own."
     )]
     InUse,
+    /// The account is joined beside this computer's own ID, with a key of
+    /// its own, and the code was asked for with the own ID's key.
+    #[error(
+        "This computer already has apps or chats of its own. It keeps them under its own \
+         Isonomic ID and joins your account with a key of its own, so it needs one more code. \
+         Ask for a new code, then type it."
+    )]
+    NewCode,
+    /// The address has no account, so this computer's own ID becomes
+    /// its account, and the code was asked for with a key made for an
+    /// account beside it.
+    #[error(
+        "This computer already has apps or chats of its own. Your new account keeps them, and \
+         it needs one more code to be made. Ask for a new code, then type it."
+    )]
+    OwnCode,
+    /// The identity library found a key in both identities.
+    #[error(
+        "This computer's own Isonomic ID and that account share a key, so this computer can't \
+         join it beside its own ID. Nothing was changed."
+    )]
+    SharedKey,
+    /// The account is this computer's own ID: it signs in, it doesn't join.
+    #[error(
+        "That account is this computer's own Isonomic ID. Sign in with it instead. Nothing was \
+         changed."
+    )]
+    SameId,
     #[error(
         "Isonomic couldn't check this computer's data, so nothing was changed. Try again in a \
          moment."
@@ -101,6 +136,18 @@ pub enum EmailError {
     Identity(#[from] IdentityError),
 }
 
+impl EmailError {
+    /// The key the next code is to be asked for with, where this error says
+    /// the sign-in needs one more code.
+    pub fn next_code(&self) -> Option<SignInKey> {
+        match self {
+            Self::NewCode => Some(SignInKey::Beside),
+            Self::OwnCode => Some(SignInKey::Own),
+            _ => None,
+        }
+    }
+}
+
 impl From<LoginError> for EmailError {
     fn from(e: LoginError) -> Self {
         match e {
@@ -111,66 +158,9 @@ impl From<LoginError> for EmailError {
     }
 }
 
-/// `identity/email-login.json`.
-#[derive(Serialize, Deserialize)]
-struct Kept {
-    version: u32,
-    id: String,
-    /// The managed key's fingerprint, in hexadecimal.
-    managed: String,
-}
-
 impl Person {
-    fn email_file(&self) -> std::path::PathBuf {
-        self.root.join("identity").join("email-login.json")
-    }
-
-    /// The person's ID, if its log commits the sign-in service's key: the
-    /// ID is an email account. Reads files only.
-    pub fn email_login(&self) -> Result<Option<PrincipalId>, IdentityError> {
-        let Some(kept) = self.kept_managed()? else {
-            return Ok(None);
-        };
-        Ok(self.read()?.and_then(|log| {
-            let committed =
-                |c: &Commitment| has_managed(log.state(), &c.key) && c.key.to_hex() == kept.managed;
-            let ours = log.id().as_str() == kept.id && log.state().next.iter().any(committed);
-            ours.then(|| log.id().clone())
-        }))
-    }
-
-    /// `email-login.json`, whether or not the log commits its key.
-    fn kept_managed(&self) -> Result<Option<Kept>, IdentityError> {
-        let text = match std::fs::read_to_string(self.email_file()) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(IdentityError::Unreadable(e.to_string())),
-        };
-        // A damaged file says nothing; signing in again writes it anew.
-        let kept = serde_json::from_str::<Kept>(&text).ok();
-        Ok(kept.filter(|k| k.version == VERSION))
-    }
-
-    /// Whether the ID of `log` is an email account, or may be one: the
-    /// service was asked to take it, and its answer never came.
-    pub(super) fn email_claimed(&self, log: &Log) -> Result<bool, IdentityError> {
-        let kept = self.kept_managed()?;
-        Ok(kept.is_some_and(|k| k.id == log.id().as_str()))
-    }
-
-    pub(super) fn keep_managed(&self, log: &Log, managed: &Digest) -> Result<(), IdentityError> {
-        let kept = Kept {
-            version: VERSION,
-            id: log.id().as_str().to_string(),
-            managed: managed.to_hex(),
-        };
-        let text = serde_json::to_string_pretty(&kept).expect("plain fields serialize");
-        crate::files::write_whole(&self.email_file(), text.as_bytes())
-            .map_err(|e| IdentityError::Save(e.to_string()))
-    }
-
     /// The log to sign in with: this computer's, linked to no wallet.
-    fn own_log(&self) -> Result<Log, EmailError> {
+    pub(super) fn own_log(&self) -> Result<Log, EmailError> {
         self.finish_stopped()?;
         let log = self
             .read()?
@@ -182,24 +172,32 @@ impl Person {
         Ok(log)
     }
 
-    fn in_no_account(&self) -> Result<(), EmailError> {
-        match self.email_login()? {
-            Some(_) => Err(EmailError::OtherAccount),
-            None => Ok(()),
+    /// This computer is in no account: its own ID is none, and none is
+    /// joined beside it.
+    pub(super) fn in_no_account(&self) -> Result<(), EmailError> {
+        let beside = self.account_side()? != Side::Own;
+        match beside || self.email_login_of(Side::Own)?.is_some() {
+            true => Err(EmailError::OtherAccount),
+            false => Ok(()),
         }
     }
 
     /// Make the person's ID the account of the address `challenge` was
-    /// verified for. The address has no account yet.
+    /// verified for, the code having been asked for with `with`. The
+    /// address has no account yet. [`EmailError::OwnCode`] says the code
+    /// was not asked for with the own ID's key, and one that is makes it.
     pub fn email_create(
         &self,
         service: &mut dyn Service,
-        challenge: &Challenge,
+        (challenge, with): (&Challenge, SignInKey),
     ) -> Result<PrincipalId, EmailError> {
         let (_, device) = self.signer()?;
         let _kit = self.kit_lock();
         let log = self.own_log()?;
         self.in_no_account()?;
+        if with != SignInKey::Own {
+            return Err(EmailError::OwnCode);
+        }
         self.create(service, challenge, &device, log)
     }
 
@@ -236,8 +234,8 @@ impl Person {
         // Kept before the service is asked: if its answer is lost, it may
         // hold a log that goes on from this one, and no wallet may take
         // the ID the other way (`email_claimed`).
-        let before = std::fs::read(self.email_file()).ok();
-        let known = self.email_login()?.is_some();
+        let before = std::fs::read(self.email_file(Side::Own)).ok();
+        let known = self.email_login_of(Side::Own)?.is_some();
         self.keep_managed(&log, &managed)?;
         let registered = client.register(service, challenge, &log, managed, self.now());
         if let Err(e) = registered {
@@ -263,8 +261,8 @@ impl Person {
     /// The service does not have it: what the file said before stands.
     fn unclaim(&self, before: Option<Vec<u8>>) {
         let undone = match before {
-            Some(before) => crate::files::write_whole(&self.email_file(), &before),
-            None => std::fs::remove_file(self.email_file()),
+            Some(before) => crate::files::write_whole(&self.email_file(Side::Own), &before),
+            None => std::fs::remove_file(self.email_file(Side::Own)),
         };
         if let Err(e) = undone {
             capsule_core::log::line(&format!(
@@ -273,15 +271,20 @@ impl Person {
         }
     }
 
-    /// Put this computer in the account `held`, which the address
-    /// `challenge` was verified for signs in to. Gives the account's ID,
-    /// which is the person's from here on.
+    /// Put this computer in the account `held`, which the address `email`
+    /// that `challenge` was verified for signs in to, the code having been
+    /// asked for with `with`. Gives the account's ID. While no app has data
+    /// here it is the person's from here on; otherwise it is joined beside
+    /// the own ID, which stays the person's.
     pub(crate) fn email_join(
         &self,
         service: &mut dyn Service,
-        challenge: &Challenge,
+        (challenge, email, with): (&Challenge, &iam_account::Email, SignInKey),
         held: &Held,
     ) -> Result<PrincipalId, EmailError> {
+        if with == SignInKey::Beside {
+            return self.email_join_beside(service, challenge, email, held);
+        }
         let (_, device) = self.signer()?;
         let _kit = self.kit_lock();
         let own = self.own_log()?;
@@ -289,31 +292,47 @@ impl Person {
             return self.sign_in_again(service, challenge, &device, own, held);
         }
         self.in_no_account()?;
+        if self.in_use()? {
+            // Checked before a second code is asked for.
+            let joining = super::beside::Joining::Email {
+                email,
+                managed: held.managed,
+            };
+            super::beside::may_stand_beside(&own, &held.log, &joining)?;
+            return Err(EmailError::NewCode);
+        }
+        let (log, managed) = self.let_in(service, challenge, held, (Side::Own, &device))?;
+        // An app may have been approved while the service answered.
         self.unused()?;
-        let inside = held.log.state().keys.contains_key(&device.public_key());
-        let (log, managed) = if inside {
-            // Let in before, and the answer was lost or not kept.
-            (held.log.clone(), held.managed)
-        } else {
-            let label = self.label(JOINED_ROTATION);
-            let rotation = key(&self.backend()?.keys, &label, KeyAlg::P256)?;
-            let first = rotation.public_key().fingerprint();
-            let client = Client::new(&device, Reach::default());
-            let joined = client.join(service, challenge, held, first, None, self.now())?;
-            // An app may have been approved while the service answered.
-            self.unused()?;
-            (joined.log, joined.managed)
-        };
         self.become_account(&own, &log, Some(&managed))?;
         Ok(log.id().clone())
     }
 
+    /// `held`'s log and managed key with `device`, this computer's key on
+    /// `side`, in it: as the service has them if it let this computer in
+    /// before and the answer was lost or not kept, else joined now by the
+    /// code `challenge`, committing `side`'s rotation key.
+    pub(super) fn let_in(
+        &self,
+        service: &mut dyn Service,
+        challenge: &Challenge,
+        held: &Held,
+        (side, device): (Side, &StoredKey),
+    ) -> Result<(Log, Digest), EmailError> {
+        if held.log.state().keys.contains_key(&device.public_key()) {
+            return Ok((held.log.clone(), held.managed));
+        }
+        let first = self.join_rotation(side)?.public_key().fingerprint();
+        let client = Client::new(device, Reach::default());
+        let joined = client.join(service, challenge, held, first, None, self.now())?;
+        Ok((joined.log, joined.managed))
+    }
+
     /// No app has data under this computer's ID.
     pub(super) fn unused(&self) -> Result<(), EmailError> {
-        match app_data(&self.root) {
-            AppData::None => Ok(()),
-            AppData::Some => Err(EmailError::InUse),
-            AppData::Unknown => Err(EmailError::Unchecked),
+        match self.in_use()? {
+            false => Ok(()),
+            true => Err(EmailError::InUse),
         }
     }
 
@@ -405,13 +424,15 @@ impl Person {
         Ok(())
     }
 
-    /// When the person's ID was made, in Unix seconds.
+    /// When the account's ID was made, in Unix seconds: the own ID's, or
+    /// the one joined beside it.
     pub fn made_at(&self) -> Result<Option<u64>, IdentityError> {
         let first = |log: Log| {
             let entry = log.entries().first()?.payload().to_vec();
             let entry: id_core::log::Entry = id_core::from_cbor(&entry).ok()?;
             Some(entry.at)
         };
-        Ok(self.read()?.and_then(first))
+        let side = self.account_side()?;
+        Ok(self.read_side(side)?.and_then(first))
     }
 }
