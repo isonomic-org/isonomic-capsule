@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::contract::{BoxFuture, SandboxError};
-use crate::policy::Limits;
 use crate::ChildEnv;
+use crate::Limits;
 
 /// A sandbox the host started, by the id the host gave it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

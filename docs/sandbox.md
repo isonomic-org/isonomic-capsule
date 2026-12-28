@@ -3,7 +3,7 @@
 Agents run commands on the person's devices, in a sandbox. The work is split in two:
 
 - **The engine decides when and why.** It owns the sessions, the person's approvals and the grants, each session's workspace and its cap, where a session's commands run, the supervisor that starts and restarts long-lived sandboxes, and the run log.
-- **The sandbox library decides how.** It owns the backends: what an OS offers to hold a command (on Linux: Landlock, seccomp and namespaces; on a Mac: a Seatbelt profile; on Windows: nothing yet), and the long-lived sandboxes it boots, drives and destroys. It lives in `isonomic-sandbox` and is to be linked into the engine as a Rust crate, `sandbox-host`, pinned to a commit, not run as a separate service. It is not published yet (see Linking the library).
+- **The sandbox library decides how.** It owns the backends: what an OS offers to hold a command (on Linux: Landlock, seccomp and namespaces; on a Mac: a Seatbelt profile; on Windows: nothing yet), and the long-lived sandboxes it boots, drives and destroys. It lives in `isonomic-cells` (Isonomic Sandbox) and is linked into every build as Rust crates pinned to a commit, not run as a separate service (see Linking the library).
 
 The line between the two is `crates/sandbox-link`. The tool is `agents::RunCommand` (`run_command`), over `agents::AgentCommands`.
 
@@ -45,9 +45,11 @@ The `Policy` is what the engine asks for:
 
 ## Linking the library
 
-- `sandbox_link::platform()` gives this OS's backend for one-off commands, and the host for long-lived sandboxes when the library has one, or why there is none. `sandbox_link::LINKED` says whether this build links the library.
-- The feature `sandbox-host`, on `sandbox-link` and on the engine binary, is where the pinned dependency goes. **The library is not published yet**, so the feature adds no dependency today. With it on, `platform()` says the library was asked for but is not there. Without it, `platform()` says the build does not link it. Either way the engine offers no commands, and its log says why.
-- When `sandbox-host` is published, the dependency is added as a git dependency pinned to a commit, the feature turns it on, and `platform()` returns the library's backend and host behind the two traits. Nothing else in the engine changes.
+- Every build links the library's process tier, the crate `sandbox-process`, as a git dependency pinned to a commit in the workspace `Cargo.toml`. Move the pin by hand, after reading what changed in the library.
+- `Command`, `Policy`, `Limits`, `Network`, `Resolved`, `ChildEnv`, `system_reads` and `system_writes` are the library's own, re-exported by `sandbox-link`, so the engine and the library check one policy. The library's errors become the contract's `SandboxError`.
+- `sandbox_link::platform()` gives this OS's backend for one-off commands, and the host for long-lived sandboxes when there is one, or why there is none. `sandbox_link::LINKED` is true. The backend is the library's process tier, whose handle is the contract's `Running`, so the engine's deadline (a future that also completes when the workspace passes its cap) ends the command with its output kept.
+- Where it is offered: Linux with Landlock ABI 3 (kernel 6.2) and either unprivileged user and PID namespaces or Landlock ABI 6 (kernel 6.12). A Mac's backend cannot keep a command in its group, and Windows has none, so `AgentCommands::contained` refuses them and the engine log says why.
+- No host for long-lived sandboxes is offered yet: that is the library's VM tier, which needs a kernel and root filesystem images the engine does not ship.
 
 ## Long-lived sandboxes and their supervisor
 
@@ -126,10 +128,11 @@ The device network that carries a `RunRequest` and its result between the two en
 - The remote-run tests join two engines' command parts in one process, with a stand-in for the device network and stand-in sandboxes that run nothing.
 - The supervisor tests drive a scripted host with a clock the test moves; each waits only for the next change.
 - What the backends hold (the Landlock levels, the seccomp filter, namespaces, the Seatbelt profile) is tested in the library, where the backends live.
+- `crates/sandbox-link/tests/linked.rs` runs the linked backend through the contract on the machine's own kernel: a command writes in its workspace and not outside it, and ends with its group at its deadline. On a machine whose backend does not hold a command it says so and runs nothing.
 
 ## Known limits
 
-- The library is not linked yet, so no build offers commands, and nothing is supervised.
+- Commands run only on Linux kernels that hold them (above). A Mac gets them once the library's VM tier is linked with its images, and nothing is supervised until then.
 - The device network that would carry a run to another device is not built, so every run is local.
 - Between two measures a command can write what the disk takes in a second, so a workspace can briefly pass its cap by that much.
 - A command that keeps closing its folders while it runs is stopped once a measure cannot finish, and the engine reopens the folders it finds closed, so a command that relies on a folder staying closed sees it opened.
