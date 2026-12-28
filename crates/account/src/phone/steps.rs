@@ -4,6 +4,8 @@
 //! What the window is shown of a phone wallet's pairing: the pairing, and
 //! its states, each with its step.
 
+use walletconnect::Pairing;
+
 use crate::Account;
 
 /// A pairing for the window to show.
@@ -18,6 +20,25 @@ pub struct PhonePairing {
     pub computer_name: String,
     /// This computer's key's fingerprint, as `account.devices` gives it.
     pub fingerprint: String,
+}
+
+/// A pairing made, and what the window is shown of it.
+pub(super) struct Paired {
+    pub pairing: Pairing,
+    pub computer_name: String,
+    pub fingerprint: String,
+}
+
+impl Paired {
+    pub fn shown(&self, session: String) -> PhonePairing {
+        PhonePairing {
+            session,
+            uri: self.pairing.uri(),
+            expires_at: self.pairing.expires_at,
+            computer_name: self.computer_name.clone(),
+            fingerprint: self.fingerprint.clone(),
+        }
+    }
 }
 
 impl std::fmt::Debug for PhonePairing {

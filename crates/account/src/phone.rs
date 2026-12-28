@@ -33,6 +33,7 @@ pub mod sign;
 mod steps;
 
 use steps::step;
+use steps::Paired;
 pub use steps::{PhonePairing, PhoneStatus, PhoneStep};
 
 /// The variable that holds the WalletConnect project ID.
@@ -359,25 +360,6 @@ impl Accounts {
         current.stop.send_replace(true);
         current.states.push(PhoneStatus::Declined);
         self.phone.changed.send_modify(|n| *n += 1);
-    }
-}
-
-/// A pairing made, and what the window is shown of it.
-struct Paired {
-    pairing: Pairing,
-    computer_name: String,
-    fingerprint: String,
-}
-
-impl Paired {
-    fn shown(&self, session: String) -> PhonePairing {
-        PhonePairing {
-            session,
-            uri: self.pairing.uri(),
-            expires_at: self.pairing.expires_at,
-            computer_name: self.computer_name.clone(),
-            fingerprint: self.fingerprint.clone(),
-        }
     }
 }
 

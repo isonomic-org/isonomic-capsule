@@ -27,12 +27,12 @@ use identity::IdentityService;
 const JOINS_FIRST: std::time::Duration = std::time::Duration::from_secs(5);
 const JOINS_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// The account as the engine serves it: its wire, its wallet's, and what
-/// backups need of it.
+/// The account as the engine serves it: its wire, its wallet's, and who
+/// the backups are for.
 pub struct Served {
     pub wire: Arc<Wire>,
     pub wallet: Arc<wallet::Wire>,
-    pub backups: Arc<dyn backup::Account>,
+    pub backups: crate::backups::Who,
 }
 
 /// The account kept in the Capsule at `root`, the ways to sign in, and its
@@ -49,6 +49,7 @@ pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> S
         url.as_deref(),
         key.as_deref(),
     );
+    let engine = identity.clone();
     let (accounts, no_page) = service::open(root, service.as_ref(), identity, clock);
     for note in [note, no_page].into_iter().flatten() {
         crate::log(note);
@@ -82,7 +83,7 @@ pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> S
         wallet.follow(changes);
     }
     let wire = Arc::new(wire);
-    let backups = Arc::new(crate::backup_account::BackupAccount {
+    let account = Arc::new(crate::backups::account::BackupAccount {
         accounts,
         wire: Arc::clone(&wire),
         presence: wallet::system_presence(),
@@ -90,7 +91,10 @@ pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> S
     Served {
         wire,
         wallet: Arc::new(wallet),
-        backups,
+        backups: crate::backups::Who {
+            identity: engine,
+            account,
+        },
     }
 }
 

@@ -17,6 +17,8 @@ use zeroize::Zeroizing;
 
 use crate::{log, AnyError};
 
+pub(crate) mod account;
+
 /// Before anything opens the Capsule's data: a restore fetched before the
 /// last stop goes in place. One partly in place stops the start, so that
 /// nothing opens a Capsule half of one and half of the other.
