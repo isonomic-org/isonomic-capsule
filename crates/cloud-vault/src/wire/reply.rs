@@ -77,6 +77,34 @@ pub struct AccountReply {
     pub usage: Usage,
 }
 
+/// A request to send to storage as it is, until `until`: `PUT` with the
+/// pack as its body after `pack.link`, `GET` with none after `pack.fetch`.
+/// Whoever holds it can send or read the pack, so it goes nowhere else and
+/// into no log.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Link {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    /// When it ends, in Vault's Unix seconds. `pack.sent` names it again.
+    pub until: u64,
+}
+
+impl std::fmt::Debug for Link {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never the address or the headers: they carry the signature.
+        write!(f, "Link({} until {})", self.method, self.until)
+    }
+}
+
+/// `pack.fetch`: the pack's bytes, or none and a link for one too big for
+/// a reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FetchReply {
+    pub bytes: Vec<u8>,
+    pub link: Option<Link>,
+}
+
 /// `head.get`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeadReply {
@@ -235,6 +263,46 @@ fn past_anchored(from: &mut In<'_>) -> Result<(), Malformed> {
     let n = from.u32()?;
     from.take(32 * usize::try_from(n).map_err(|_| Malformed::TooLong)?)?;
     Ok(())
+}
+
+/// Text a link carries: an HTTP method, address or header.
+fn text(from: &mut In<'_>, max: usize) -> Result<String, Malformed> {
+    String::from_utf8(from.bytes(max)?).map_err(|_| Malformed::BadValue)
+}
+
+impl Take for Link {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        let method = text(from, limits::LINK_HEADER_BYTES)?;
+        let url = text(from, limits::LINK_URL_BYTES)?;
+        let headers = from.list::<LinkHeader>(limits::LINK_HEADERS)?;
+        Ok(Self {
+            method,
+            url,
+            headers: headers.into_iter().map(|h| (h.0, h.1)).collect(),
+            until: from.u64()?,
+        })
+    }
+}
+
+/// One header of a link: its name and value.
+struct LinkHeader(String, String);
+
+impl Take for LinkHeader {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        Ok(Self(
+            text(from, limits::LINK_HEADER_BYTES)?,
+            text(from, limits::LINK_HEADER_BYTES)?,
+        ))
+    }
+}
+
+impl Take for FetchReply {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        Ok(Self {
+            bytes: from.bytes(limits::PACK_BYTES)?,
+            link: from.maybe()?,
+        })
+    }
 }
 
 impl Take for HeadReply {

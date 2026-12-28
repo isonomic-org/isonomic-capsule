@@ -42,6 +42,25 @@ pub struct PackGetArgs {
     pub len: u64,
 }
 
+/// `pack.link`: a pack to send by link, and its length.
+pub struct PackLinkArgs {
+    pub id: PackId,
+    pub len: u64,
+}
+
+/// `pack.sent`: the pack sent, its length, and the `until` of the link it
+/// was sent by.
+pub struct PackSentArgs {
+    pub id: PackId,
+    pub len: u64,
+    pub until: u64,
+}
+
+/// `pack.fetch`: a pack whole.
+pub struct PackFetchArgs {
+    pub id: PackId,
+}
+
 /// `head.put`: one row after the newest, and the checkpoint over it.
 pub struct HeadPutArgs {
     pub capsule: CapsuleId,
@@ -74,6 +93,9 @@ args! {
     WrapsArgs => |s, out| out.bytes(&s.blob);
     PackIds => |s, out| out.list(&s.ids);
     PackGetArgs => |s, out| out.raw(&s.id).u64(s.start).u64(s.len);
+    PackLinkArgs => |s, out| out.raw(&s.id).u64(s.len);
+    PackSentArgs => |s, out| out.raw(&s.id).u64(s.len).u64(s.until);
+    PackFetchArgs => |s, out| out.raw(&s.id);
     HeadPutArgs => |s, out| out.raw(&s.capsule).list(&s.rows).put(&s.checkpoint).bytes(&s.label);
     HeadGetArgs => |s, out| out.raw(&s.capsule);
 }
