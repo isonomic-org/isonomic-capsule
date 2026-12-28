@@ -47,7 +47,7 @@ A head is written only after the one the engine took to be the newest: the clien
 
 ## Against a hosted test Vault
 
-`crates/backup/tests/hosted_vault.rs` runs the backup calls through this client against a hosted test Vault when `ISONOMIC_TEST_VAULT_URL` and `ISONOMIC_TEST_VAULT_KEY` name one, and is skipped otherwise: a save holding a 5 MiB file (its pack goes by link), the snapshot listed, then listed and restored on a new computer with the same kit, the file checked whole. Each run makes up its own kit, so it opens a new test account. Run it with `cargo test -p backup --test hosted_vault`.
+`bin/isonomic-capsule/tests/hosted_vault.rs` runs the backup calls through this client against a hosted test Vault when `ISONOMIC_TEST_VAULT_URL` (the web address, without `/vault`) and `ISONOMIC_TEST_VAULT_KEY` name one, and is skipped otherwise: a save holding a 5 MiB file (its pack goes by link), the snapshot listed, then listed and restored on a new computer with the same kit, the file checked whole. Each run makes up its own kit, so it opens a new test account. Run it with `cargo test -p isonomic-capsule --features test-sign-in --test hosted_vault`.
 
 ## Not there yet
 

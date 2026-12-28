@@ -6,9 +6,10 @@
 //! build wires it. One computer chooses Vault and saves a Capsule holding a
 //! file whose pack is over 3 MiB, so the pack goes by link; the snapshot is
 //! listed there. A new computer with the same recovery kit lists it,
-//! restores it, and the file comes back whole. Runs only when
-//! `ISONOMIC_TEST_VAULT_URL` and `ISONOMIC_TEST_VAULT_KEY` name such a
-//! Vault, with a made-up kit no run used before, so each run opens a new
+//! restores it, and the file comes back whole. Built with `test-sign-in`,
+//! like the engine's other hosted tests. Runs only when
+//! `ISONOMIC_TEST_VAULT_URL` (the Vault's web address, without `/vault`) and
+//! `ISONOMIC_TEST_VAULT_KEY` name such a Vault, with a made-up kit no run used before, so each run opens a new
 //! test account.
 
 use std::path::Path;
