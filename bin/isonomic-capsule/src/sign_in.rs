@@ -10,11 +10,14 @@
 //! feature signs in by email against the stand-in service on this computer, and with
 //! a wallet on a page it serves itself (`account::service`), or, with a
 //! chain on this computer, on the identity library's (`account::chain`).
+//!
+//! The account's wallet (`wallet.*`) is served beside it: it reads the
+//! chain at `ISONOMIC_CHAIN_RPC` when one is set, and can't send yet.
 
 use std::path::Path;
 use std::sync::Arc;
 
-use account::{phone, service, PhoneSetup, Wire};
+use account::{phone, service, Accounts, PhoneSetup, Wire};
 use gateway::Gateway;
 use identity::IdentityService;
 
@@ -23,9 +26,13 @@ use identity::IdentityService;
 const JOINS_FIRST: std::time::Duration = std::time::Duration::from_secs(5);
 const JOINS_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// The account kept in the Capsule at `root`, and the ways to sign in.
-/// "Only this device" is the gateway's switch for remote models.
-pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> Arc<Wire> {
+/// The account kept in the Capsule at `root`, the ways to sign in, and its
+/// wallet. "Only this device" is the gateway's switch for remote models.
+pub fn serve(
+    root: &Path,
+    identity: IdentityService,
+    gateway: Arc<Gateway>,
+) -> (Arc<Wire>, Arc<wallet::Wire>) {
     let clock = Arc::new(capsule_core::SystemClock);
     let port = std::env::var(service::ENV_TEST_PORT).ok();
     let chain = std::env::var(service::ENV_TEST_CHAIN).ok();
@@ -53,10 +60,34 @@ pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> A
     }
     accounts.serve_phone(setup);
     let emails = service.map(|service| service.emails);
-    let wire = Wire::new(accounts, emails, move || gateway.remote_models_on());
+    let online = Arc::clone(&gateway);
+    let wire = Wire::new(Arc::clone(&accounts), emails, move || {
+        online.remote_models_on()
+    });
     // A computer that joined the account elsewhere is told to the window.
     wire.watch_joins(JOINS_FIRST, JOINS_EVERY);
-    Arc::new(wire)
+    let wallet = wallet(accounts, gateway);
+    if let Some(changes) = broker::Account::changes(&wire) {
+        wallet.follow(changes);
+    }
+    (Arc::new(wire), Arc::new(wallet))
+}
+
+/// The wallet of the account in `accounts`, reading the chain while
+/// "Only this device" is off.
+fn wallet(accounts: Arc<Accounts>, gateway: Arc<Gateway>) -> wallet::Wire {
+    let chain = wallet::Rpc::from_env(|name| std::env::var(name).ok()).unwrap_or_else(|e| {
+        crate::log(format!("wallet: {} can't be used ({e})", wallet::ENV_RPC));
+        None
+    });
+    let read = wallet::Wallet::new(
+        wallet::system_presence(),
+        Arc::new(wallet::SignedInAccount(accounts)),
+        chain,
+        Arc::new(move || gateway.remote_models_on()),
+    );
+    let clock = Arc::new(capsule_core::SystemClock);
+    wallet::Wire::new(read, Arc::new(wallet::NotLive), clock)
 }
 
 /// This computer's name, as the system has it, without `.local`.

@@ -193,6 +193,7 @@ pub(crate) async fn handle<S>(
         // what it follows.
         let mut then_listen: Option<(u64, Starter, Kind)> = None;
         let mut then_stream: Option<(u64, StreamStarter)> = None;
+        let app = manifest.as_deref().map(|m| m.id.clone());
         let call = match crate::system_calls::answer(&*system, call) {
             Answered::Done(outcome) => {
                 let _ = outbox.send(ServerMessage::Response { id, outcome }).await;
@@ -323,12 +324,15 @@ pub(crate) async fn handle<S>(
             call @ (Call::AccountSignInFinish(_)
             | Call::AccountWalletPairStatus(_)
             | Call::BackupNow(_)
-            | Call::BackupRestore(_)) => {
+            | Call::BackupRestore(_)
+            | Call::WalletResult(_)
+            | Call::WalletApprove(_)) => {
                 while waiting.try_join_next().is_some() {}
                 let (services, outbox) = (Arc::clone(&services), outbox.clone());
                 waiting.spawn(async move {
                     let answered = match call.interface() {
                         Interface::Backup => services.backup.call(call).await,
+                        Interface::Wallet => services.wallet.call(app, call).await,
                         _ => services.account.call(call).await,
                     };
                     let outcome = answered.map_or_else(Outcome::Error, Outcome::Result);
@@ -342,6 +346,10 @@ pub(crate) async fn handle<S>(
             }
             call if call.interface() == Interface::Backup => {
                 let answered = services.backup.call(call).await;
+                answered.map_or_else(Outcome::Error, Outcome::Result)
+            }
+            call if call.interface() == Interface::Wallet => {
+                let answered = services.wallet.call(app, call).await;
                 answered.map_or_else(Outcome::Error, Outcome::Result)
             }
             call if call.interface() == Interface::Agents => {

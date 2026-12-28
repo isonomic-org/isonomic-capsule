@@ -94,6 +94,7 @@ async fn rig(total_memory_bytes: u64) -> Rig {
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
         backup: Arc::new(broker::NoBackup),
+        wallet: Arc::new(broker::NoWallet),
     };
     let stack = Arc::new(supervisor::Stack::new(None));
     let hardware = Arc::new(FixedHardware::with_total(total_memory_bytes));

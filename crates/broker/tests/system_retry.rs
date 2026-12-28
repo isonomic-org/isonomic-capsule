@@ -142,6 +142,7 @@ async fn a_degraded_service_is_retried_and_others_are_refused() {
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
         backup: Arc::new(broker::NoBackup),
+        wallet: Arc::new(broker::NoWallet),
     };
     tokio::spawn(broker::serve(bound, system.clone(), Arc::new(services)));
     let mut client = Client::greeted(&socket).await;
