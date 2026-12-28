@@ -14,13 +14,29 @@
 //! The service's address is never taken at run time. The service's word
 //! that it is the sign-in service is all the app checks today, so nothing a
 //! person, a file or a link gives the app may name another one.
+//!
+//! The identity library's client takes only a service that says it is for
+//! test accounts, so until it has a way for real accounts, every account
+//! made through this is a test account on that service.
 
 use std::fmt;
+
+// A release build without `test-sign-in` must not have the identity
+// library's test calls: they take plain HTTP on 127.0.0.1 and reach paths
+// only tests may use. Tests and debug builds may have them through a
+// dev-dependency, so only an optimised build is checked.
+#[cfg(not(any(feature = "test-sign-in", debug_assertions)))]
+const _: () = assert!(
+    !iam_email_login::TEST_CALLS,
+    "a release build without test-sign-in has the identity library's test calls"
+);
 
 /// The variable that gives a build the sign-in service's address:
 /// `https://` and a host.
 pub const ENV_SIGN_IN_URL: &str = "ISONOMIC_SIGN_IN_URL";
-/// The variable that gives it the key the service asks for.
+/// The variable that gives it the key the service asks for. It is in the
+/// built program as plain text, so it is not a secret: it only tells the
+/// service which app is asking.
 pub const ENV_SIGN_IN_KEY: &str = "ISONOMIC_SIGN_IN_KEY";
 /// The variable that gives it the WalletConnect project ID; the same name
 /// as at run time ([`crate::phone::ENV_PROJECT_ID`]).
@@ -34,7 +50,7 @@ pub struct SignInService {
     pub key: &'static str,
 }
 
-/// The key is left out.
+/// The key is left out, all the same.
 impl fmt::Debug for SignInService {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = f.debug_struct("SignInService");
