@@ -49,6 +49,7 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+backup = { workspace = true, features = ["stand-in"] }
 id-eth.workspace = true
 reqwest.workspace = true
 email-login-test = { workspace = true, features = ["read-codes"] }

@@ -11,8 +11,9 @@ mod common;
 use std::sync::Arc;
 
 use backup::apply_at_start;
+use backup::openers::stand_in::{account, fingerprint};
 use broker::Backup as _;
-use common::{computer, computer_with, disk, fingerprint, in_account, refused, sessions, Computer};
+use common::{computer, computer_with, disk, in_account, refused, sessions, Computer};
 use isonomic_proto::backup::{
     Approve, CancelRestore, Configure, Destination, Every, GetBackup, ListSnapshots, Restore, Work,
 };
@@ -184,8 +185,7 @@ async fn a_second_computer_restores_once_another_approves_it_and_puts_it_in_plac
     let dir = tempfile::tempdir().unwrap();
     let folder = disk(dir.path());
     // The computer that made the account, and one that joined it today.
-    let book = common::account(false);
-    book.lock().unwrap().computers = vec![(1, 0, 1_700_000_000), (2, 3, common::NOW)];
+    let book = account(false, vec![(1, 0, 1_700_000_000), (2, 3, common::NOW)]);
     let old = in_account(&dir.path().join("old"), &book, 1);
     old.session("s1");
     std::fs::create_dir_all(old.paths.root().join("blobs")).unwrap();
@@ -357,8 +357,7 @@ async fn a_restore_that_cannot_begin_at_start_is_thrown_away_and_the_start_goes_
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("disk");
     std::fs::create_dir_all(&folder).unwrap();
-    let book = common::account(false);
-    book.lock().unwrap().computers = vec![(1, 0, 1_700_000_000), (2, 3, common::NOW)];
+    let book = account(false, vec![(1, 0, 1_700_000_000), (2, 3, common::NOW)]);
     let old = in_account(&dir.path().join("old"), &book, 1);
     old.session("s1");
     old.to(&folder).await;

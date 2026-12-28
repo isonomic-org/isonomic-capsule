@@ -132,8 +132,8 @@ pub(crate) fn after_save(inner: &Inner, store: &dyn Store, key: &ArchiveKey) {
 
 /// The key of `backup` at `store`, for the snapshot `head`: this Capsule's
 /// own, or the one its list seals to this computer. With none, who else
-/// can open it, as the error; this computer's card is left there so an
-/// approving computer can seal to it.
+/// can open it, as the error; this computer's card is left there, where it
+/// may write, so an approving computer can seal to it.
 pub(crate) fn open_key(
     inner: &Inner,
     store: &dyn Store,
@@ -162,7 +162,14 @@ pub(crate) fn open_key(
     if let Some(key) = list::open(&found, &opening.member, &own) {
         return Ok(key);
     }
-    at.publish(&own).map_err(Closed::Error)?;
+    // Left for an approving computer; a place this computer may only read
+    // keeps none, and the wallet still opens it.
+    if let Err(e) = at.publish(&own) {
+        capsule_core::log::line(&format!(
+            "backup: this computer's card was not left beside the backup ({})",
+            e.message
+        ));
+    }
     Err(Closed::Sealed {
         approver: list::approver(&found, &opening.member),
         owner: found.root.as_ref().and(opening.owner),

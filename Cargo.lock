@@ -234,6 +234,7 @@ version = "0.9.0"
 dependencies = [
  "appdb",
  "archive",
+ "backup",
  "broker",
  "capsule-core",
  "cloud-vault",

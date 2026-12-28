@@ -14,6 +14,7 @@ use std::sync::Arc;
 use archive::Folder;
 mod common;
 
+use backup::openers::stand_in::{account, fingerprint, Account, Shared};
 use backup::{
     BackupService, BoxFuture, CloudVault, NoPause, Options, Pause, Still, Store, Unopened,
 };
@@ -68,8 +69,8 @@ fn computer(root: &Path, cloud: Option<Arc<StandIn>>) -> Computer {
 }
 
 /// Computer `seed` of `book`, saving to `cloud`.
-fn in_account(root: &Path, cloud: &Arc<StandIn>, book: &common::Shared, seed: u8) -> Computer {
-    let account = common::Account {
+fn in_account(root: &Path, cloud: &Arc<StandIn>, book: &Shared, seed: u8) -> Computer {
+    let account = Account {
         book: Arc::clone(book),
         seed,
     };
@@ -175,8 +176,7 @@ async fn only_this_device_keeps_vault_off() {
 async fn a_save_to_vault_is_listed_and_restored_on_a_new_computer() {
     let dir = tempfile::tempdir().unwrap();
     let cloud = stand_in(dir.path());
-    let book = common::account(false);
-    book.lock().unwrap().computers = vec![(1, 0, 1_700_000_000), (2, 3, common::NOW)];
+    let book = account(false, vec![(1, 0, 1_700_000_000), (2, 3, common::NOW)]);
     let one = in_account(&dir.path().join("one"), &cloud, &book, 1);
     one.to_vault().await.unwrap();
     let state = one.service.state();
@@ -206,7 +206,7 @@ async fn a_save_to_vault_is_listed_and_restored_on_a_new_computer() {
         ErrorCode::BackupNeedsApproval,
     );
     let approve = Approve {
-        device: common::fingerprint(2),
+        device: fingerprint(2),
     };
     one.call(Call::BackupApprove(approve)).await.unwrap();
     let Reply::RestoreReady(ready) = new.call(Call::BackupRestore(restore)).await.unwrap() else {

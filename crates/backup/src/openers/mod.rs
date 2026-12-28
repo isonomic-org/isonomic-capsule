@@ -19,11 +19,14 @@
 //! - [`kept`]: what this computer keeps of it (the root it recorded, the
 //!   computers it approved, who could open it last).
 //!
-//! The account itself is the engine's ([`Account`]).
+//! The account itself is the engine's ([`Account`]); [`stand_in`] makes one
+//! up for tests.
 
 pub(crate) mod card;
 pub(crate) mod kept;
 pub(crate) mod list;
+#[cfg(feature = "stand-in")]
+pub mod stand_in;
 pub(crate) mod wallet;
 
 use std::sync::Arc;

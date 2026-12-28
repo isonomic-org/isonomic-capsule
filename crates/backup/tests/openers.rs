@@ -8,7 +8,8 @@
 
 mod common;
 
-use common::{disk, fingerprint, in_account, refused, Computer, Shared, Wallet, NOW};
+use backup::openers::stand_in::{account, fingerprint, Shared, Wallet};
+use common::{disk, in_account, refused, Computer, NOW};
 use isonomic_proto::backup::{Approve, Restore, Snapshot, WalletLink};
 use isonomic_proto::{Call, ErrorCode, Reply};
 
@@ -21,8 +22,7 @@ fn link() -> Call {
 
 /// An account whose first computer, seed 1, saved once to `folder`.
 async fn saved(root: &std::path::Path, owned: bool) -> (Shared, Computer, Snapshot) {
-    let book = common::account(owned);
-    book.lock().unwrap().computers = vec![(1, 0, LONG_AGO)];
+    let book = account(owned, vec![(1, 0, LONG_AGO)]);
     let old = in_account(&root.join("old"), &book, 1);
     old.session("s1");
     old.to(&disk(root)).await;
