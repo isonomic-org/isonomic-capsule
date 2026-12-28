@@ -7,11 +7,6 @@ license = "AGPL-3.0-or-later"
 publish.workspace = true
 
 [features]
-# Link the sandbox library behind the engine's sandbox contract (see
-# crates/sandbox-link). Not published yet: on, the engine says so and
-# offers no commands.
-sandbox-host = ["sandbox-link/sandbox-host"]
-
 # Sign in against the stand-in sign-in service on this computer, with test
 # accounts only. Never on in a build people download.
 test-sign-in = ["account/test-sign-in"]

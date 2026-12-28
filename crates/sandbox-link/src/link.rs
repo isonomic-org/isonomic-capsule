@@ -1,20 +1,19 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Where the backends come from: the sandbox library, linked into the
-//! engine as a crate pinned to a commit. It is not published yet, so no
-//! build links it, and [`platform`] reports that no backend is here. The
-//! engine then offers no way to run anything: nothing ever runs outside a
-//! sandbox because the library is missing.
+//! Where the backends come from: the sandbox library, linked into every
+//! build as a crate pinned to a commit. [`platform`] gives this OS's
+//! backend, or why there is none. Nothing ever runs outside a sandbox
+//! because one is missing.
 
 use std::sync::Arc;
 
 use crate::contract::{Sandbox, SandboxError};
 use crate::host::SandboxHost;
+use crate::process::ProcessTier;
 
-/// Whether this build links the sandbox library. False until it is
-/// published and pinned.
-pub const LINKED: bool = false;
+/// Whether this build links the sandbox library. Every build does.
+pub const LINKED: bool = true;
 
 /// What the linked library offers on this OS.
 pub struct Linked {
@@ -25,24 +24,27 @@ pub struct Linked {
 }
 
 /// This OS's backend for one-off commands and its host for long-lived
-/// sandboxes, from the linked library, or why there are none.
+/// sandboxes, from the linked library, or why there are none. The backend
+/// is the library's process tier. Long-lived sandboxes are the library's
+/// VM tier, which needs images this engine does not ship yet, so no host
+/// is offered. On Linux this probes the kernel and forks once: call it on
+/// a blocking thread.
 pub fn platform() -> Result<Linked, SandboxError> {
-    let why = if cfg!(feature = "sandbox-host") {
-        "this build asks for the sandbox library, but it is not published yet, so none is linked"
-    } else {
-        "this build does not link the sandbox library"
-    };
-    Err(SandboxError::Unavailable(why.into()))
+    Ok(Linked {
+        sandbox: Arc::new(ProcessTier::platform()?),
+        host: None,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn without_the_library_there_is_no_backend() {
-        const { assert!(!super::LINKED) };
-        let Err(e) = super::platform() else {
-            panic!("a backend without the library");
-        };
-        assert!(e.to_string().contains("sandbox library"), "{e}");
+    fn every_build_links_the_library() {
+        const { assert!(super::LINKED) };
+        // Either a backend, or why this machine has none: never a build
+        // without the library.
+        if let Err(e) = super::platform() {
+            assert!(!e.to_string().contains("does not link"), "{e}");
+        }
     }
 }

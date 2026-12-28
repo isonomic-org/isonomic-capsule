@@ -86,6 +86,9 @@ isonomic-conformance = { path = "../isonomic-sdk/crates/conformance" }
 isonomic-reports = { path = "../isonomic-sdk/crates/reports" }
 # The harness, at the URL and rev the SDK pins, so cargo builds one copy of
 # harness-core and the event types match the SDK's.
+# The sandbox library's process tier (isonomic-cells), pinned to a commit:
+# the OS sandbox agents' commands run in. Read docs/sandbox.md before moving it.
+sandbox-process = { git = "https://github.com/isonomic-org/isonomic-cells.git", rev = "c000de4f9e1633c1e28ef90bb542f10c99d72349" }
 harness-core = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "beefcdaa307e5efe2dd3bc5c8de37084f3010b19" }
 harness-host = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "beefcdaa307e5efe2dd3bc5c8de37084f3010b19" }
 harness-preset = { git = "https://github.com/isonomic-org/isonomic-harness.git", rev = "beefcdaa307e5efe2dd3bc5c8de37084f3010b19" }

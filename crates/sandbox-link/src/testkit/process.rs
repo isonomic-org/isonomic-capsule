@@ -12,7 +12,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Child;
 
 use crate::contract::{BoxFuture, Exit, Output, Running, Sandbox, SandboxError};
-use crate::policy::{Command, Policy};
+use crate::{Command, Policy};
 
 /// Runs commands as plain processes and says it holds them, so the engine
 /// offers commands through it. For tests only.

@@ -23,27 +23,29 @@
 //!   another of the person's devices, whose engine runs them in its own
 //!   sandbox.
 //!
-//! The backends live in the sandbox library, linked as a pinned crate
-//! (feature `sandbox-host`). [`platform`] gives this OS's backend, or why
-//! there is none; nothing ever runs outside a sandbox because one is
+//! The backends live in the sandbox library (`isonomic-cells`), linked as
+//! a crate pinned to a commit. The policy and its resolution are the
+//! library's own, re-exported here. [`platform`] gives this OS's backend,
+//! or why there is none; nothing ever runs outside a sandbox because one is
 //! missing.
 
 mod contract;
 mod host;
 mod link;
 mod mesh;
-mod policy;
+mod process;
 mod run_log;
 mod supervisor;
 
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
 
-pub use capsule_core::ChildEnv;
 pub use contract::{BoxFuture, Exit, Output, Running, Sandbox, SandboxError};
 pub use host::{Ended, SandboxHost, SandboxId, SandboxSpec};
 pub use link::{platform, Linked, LINKED};
 pub use mesh::{DeviceId, Placement};
-pub use policy::{system_reads, system_writes, Command, Limits, Network, Policy, Resolved};
 pub use run_log::{CommandRun, Outcome, RunEntry, RunLog, SandboxChange, RUN_LOG_ROTATE_AT};
+pub use sandbox_process::{
+    system_reads, system_writes, ChildEnv, Command, Limits, Network, Policy, Resolved,
+};
 pub use supervisor::{SandboxState, SandboxSupervisor, Sleep, SupervisorError, RESTART_WINDOW};

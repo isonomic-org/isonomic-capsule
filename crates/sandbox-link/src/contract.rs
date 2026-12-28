@@ -9,7 +9,7 @@ use std::future::Future;
 use std::io;
 use std::pin::Pin;
 
-use crate::policy::{Command, Policy};
+use crate::{Command, Policy};
 
 /// A future a trait object can return.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -25,6 +25,16 @@ pub enum SandboxError {
     Unavailable(String),
     #[error("sandbox spawn: {0}")]
     Spawn(#[from] io::Error),
+}
+
+impl From<sandbox_process::SandboxError> for SandboxError {
+    fn from(e: sandbox_process::SandboxError) -> Self {
+        match e {
+            sandbox_process::SandboxError::Policy(m) => SandboxError::Policy(m),
+            sandbox_process::SandboxError::Unavailable(m) => SandboxError::Unavailable(m),
+            sandbox_process::SandboxError::Spawn(e) => SandboxError::Spawn(e),
+        }
+    }
 }
 
 /// Runs commands under a policy.
