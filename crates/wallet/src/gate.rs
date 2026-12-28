@@ -9,6 +9,8 @@
 
 use std::sync::Arc;
 
+use isonomic_proto::wallet::ChainCall;
+
 use crate::presence::{reason_or_default, Presence, PresenceError};
 use crate::WalletError;
 
@@ -30,12 +32,15 @@ impl Effect {
     }
 }
 
-/// An operation about to be signed: what it does, and the reason the
-/// person reads ("Isonomic is trying to <reason>.").
+/// An operation about to be signed: what it does, the reason the person
+/// reads ("Isonomic is trying to <reason>.") and the calls it makes on the
+/// chain, which are what is signed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Operation {
     pub effect: Effect,
     pub reason: String,
+    /// Made together, in order; none for a change to the account's keys.
+    pub calls: Vec<ChainCall>,
 }
 
 /// Proof that the person confirmed this operation, or that it needed no

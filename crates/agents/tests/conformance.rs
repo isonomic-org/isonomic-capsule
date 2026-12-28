@@ -79,7 +79,15 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
     // No sign-in service: an ordinary build's account calls.
     let accounts =
         account::Accounts::open(paths.root(), None, identity.clone(), Arc::new(SystemClock));
-    let account = Arc::new(account::Wire::new(accounts, None, || true));
+    let account = Arc::new(account::Wire::new(Arc::clone(&accounts), None, || true));
+    // The account's wallet: nobody is signed in, so nothing is asked or sent.
+    let read = wallet::Wallet::new(
+        Arc::new(wallet::NoPresence),
+        Arc::new(wallet::SignedInAccount(accounts)),
+        None,
+        Arc::new(|| true),
+    );
+    let wallet = wallet::Wire::new(read, Arc::new(wallet::NotLive), Arc::new(SystemClock));
     // The engine's backup, with nothing to pause and no kit.
     let backup = Arc::new(backup::BackupService::new(backup::Options {
         paths: paths.clone(),
@@ -94,6 +102,7 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
     }));
     let services = Services {
         backup,
+        wallet: Arc::new(wallet),
         apps,
         blobs: Blobs::open(&paths.blobs_dir(), &paths.registry_db()).unwrap(),
         events: Events::default(),
@@ -118,14 +127,13 @@ async fn conform(paths: &CapsulePaths, stack: Arc<Stack>, db: Arc<dyn Database>)
 
     // Not served yet; each comes with the change that serves it.
     // `account.local` asks for the account's computers too.
-    const NOT_SERVED: [&str; 7] = [
+    const NOT_SERVED: [&str; 6] = [
         "account.local",
         "agent.",
         "files.scoped",
         "memory.",
         "settings.",
         "skills.",
-        "wallet.",
     ];
     let served = |name: &str| !NOT_SERVED.iter().any(|not| name.starts_with(not));
     let window = isonomic_client::unix_connector(paths.window_socket());

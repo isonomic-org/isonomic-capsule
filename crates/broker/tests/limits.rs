@@ -56,6 +56,7 @@ fn serve(limits: Limits) -> (tempfile::TempDir, PathBuf) {
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
         backup: Arc::new(broker::NoBackup),
+        wallet: Arc::new(broker::NoWallet),
     };
     let stack = Arc::new(supervisor::Stack::new(None));
     let hardware = Arc::new(FixedHardware::with_total(16 << 30));

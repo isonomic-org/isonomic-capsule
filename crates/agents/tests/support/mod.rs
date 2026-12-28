@@ -173,6 +173,7 @@ pub async fn engine_and_gateway(
         connections: Arc::new(broker::NoConnections),
         account: Arc::new(broker::NoAccount),
         backup: Arc::new(broker::NoBackup),
+        wallet: Arc::new(broker::NoWallet),
     };
     let system = StackSystem::new(
         Arc::new(supervisor::Stack::new(None)),

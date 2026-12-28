@@ -33,6 +33,7 @@ pub mod room;
 pub mod sql;
 mod status_feed;
 pub mod system_calls;
+pub mod wallet;
 mod writer;
 
 use std::path::{Path, PathBuf};
@@ -57,6 +58,7 @@ pub use models::{Models, ModelsAnswer, NoModels};
 pub use outbox::{Closed, Outbox, OutboxReceiver};
 pub use room::Room;
 pub use sql::Sql;
+pub use wallet::{NoWallet, Wallet};
 
 /// Protocol versions this engine speaks.
 pub const ENGINE_VERSIONS: &[u32] = &[isonomic_proto::PROTOCOL_VERSION];
@@ -175,6 +177,8 @@ pub struct Services {
     pub account: Arc<dyn account::Account>,
     /// The Capsule's backup (`backup.*`, shell only).
     pub backup: Arc<dyn backup::Backup>,
+    /// The account's wallet (`wallet.*`: an app asks, the window decides).
+    pub wallet: Arc<dyn wallet::Wallet>,
 }
 
 /// Accept connections until the task is dropped.

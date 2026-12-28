@@ -14,7 +14,7 @@ use capsule_core::ManualClock;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use wallet::{AccountAddress, FixedAddress, NoPresence, Rpc, RpcError, Wallet, WalletError};
+use wallet::{FixedHolder, NoPresence, Rpc, RpcError, SignedInAccount, Wallet, WalletError};
 
 const ADDRESS: &str = "0x52908400098527886e0f7030069857d2e4169ee7";
 
@@ -112,7 +112,7 @@ impl Chain {
 fn wallet(url: Option<&str>, network: Arc<AtomicBool>) -> Wallet {
     Wallet::new(
         Arc::new(NoPresence),
-        Arc::new(FixedAddress(account::parse_address(ADDRESS))),
+        Arc::new(FixedHolder::at(account::parse_address(ADDRESS))),
         url.map(|u| Rpc::new(u).unwrap()),
         Arc::new(move || network.load(Ordering::SeqCst)),
     )
@@ -210,7 +210,7 @@ async fn a_chain_that_refuses_or_is_gone_is_said_plainly() {
 }
 
 #[tokio::test]
-async fn a_computer_with_no_chain_address_has_no_wallet_address_yet() {
+async fn a_computer_nobody_is_signed_in_to_has_no_wallet() {
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::at(1_800_000_000));
     let person = identity::Person::new(
@@ -227,9 +227,9 @@ async fn a_computer_with_no_chain_address_has_no_wallet_address_yet() {
     );
     let wallet = Wallet::new(
         Arc::new(NoPresence),
-        Arc::new(AccountAddress(accounts)),
+        Arc::new(SignedInAccount(accounts)),
         None,
         Arc::new(|| true),
     );
-    assert_eq!(wallet.get().await.unwrap_err(), WalletError::NoAddress);
+    assert_eq!(wallet.get().await.unwrap_err(), WalletError::NotSignedIn);
 }

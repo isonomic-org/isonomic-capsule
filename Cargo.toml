@@ -57,6 +57,7 @@ devices = { path = "crates/devices" }
 automations = { path = "crates/automations" }
 settings = { path = "crates/settings" }
 account = { path = "crates/account" }
+wallet = { path = "crates/wallet" }
 walletconnect = { path = "crates/walletconnect" }
 archive = { path = "crates/archive" }
 backup = { path = "crates/backup" }

@@ -39,6 +39,8 @@ reports.workspace = true
 sandbox-link.workspace = true
 serde_json.workspace = true
 supervisor.workspace = true
+# The account's wallet (wallet.*).
+wallet.workspace = true
 tokio.workspace = true
 zeroize.workspace = true
 
