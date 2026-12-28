@@ -23,9 +23,21 @@ use tokio::sync::broadcast;
 mod joins;
 mod pairing;
 
+pub use pairing::WireSigning;
+
 use crate::keeper::Keeper;
 use crate::service::Connect;
 use crate::{AccountError, Accounts, Emails, Ended, Way};
+
+/// The name a computer of the account is shown by: nothing keeps the
+/// names people give them yet, so each is told apart by its place,
+/// counted from 1, oldest first.
+pub fn computer_name(this: bool, number: usize) -> String {
+    match this {
+        true => "This computer".to_string(),
+        false => format!("Computer {number}"),
+    }
+}
 
 /// The account service as the broker asks it.
 pub struct Wire(Arc<Inner>);
@@ -163,10 +175,7 @@ impl Inner {
         let mut shown: Vec<Device> = numbered
             .map(|((fingerprint, added, this), number)| Device {
                 id: fingerprint.clone(),
-                name: match this {
-                    true => "This computer".to_string(),
-                    false => format!("Computer {number}"),
-                },
+                name: computer_name(this, number),
                 kind: DeviceKind::Other,
                 added,
                 fingerprint,

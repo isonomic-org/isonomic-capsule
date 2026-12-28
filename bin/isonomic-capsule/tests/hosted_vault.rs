@@ -5,8 +5,9 @@
 //! engine's own client: `backup::Cloud` over `cloud_vault::Http`, as a test
 //! build wires it. One computer chooses Vault and saves a Capsule holding a
 //! file whose pack is over 3 MiB, so the pack goes by link; the snapshot is
-//! listed there. A new computer with the same recovery kit lists it,
-//! restores it, and the file comes back whole. Built with `test-sign-in`,
+//! listed there, and the owner phone wallet (a stand-in) is linked to it. A
+//! new computer of the account with the same recovery kit lists it,
+//! restores it with the wallet's signature, and the file comes back whole. Built with `test-sign-in`,
 //! like the engine's other hosted tests. Runs only when
 //! `ISONOMIC_TEST_VAULT_URL` (the Vault's web address, without `/vault`) and
 //! `ISONOMIC_TEST_VAULT_KEY` name such a Vault, with a made-up kit no run used before, so each run opens a new
@@ -15,12 +16,15 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use backup::openers::stand_in::{self, Account, Shared};
 use backup::{BackupService, Cloud, NoPause, Options, Seal};
 use broker::Backup as _;
 use capsule_core::{CapsulePaths, ManualClock};
 use cloud_vault::keys::{random, sha256};
 use cloud_vault::Http;
-use isonomic_proto::backup::{BackUpNow, Configure, Destination, ListSnapshots, Restore, Snapshot};
+use isonomic_proto::backup::{
+    BackUpNow, Configure, Destination, ListSnapshots, Restore, Snapshot, WalletLink,
+};
 use isonomic_proto::{Call, Reply};
 use zeroize::Zeroizing;
 
@@ -74,8 +78,14 @@ fn noise(len: usize) -> Vec<u8> {
     out
 }
 
-/// A computer with its own Capsule and key store, reaching the hosted Vault.
-fn computer(root: &Path, kit: &Arc<Kit>, url: &str, key: &str) -> BackupService {
+/// Computer `seed` of `book`, with its own Capsule and key store, reaching
+/// the hosted Vault.
+fn computer(
+    root: &Path,
+    book: &Shared,
+    seed: u8,
+    (kit, url, key): (&Arc<Kit>, &str, &str),
+) -> BackupService {
     let paths = CapsulePaths::new(root);
     let capsule_id = capsule_core::format::open(&paths, "0.9.0")
         .unwrap()
@@ -84,13 +94,16 @@ fn computer(root: &Path, kit: &Arc<Kit>, url: &str, key: &str) -> BackupService 
     let keys: Arc<dyn vault::Vault> = Arc::new(vault::MemoryVault::default());
     let seal: Arc<dyn Seal> = kit.clone();
     let endpoint = Arc::new(Http::new(url, key));
-    let cloud = Cloud::new(endpoint, Arc::clone(&keys), Arc::clone(&seal), &capsule_id);
+    let cloud = Cloud::new(endpoint, Arc::clone(&keys), seal, &capsule_id);
     BackupService::new(Options {
         paths,
         capsule_id,
         engine: "0.9.0".into(),
         vault: keys,
-        seal,
+        account: Some(Arc::new(Account {
+            book: Arc::clone(book),
+            seed,
+        })),
         pause: Arc::new(NoPause),
         clock: Arc::new(ManualClock::at(1_800_000_000)),
         cloud: Some(Arc::new(cloud)),
@@ -119,7 +132,10 @@ async fn a_save_with_a_big_pack_is_listed_and_restored_on_a_new_computer() {
     let kit = Kit::fresh();
     let (one_root, new_root) = (dir.path().join("one"), dir.path().join("new"));
 
-    let one = computer(&one_root, &kit, &url, &key);
+    let vault = (&kit, url.as_str(), key.as_str());
+    // The first computer made the account; the new one joined it.
+    let book = stand_in::account(true, vec![(1, 0), (2, 3)]);
+    let one = computer(&one_root, &book, 1, vault);
     let big = noise(BIG);
     let at = one_root.join(BIG_PATH);
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
@@ -140,14 +156,14 @@ async fn a_save_with_a_big_pack_is_listed_and_restored_on_a_new_computer() {
     };
     assert!(saved.bytes > BIG as u64, "{saved:?}");
     assert_eq!(listed(&one).await, vec![saved.clone()]);
+    let link = Call::BackupWalletLink(WalletLink {});
+    one.call(link).await.unwrap();
 
-    let new = computer(&new_root, &kit, &url, &key);
+    let new = computer(&new_root, &book, 2, vault);
     assert_eq!(listed(&new).await, vec![saved.clone()]);
     let restore = Restore {
-        folder: None,
-        vault: true,
-        backup: saved.backup.clone(),
-        number: saved.number,
+        wallet: true,
+        ..Restore::of(&Destination::Vault {}, &saved).unwrap()
     };
     let Reply::RestoreReady(ready) = new.call(Call::BackupRestore(restore)).await.unwrap() else {
         panic!("a restore")

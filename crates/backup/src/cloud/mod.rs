@@ -6,16 +6,19 @@
 //!
 //! - The account is opened at the first use with this computer's keys,
 //!   made from a seed kept in the key store
-//!   (`vault::names::cloud_vault_seed`), with the kit it was opened with. It is found again from the
-//!   person's recovery kit, which names its pointer and opens it: for now
-//!   Cloud Vault needs the kit on this computer ([`Unopened::NeedsKit`]).
+//!   (`vault::names::cloud_vault_seed`), with the kit it was opened with.
+//!   It is found again from the person's recovery kit, which names its
+//!   pointer and opens it ([`Seal`]): Vault's own way in is still that
+//!   stand-in, so for now Cloud Vault needs the kit on this computer
+//!   ([`Unopened::NeedsKit`]). It opens nothing of the backups: their key
+//!   is opened only as a folder's is ([`crate::openers`]).
 //! - On a computer that isn't in the account, the kit opens it to read: a
 //!   restore works, a save there is refused ([`store`]).
-//! - The key's sealed copy beside the snapshots (a folder's note) is kept
-//!   in the account's wraps blob, which Vault keeps for the engine and
-//!   never reads ([`notes`]).
+//! - The small files beside the snapshots (each Capsule's list of wraps,
+//!   each computer's opening key) are kept in the account's wraps blob,
+//!   which Vault keeps for the engine ([`sides`]).
 
-mod notes;
+mod sides;
 mod store;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -24,7 +27,18 @@ use cloud_vault::{Account, Endpoint, Opening, Seeds};
 use isonomic_proto::backup::{Plan, Vault as Usage};
 use zeroize::Zeroizing;
 
-use crate::{CloudVault, Seal, Store, Unopened};
+use crate::{CloudVault, Store, Unopened};
+
+/// The person's recovery kit, as far as Vault's stand-in way in needs it.
+/// The engine's identity gives it; the seed itself never comes here.
+pub trait Seal: Send + Sync + 'static {
+    /// The key for the kit the person holds now, and that kit's
+    /// fingerprint. None while this computer holds no kit.
+    fn current(&self) -> Option<(String, Zeroizing<[u8; 32]>)>;
+    /// The key for the kit with fingerprint `kit`, if this computer has it:
+    /// its own, or one restored here.
+    fn of(&self, kit: &str) -> Option<Zeroizing<[u8; 32]>>;
+}
 
 /// What reaching the account's Vault takes.
 pub struct Cloud {

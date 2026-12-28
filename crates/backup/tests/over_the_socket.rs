@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use backup::{BackupService, BoxFuture, NoSeal, Options, Pause, Still};
+use backup::{BackupService, BoxFuture, Options, Pause, Still};
 use broker::{Apps, Blobs, Events, Services, Sql, StackSystem, TokenKey};
 use capsule_core::{CapsulePaths, FixedHardware, Profile, SystemClock};
 use isonomic_client::{unix_connector, Client, ClientError, Options as ClientOptions};
@@ -50,7 +50,7 @@ async fn a_long_save_leaves_the_connection_free_and_its_changes_reach_the_shell(
         capsule_id,
         engine: "0.9.0".into(),
         vault: Arc::new(vault::MemoryVault::default()),
-        seal: Arc::new(NoSeal),
+        account: None,
         pause: Arc::clone(&gate) as Arc<dyn Pause>,
         clock: Arc::new(SystemClock),
         cloud: None,

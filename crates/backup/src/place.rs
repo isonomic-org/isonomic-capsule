@@ -21,10 +21,11 @@ pub trait Store: archive::Destination + Send + Sync {
     fn backups(&self) -> Result<Vec<String>, Refused>;
     /// Every snapshot of `capsule` here, newest first.
     fn snapshots(&self, capsule: &str) -> Result<Vec<Head>, Refused>;
-    /// The note kept beside `capsule`'s snapshots (the key's sealed copy).
-    fn note(&self, capsule: &str) -> Result<Option<Vec<u8>>, Refused>;
-    /// Keep `bytes` as that note, in place of the last.
-    fn put_note(&self, capsule: &str, bytes: &[u8]) -> Result<(), Refused>;
+    /// The small file `name` kept on the shelf `shelf` beside the
+    /// snapshots ([`crate::openers`]).
+    fn side(&self, shelf: &str, name: &str) -> Result<Option<Vec<u8>>, Refused>;
+    /// Keep `bytes` as that file, in place of the last.
+    fn put_side(&self, shelf: &str, name: &str, bytes: &[u8]) -> Result<(), Refused>;
 }
 
 impl Store for Folder {
@@ -34,11 +35,11 @@ impl Store for Folder {
     fn snapshots(&self, capsule: &str) -> Result<Vec<Head>, Refused> {
         Folder::snapshots(self, capsule)
     }
-    fn note(&self, capsule: &str) -> Result<Option<Vec<u8>>, Refused> {
-        Folder::note(self, capsule)
+    fn side(&self, shelf: &str, name: &str) -> Result<Option<Vec<u8>>, Refused> {
+        Folder::side(self, shelf, name)
     }
-    fn put_note(&self, capsule: &str, bytes: &[u8]) -> Result<(), Refused> {
-        Folder::put_note(self, capsule, bytes)
+    fn put_side(&self, shelf: &str, name: &str, bytes: &[u8]) -> Result<(), Refused> {
+        Folder::put_side(self, shelf, name, bytes)
     }
 }
 
@@ -58,8 +59,8 @@ pub trait CloudVault: Send + Sync {
 pub enum Unopened {
     /// The network doesn't reach it, in plain words.
     Unreachable(String),
-    /// It needs the person's recovery kit on this computer, and there is
-    /// none.
+    /// Vault's stand-in way in needs the person's recovery kit on this
+    /// computer, and there is none.
     NeedsKit,
     /// It answered and refused, in plain words for the window.
     Refused(String),
@@ -115,11 +116,11 @@ impl Store for Switched {
     fn snapshots(&self, capsule: &str) -> Result<Vec<Head>, Refused> {
         self.allowed()?.snapshots(capsule)
     }
-    fn note(&self, capsule: &str) -> Result<Option<Vec<u8>>, Refused> {
-        self.allowed()?.note(capsule)
+    fn side(&self, shelf: &str, name: &str) -> Result<Option<Vec<u8>>, Refused> {
+        self.allowed()?.side(shelf, name)
     }
-    fn put_note(&self, capsule: &str, bytes: &[u8]) -> Result<(), Refused> {
-        self.allowed()?.put_note(capsule, bytes)
+    fn put_side(&self, shelf: &str, name: &str, bytes: &[u8]) -> Result<(), Refused> {
+        self.allowed()?.put_side(shelf, name, bytes)
     }
 }
 
@@ -155,9 +156,9 @@ impl Inner {
                         format!("Isonomic can't reach Cloud Vault ({why}). Try again in a moment."),
                     ),
                     Unopened::NeedsKit => code(
-                        ErrorCode::BackupKeyMissing,
-                        "Cloud Vault needs your recovery kit on this computer for now. Save \
-                         one, or restore yours, first.",
+                        ErrorCode::BackupUnreachable,
+                        "This version of Isonomic can't open your Cloud Vault on this computer \
+                         yet. Choose a folder for now.",
                     ),
                     Unopened::Refused(why) => code(ErrorCode::BackupRefused, why),
                 })?;

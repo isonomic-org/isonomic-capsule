@@ -38,7 +38,7 @@ mod watch;
 pub use apply::{apply, Applied};
 pub use destination::{Destination, Found, Freshness, Head, Refused};
 pub use error::Error;
-pub use fetch::{discard, fetch, fetch_watched, waiting, Fetched};
+pub use fetch::{discard, fetch, fetch_watched, fresh, waiting, Fetched};
 pub use folder::Folder;
 pub use key::ArchiveKey;
 pub use pack::PackId;

@@ -2,161 +2,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The backup calls on made-up Capsules and a folder: settings, saves
-//! while the engine runs, two computers in one folder, a restore that
-//! needs the recovery kit, and the restore put in place at the next start.
+//! while the engine runs, two computers in one folder, a restore on a
+//! computer another one approved, and the restore put in place at the
+//! next start.
 
-use std::path::Path;
+mod common;
+
 use std::sync::Arc;
 
-use backup::{apply_at_start, BackupService, BoxFuture, Options, Pause, Seal, Still};
+use backup::apply_at_start;
+use backup::openers::stand_in::{account, fingerprint};
 use broker::Backup as _;
-use capsule_core::{CapsulePaths, ManualClock};
+use common::{computer, computer_with, disk, in_account, refused, sessions, Computer};
 use isonomic_proto::backup::{
-    BackUpNow, CancelRestore, Configure, Destination, Every, GetBackup, ListSnapshots, Restore,
-    Work,
+    Approve, CancelRestore, Configure, Destination, Every, GetBackup, ListSnapshots, Restore, Work,
 };
-use isonomic_proto::{Call, ErrorCode, Reply, WireError};
-use rusqlite::Connection;
-use tokio::sync::{Notify, Semaphore};
-use zeroize::Zeroizing;
-
-/// The person's kit, as the engine's identity would give it.
-struct Kit(Option<(String, [u8; 32])>);
-
-impl Seal for Kit {
-    fn current(&self) -> Option<(String, Zeroizing<[u8; 32]>)> {
-        self.0.clone().map(|(kit, key)| (kit, Zeroizing::new(key)))
-    }
-    fn of(&self, kit: &str) -> Option<Zeroizing<[u8; 32]>> {
-        let (held, key) = self.0.as_ref()?;
-        (held == kit).then(|| Zeroizing::new(*key))
-    }
-}
-
-/// Stops nothing, but can hold a save at its pause and counts resumes.
-struct Held {
-    paused: Notify,
-    go: Semaphore,
-    hold: std::sync::atomic::AtomicBool,
-    resumed: std::sync::atomic::AtomicU32,
-}
-
-impl Default for Held {
-    fn default() -> Self {
-        Self {
-            paused: Notify::new(),
-            go: Semaphore::new(0),
-            hold: Default::default(),
-            resumed: Default::default(),
-        }
-    }
-}
-
-impl Pause for Held {
-    fn still(&self, work: Still) -> BoxFuture<'_, Result<(), String>> {
-        Box::pin(async move {
-            if self.hold.load(std::sync::atomic::Ordering::SeqCst) {
-                self.paused.notify_one();
-                self.go.acquire().await.unwrap().forget();
-            }
-            tokio::task::spawn_blocking(work).await.unwrap();
-            self.resumed
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(())
-        })
-    }
-}
-
-struct Computer {
-    paths: CapsulePaths,
-    service: BackupService,
-    pause: Arc<Held>,
-    vault: Arc<dyn vault::Vault>,
-}
-
-fn kit() -> Kit {
-    Kit(Some(("kit0123456789abc".into(), [4; 32])))
-}
-
-fn computer(root: &Path, seal: Kit) -> Computer {
-    computer_with(root, seal, Arc::new(vault::MemoryVault::default()))
-}
-
-/// With the key store `vault`: the computer's own, kept across a restart.
-fn computer_with(root: &Path, seal: Kit, vault: Arc<dyn vault::Vault>) -> Computer {
-    let paths = CapsulePaths::new(root);
-    let capsule_id = capsule_core::format::open(&paths, "0.9.0")
-        .unwrap()
-        .capsule_id;
-    drop(registry::Store::open(&paths.registry_db()).unwrap());
-    let pause = Arc::new(Held::default());
-    let service = BackupService::new(Options {
-        paths: paths.clone(),
-        capsule_id,
-        engine: "0.9.0".into(),
-        vault: Arc::clone(&vault),
-        seal: Arc::new(seal),
-        pause: Arc::clone(&pause) as Arc<dyn Pause>,
-        clock: Arc::new(ManualClock::at(1_800_000_000)),
-        cloud: None,
-        remote: Arc::new(|| true),
-    });
-    Computer {
-        paths,
-        service,
-        pause,
-        vault,
-    }
-}
-
-fn sessions(paths: &CapsulePaths) -> i64 {
-    let conn = Connection::open(paths.registry_db()).unwrap();
-    conn.query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
-        .unwrap()
-}
-
-impl Computer {
-    async fn call(&self, call: Call) -> Result<Reply, WireError> {
-        self.service.call(call).await
-    }
-
-    fn session(&self, id: &str) {
-        let conn = Connection::open(self.paths.registry_db()).unwrap();
-        conn.execute(
-            "INSERT INTO sessions (id, app, meta) VALUES (?1, 'chat', '{}')",
-            [id],
-        )
-        .unwrap();
-    }
-
-    async fn to(&self, folder: &Path) {
-        let change = Configure {
-            destination: Some(Destination::Folder {
-                path: folder.display().to_string(),
-            }),
-            ..Configure::default()
-        };
-        self.call(Call::BackupConfigure(change)).await.unwrap();
-    }
-
-    async fn now(&self, after: Option<u64>) -> Result<u64, WireError> {
-        match self.call(Call::BackupNow(BackUpNow { after })).await? {
-            Reply::Snapshot(s) => Ok(s.number),
-            other => panic!("{other:?}"),
-        }
-    }
-}
-
-fn refused(answer: Result<impl std::fmt::Debug, WireError>, code: ErrorCode) -> WireError {
-    let error = answer.expect_err("refused");
-    assert_eq!(error.code, code, "{error:?}");
-    error
-}
+use isonomic_proto::{Call, ErrorCode, Reply};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn settings_are_kept_and_a_save_needs_a_folder_that_is_there() {
     let dir = tempfile::tempdir().unwrap();
-    let one = computer(&dir.path().join("one"), kit());
+    let one = computer(&dir.path().join("one"));
     let state = one.service.state();
     assert_eq!((state.destination, state.automatic), (None, false));
     let on = Configure {
@@ -212,7 +78,7 @@ async fn settings_are_kept_and_a_save_needs_a_folder_that_is_there() {
     );
 
     // Read again at the next start.
-    let again = computer(one.paths.root(), kit());
+    let again = computer(one.paths.root());
     let kept = again.service.state();
     assert_eq!(kept.last.unwrap().number, 1);
     assert!(kept.automatic);
@@ -225,7 +91,7 @@ async fn settings_are_kept_and_a_save_needs_a_folder_that_is_there() {
 #[tokio::test(flavor = "multi_thread")]
 async fn while_a_save_runs_another_save_a_restore_or_a_move_waits_its_turn() {
     let dir = tempfile::tempdir().unwrap();
-    let one = Arc::new(computer(&dir.path().join("one"), kit()));
+    let one = Arc::new(computer(&dir.path().join("one")));
     let folder = dir.path().join("disk");
     std::fs::create_dir_all(&folder).unwrap();
     one.to(&folder).await;
@@ -249,6 +115,7 @@ async fn while_a_save_runs_another_save_a_restore_or_a_move_waits_its_turn() {
         vault: false,
         backup: "c0".into(),
         number: 1,
+        wallet: false,
     };
     refused(
         one.call(Call::BackupRestore(restore)).await,
@@ -278,7 +145,7 @@ async fn two_computers_in_one_folder_never_write_over_each_other() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("disk");
     std::fs::create_dir_all(&folder).unwrap();
-    let one = computer(&dir.path().join("one"), kit());
+    let one = computer(&dir.path().join("one"));
     one.to(&folder).await;
     assert_eq!(one.now(None).await.unwrap(), 1);
 
@@ -294,12 +161,7 @@ async fn two_computers_in_one_folder_never_write_over_each_other() {
         .status()
         .unwrap();
     let id = one.service.state().last.unwrap().backup;
-    let twin = computer(&copy, kit());
-    let note = std::fs::read(folder.join("notes").join(&id)).unwrap();
-    assert!(
-        !note.is_empty(),
-        "the key's sealed copy is beside the snapshots"
-    );
+    let twin = computer(&copy);
     // The twin has no key of its own: its first save makes one, and it
     // cannot reuse the packs; that is not what is tested here.
     assert_eq!(twin.now(None).await.unwrap(), 2);
@@ -319,11 +181,12 @@ async fn two_computers_in_one_folder_never_write_over_each_other() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_new_computer_lists_the_folder_restores_with_the_kit_and_puts_it_in_place_at_start() {
+async fn a_second_computer_restores_once_another_approves_it_and_puts_it_in_place_at_start() {
     let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("disk");
-    std::fs::create_dir_all(&folder).unwrap();
-    let old = computer(&dir.path().join("old"), kit());
+    let folder = disk(dir.path());
+    // The computer that made the account, and one that joined it today.
+    let book = account(false, vec![(1, 0), (2, 3)]);
+    let old = in_account(&dir.path().join("old"), &book, 1);
     old.session("s1");
     std::fs::create_dir_all(old.paths.root().join("blobs")).unwrap();
     std::fs::write(old.paths.root().join("blobs/b"), b"a stored file").unwrap();
@@ -331,11 +194,13 @@ async fn a_new_computer_lists_the_folder_restores_with_the_kit_and_puts_it_in_pl
     old.now(None).await.unwrap();
     old.session("s2");
     old.now(None).await.unwrap();
-    let other = computer(&dir.path().join("other"), Kit(None));
+    let shown = old.service.state().openers.unwrap();
+    assert!(shown.only_this_computer, "the newcomer is not approved yet");
+    let other = computer(&dir.path().join("other"));
     other.to(&folder).await;
     other.now(None).await.unwrap();
 
-    let new = computer(&dir.path().join("new"), Kit(None));
+    let new = in_account(&dir.path().join("new"), &book, 2);
     let list = ListSnapshots {
         folder: Some(folder.display().to_string()),
         vault: false,
@@ -345,7 +210,7 @@ async fn a_new_computer_lists_the_folder_restores_with_the_kit_and_puts_it_in_pl
     };
     assert_eq!(listed.items.len(), 3);
     assert_eq!(listed.as_of, None, "a folder proves nothing");
-    let id = old.service.state().last.unwrap().backup;
+    let id = old.last().backup;
     let older = listed
         .items
         .iter()
@@ -367,16 +232,13 @@ async fn a_new_computer_lists_the_folder_restores_with_the_kit_and_puts_it_in_pl
         ErrorCode::BackupUnreachable,
     );
 
-    let restore = Restore {
-        folder: Some(folder.display().to_string()),
-        vault: false,
-        backup: older.backup.clone(),
-        number: older.number,
-    };
-    refused(
+    let restore = Computer::restore(&folder, &older);
+    let asked = refused(
         new.call(Call::BackupRestore(restore.clone())).await,
-        ErrorCode::BackupKeyMissing,
+        ErrorCode::BackupNeedsApproval,
     );
+    assert!(asked.message.contains("Computer 1"), "{}", asked.message);
+    assert_eq!(asked.wallet, None);
     let unknown = Restore {
         number: 7,
         ..restore.clone()
@@ -385,19 +247,44 @@ async fn a_new_computer_lists_the_folder_restores_with_the_kit_and_puts_it_in_pl
         new.call(Call::BackupRestore(unknown)).await,
         ErrorCode::NotFound,
     );
-    // A computer whose kit was never left beside its snapshots.
+    // A computer outside the account wrote no list a wrap opens.
     let theirs = Restore {
-        backup: other.service.state().last.unwrap().backup,
+        backup: other.last().backup,
         ..restore.clone()
     };
-    let with_kit = computer(&dir.path().join("new"), kit());
     refused(
-        with_kit.call(Call::BackupRestore(theirs)).await,
-        ErrorCode::BackupKeyMissing,
+        new.call(Call::BackupRestore(theirs)).await,
+        ErrorCode::BackupLocked,
     );
 
-    // The kit restored on the new computer.
-    let Reply::RestoreReady(ready) = with_kit
+    // The old computer lets it in, once the person confirms there.
+    let approve = |device: String| Call::BackupApprove(Approve { device });
+    refused(
+        old.call(approve("nobody".into())).await,
+        ErrorCode::NotFound,
+    );
+    refused(
+        old.call(approve(fingerprint(1))).await,
+        ErrorCode::BadRequest,
+    );
+    book.lock().unwrap().confirms = false;
+    refused(
+        old.call(approve(fingerprint(2))).await,
+        ErrorCode::AccountRefused,
+    );
+    book.lock().unwrap().confirms = true;
+    let Reply::Backup(approved) = old.call(approve(fingerprint(2))).await.unwrap() else {
+        panic!()
+    };
+    let openers = approved.openers.unwrap();
+    assert_eq!(openers.computers.len(), 2);
+    assert!(!openers.only_this_computer);
+    assert_eq!(
+        book.lock().unwrap().asked.last().unwrap(),
+        "let Computer 2 open your backups"
+    );
+
+    let Reply::RestoreReady(ready) = new
         .call(Call::BackupRestore(restore.clone()))
         .await
         .unwrap()
@@ -405,18 +292,17 @@ async fn a_new_computer_lists_the_folder_restores_with_the_kit_and_puts_it_in_pl
         panic!()
     };
     assert_eq!(ready.snapshot, older);
-    assert_eq!(with_kit.service.state().restore, Some(ready.clone()));
+    assert_eq!(new.service.state().restore, Some(ready.clone()));
     // Thrown away, then fetched again.
-    with_kit
-        .call(Call::BackupRestoreCancel(CancelRestore {}))
+    new.call(Call::BackupRestoreCancel(CancelRestore {}))
         .await
         .unwrap();
-    assert_eq!(with_kit.service.state().restore, None);
-    with_kit.call(Call::BackupRestore(restore)).await.unwrap();
+    assert_eq!(new.service.state().restore, None);
+    new.call(Call::BackupRestore(restore)).await.unwrap();
 
     // The window restarts the engine.
-    let paths = with_kit.paths.clone();
-    drop(with_kit);
+    let (paths, vault) = (new.paths.clone(), Arc::clone(&new.vault));
+    drop(new);
     let aside = apply_at_start(&paths, "s").unwrap();
     assert!(aside.unwrap().ends_with("replaced/s"));
     assert_eq!(sessions(&paths), 1, "the older snapshot's");
@@ -425,17 +311,15 @@ async fn a_new_computer_lists_the_folder_restores_with_the_kit_and_puts_it_in_pl
         b"a stored file"
     );
     assert_eq!(apply_at_start(&paths, "t").unwrap(), None);
-    let started = computer(paths.root(), kit());
+    let started = computer_with(paths.root(), vault, None);
     assert_eq!(started.service.state().restore, None);
     let get = started.call(Call::BackupGet(GetBackup {})).await.unwrap();
     assert!(matches!(get, Reply::Backup(_)));
 
     // Now it holds chats: a restore never merges.
     let again = Restore {
-        folder: Some(folder.display().to_string()),
-        vault: false,
-        backup: id,
         number: 2,
+        ..Computer::restore(&folder, &older)
     };
     refused(
         started.call(Call::BackupRestore(again)).await,
@@ -448,7 +332,7 @@ async fn a_save_whose_answer_was_lost_or_a_folder_chosen_again_goes_on_from_its_
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("disk");
     std::fs::create_dir_all(&folder).unwrap();
-    let one = computer(&dir.path().join("one"), kit());
+    let one = computer(&dir.path().join("one"));
     one.to(&folder).await;
     assert_eq!(one.now(None).await.unwrap(), 1);
     // Elsewhere and back: the folder's snapshot is this Capsule's own.
@@ -463,7 +347,7 @@ async fn a_save_whose_answer_was_lost_or_a_folder_chosen_again_goes_on_from_its_
     let before = std::fs::read(&settings).unwrap();
     assert_eq!(one.now(None).await.unwrap(), 3);
     std::fs::write(&settings, before).unwrap();
-    let again = computer_with(one.paths.root(), kit(), Arc::clone(&one.vault));
+    let again = computer_with(one.paths.root(), Arc::clone(&one.vault), None);
     assert_eq!(again.service.state().last.unwrap().number, 2);
     assert_eq!(again.now(None).await.unwrap(), 4);
 }
@@ -473,17 +357,21 @@ async fn a_restore_that_cannot_begin_at_start_is_thrown_away_and_the_start_goes_
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("disk");
     std::fs::create_dir_all(&folder).unwrap();
-    let old = computer(&dir.path().join("old"), kit());
+    let book = account(false, vec![(1, 0), (2, 3)]);
+    let old = in_account(&dir.path().join("old"), &book, 1);
     old.session("s1");
     old.to(&folder).await;
     old.now(None).await.unwrap();
-    let new = computer(&dir.path().join("new"), kit());
-    let restore = Restore {
-        folder: Some(folder.display().to_string()),
-        vault: false,
-        backup: old.service.state().last.unwrap().backup,
-        number: 1,
+    let new = in_account(&dir.path().join("new"), &book, 2);
+    let restore = Computer::restore(&folder, &old.last());
+    refused(
+        new.call(Call::BackupRestore(restore.clone())).await,
+        ErrorCode::BackupNeedsApproval,
+    );
+    let approve = Approve {
+        device: fingerprint(2),
     };
+    old.call(Call::BackupApprove(approve)).await.unwrap();
     new.call(Call::BackupRestore(restore)).await.unwrap();
     // The registry here can no longer be read, so nothing can move.
     std::fs::write(new.paths.registry_db(), b"not a database").unwrap();

@@ -29,15 +29,14 @@
 
 ## Where snapshots go
 
-A destination is a folder or the account's Cloud Vault (`Destination::Vault`). Each call opens the place it names (`place.rs`) and then works on it through `Store`: the archive's `Destination` plus listing and the key's note. A folder is `archive::Folder`. Vault is whatever `Options::cloud` gives (`CloudVault`): it keeps the same packs, heads and note a folder does, encrypted with the same key, and never opens them.
+A destination is a folder or the account's Cloud Vault (`Destination::Vault`). Each call opens the place it names (`place.rs`) and then works on it through `Store`: the archive's `Destination` plus listing and the small files kept beside the snapshots (`side`, `put_side`). A folder is `archive::Folder`. Vault is whatever `Options::cloud` gives (`CloudVault`): it keeps the same packs, heads and side files a folder does, encrypted with the same key, and never opens them.
 
 - While "Only this device" is on (`Options::remote`), choosing Vault, listing it, saving to it and restoring from it are `remote_disabled`; a save keeps that as its problem. A save or a fetch under way stops reaching Vault at its next call once the switch is turned on, and fails there.
 - Vault is reached before it is kept as the destination, one `backup.configure` at a time. One the network does not reach is `backup_unreachable`, on every call.
 - `backup.get` shows `vault` (plan and bytes used) while Vault is the destination, as `CloudVault::usage` last heard it; that call never blocks.
 - The client is `crates/cloud-vault`, reached through `backup::Cloud` (`src/cloud/`); see [cloud-vault.md](cloud-vault.md). **Only a test build reaches Vault**, its test version, when `ISONOMIC_TEST_VAULT_URL` and `ISONOMIC_TEST_VAULT_KEY` are set. Any other build has `cloud: None`: choosing Vault answers `backup_unreachable` and says so, and the destination stays as it was.
-- Vault needs the recovery kit on this computer for now (`backup_key_missing` without it): the kit names the account and opens it on another computer. Opening it with the account's wallet or email sign-in instead, when no computer is left, waits on the identity library.
-- A snapshot in Vault opens, like one in a folder, with the key's note sealed to the recovery kit; the notes are kept in the account's wraps blob.
-- A computer that isn't in the account (it has the kit alone) lists and restores; a save from it is refused, plainly.
+- Reaching Vault from this computer still goes through the recovery kit (`backup_unreachable` without it, which says to choose a folder for now). Opening a snapshot there does not: it opens with its wraps list, as in a folder (below).
+- A computer that isn't in the account lists, and restores what a wrap or the owner wallet opens; a save from it is refused, plainly.
 
 ## Saving while the engine runs
 
@@ -49,10 +48,25 @@ With `automatic` on and a destination, the first save runs at once and the next 
 
 ## The key
 
-- Made at the first save and kept in the computer's key store (`capsule/<capsule id>/backup-key`). It never crosses the wire. A key made again (the key store lost it, or keeps keys in memory for the run) takes the number after the folder's newest snapshot's, and everything is sent again under it.
-- A copy is kept beside the snapshots (`notes/<capsule id>` in the folder), sealed with ChaCha20-Poly1305 under a key derived from the person's recovery kit seed. The note names the kit's fingerprint, the key's number, a name of the key that gives nothing away, and the Capsule. It is written again when the kit or the key changes. It holds the newest key only: snapshots under an older key restore only on this computer.
-- Restoring a recovery kit on a computer keeps the restored kit's sealing key in that computer's key store, as the restore spends the kit. With it, `backup.restore` opens the note; without it, `backup_key_missing`: restore the kit first.
-- Until this computer holds a kit of its ID (no ID yet, or an account it joined), no note is written: its backups restore only on itself. The log says so at each save.
+- Made at the first save and kept in the computer's key store (`capsule/<capsule id>/backup-key`). It never crosses the wire, and no copy of it is kept by any service. A key made again (the key store lost it, or keeps keys in memory for the run) takes the number after the folder's newest snapshot's, and everything is sent again under it.
+- A restored backup's key is kept the same way, so this computer goes on with that backup.
+
+## Who can open a backup
+
+Beside the snapshots, each backup has a **wraps list** (`wraps/<backup>`, the identity library's `id_backup::Wraps`): the key sealed to each computer that may open it, and to the owner phone wallet's root once one was recorded. It holds no secret. Each save writes it again, signed by the computer that saves.
+
+- **Computers.** The list seals to this computer, to the computer that made the account, and to each one this computer approved. Every other computer is on probation, since the time a key log gives a join is the joining entry's own: its 30 days wait on a join time the account's contract keeps. A computer is sealed to through its card (`computers/<fingerprint>`): the public half of its opening key, signed by its key in the account's key log. The secret half stays in its key store (`backup-opener:<fingerprint>`), the same whichever Capsule the computer runs. A computer leaves its card there the first time it tries to open a backup.
+- **`backup.approve { device }`** lets one computer of the account open this computer's backups. It is the shell's alone, asks for the Mac password or Touch ID first (`account_refused` if the person cancels), and writes the list again at once. A computer on probation can't approve (`account_refused`), nor approve itself (`bad_request`); a computer outside the account is `not_found`.
+- **The owner wallet.** `backup.wallet_link` pairs the phone wallet over WalletConnect, as a sign-in does, and asks it to sign the same message twice (`backup.get` shows the pairing as `signing`). It is refused when the two signatures differ or the wallet is a contract (`backup_wallet_unsupported`), when another wallet signs (`backup_wallet_mismatch`), when the account has no wallet (`backup_wallet_unsupported`), and on a computer on probation (`account_refused`). The root it derives is recorded in the list, signed by this computer, and kept in `backup/openers.json` for the next saves. A computer on probation never adds, changes or drops it, nor moves a list it holds to a new key. Who opens a backup changes one call at a time. A list that no longer reads is followed by the next generation, not the first.
+- **`backup.get`** shows `openers`: the computers the list seals to, the wallet, and `only_this_computer` when nobody else could open it.
+
+`backup.restore` opens the key in this order: this computer's own key, its wrap in the list, then the wallet. Without either it answers:
+
+- `backup_needs_approval`, naming a computer that can approve it, with `wallet` set when the owner wallet can open it too;
+- `backup_needs_wallet`, when only a wallet opens it;
+- `backup_locked`, when nothing left in the account can: the computers it was sealed to are gone and there is no wallet. A new backup starts from here.
+
+With `wallet: true` it pairs the phone and asks for one signature, then opens with it. One phone request runs at a time (`backup_running`).
 
 ## Restoring
 
@@ -62,6 +76,8 @@ With `automatic` on and a destination, the first save runs at once and the next 
 
 - Dropping old snapshots (Desktop's 7 daily, 4 weekly and 12 monthly); every snapshot is kept.
 - Vault in a build people download (it waits on the real service), a second computer saving to the same account, and a paid plan (it is `testing`, free, for now).
-- Two computers that copied one Capsule (one Capsule ID) each make their own key, so the last to save writes the note.
+- Two computers that copied one Capsule (one Capsule ID) each make their own key, so the last to save writes the list.
+- A list is read against the account's key log as it is now: a computer removed from the account must have its lists written again by another computer first. Dropping a removed computer from older lists, the end of probation, and a wallet that changes are not there yet.
+- A list seals the newest key only: snapshots under an older key restore only on the computer that made them.
 - A save that the engine's stop cuts short may have written its head; the next save finds it is its own and goes on.
 - A run on a Mac, and the whole engine with a real database and vector store.

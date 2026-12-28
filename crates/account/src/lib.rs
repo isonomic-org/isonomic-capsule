@@ -41,6 +41,7 @@ mod chain;
 mod email;
 mod keeper;
 mod own;
+mod owner;
 mod page;
 pub mod phone;
 mod record;
@@ -63,12 +64,13 @@ use tokio::task::AbortHandle;
 
 pub use email::Emails;
 pub use identity::WalletAddress;
+pub use owner::Owner;
 use page::Answer;
 pub use page::{parse_address, show as show_address, Page, Way};
 pub use phone::{PhoneError, PhonePairing, PhoneSetup, PhoneStatus, PhoneStep, Purpose};
 use record::{NotKept, Record};
 pub use waiting::Ended;
-pub use wire::{key_store, Wire};
+pub use wire::{computer_name, key_store, Wire, WireSigning};
 
 /// The account the person is signed in to on this computer.
 #[derive(Debug, Clone, PartialEq, Eq)]

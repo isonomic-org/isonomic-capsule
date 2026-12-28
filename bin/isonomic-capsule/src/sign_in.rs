@@ -27,13 +27,17 @@ use identity::IdentityService;
 const JOINS_FIRST: std::time::Duration = std::time::Duration::from_secs(5);
 const JOINS_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// The account as the engine serves it: its wire, its wallet's, and who
+/// the backups are for.
+pub struct Served {
+    pub wire: Arc<Wire>,
+    pub wallet: Arc<wallet::Wire>,
+    pub backups: crate::backups::Who,
+}
+
 /// The account kept in the Capsule at `root`, the ways to sign in, and its
 /// wallet. "Only this device" is the gateway's switch for remote models.
-pub fn serve(
-    root: &Path,
-    identity: IdentityService,
-    gateway: Arc<Gateway>,
-) -> (Arc<Wire>, Arc<wallet::Wire>) {
+pub fn serve(root: &Path, identity: IdentityService, gateway: Arc<Gateway>) -> Served {
     let clock = Arc::new(capsule_core::SystemClock);
     let port = std::env::var(service::ENV_TEST_PORT).ok();
     let chain = std::env::var(service::ENV_TEST_CHAIN).ok();
@@ -45,6 +49,7 @@ pub fn serve(
         url.as_deref(),
         key.as_deref(),
     );
+    let engine = identity.clone();
     let (accounts, no_page) = service::open(root, service.as_ref(), identity, clock);
     for note in [note, no_page].into_iter().flatten() {
         crate::log(note);
@@ -73,11 +78,24 @@ pub fn serve(
     });
     // A computer that joined the account elsewhere is told to the window.
     wire.watch_joins(JOINS_FIRST, JOINS_EVERY);
-    let wallet = wallet(accounts, gateway);
+    let wallet = wallet(Arc::clone(&accounts), gateway);
     if let Some(changes) = broker::Account::changes(&wire) {
         wallet.follow(changes);
     }
-    (Arc::new(wire), Arc::new(wallet))
+    let wire = Arc::new(wire);
+    let account = Arc::new(crate::backups::account::BackupAccount {
+        accounts,
+        wire: Arc::clone(&wire),
+        presence: wallet::system_presence(),
+    });
+    Served {
+        wire,
+        wallet: Arc::new(wallet),
+        backups: crate::backups::Who {
+            identity: engine,
+            account,
+        },
+    }
 }
 
 /// The wallet of the account in `accounts`, reading the chain while

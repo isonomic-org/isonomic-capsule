@@ -38,6 +38,13 @@ pub fn cloud_vault_seed(capsule_id: &str) -> String {
     format!("capsule/{capsule_id}/cloud-vault-seed")
 }
 
+/// The secret half of the key that backup keys are sealed to for the
+/// computer whose account key has the fingerprint `computer`, whichever
+/// Capsule it runs: 32 bytes, a P-256 secret.
+pub fn backup_opener(computer: &str) -> String {
+    format!("backup-opener:{computer}")
+}
+
 /// What a second put under a taken name is refused with.
 pub(crate) fn already_kept(name: &str) -> String {
     format!("{name} is already kept")

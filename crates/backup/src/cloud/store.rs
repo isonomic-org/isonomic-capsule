@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The account's Vault as a [`Store`]: the six calls of a destination, and
-//! the list, the snapshots and the note a save and a restore ask for.
+//! the list, the snapshots and the files beside them a save and a restore ask
+//! for.
 //!
 //! A Capsule is named at Vault by the digest of its name, and labelled with
 //! its name sealed. Each head row carries the engine's head as JSON. Vault
@@ -13,7 +14,7 @@ use archive::{Found, Freshness, Head, PackId, Refused};
 use cloud_vault::wire::{Code, HeadRow};
 use cloud_vault::{capsule_id, Account, Error, Heads};
 
-use super::notes;
+use super::sides;
 use crate::{Store, Unopened};
 
 pub(crate) struct VaultStore {
@@ -163,16 +164,16 @@ impl Store for VaultStore {
         Ok(out)
     }
 
-    fn note(&self, capsule: &str) -> Result<Option<Vec<u8>>, Refused> {
-        let notes = notes::read(&self.account.wraps()).map_err(Refused::Other)?;
-        Ok(notes.get(capsule).cloned())
+    fn side(&self, shelf: &str, name: &str) -> Result<Option<Vec<u8>>, Refused> {
+        let sides = sides::read(&self.account.wraps()).map_err(Refused::Other)?;
+        Ok(sides.get(&sides::name(shelf, name)).cloned())
     }
 
-    fn put_note(&self, capsule: &str, bytes: &[u8]) -> Result<(), Refused> {
+    fn put_side(&self, shelf: &str, name: &str, bytes: &[u8]) -> Result<(), Refused> {
         self.account.refresh().map_err(refused)?;
-        let mut notes = notes::read(&self.account.wraps()).map_err(Refused::Other)?;
-        notes.insert(capsule.to_owned(), bytes.to_vec());
-        let blob = notes::write(&notes).map_err(Refused::Other)?;
+        let mut sides = sides::read(&self.account.wraps()).map_err(Refused::Other)?;
+        sides.insert(sides::name(shelf, name), bytes.to_vec());
+        let blob = sides::write(&sides).map_err(Refused::Other)?;
         self.account.put_wraps(blob).map_err(refused)
     }
 }

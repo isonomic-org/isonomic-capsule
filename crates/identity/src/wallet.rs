@@ -82,8 +82,16 @@ impl IdentityService {
         self.0.person.may_join()
     }
 
-    /// The computers in the account, or this one of a local ID: each key's
-    /// fingerprint, when it was added, and whether it is this computer's.
+    /// This computer's place in its account, or in its local ID: the key
+    /// log, this computer's key in it, and when each computer came in.
+    pub fn member(&self) -> Result<crate::Member, IdentityError> {
+        self.person_id()?;
+        self.0.person.member()
+    }
+
+    /// The computers in the account, or the one of a local ID, oldest
+    /// first: each key's fingerprint, when it was added, and whether it is
+    /// this computer's.
     pub fn computers(&self) -> Result<Vec<(String, u64, bool)>, IdentityError> {
         self.person_id()?;
         self.0.person.computers()

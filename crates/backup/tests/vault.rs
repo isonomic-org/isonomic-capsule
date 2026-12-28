@@ -12,28 +12,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use archive::Folder;
+mod common;
+
+use backup::openers::stand_in::{account, fingerprint, Account, Shared};
 use backup::{
-    BackupService, BoxFuture, CloudVault, NoPause, Options, Pause, Seal, Still, Store, Unopened,
+    BackupService, BoxFuture, CloudVault, NoPause, Options, Pause, Still, Store, Unopened,
 };
 use broker::Backup as _;
 use capsule_core::{CapsulePaths, ManualClock};
+use common::refused;
 use isonomic_proto::backup::{
-    BackUpNow, Configure, Destination, ListSnapshots, Plan, Restore, Snapshot, Vault,
+    Approve, BackUpNow, Configure, Destination, ListSnapshots, Plan, Restore, Snapshot, Vault,
 };
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
-use zeroize::Zeroizing;
-
-/// The person's kit, the same on every computer.
-struct Kit;
-
-impl Seal for Kit {
-    fn current(&self) -> Option<(String, Zeroizing<[u8; 32]>)> {
-        Some(("kit0123456789abc".into(), Zeroizing::new([4; 32])))
-    }
-    fn of(&self, kit: &str) -> Option<Zeroizing<[u8; 32]>> {
-        (kit == "kit0123456789abc").then(|| Zeroizing::new([4; 32]))
-    }
-}
 
 /// The account's Vault: a folder every computer shares, unless cut off.
 struct StandIn {
@@ -74,13 +65,24 @@ struct Computer {
 }
 
 fn computer(root: &Path, cloud: Option<Arc<StandIn>>) -> Computer {
-    computer_with(root, cloud, |_| Arc::new(NoPause))
+    computer_with(root, cloud, |_| Arc::new(NoPause), None)
+}
+
+/// Computer `seed` of `book`, saving to `cloud`.
+fn in_account(root: &Path, cloud: &Arc<StandIn>, book: &Shared, seed: u8) -> Computer {
+    let account = Account {
+        book: Arc::clone(book),
+        seed,
+    };
+    let cloud = Some(Arc::clone(cloud));
+    computer_with(root, cloud, |_| Arc::new(NoPause), Some(Arc::new(account)))
 }
 
 fn computer_with(
     root: &Path,
     cloud: Option<Arc<StandIn>>,
     pause: impl FnOnce(Arc<AtomicBool>) -> Arc<dyn Pause>,
+    account: Option<Arc<dyn backup::Account>>,
 ) -> Computer {
     let paths = CapsulePaths::new(root);
     let capsule_id = capsule_core::format::open(&paths, "0.9.0")
@@ -94,7 +96,7 @@ fn computer_with(
         capsule_id,
         engine: "0.9.0".into(),
         vault: Arc::new(vault::MemoryVault::default()),
-        seal: Arc::new(Kit),
+        account,
         pause,
         clock: Arc::new(ManualClock::at(1_800_000_000)),
         cloud: cloud.map(|c| c as Arc<dyn CloudVault>),
@@ -138,11 +140,6 @@ impl Computer {
     }
 }
 
-fn refused(answer: Result<impl std::fmt::Debug, WireError>, code: ErrorCode) {
-    let error = answer.expect_err("refused");
-    assert_eq!(error.code, code, "{error:?}");
-}
-
 fn stand_in(dir: &Path) -> Arc<StandIn> {
     Arc::new(StandIn {
         folder: dir.join("vault"),
@@ -179,7 +176,8 @@ async fn only_this_device_keeps_vault_off() {
 async fn a_save_to_vault_is_listed_and_restored_on_a_new_computer() {
     let dir = tempfile::tempdir().unwrap();
     let cloud = stand_in(dir.path());
-    let one = computer(&dir.path().join("one"), Some(Arc::clone(&cloud)));
+    let book = account(false, vec![(1, 0), (2, 3)]);
+    let one = in_account(&dir.path().join("one"), &cloud, &book, 1);
     one.to_vault().await.unwrap();
     let state = one.service.state();
     assert_eq!(state.destination, Some(Destination::Vault {}));
@@ -199,15 +197,18 @@ async fn a_save_to_vault_is_listed_and_restored_on_a_new_computer() {
     assert_eq!(problem.code, ErrorCode::BackupUnreachable);
     cloud.away.store(false, Ordering::SeqCst);
 
-    let new = computer(&dir.path().join("new"), Some(Arc::clone(&cloud)));
+    let new = in_account(&dir.path().join("new"), &cloud, &book, 2);
     let listed = new.list(true).await.unwrap();
     assert_eq!(listed, vec![saved.clone()]);
-    let restore = Restore {
-        folder: None,
-        vault: true,
-        backup: saved.backup.clone(),
-        number: saved.number,
+    let restore = Restore::of(&Destination::Vault {}, &saved).unwrap();
+    common::refused(
+        new.call(Call::BackupRestore(restore.clone())).await,
+        ErrorCode::BackupNeedsApproval,
+    );
+    let approve = Approve {
+        device: fingerprint(2),
     };
+    one.call(Call::BackupApprove(approve)).await.unwrap();
     let Reply::RestoreReady(ready) = new.call(Call::BackupRestore(restore)).await.unwrap() else {
         panic!("a restore")
     };
@@ -220,7 +221,12 @@ async fn a_save_under_way_stops_reaching_vault_once_only_this_device_is_on() {
     let dir = tempfile::tempdir().unwrap();
     let cloud = stand_in(dir.path());
     let switch = |remote| Arc::new(SwitchOff(remote)) as Arc<dyn Pause>;
-    let one = computer_with(&dir.path().join("one"), Some(Arc::clone(&cloud)), switch);
+    let one = computer_with(
+        &dir.path().join("one"),
+        Some(Arc::clone(&cloud)),
+        switch,
+        None,
+    );
     one.to_vault().await.unwrap();
     let error = one.now().await.unwrap_err();
     assert_eq!(error.code, ErrorCode::BackupFailed, "{error:?}");
