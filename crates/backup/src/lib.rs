@@ -39,9 +39,9 @@ use isonomic_proto::{Call, Reply, WireError};
 use tokio::sync::{broadcast, Notify};
 use vault::Vault;
 
-pub use cloud::{Cloud, Seal};
+pub use cloud::Cloud;
 pub use openers::Account;
-pub use place::{CloudVault, Store, Unopened};
+pub use place::{CloudVault, Reach, Store, Unopened};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
@@ -160,6 +160,15 @@ impl Inner {
         u64::try_from(self.options.clock.now_unix()).unwrap_or(0)
     }
 
+    /// The backup saves from here go on with: the one this Capsule was
+    /// restored from, else its own.
+    pub(crate) fn backup(&self) -> String {
+        let kept = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        kept.backup
+            .clone()
+            .unwrap_or_else(|| self.options.capsule_id.clone())
+    }
+
     fn root(&self) -> &std::path::Path {
         self.options.paths.root()
     }
@@ -190,7 +199,7 @@ impl Inner {
             last: kept
                 .last
                 .as_ref()
-                .map(|head| self.snapshot(&self.options.capsule_id, head)),
+                .map(|head| self.snapshot(&self.backup(), head)),
             running: running.as_ref().map(|run| Running {
                 what: run.what,
                 done: run.done,
@@ -263,7 +272,13 @@ pub fn apply_at_start(paths: &CapsulePaths, stamp: &str) -> Result<Option<String
     let quiet = archive::Quiet::starting(paths);
     match archive::apply(&quiet, stamp) {
         Ok(applied) => {
-            kept::forget_waiting(paths.root());
+            if let Err(e) = kept::restored(paths.root()) {
+                capsule_core::log::line(&format!(
+                    "backup: the restored backup was not kept as the one to go on with ({e}); \
+                     the next save starts this Capsule's own"
+                ));
+                kept::forget_waiting(paths.root());
+            }
             Ok(applied.map(|a| a.set_aside.display().to_string()))
         }
         // Partly in place: the Capsule must not be opened.

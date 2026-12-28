@@ -395,6 +395,7 @@ impl Person {
             computers: iam_account::devices(&log),
             this: self.side_device(side)?,
             state: log.state().clone(),
+            entries: log.entries().to_vec(),
         })
     }
 }
@@ -402,6 +403,8 @@ impl Person {
 /// A computer's place in its account.
 pub struct Member {
     pub state: id_core::log::State,
+    /// The log's entries.
+    pub entries: Vec<id_core::Signed>,
     /// This computer's key in the log, which signs for it.
     pub this: id_keys::StoredKey,
     /// The computers in the log, oldest first.

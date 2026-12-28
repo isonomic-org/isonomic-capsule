@@ -4,9 +4,11 @@
 //! A Capsule's heads at Vault: a stream of rows chained by digest, one per
 //! snapshot, and a device's signed checkpoint over the newest.
 
+use id_core::{frame, PrincipalId, PublicKey, Signer};
+
 use crate::codec::{In, Malformed, Out, Put, Take};
-use crate::keys::{digest, domain, Digest, Fingerprint, PersonId, SignKey, Signature};
-use crate::log::{Log, Tip};
+use crate::keys::{digest, domain, Digest};
+use crate::log::{KeyLog, Tip};
 use crate::wire::{limits, CapsuleId, PackId};
 
 /// One row. Positions start at 1.
@@ -37,17 +39,21 @@ pub fn chain(stream: &CapsuleId, rows: &[Row]) -> Option<(u64, Digest)> {
     Some(at)
 }
 
-/// A device's signature over a stream's newest row.
+/// A device's signature over a stream's newest row, by its key in the
+/// account's key log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checkpoint {
-    pub person: PersonId,
+    pub person: PrincipalId,
     pub stream: CapsuleId,
     pub seq: u64,
     pub head: Digest,
     pub at: u64,
-    pub key: Fingerprint,
-    pub sig: Signature,
+    pub key: PublicKey,
+    pub sig: Vec<u8>,
 }
+
+/// The longest signature: P-256 and Ed25519 both take 64 bytes.
+const MAX_SIGNATURE: usize = 64;
 
 impl Checkpoint {
     fn message(&self) -> Vec<u8> {
@@ -58,34 +64,35 @@ impl Checkpoint {
     }
 
     pub fn sign(
-        person: PersonId,
+        person: PrincipalId,
         stream: CapsuleId,
         (seq, head): (u64, Digest),
         at: u64,
-        key: &SignKey,
-    ) -> Self {
+        key: &dyn Signer,
+    ) -> Result<Self, String> {
         let mut out = Self {
             person,
             stream,
             seq,
             head,
             at,
-            key: key.public().fingerprint(),
-            sig: Signature([0; 64]),
+            key: key.public_key(),
+            sig: Vec::new(),
         };
-        out.sig = key.sign(domain::CHECKPOINT, &out.message());
-        out
+        out.sig = key
+            .sign(&frame(domain::CHECKPOINT, &out.message()))
+            .map_err(|e| e.to_string())?;
+        Ok(out)
     }
 
-    /// Whether a device in `log` signed it, for `log`'s person.
-    pub fn holds(&self, log: &Log) -> bool {
-        let Some(device) = log.devices.get(&self.key) else {
-            return false;
-        };
-        self.person == log.person
-            && device
+    /// Whether a key of `log` signed it, for `log`'s person.
+    pub fn holds(&self, log: &KeyLog) -> bool {
+        self.person == log.state().id
+            && log.has(&self.key)
+            && self
                 .key
-                .verifies(domain::CHECKPOINT, &self.message(), &self.sig)
+                .verify(domain::CHECKPOINT, &self.message(), &self.sig)
+                .is_ok()
     }
 }
 
@@ -128,7 +135,7 @@ impl Take for Row {
 
 impl Put for Checkpoint {
     fn write(&self, out: &mut Out) {
-        out.raw(&self.message()).put(&self.sig);
+        out.raw(&self.message()).bytes(&self.sig);
     }
 }
 
@@ -144,7 +151,7 @@ impl Take for Checkpoint {
             head: from.get()?,
             at: from.u64()?,
             key: from.get()?,
-            sig: from.get()?,
+            sig: from.bytes(MAX_SIGNATURE)?,
         })
     }
 }

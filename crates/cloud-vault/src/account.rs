@@ -1,57 +1,81 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! An account at Vault as a backup uses it: opened by this computer, or
-//! read with the opening key on a computer that isn't in it.
+//! An account at Vault as a backup uses it: one person's record, found by
+//! the finder this computer keeps or by the owner wallet's root, and
+//! reached with this computer's key in the account's key log.
+//!
+//! - A computer that keeps no finder opens a record with the root's public
+//!   parts ([`Opening`]), or, holding the root itself, finds the record the
+//!   pointer names first: after every other computer is gone, the wallet's
+//!   root still finds it.
+//! - Each time, this computer's key log goes to Vault if Vault's is not the
+//!   same (`log.put`): a computer the owner wallet let in after the others
+//!   were lost is let in at Vault by that entry, and saves.
+//! - A computer Vault's log doesn't hold reads with the root's backup-auth
+//!   key, when it has the root, and saves nothing.
 
 mod packs;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use zeroize::Zeroizing;
+use id_backup::{BackupAuthKey, Root};
+use id_core::{PrincipalId, Signed, Signer};
 
 use crate::codec::{Put as _, Take as _};
 use crate::error::Error;
-use crate::identity::{Computer, Opening};
-use crate::keys::{digest, domain, Digest, SignKey};
-use crate::log::Log;
-use crate::seal::{open_list, seal_list, OpenKey};
-use crate::session::{find, Session};
+use crate::keys::{digest, domain, sha256, Digest, Finder};
+use crate::log::{KeyLog, Tip};
+use crate::opening::{self, Opening, Sealing};
+use crate::session::{self, find, Session};
 use crate::transport::Endpoint;
 use crate::wire::head::chain;
 use crate::wire::{
-    AccountReply, CapsuleId, Checkpoint, Code, FindArgs, FindReply, HasReply, HeadGetArgs,
-    HeadPutArgs, HeadReply, HeadRow, Op, OpenArgs, PackId, PackIds, PackStatus, Row, Usage,
-    WrapsArgs,
+    body_digest, AccountReply, CapsuleId, Checkpoint, Code, Failure, FindArgs, FindReply, HasReply,
+    HeadGetArgs, HeadPutArgs, HeadReply, HeadRow, LogArgs, Op, OpenArgs, PackId, PackIds,
+    PackStatus, Purge, Row, UndoArgs, UndoProof, Usage, WrapsArgs,
 };
 
-/// Where this computer keeps the seed of its keys at Vault.
-pub trait Seeds {
-    /// The seed, when this computer has one.
-    fn get(&self) -> Result<Option<Zeroizing<[u8; 32]>>, String>;
-    /// Makes a seed and keeps it, for this computer's first account.
-    fn make(&self) -> Result<Zeroizing<[u8; 32]>, String>;
+/// Where this computer keeps the finder of its account's record.
+pub trait Finders {
+    /// The finder, when this computer keeps one.
+    fn get(&self) -> Result<Option<Finder>, String>;
+    /// Keeps `finder` in place of any other.
+    fn keep(&self, finder: &Finder) -> Result<(), String>;
 }
 
-/// Who this computer is to the account.
+/// This computer as the account's key log knows it.
+pub struct Me {
+    /// Its key in the log, which signs for it.
+    pub key: Arc<dyn Signer + Send + Sync>,
+    /// The key log as this computer has it, every entry.
+    pub log: Vec<Signed>,
+    /// Whose log it is.
+    pub person: PrincipalId,
+    /// Its newest entry.
+    pub tip: Tip,
+}
+
+/// What signs for this computer at Vault.
 enum Seat {
-    /// One of its devices: it saves and reads.
-    Computer(Computer),
-    /// It holds the opening key alone: it reads.
-    Reader,
+    /// It is in Vault's key log: it saves and reads.
+    Computer,
+    /// It is not, and holds the root: the backup-auth key reads.
+    Root(BackupAuthKey),
+    /// It is not, and holds no root: only open reads answer.
+    Outside,
 }
 
 /// A Capsule in the account.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Capsule {
     pub id: CapsuleId,
-    /// The engine's name for it, when this computer can open its label.
-    pub name: Option<String>,
     pub deleted: bool,
 }
 
-/// A Capsule's heads, checked: each row follows the last and a device of
-/// the account signed the newest.
+/// A Capsule's heads, checked: each row follows the last, a key of the
+/// account's log signed the newest, and the backup-auth key asked for an
+/// earlier one to restore.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Heads {
     /// Oldest first, by position.
@@ -71,13 +95,21 @@ impl Heads {
     }
 }
 
+/// What the account held when it was last read.
+struct Read {
+    log: KeyLog,
+    wraps: Vec<u8>,
+    usage: Usage,
+}
+
 pub struct Account {
     session: Session,
+    me: Me,
     seat: Seat,
     opening: Opening,
-    log: Mutex<Log>,
-    wraps: Mutex<Vec<u8>>,
-    usage: Mutex<Option<Usage>>,
+    read: Mutex<Read>,
+    /// Why Vault didn't take this computer's key log, when it didn't.
+    refused: Option<Failure>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -90,183 +122,256 @@ fn damaged(what: &str) -> Error {
     ))
 }
 
+/// The record `finder` names, if there is one.
+fn get(endpoint: &dyn Endpoint, finder: &Finder) -> Result<Option<AccountReply>, Error> {
+    match session::read(endpoint, finder, Op::AccountGet, &[]) {
+        Err(e) if e.code() == Some(Code::NotFound) => Ok(None),
+        reply => Ok(Some(AccountReply::from_bytes(&reply?)?)),
+    }
+}
+
+/// How this computer reaches the account's record.
+pub enum Way<'a> {
+    /// With the root's public parts, kept since the owner wallet was
+    /// linked or last signed.
+    Opening(Opening),
+    /// With the owner wallet's root itself, while the person signs: it
+    /// also finds a record no finder kept here names.
+    Root(&'a Root),
+}
+
+impl Way<'_> {
+    fn opening(&self) -> Opening {
+        match self {
+            Self::Opening(opening) => opening.clone(),
+            Self::Root(root) => Opening::of(root),
+        }
+    }
+
+    fn root(&self) -> Option<&Root> {
+        match self {
+            Self::Opening(_) => None,
+            Self::Root(root) => Some(root),
+        }
+    }
+}
+
 impl Account {
-    /// The account this computer saves to, opened at the first use; or,
-    /// when the opening key's account was opened by another computer, that
-    /// one to read.
+    /// The account's record: the one this computer keeps the finder of,
+    /// else the one the root finds when `way` holds it, else a new one.
     pub fn connect(
         endpoint: Arc<dyn Endpoint>,
-        opening: Opening,
-        seeds: &dyn Seeds,
+        me: Me,
+        way: Way<'_>,
+        finders: &dyn Finders,
     ) -> Result<Self, Error> {
-        let seed = match seeds.get().map_err(Error::Unreachable)? {
-            Some(seed) => seed,
-            None => match Self::pointed(&*endpoint, &opening)? {
-                Some(finder) => return Self::reader(endpoint, opening, finder),
-                None => seeds.make().map_err(Error::Unreachable)?,
-            },
+        let (opening, root) = (way.opening(), way.root());
+        let kept = finders.get().map_err(Error::Unreachable)?;
+        let found = match &kept {
+            Some(finder) => get(&*endpoint, finder)?.map(|reply| (finder.clone(), reply)),
+            None => None,
         };
-        let computer = Computer::from_seed(&seed);
-        match Self::open(Arc::clone(&endpoint), &opening, &computer) {
-            Err(e) if e.code() == Some(Code::NameTaken) => {
-                let finder = Self::pointed(&*endpoint, &opening)?
-                    .ok_or_else(|| damaged("the kit's name is taken by nothing"))?;
-                Self::reader(endpoint, opening, finder)
-            }
-            Err(e) => Err(e),
-            Ok(session) => {
-                let print = computer.print();
-                let account = Self::with(session, Seat::Computer(computer), opening)?;
-                if !lock(&account.log).devices.contains_key(&print) {
-                    return Err(damaged("this computer isn't in its own account"));
+        let found = match (found, root) {
+            (Some(found), _) => found,
+            (None, Some(root)) => match Self::find(&endpoint, root)? {
+                Some(found) => {
+                    finders.keep(&found.0).map_err(Error::Unreachable)?;
+                    found
                 }
-                Ok(account)
+                None => Self::open(&endpoint, &me, &opening, kept, finders)?,
+            },
+            (None, None) => Self::open(&endpoint, &me, &opening, kept, finders)?,
+        };
+        let (finder, reply) = found;
+        if reply.auth != opening.auth {
+            return Err(damaged(
+                "the account is guarded by another key than the wallet's",
+            ));
+        }
+        let session = Session {
+            endpoint,
+            finder,
+            person: me.person.clone(),
+        };
+        let mut account = Self {
+            session,
+            me,
+            seat: Seat::Outside,
+            opening,
+            read: Mutex::new(Read {
+                log: reply.log,
+                wraps: reply.wraps,
+                usage: reply.usage,
+            }),
+            refused: None,
+        };
+        account.refused = account.join()?;
+        account.seat = match (
+            lock(&account.read).log.has(&account.me.key.public_key()),
+            root,
+        ) {
+            (true, _) => Seat::Computer,
+            (false, Some(root)) => Seat::Root(root.auth()),
+            // Vault serves a computer outside its key log nothing but the
+            // open reads: the wallet's root reads for it.
+            (false, None) => return Err(Error::NeedsRoot),
+        };
+        Ok(account)
+    }
+
+    /// Why Vault didn't take this computer's key log, when it didn't: it
+    /// then reads with the wallet's root and saves nothing.
+    pub fn refused(&self) -> Option<&Failure> {
+        self.refused.as_ref()
+    }
+
+    /// The record the root's pointer names, if one does.
+    fn find(
+        endpoint: &Arc<dyn Endpoint>,
+        root: &Root,
+    ) -> Result<Option<(Finder, AccountReply)>, Error> {
+        let args = FindArgs {
+            lookup_name: root.find(),
+        };
+        let reply = FindReply::from_bytes(&find(&**endpoint, &args.to_bytes())?)?;
+        for version in &reply.versions {
+            let Some(secret) = opening::open(&version.blob, Sealing::Pointer, root) else {
+                continue;
+            };
+            let Ok(bytes) = <[u8; 32]>::try_from(secret.as_slice()) else {
+                continue;
+            };
+            let finder = Finder::new(bytes);
+            if let Some(reply) = get(&**endpoint, &finder)? {
+                return Ok(Some((finder, reply)));
             }
         }
+        Ok(None)
     }
 
-    /// Opens this computer's account, or finds it open already.
+    /// Opens a record for the account, under the finder kept here or a new
+    /// one, kept before it is sent.
     fn open(
-        endpoint: Arc<dyn Endpoint>,
+        endpoint: &Arc<dyn Endpoint>,
+        me: &Me,
         opening: &Opening,
-        computer: &Computer,
-    ) -> Result<Session, Error> {
-        let entry = computer.first_entry(opening);
-        let log = Log::read(std::slice::from_ref(&entry))
-            .map_err(|_| damaged("this computer's key log"))?;
-        let finder = computer.finder();
-        let readers = [opening.sealing().public(), computer.seal.public()];
+        kept: Option<Finder>,
+        finders: &dyn Finders,
+    ) -> Result<(Finder, AccountReply), Error> {
+        let finder = match kept {
+            Some(finder) => finder,
+            None => {
+                let finder = Finder::random().map_err(Error::Unreachable)?;
+                finders.keep(&finder).map_err(Error::Unreachable)?;
+                finder
+            }
+        };
         let args = OpenArgs {
-            log: vec![entry],
+            log: me.log.clone(),
             wraps: Vec::new(),
-            authority: opening.authority().public(),
-            lookup_name: opening.lookup_name(),
-            pointer: seal_list(finder.expose(), &readers).map_err(Error::Unreachable)?,
+            auth: opening.auth.clone(),
+            lookup_name: opening.lookup_name,
+            pointer: opening
+                .seal(Sealing::Pointer, finder.expose())
+                .map_err(Error::Unreachable)?,
         };
         let session = Session {
-            endpoint,
+            endpoint: Arc::clone(endpoint),
             finder,
-            person: log.person,
+            person: me.person.clone(),
         };
-        match session.call(Op::AccountOpen, &args.to_bytes(), &[], &computer.sign) {
-            Ok(_) => Ok(session),
-            Err(e) if e.code() == Some(Code::AlreadyOpen) => Ok(session),
+        match session.call(Op::AccountOpen, &args.to_bytes(), &[], &*me.key) {
+            Ok(_) => {}
+            Err(e) if e.code() == Some(Code::AlreadyOpen) => {}
+            // The wallet's name finds another record: only the wallet's
+            // root opens its pointer.
+            Err(e) if e.code() == Some(Code::NameTaken) => return Err(Error::NeedsRoot),
+            Err(e) => return Err(e),
+        }
+        let reply = get(&**endpoint, &session.finder)?
+            .ok_or_else(|| damaged("the account it opened isn't there"))?;
+        Ok((session.finder, reply))
+    }
+
+    /// Sends this computer's key log when Vault's is not the same: Vault
+    /// takes what follows its own, a computer the owner wallet let in
+    /// among it. Gives why Vault refused it, if it did.
+    fn join(&self) -> Result<Option<Failure>, Error> {
+        if lock(&self.read).log.tip() == self.me.tip {
+            return Ok(None);
+        }
+        let args = LogArgs {
+            entries: self.me.log.clone(),
+        };
+        let sent = self
+            .session
+            .call(Op::LogPut, &args.to_bytes(), &[], &*self.me.key);
+        match sent {
+            Ok(_) => self.refresh().map(|()| None),
+            // A log Vault won't take leaves this computer as it was there:
+            // in it, or reading only.
+            Err(Error::Refused(why)) => Ok(Some(why)),
             Err(e) => Err(e),
         }
-    }
-
-    /// The finder the opening key's pointer holds, if it names an account.
-    fn pointed(
-        endpoint: &dyn Endpoint,
-        opening: &Opening,
-    ) -> Result<Option<crate::keys::Finder>, Error> {
-        let args = FindArgs {
-            lookup_name: opening.lookup_name(),
-        };
-        let reply = FindReply::from_bytes(&find(endpoint, &args.to_bytes())?)?;
-        let sealing = opening.sealing();
-        let opened = reply
-            .versions
-            .iter()
-            .find_map(|v| open_list(&v.blob, &sealing));
-        Ok(opened
-            .and_then(|bytes| <[u8; 32]>::try_from(&bytes[..]).ok())
-            .map(crate::keys::Finder::new))
-    }
-
-    fn reader(
-        endpoint: Arc<dyn Endpoint>,
-        opening: Opening,
-        finder: crate::keys::Finder,
-    ) -> Result<Self, Error> {
-        let session = Session {
-            endpoint,
-            finder,
-            person: Default::default(),
-        };
-        Self::with(session, Seat::Reader, opening)
-    }
-
-    /// Reads the account once, so that its log, wraps and usage are known.
-    fn with(mut session: Session, seat: Seat, opening: Opening) -> Result<Self, Error> {
-        let reply = Self::get(&session, &opening)?;
-        let log = Log::read(&reply.log).map_err(|_| damaged("the account's key log"))?;
-        session.person = log.person;
-        Ok(Self {
-            session,
-            seat,
-            opening,
-            log: Mutex::new(log),
-            wraps: Mutex::new(reply.wraps),
-            usage: Mutex::new(Some(reply.usage)),
-        })
-    }
-
-    fn get(session: &Session, opening: &Opening) -> Result<AccountReply, Error> {
-        let reply = session.call(Op::AccountGet, &[], &[], &opening.authority())?;
-        Ok(AccountReply::from_bytes(&reply)?)
     }
 
     /// Reads the account again.
-    pub fn refresh(&self) -> Result<AccountReply, Error> {
-        let reply = Self::get(&self.session, &self.opening)?;
-        let log = Log::read(&reply.log).map_err(|_| damaged("the account's key log"))?;
-        if log.person != self.session.person {
+    pub fn refresh(&self) -> Result<(), Error> {
+        let reply = get(&*self.session.endpoint, &self.session.finder)?
+            .ok_or_else(|| damaged("the account is gone"))?;
+        if reply.log.state().id != self.me.person {
             return Err(damaged("the account's person changed"));
         }
-        *lock(&self.log) = log;
-        lock(&self.wraps).clone_from(&reply.wraps);
-        *lock(&self.usage) = Some(reply.usage);
-        Ok(reply)
+        if reply.auth != self.opening.auth {
+            return Err(damaged(
+                "the account is guarded by another key than the wallet's",
+            ));
+        }
+        *lock(&self.read) = Read {
+            log: reply.log,
+            wraps: reply.wraps,
+            usage: reply.usage,
+        };
+        Ok(())
     }
 
-    /// Whether this computer is one of the account's devices.
+    /// Whether this computer saves here: Vault's key log holds its key.
     pub fn saves(&self) -> bool {
-        matches!(self.seat, Seat::Computer(_))
+        matches!(self.seat, Seat::Computer)
     }
 
     /// As last read. Never calls Vault.
-    pub fn usage(&self) -> Option<Usage> {
-        *lock(&self.usage)
+    pub fn usage(&self) -> Usage {
+        lock(&self.read).usage
     }
 
-    /// Runs `f` with the key this computer signs with.
-    fn signed<T>(&self, f: impl FnOnce(&SignKey) -> T) -> T {
+    fn signer(&self) -> &dyn Signer {
         match &self.seat {
-            Seat::Computer(c) => f(&c.sign),
-            Seat::Reader => f(&self.opening.authority()),
+            Seat::Root(auth) => auth,
+            Seat::Computer | Seat::Outside => &*self.me.key,
         }
     }
 
-    fn computer(&self) -> Result<&Computer, Error> {
-        match &self.seat {
-            Seat::Computer(c) => Ok(c),
-            Seat::Reader => Err(Error::ReadOnly),
+    fn computer(&self) -> Result<(), Error> {
+        match self.saves() {
+            true => Ok(()),
+            false => Err(Error::ReadOnly),
         }
     }
 
     fn call(&self, op: Op, args: &[u8], payload: &[u8]) -> Result<Vec<u8>, Error> {
-        self.signed(|key| self.session.call(op, args, payload, key))
-    }
-
-    /// What this computer opens sealed things with.
-    fn open_key(&self) -> OpenKey {
-        match &self.seat {
-            Seat::Computer(c) => c.seal.clone(),
-            Seat::Reader => self.opening.sealing(),
-        }
+        self.session.call(op, args, payload, self.signer())
     }
 
     /// The Capsules in the account.
     pub fn capsules(&self) -> Result<Vec<Capsule>, Error> {
-        let reply = self.refresh()?;
-        let key = self.open_key();
-        let named = reply.capsules.iter().map(|c| Capsule {
+        let reply = get(&*self.session.endpoint, &self.session.finder)?
+            .ok_or_else(|| damaged("the account is gone"))?;
+        let capsules = reply.capsules.iter().map(|c| Capsule {
             id: c.id,
-            name: open_list(&c.label, &key).and_then(|b| String::from_utf8(b.to_vec()).ok()),
             deleted: c.deleted_at.is_some(),
         });
-        Ok(named.collect())
+        Ok(capsules.collect())
     }
 
     /// Which of `ids` the account holds, in order.
@@ -290,7 +395,7 @@ impl Account {
             Err(e) if e.code() == Some(Code::NotFound) => return Ok(None),
             other => HeadReply::from_bytes(&other?)?,
         };
-        let Some(checkpoint) = reply.checkpoint else {
+        let Some(checkpoint) = &reply.checkpoint else {
             return match reply.rows.is_empty() {
                 true => Ok(None),
                 false => Err(damaged("heads without a checkpoint")),
@@ -301,12 +406,11 @@ impl Account {
         if newest != (checkpoint.seq, checkpoint.head) || checkpoint.stream != *capsule {
             return Err(damaged("the checkpoint isn't over the newest head"));
         }
-        // A device added since this computer last read the log.
-        if !checkpoint.holds(&lock(&self.log)) {
-            self.refresh()?;
-            if !checkpoint.holds(&lock(&self.log)) {
-                return Err(damaged("no device of the account signed the newest head"));
-            }
+        self.signed_by_the_account(checkpoint)?;
+        if reply.live != checkpoint.seq && !self.undo_holds(reply.undone.as_ref(), checkpoint) {
+            return Err(damaged(
+                "an earlier head is to be restored, and the wallet didn't ask",
+            ));
         }
         let rows = reply
             .rows
@@ -323,9 +427,39 @@ impl Account {
         }))
     }
 
+    /// Whether a key of the account's log signed `checkpoint`: as last
+    /// read, or after reading again, for a computer let in since.
+    fn signed_by_the_account(&self, checkpoint: &Checkpoint) -> Result<(), Error> {
+        if checkpoint.holds(&lock(&self.read).log) {
+            return Ok(());
+        }
+        self.refresh()?;
+        match checkpoint.holds(&lock(&self.read).log) {
+            true => Ok(()),
+            false => Err(damaged("no computer of the account signed the newest head")),
+        }
+    }
+
+    /// Whether the root's backup-auth key asked for the undo `proof` is
+    /// of, for this record, after the newest head was signed.
+    fn undo_holds(&self, proof: Option<&UndoProof>, newest: &Checkpoint) -> bool {
+        proof.is_some_and(|proof| {
+            let request = id_core::backup::Request::open(&proof.request);
+            let leaf: id_core::Digest = self.session.finder.leaf().into();
+            *proof.request.signer() == self.opening.auth
+                && request.is_ok_and(|request| {
+                    request.op == Op::AccountUndo.signed_name()
+                        && request.person == self.me.person
+                        && request.leaf == leaf
+                        && request.at >= newest.at
+                        && request.body == body_digest(&proof.args, &sha256(&[]), 0)
+                })
+        })
+    }
+
     /// Writes the row after `after` (the newest position and digest, or
     /// None for the first): the engine's head, the pack it names as its
-    /// list, and `name` sealed as the label.
+    /// list, and `name` sealed to the root as the label.
     pub fn put_head(
         &self,
         capsule: &CapsuleId,
@@ -334,12 +468,16 @@ impl Account {
         root: PackId,
         name: &str,
     ) -> Result<(), Error> {
-        let computer = self.computer()?;
+        self.computer()?;
+        let (tip, wraps) = {
+            let read = lock(&self.read);
+            (read.log.tip(), digest(domain::WRAPS, &read.wraps))
+        };
         let row = HeadRow {
             head: engine_head,
             root,
-            tip: lock(&self.log).tip,
-            wraps: digest(domain::WRAPS, &lock(&self.wraps)),
+            tip,
+            wraps,
         };
         let (seq, prev) = after.unwrap_or_default();
         let row = Row {
@@ -349,27 +487,62 @@ impl Account {
         };
         let at = (row.seq, row.digest(capsule));
         let now = self.session.endpoint.now();
-        let checkpoint = Checkpoint::sign(self.session.person, *capsule, at, now, &computer.sign);
-        let readers = [self.opening.sealing().public(), computer.seal.public()];
+        let person = self.me.person.clone();
+        let checkpoint = Checkpoint::sign(person, *capsule, at, now, &*self.me.key)
+            .map_err(Error::Unreachable)?;
         let args = HeadPutArgs {
             capsule: *capsule,
             rows: vec![row],
             checkpoint,
-            label: seal_list(name.as_bytes(), &readers).map_err(Error::Unreachable)?,
+            label: self
+                .opening
+                .seal(Sealing::Label, name.as_bytes())
+                .map_err(Error::Unreachable)?,
         };
         self.call(Op::HeadPut, &args.to_bytes(), &[]).map(drop)
     }
 
-    /// The wraps blob, as last read: bytes Vault keeps for the engine.
+    /// The wraps blob, as last read: the one signed list Vault keeps.
     pub fn wraps(&self) -> Vec<u8> {
-        lock(&self.wraps).clone()
+        lock(&self.read).wraps.clone()
     }
 
+    /// Keeps `blob` as the wraps list. When another list got there first
+    /// ([`Code::Contended`]), the account is read again before the error
+    /// comes back, so the next list follows the one there now.
     pub fn put_wraps(&self, blob: Vec<u8>) -> Result<(), Error> {
         self.computer()?;
         let args = WrapsArgs { blob: blob.clone() };
-        self.call(Op::WrapsPut, &args.to_bytes(), &[])?;
-        *lock(&self.wraps) = blob;
-        Ok(())
+        match self.call(Op::WrapsPut, &args.to_bytes(), &[]) {
+            Ok(_) => {
+                lock(&self.read).wraps = blob;
+                Ok(())
+            }
+            Err(e) if e.code() == Some(Code::Contended) => {
+                self.refresh()?;
+                Err(e)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Takes the record back to position `to` of its history, signed by
+    /// the root's backup-auth key: nothing else may.
+    pub fn undo(&self, root: &Root, to: u64) -> Result<(), Error> {
+        self.by_root(root, Op::AccountUndo, &UndoArgs { to }.to_bytes())
+    }
+
+    /// Takes `what` away at once, signed by the root's backup-auth key.
+    pub fn purge(&self, root: &Root, what: &Purge) -> Result<(), Error> {
+        self.by_root(root, Op::Purge, &what.to_bytes())
+    }
+
+    fn by_root(&self, root: &Root, op: Op, args: &[u8]) -> Result<(), Error> {
+        let auth = root.auth();
+        if auth.public_key() != self.opening.auth {
+            return Err(Error::NeedsRoot);
+        }
+        self.session.call(op, args, &[], &auth)?;
+        self.refresh()
     }
 }

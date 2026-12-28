@@ -39,7 +39,7 @@ codes! {
     NotFound = 10 => "it holds nothing for this account",
     Moved = 11 => "the account moved",
     AlreadyOpen = 12 => "the account is open already",
-    NameTaken = 13 => "another computer opened it with this recovery kit",
+    NameTaken = 13 => "another account is found by the same wallet",
     BadLog = 14 => "it refused the key log",
     LogForked = 15 => "the key log forked",
     RekeyWithoutRemoval = 16 => "it refused a new key",
@@ -58,6 +58,7 @@ codes! {
     Contended = 29 => "another write came at the same moment",
     Unavailable = 30 => "it isn't available",
     NoStatement = 31 => "it has no statement yet",
+    BadWraps = 32 => "the account's key log doesn't stand behind who can open its backups",
 }
 
 /// A refusal.

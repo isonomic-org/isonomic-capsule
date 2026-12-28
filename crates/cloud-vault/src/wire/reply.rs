@@ -5,9 +5,12 @@
 //! (proofs of statements, the history of changes) are read past whole, so
 //! a reply is still read to its last byte.
 
+use id_core::log::Outcome;
+use id_core::{PublicKey, Signed};
+
 use crate::codec::{In, Malformed, Take};
-use crate::keys::{Digest, VerifyKey};
-use crate::log::{Entry, MAX_ENTRIES};
+use crate::keys::Digest;
+use crate::log::{KeyLog, Tip};
 use crate::wire::{limits, CapsuleId, Checkpoint, Row};
 
 const MANY: usize = usize::MAX;
@@ -64,14 +67,15 @@ pub struct Usage {
 }
 
 /// `account.get`
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct AccountReply {
     pub state: u8,
     pub moved: bool,
     pub position: u64,
-    /// The log as applied. Entries held back or on a fork are read past.
-    pub log: Vec<Entry>,
-    pub authority: VerifyKey,
+    /// The key log Vault holds, every signature checked as it was read.
+    pub log: KeyLog,
+    /// The backup-auth key of the root that opens the backup.
+    pub auth: PublicKey,
     pub wraps: Vec<u8>,
     pub capsules: Vec<CapsuleInfo>,
     pub usage: Usage,
@@ -105,12 +109,28 @@ pub struct FetchReply {
     pub link: Option<Link>,
 }
 
+/// `log.put`: what the entries led to, and the newest applied entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LogReply {
+    pub outcome: Outcome,
+    pub tip: Tip,
+}
+
+/// The request behind an undo, signed by the backup-auth key, so that a
+/// restore need not take Vault's word that an earlier head is the one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UndoProof {
+    pub request: Signed,
+    pub args: Vec<u8>,
+}
+
 /// `head.get`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeadReply {
     pub rows: Vec<Row>,
     pub checkpoint: Option<Checkpoint>,
     pub live: u64,
+    pub undone: Option<UndoProof>,
 }
 
 impl Take for PointerVersion {
@@ -204,13 +224,8 @@ impl Take for AccountReply {
         let state = state(from)?;
         let moved = from.flag()?;
         let position = from.u64()?;
-        let log = from.list::<Entry>(MAX_ENTRIES)?;
-        let _held = from.list::<Entry>(MAX_ENTRIES)?;
-        if from.flag()? {
-            from.u64()?;
-            let _fork = from.list::<Entry>(MAX_ENTRIES)?;
-        }
-        let authority = from.get()?;
+        let log = from.get()?;
+        let auth = from.get()?;
         let wraps = from.bytes(limits::WRAPS_BYTES)?;
         past_wraps(from)?;
         let capsules = from.list(MANY)?;
@@ -221,7 +236,7 @@ impl Take for AccountReply {
             moved,
             position,
             log,
-            authority,
+            auth,
             wraps,
             capsules,
             usage,
@@ -229,16 +244,30 @@ impl Take for AccountReply {
     }
 }
 
-/// A kit-signed undo, which this client doesn't check yet: read past.
-fn past_undo(from: &mut In<'_>) -> Result<(), Malformed> {
-    if from.flag()? {
-        from.u8()?;
-        from.bytes(32)?;
-        // person, key, leaf, machine, counter, body, time, signature.
-        from.take(32 * 4 + 8 + 32 + 8 + 64)?;
-        from.bytes(64)?;
+impl Take for LogReply {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        let outcome = match from.u8()? {
+            0 => Outcome::Unchanged,
+            1 => Outcome::Advanced,
+            2 => Outcome::Held(from.get::<Digest>()?.into()),
+            3 => Outcome::Forked(from.u64()?),
+            4 => Outcome::Switched,
+            _ => return Err(Malformed::BadValue),
+        };
+        Ok(Self {
+            outcome,
+            tip: from.get()?,
+        })
     }
-    Ok(())
+}
+
+impl Take for UndoProof {
+    fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
+        Ok(Self {
+            request: from.get()?,
+            args: from.bytes(64)?,
+        })
+    }
 }
 
 /// The proof that a statement covers the head, which this client doesn't
@@ -310,12 +339,13 @@ impl Take for HeadReply {
         let rows = from.list(MANY)?;
         let checkpoint = from.maybe()?;
         let live = from.u64()?;
-        past_undo(from)?;
+        let undone = from.maybe()?;
         past_anchored(from)?;
         Ok(Self {
             rows,
             checkpoint,
             live,
+            undone,
         })
     }
 }

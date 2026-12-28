@@ -13,8 +13,10 @@ publish.workspace = true
 sandbox-host = ["sandbox-link/sandbox-host"]
 
 # Sign in against the stand-in sign-in service on this computer, with test
-# accounts only. Never on in a build people download.
-test-sign-in = ["account/test-sign-in"]
+# accounts only, and reach Cloud Vault's test version, whose key logs may
+# hold an owner wallet's word for a computer. Never on in a build people
+# download.
+test-sign-in = ["account/test-sign-in", "backup/wallet-join-draft"]
 
 [dependencies]
 account.workspace = true
@@ -46,7 +48,6 @@ supervisor.workspace = true
 # The account's wallet (wallet.*).
 wallet.workspace = true
 tokio.workspace = true
-zeroize.workspace = true
 
 [dev-dependencies]
 backup = { workspace = true, features = ["stand-in"] }

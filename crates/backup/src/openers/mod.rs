@@ -59,6 +59,8 @@ pub trait Account: Send + Sync + 'static {
 pub struct Member {
     /// The key log as it stands.
     pub state: State,
+    /// Its entries, as the account's Cloud Vault is given them.
+    pub log: Vec<id_core::Signed>,
     /// This computer's key in it.
     pub this: Arc<dyn Signer + Send + Sync>,
     /// The computers in it, oldest first.

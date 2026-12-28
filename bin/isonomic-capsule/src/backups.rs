@@ -10,10 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use backup::{BackupService, BoxFuture, Options, Pause, Seal, Still};
+use backup::{BackupService, BoxFuture, Options, Pause, Still};
 use capsule_core::{CapsulePaths, ServiceState};
 use supervisor::{postgres, vector, Stack};
-use zeroize::Zeroizing;
 
 use crate::{log, AnyError};
 
@@ -98,19 +97,6 @@ impl StackPause {
     }
 }
 
-/// The person's recovery kit, from the engine's identity: only Cloud
-/// Vault's stand-in way in still asks for it.
-struct Kit(identity::IdentityService);
-
-impl Seal for Kit {
-    fn current(&self) -> Option<(String, Zeroizing<[u8; 32]>)> {
-        self.0.backup_seal().map(|seal| (seal.recovery, seal.key))
-    }
-    fn of(&self, kit: &str) -> Option<Zeroizing<[u8; 32]>> {
-        self.0.backup_seal_of(kit)
-    }
-}
-
 /// The backup and its schedule, until [`Backups::stop`].
 pub(crate) struct Backups {
     pub service: BackupService,
@@ -118,30 +104,23 @@ pub(crate) struct Backups {
     closing: Arc<AtomicBool>,
 }
 
-/// Who the backups are for: the engine's identity (for Cloud Vault's way
-/// in) and the account, which says who opens them.
-pub(crate) struct Who {
-    pub identity: identity::IdentityService,
-    pub account: Arc<dyn backup::Account>,
-}
-
+/// The backup, opened by the person's `account`, and its schedule.
 pub(crate) fn serve(
     paths: &CapsulePaths,
     capsule_id: &str,
     secrets: Arc<dyn vault::Vault>,
-    who: Who,
+    account: Arc<dyn backup::Account>,
     stack: Arc<Stack>,
     remote: Arc<dyn Fn() -> bool + Send + Sync>,
 ) -> Backups {
     let closing = Arc::new(AtomicBool::new(false));
-    let seal: Arc<dyn Seal> = Arc::new(Kit(who.identity));
-    let cloud = cloud(capsule_id, &secrets, &seal);
+    let cloud = cloud(capsule_id, &secrets);
     let service = BackupService::new(Options {
         paths: paths.clone(),
         capsule_id: capsule_id.to_string(),
         engine: env!("CARGO_PKG_VERSION").to_string(),
         vault: secrets,
-        account: Some(who.account),
+        account: Some(account),
         pause: Arc::new(StackPause {
             stack,
             closing: Arc::clone(&closing),
@@ -169,11 +148,7 @@ pub(crate) const ENV_TEST_VAULT_KEY: &str = "ISONOMIC_TEST_VAULT_KEY";
 
 /// The account's Cloud Vault, where this build reaches one.
 #[cfg(feature = "test-sign-in")]
-fn cloud(
-    capsule_id: &str,
-    secrets: &Arc<dyn vault::Vault>,
-    seal: &Arc<dyn Seal>,
-) -> Option<Arc<dyn backup::CloudVault>> {
+fn cloud(capsule_id: &str, secrets: &Arc<dyn vault::Vault>) -> Option<Arc<dyn backup::CloudVault>> {
     let url = std::env::var(ENV_TEST_VAULT_URL).ok()?;
     let Ok(key) = std::env::var(ENV_TEST_VAULT_KEY) else {
         log(format!(
@@ -185,16 +160,12 @@ fn cloud(
         "backup: Cloud Vault is its test version at {url}, for test accounts only"
     ));
     let endpoint = Arc::new(cloud_vault::Http::new(&url, &key));
-    let cloud = backup::Cloud::new(endpoint, Arc::clone(secrets), Arc::clone(seal), capsule_id);
+    let cloud = backup::Cloud::new(endpoint, Arc::clone(secrets), capsule_id);
     Some(Arc::new(cloud))
 }
 
 #[cfg(not(feature = "test-sign-in"))]
-fn cloud(
-    _: &str,
-    _: &Arc<dyn vault::Vault>,
-    _: &Arc<dyn Seal>,
-) -> Option<Arc<dyn backup::CloudVault>> {
+fn cloud(_: &str, _: &Arc<dyn vault::Vault>) -> Option<Arc<dyn backup::CloudVault>> {
     None
 }
 

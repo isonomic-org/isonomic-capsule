@@ -4,9 +4,9 @@
 //! The arguments of the calls this client makes. Each is read whole by
 //! Vault, in this field order.
 
+use id_core::{PublicKey, Signed};
+
 use crate::codec::{Out, Put};
-use crate::keys::VerifyKey;
-use crate::log::Entry;
 use crate::wire::{CapsuleId, Checkpoint, PackId, Row};
 
 /// `account.find`: the opening key's lookup name.
@@ -16,13 +16,31 @@ pub struct FindArgs {
 
 /// `account.open`
 pub struct OpenArgs {
-    pub log: Vec<Entry>,
+    /// The account's key log, with this computer's key in it.
+    pub log: Vec<Signed>,
+    /// A wraps list, or none.
     pub wraps: Vec<u8>,
-    /// The key that may undo and purge: the opening key's.
-    pub authority: VerifyKey,
+    /// The key that alone may undo and purge: the root's backup-auth key.
+    pub auth: PublicKey,
     pub lookup_name: [u8; 32],
-    /// The finder, sealed for those who may read it.
+    /// The finder, sealed to the root.
     pub pointer: Vec<u8>,
+}
+
+/// `log.put`: the whole log, or the part after what Vault holds.
+pub struct LogArgs {
+    pub entries: Vec<Signed>,
+}
+
+/// `account.undo`: the position in the record's history to go back to.
+pub struct UndoArgs {
+    pub to: u64,
+}
+
+/// `purge`: what goes at once.
+pub enum Purge {
+    Packs(Vec<PackId>),
+    Capsule(CapsuleId),
 }
 
 /// `wraps.put`
@@ -89,7 +107,13 @@ macro_rules! args {
 
 args! {
     FindArgs => |s, out| out.raw(&s.lookup_name);
-    OpenArgs => |s, out| out.list(&s.log).bytes(&s.wraps).put(&s.authority).raw(&s.lookup_name).bytes(&s.pointer);
+    OpenArgs => |s, out| out.list(&s.log).bytes(&s.wraps).put(&s.auth).raw(&s.lookup_name).bytes(&s.pointer);
+    LogArgs => |s, out| out.list(&s.entries);
+    UndoArgs => |s, out| out.u64(s.to);
+    Purge => |s, out| match s {
+        Purge::Packs(ids) => out.u8(1).list(ids),
+        Purge::Capsule(id) => out.u8(2).raw(id),
+    };
     WrapsArgs => |s, out| out.bytes(&s.blob);
     PackIds => |s, out| out.list(&s.ids);
     PackGetArgs => |s, out| out.raw(&s.id).u64(s.start).u64(s.len);

@@ -8,7 +8,7 @@
 
 | File | What |
 |---|---|
-| `backup/settings.json` | Where backups go, whether they run on their own and how often, when they were turned on, the head of the last snapshot saved from here, and why the last save failed. A new destination clears the last two. |
+| `backup/settings.json` | Where backups go, whether they run on their own and how often, when they were turned on, the head of the last snapshot saved from here, why the last save failed, and the backup it goes on with after a restore. A new destination clears the head and the failure. |
 | `backup/restore.json` | What a fetched restore is, beside `restore/ready`, until the next start puts it in place. |
 | `backup/registry.db` | Only while a save runs: the copy of the registry it reads. |
 
@@ -35,7 +35,7 @@ A destination is a folder or the account's Cloud Vault (`Destination::Vault`). E
 - Vault is reached before it is kept as the destination, one `backup.configure` at a time. One the network does not reach is `backup_unreachable`, on every call.
 - `backup.get` shows `vault` (plan and bytes used) while Vault is the destination, as `CloudVault::usage` last heard it; that call never blocks.
 - The client is `crates/cloud-vault`, reached through `backup::Cloud` (`src/cloud/`); see [cloud-vault.md](cloud-vault.md). **Only a test build reaches Vault**, its test version, when `ISONOMIC_TEST_VAULT_URL` and `ISONOMIC_TEST_VAULT_KEY` are set. Any other build has `cloud: None`: choosing Vault answers `backup_unreachable` and says so, and the destination stays as it was.
-- Reaching Vault from this computer still goes through the recovery kit (`backup_unreachable` without it, which says to choose a folder for now). Opening a snapshot there does not: it opens with its wraps list, as in a folder (below).
+- Vault finds the account by the owner phone wallet's root. Once `backup.wallet_link` ran, or the wallet signed for this computer once, what Vault needs of the root is kept in `backup/openers.json` and saves reach Vault on their own. Until then choosing Vault, listing it and restoring from it ask the phone wallet to sign, twice as for a link, so the root is the one it gives each time; a save never asks, and is `backup_needs_wallet`. An account with no wallet can't reach Vault yet. Opening a snapshot there goes by its wraps list, as in a folder (below).
 - A computer that isn't in the account lists, and restores what a wrap or the owner wallet opens; a save from it is refused, plainly.
 
 ## Saving while the engine runs
@@ -49,7 +49,7 @@ With `automatic` on and a destination, the first save runs at once and the next 
 ## The key
 
 - Made at the first save and kept in the computer's key store (`capsule/<capsule id>/backup-key`). It never crosses the wire, and no copy of it is kept by any service. A key made again (the key store lost it, or keeps keys in memory for the run) takes the number after the folder's newest snapshot's, and everything is sent again under it.
-- A restored backup's key is kept the same way, so this computer goes on with that backup.
+- A restored backup's key is kept the same way, and once the restore is in place this Capsule's saves go on with that backup (`backup` in `backup/settings.json`), not a new one under its own id.
 
 ## Who can open a backup
 
@@ -75,7 +75,7 @@ With `wallet: true` it pairs the phone and asks for one signature, then opens wi
 ## Not there yet
 
 - Dropping old snapshots (Desktop's 7 daily, 4 weekly and 12 monthly); every snapshot is kept.
-- Vault in a build people download (it waits on the real service), a second computer saving to the same account, and a paid plan (it is `testing`, free, for now).
+- Vault in a build people download (it waits on the real service), a second backup in the same account at Vault (refused before anything of it is sent), and a paid plan (it is `testing`, free, for now).
 - Two computers that copied one Capsule (one Capsule ID) each make their own key, so the last to save writes the list.
 - A list is read against the account's key log as it is now: a computer removed from the account must have its lists written again by another computer first. Dropping a removed computer from older lists, the end of probation, and a wallet that changes are not there yet.
 - A list seals the newest key only: snapshots under an older key restore only on the computer that made them.

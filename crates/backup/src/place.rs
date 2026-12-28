@@ -8,10 +8,13 @@
 use std::sync::Arc;
 
 use archive::{Folder, Found, Head, PackId, Refused};
+use cloud_vault::Opening;
+use id_backup::Root;
 use isonomic_proto::backup::{Destination, Vault};
 use isonomic_proto::{ErrorCode, WireError};
 
 use crate::errors::{self, code};
+use crate::openers::{kept as openers_kept, Member};
 use crate::Inner;
 
 /// A place that keeps snapshots: what a save, a list and a restore need of
@@ -48,10 +51,21 @@ impl Store for Folder {
 /// them. Every call may block on the network.
 pub trait CloudVault: Send + Sync {
     /// A way to the account's Vault now, or why there is none.
-    fn open(&self) -> Result<Arc<dyn Store>, Unopened>;
+    fn open(&self, reach: &Reach<'_>) -> Result<Arc<dyn Store>, Unopened>;
     /// The plan and the bytes used, as last heard from it. Never blocks:
     /// `backup.get` and every change ask it.
     fn usage(&self) -> Option<Vault>;
+}
+
+/// What reaching the account's Vault takes of this computer: its place in
+/// the account, and what it holds of the owner wallet's root.
+pub struct Reach<'a> {
+    pub member: &'a Member,
+    /// The root's public parts, kept since the wallet was linked or signed
+    /// here.
+    pub opening: Option<&'a Opening>,
+    /// The root itself, while the wallet signs.
+    pub root: Option<&'a Root>,
 }
 
 /// Why the account's Vault can't be used now.
@@ -59,9 +73,9 @@ pub trait CloudVault: Send + Sync {
 pub enum Unopened {
     /// The network doesn't reach it, in plain words.
     Unreachable(String),
-    /// Vault's stand-in way in needs the person's recovery kit on this
-    /// computer, and there is none.
-    NeedsKit,
+    /// Only the owner phone wallet finds the account's Vault from here:
+    /// it has to sign once.
+    NeedsWallet,
     /// It answered and refused, in plain words for the window.
     Refused(String),
 }
@@ -124,10 +138,21 @@ impl Store for Switched {
     }
 }
 
+/// A place opened, and the owner wallet's root if the wallet signed to
+/// find it.
+pub(crate) struct Opened {
+    pub store: Arc<dyn Store>,
+    pub root: Option<Arc<Root>>,
+}
+
 impl Inner {
-    /// Open `place`, or say why it can't be used now. Blocks on the
-    /// network for Vault.
-    pub(crate) fn open(&self, place: &Destination) -> Result<Arc<dyn Store>, WireError> {
+    /// Open `place`, or say why it can't be used now, with `root` if the
+    /// owner wallet just signed. Blocks on the network for Vault.
+    pub(crate) fn open(
+        &self,
+        place: &Destination,
+        root: Option<&Root>,
+    ) -> Result<Arc<dyn Store>, WireError> {
         match place {
             Destination::Folder { path } => {
                 let folder = Folder::new(path);
@@ -136,35 +161,7 @@ impl Inner {
                 }
                 Ok(Arc::new(folder))
             }
-            Destination::Vault {} => {
-                if !(self.options.remote)() {
-                    return Err(code(
-                        ErrorCode::RemoteDisabled,
-                        "Turn off Only this device to use Cloud Vault.",
-                    ));
-                }
-                let Some(cloud) = &self.options.cloud else {
-                    return Err(code(
-                        ErrorCode::BackupUnreachable,
-                        "This version of Isonomic can't reach Cloud Vault yet. Choose a folder \
-                         for now.",
-                    ));
-                };
-                let store = cloud.open().map_err(|why| match why {
-                    Unopened::Unreachable(why) => code(
-                        ErrorCode::BackupUnreachable,
-                        format!("Isonomic can't reach Cloud Vault ({why}). Try again in a moment."),
-                    ),
-                    Unopened::NeedsKit => code(
-                        ErrorCode::BackupUnreachable,
-                        "This version of Isonomic can't open your Cloud Vault on this computer \
-                         yet. Choose a folder for now.",
-                    ),
-                    Unopened::Refused(why) => code(ErrorCode::BackupRefused, why),
-                })?;
-                let remote = Arc::clone(&self.options.remote);
-                Ok(Arc::new(Switched { store, remote }))
-            }
+            Destination::Vault {} => self.open_vault(root),
             _ => Err(code(
                 ErrorCode::BadRequest,
                 "this engine cannot back up there",
@@ -172,15 +169,86 @@ impl Inner {
         }
     }
 
-    /// [`Inner::open`] off the runtime.
+    fn open_vault(&self, root: Option<&Root>) -> Result<Arc<dyn Store>, WireError> {
+        if !(self.options.remote)() {
+            return Err(code(
+                ErrorCode::RemoteDisabled,
+                "Turn off Only this device to use Cloud Vault.",
+            ));
+        }
+        let Some(cloud) = &self.options.cloud else {
+            return Err(code(
+                ErrorCode::BackupUnreachable,
+                "This version of Isonomic can't reach Cloud Vault yet. Choose a folder for now.",
+            ));
+        };
+        let member = self.member()?;
+        let kept = openers_kept::read(self.root());
+        let opening = kept
+            .opening
+            .as_ref()
+            .and_then(openers_kept::KeptOpening::opening);
+        let reach = Reach {
+            member: &member,
+            opening: opening.as_ref(),
+            root,
+        };
+        let store = cloud.open(&reach).map_err(|why| match why {
+            Unopened::Unreachable(why) => code(
+                ErrorCode::BackupUnreachable,
+                format!("Isonomic can't reach Cloud Vault ({why}). Try again in a moment."),
+            ),
+            Unopened::NeedsWallet => code(
+                ErrorCode::BackupNeedsWallet,
+                "Sign with the phone wallet that owns your account to find your backups in Cloud \
+                 Vault from this computer.",
+            ),
+            Unopened::Refused(why) => code(ErrorCode::BackupRefused, why),
+        })?;
+        let remote = Arc::clone(&self.options.remote);
+        Ok(Arc::new(Switched { store, remote }))
+    }
+
+    /// [`Inner::open`] off the runtime. Where only the owner wallet finds
+    /// the account's Vault from here and `ask` is set, the wallet is asked
+    /// to sign once, and the root it brings comes back with the place.
     pub(crate) async fn open_off(
         self: &Arc<Self>,
         place: &Destination,
+        ask: bool,
+    ) -> Result<Opened, WireError> {
+        let opened = self.open_blocking(place, None).await;
+        match opened {
+            Err(e) if ask && e.code == ErrorCode::BackupNeedsWallet => {
+                let Some(root) = crate::opening::root_from_wallet(self).await? else {
+                    return Err(e);
+                };
+                let store = self.open_blocking(place, Some(Arc::clone(&root))).await?;
+                Ok(Opened {
+                    store,
+                    root: Some(root),
+                })
+            }
+            other => other.map(|store| Opened { store, root: None }),
+        }
+    }
+
+    async fn open_blocking(
+        self: &Arc<Self>,
+        place: &Destination,
+        root: Option<Arc<Root>>,
     ) -> Result<Arc<dyn Store>, WireError> {
         let (inner, place) = (Arc::clone(self), place.clone());
-        tokio::task::spawn_blocking(move || inner.open(&place))
-            .await
-            .map_err(|e| code(ErrorCode::Internal, e.to_string()))?
+        tokio::task::spawn_blocking(move || {
+            let store = inner.open(&place, root.as_deref())?;
+            // The root's public parts open the account's Vault from here on.
+            if let Some(root) = root {
+                inner.keep_opening(Opening::of(&root))?;
+            }
+            Ok(store)
+        })
+        .await
+        .map_err(|e| code(ErrorCode::Internal, e.to_string()))?
     }
 
     /// What the account's Vault said last, while it is the destination.

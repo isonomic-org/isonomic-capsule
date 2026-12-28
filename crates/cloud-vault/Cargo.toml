@@ -7,9 +7,11 @@ license = "AGPL-3.0-or-later"
 publish.workspace = true
 
 [dependencies]
+id-backup.workspace = true
+id-core.workspace = true
+id-eth.workspace = true
 ring.workspace = true
 ureq.workspace = true
-x25519-dalek.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]

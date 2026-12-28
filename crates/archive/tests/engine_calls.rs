@@ -144,7 +144,10 @@ fn a_save_while_the_engine_holds_the_registry_open_has_its_latest_rows_and_tells
 
     let seen = Seen::default();
     let quiet = Quiet::paused(&old).unwrap();
-    let saved = save_watched(&quiet, &key, &to, None, "0.9.0", 10, &seen).unwrap();
+    let backup = capsule_core::format::open(&old, "0.9.0")
+        .unwrap()
+        .capsule_id;
+    let saved = save_watched(&quiet, &key, (&to, &backup), None, "0.9.0", 10, &seen).unwrap();
     let moves = seen.moves.lock().unwrap().clone();
     assert!(moves.windows(2).all(|w| w[0].0 <= w[1].0), "{moves:?}");
     assert_eq!(moves.last(), Some(&(saved.sent, Some(saved.sent))));

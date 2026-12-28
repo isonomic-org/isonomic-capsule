@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use archive::{ArchiveKey, Head};
 use id_backup::wraps::{RootRecord, Wraps};
+use id_backup::Root;
 use isonomic_proto::backup::{Approve, Backup as State, WalletSigning};
 use isonomic_proto::{ErrorCode, WireError};
 
@@ -53,14 +54,6 @@ impl Inner {
         })
     }
 
-    fn at<'a>(&'a self, store: &'a dyn Store, opening: &'a Opening) -> At<'a> {
-        At {
-            store,
-            backup: &self.options.capsule_id,
-            member: &opening.member,
-        }
-    }
-
     /// Keep who opens the backup, as `list` says, and tell everyone.
     fn show(&self, opening: &Opening, list: Option<&Wraps>) {
         let shown = list::shown(&opening.member, list, opening.owner.as_ref());
@@ -87,12 +80,24 @@ impl Inner {
         root: Option<RootRecord>,
     ) -> Result<(), WireError> {
         let own = card::own(&self.options.vault, &opening.member.this_key()).map_err(internal)?;
-        let at = self.at(store, opening);
+        let backup = self.backup();
+        let at = At {
+            store,
+            backup: &backup,
+            member: &opening.member,
+        };
         at.publish(&own)?;
-        let current = at.read()?;
-        let approved = kept::read(self.root()).approved;
-        let root = root.or_else(|| kept::read(self.root()).root);
-        let written = at.write(key, current.as_ref(), &approved, root)?;
+        let kept = kept::read(self.root());
+        let root = root.or(kept.root);
+        let mut tries = 0;
+        let written = loop {
+            tries += 1;
+            let current = at.read()?;
+            match at.write(key, current.as_ref(), (&kept.approved, root.clone()), &own) {
+                Err(e) if e.code == ErrorCode::BackupConflict && tries < list::WRITE_TRIES => {}
+                written => break written?,
+            }
+        };
         self.show(opening, Some(&written));
         Ok(())
     }
@@ -225,8 +230,36 @@ impl Closed {
     }
 }
 
+/// The key of a backup `closed` to this computer: by the root the owner
+/// wallet just brought, if it did, else, with `ask_wallet`, by asking it
+/// to sign.
+pub(crate) async fn open_closed(
+    inner: &Arc<Inner>,
+    closed: Closed,
+    root: Option<&Root>,
+    ask_wallet: bool,
+) -> Result<ArchiveKey, WireError> {
+    match (closed, root) {
+        (
+            Closed::Sealed {
+                rooted: true, list, ..
+            },
+            Some(root),
+        ) => list::open_by_root(&list, root).ok_or_else(wallet::mismatch),
+        (
+            Closed::Sealed {
+                owner: Some(owner),
+                list,
+                ..
+            },
+            None,
+        ) if ask_wallet => open_with_wallet(inner, owner, *list).await,
+        (closed, _) => Err(closed.error()),
+    }
+}
+
 /// The key `list` seals to the owner wallet, once it signed here.
-pub(crate) async fn open_with_wallet(
+async fn open_with_wallet(
     inner: &Arc<Inner>,
     owner: Owner,
     list: Wraps,
@@ -235,6 +268,18 @@ pub(crate) async fn open_with_wallet(
     let signed = ask_phone(inner, message, 1).await?;
     let root = wallet::opened(&owner, &signed.signatures)?;
     list::open_by_root(&list, &root).ok_or_else(wallet::mismatch)
+}
+
+/// The owner wallet's root, once it signed here: None when the account has
+/// no owner wallet.
+pub(crate) async fn root_from_wallet(inner: &Arc<Inner>) -> Result<Option<Arc<Root>>, WireError> {
+    let Some(owner) = off(inner, |inner| inner.opening()).await?.owner else {
+        return Ok(None);
+    };
+    // Twice, as for a link: a root that finds or opens the account must be
+    // the one the wallet gives each time.
+    let signed = ask_phone(inner, wallet::key_of(&owner).message(), 2).await?;
+    wallet::linked(&owner, &signed.signatures).map(|root| Some(Arc::new(root)))
 }
 
 /// `backup.wallet_link`: the owner phone wallet signs twice, its root is
@@ -256,8 +301,9 @@ pub(crate) async fn wallet_link(inner: &Arc<Inner>) -> Result<State, WireError> 
     let message = wallet::key_of(&owner).message();
     let signed = ask_phone(inner, message, 2).await?;
     let root = wallet::linked(&owner, &signed.signatures)?;
+    let vault_opening = cloud_vault::Opening::of(&root);
     let record = RootRecord::new(
-        &inner.options.capsule_id,
+        &inner.backup(),
         wallet::NUMBER,
         &root,
         &*opening.member.this,
@@ -267,6 +313,7 @@ pub(crate) async fn wallet_link(inner: &Arc<Inner>) -> Result<State, WireError> 
         let _changing = inner.changing_openers();
         let mut kept = kept::read(inner.root());
         kept.root = Some(record.clone());
+        kept.opening = Some(vault_opening.into());
         kept::write(inner.root(), &kept).map_err(internal)?;
         inner.rewrite_at_destination(&opening, Some(record))
     })
@@ -324,12 +371,12 @@ impl Inner {
             .unwrap_or_else(|p| p.into_inner())
             .destination
             .clone();
-        let key = key::kept(&self.options.vault, &self.options.capsule_id).map_err(internal)?;
+        let key = key::kept(&self.options.vault, &self.backup()).map_err(internal)?;
         let (Some(destination), Some(key)) = (destination, key) else {
             // Written at the first save.
             return Ok(());
         };
-        let store = self.open(&destination)?;
+        let store = self.open(&destination, None)?;
         self.rewrite(&*store, opening, &key, root)
     }
 }
@@ -396,6 +443,24 @@ impl Drop for Signing {
 }
 
 impl Inner {
+    /// This computer's place in its account.
+    pub(crate) fn member(&self) -> Result<Member, WireError> {
+        self.opening_account()?.member().map_err(internal)
+    }
+
+    /// Keep the public parts of the owner wallet's root, which open the
+    /// account's Cloud Vault from here on.
+    pub(crate) fn keep_opening(&self, opening: cloud_vault::Opening) -> Result<(), WireError> {
+        let _changing = self.changing_openers();
+        let mut kept = kept::read(self.root());
+        let opening = Some(opening.into());
+        if kept.opening != opening {
+            kept.opening = opening;
+            kept::write(self.root(), &kept).map_err(internal)?;
+        }
+        Ok(())
+    }
+
     fn opening_account(&self) -> Result<Arc<dyn Account>, WireError> {
         self.options.account.clone().ok_or_else(|| {
             code(
@@ -406,7 +471,7 @@ impl Inner {
     }
 
     /// Who opens the backup, changed by this caller alone until dropped.
-    fn changing_openers(&self) -> std::sync::MutexGuard<'_, ()> {
+    pub(crate) fn changing_openers(&self) -> std::sync::MutexGuard<'_, ()> {
         self.openers.lock().unwrap_or_else(|p| p.into_inner())
     }
 

@@ -1,22 +1,27 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Signing a request and sending it: the header with the signature over
-//! the call, this record, the machine, a counter and the time.
+//! Signing a request and sending it: the header with the library's signed
+//! request over the call, this record, the machine, a counter and the time.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use id_core::backup::Request;
+use id_core::{PrincipalId, Signed, Signer};
+
 use crate::error::Error;
-use crate::keys::{sha256, Finder, PersonId, SignKey};
+use crate::keys::{sha256, Finder};
 use crate::transport::Endpoint;
-use crate::wire::{body_digest, Code, Header, Op, RequestFields, SignedRequest};
+use crate::wire::{body_digest, Code, Header, Op};
 
 /// Times a request is signed again for a machine that was replaced.
 const MACHINE_TRIES: usize = 3;
 /// Seconds waited before a request is signed and sent again after Vault
-/// or its gateway was busy. Every call this client makes can be sent
-/// twice: the same pack or the same head again changes nothing.
+/// or its gateway was busy, or another write came at the same moment.
+/// Every call this client makes can be sent twice but a wraps list
+/// ([`Op::retried_when_contended`]): the same pack or the same head again
+/// changes nothing.
 const BUSY_WAITS: [u64; 3] = [1, 2, 4];
 
 /// The counter a signed request carries: higher each time, across restarts
@@ -39,51 +44,78 @@ fn next_counter() -> u64 {
 pub struct Session {
     pub endpoint: Arc<dyn Endpoint>,
     pub finder: Finder,
-    pub person: PersonId,
+    pub person: PrincipalId,
+}
+
+/// Whether Vault asked for the request again, signed afresh, after a wait.
+fn again(op: Op, e: &Error) -> bool {
+    match e.code() {
+        Some(Code::Busy | Code::RateLimited) => true,
+        Some(Code::Contended) => op.retried_when_contended(),
+        _ => false,
+    }
+}
+
+/// Sends `op` to the record `finder` names, signed by what `sign` gives
+/// each time it is sent: again for a machine that was replaced, and again
+/// after a wait when Vault asks for it ([`again`]).
+fn send(
+    endpoint: &dyn Endpoint,
+    finder: Option<&Finder>,
+    (op, args, payload): (Op, &[u8], &[u8]),
+    sign: &dyn Fn() -> Result<Option<Signed>, Error>,
+) -> Result<Vec<u8>, Error> {
+    let args_len = u32::try_from(args.len())
+        .map_err(|_| Error::Unreachable("the request is too large".into()))?;
+    let body = [args, payload].concat();
+    let (mut tries, mut waits) = (0, BUSY_WAITS.iter());
+    loop {
+        tries += 1;
+        let header = Header {
+            op,
+            finder,
+            signed: sign()?,
+            args_len,
+            payload_len: payload.len() as u64,
+        };
+        match endpoint.call(&header.to_bytes(), &body) {
+            Err(e) if e.code() == Some(Code::WrongMachine) && tries < MACHINE_TRIES => {
+                endpoint.forget_machine();
+            }
+            Err(e) if again(op, &e) => {
+                let Some(wait) = waits.next() else {
+                    return Err(e);
+                };
+                let asked = match &e {
+                    Error::Refused(f) => f.retry_after.unwrap_or(0),
+                    _ => 0,
+                };
+                std::thread::sleep(std::time::Duration::from_secs((*wait).max(asked.min(10))));
+            }
+            sent => return sent,
+        }
+    }
 }
 
 impl Session {
-    /// Sends `op`. Open reads go unsigned; the rest are signed by `signer`.
+    /// Sends `op`, signed by `signer` unless it is an open read.
     pub fn call(
         &self,
         op: Op,
         args: &[u8],
         payload: &[u8],
-        signer: &SignKey,
+        signer: &dyn Signer,
     ) -> Result<Vec<u8>, Error> {
-        let (mut tries, mut waits) = (0, BUSY_WAITS.iter());
-        loop {
-            tries += 1;
-            let signed = match op.is_open() {
-                true => None,
-                false => Some(self.sign(op, args, payload, signer)?),
-            };
-            let header = Header {
-                op,
-                finder: Some(&self.finder),
-                signed,
-                args_len: u32::try_from(args.len())
-                    .map_err(|_| Error::Unreachable("the request is too large".into()))?,
-                payload_len: payload.len() as u64,
-            };
-            let body = [args, payload].concat();
-            match self.endpoint.call(&header.to_bytes(), &body) {
-                Err(e) if e.code() == Some(Code::WrongMachine) && tries < MACHINE_TRIES => {
-                    self.endpoint.forget_machine();
-                }
-                Err(e) if matches!(e.code(), Some(Code::Busy | Code::RateLimited)) => {
-                    let Some(wait) = waits.next() else {
-                        return Err(e);
-                    };
-                    let asked = match &e {
-                        Error::Refused(f) => f.retry_after.unwrap_or(0),
-                        _ => 0,
-                    };
-                    std::thread::sleep(std::time::Duration::from_secs((*wait).max(asked.min(10))));
-                }
-                sent => return sent,
-            }
-        }
+        let sign = || match op.is_open() {
+            true => Ok(None),
+            false => self.sign(op, args, payload, signer).map(Some),
+        };
+        send(
+            &*self.endpoint,
+            Some(&self.finder),
+            (op, args, payload),
+            &sign,
+        )
     }
 
     fn sign(
@@ -91,33 +123,39 @@ impl Session {
         op: Op,
         args: &[u8],
         payload: &[u8],
-        signer: &SignKey,
-    ) -> Result<SignedRequest, Error> {
-        let fields = RequestFields {
-            op,
-            person: self.person,
-            key: signer.public().fingerprint(),
-            leaf: self.finder.leaf(),
-            machine: self.endpoint.machine()?,
+        signer: &dyn Signer,
+    ) -> Result<Signed, Error> {
+        let request = Request {
+            version: 1,
+            op: op.signed_name(),
+            person: self.person.clone(),
+            leaf: self.finder.leaf().into(),
+            to: self.endpoint.machine()?.into(),
             counter: next_counter(),
             body: body_digest(args, &sha256(payload), payload.len() as u64),
             at: self.endpoint.now(),
         };
-        let sig = signer.sign(crate::keys::domain::OP, &fields.message());
-        Ok(SignedRequest { fields, sig })
+        request
+            .seal(signer)
+            .map_err(|e| Error::Unreachable(format!("this computer's key didn't sign: {e}")))
     }
+}
+
+/// An open read of the record `finder` names: unsigned, before this
+/// computer knows whose record it is.
+pub fn read(
+    endpoint: &dyn Endpoint,
+    finder: &Finder,
+    op: Op,
+    args: &[u8],
+) -> Result<Vec<u8>, Error> {
+    debug_assert!(op.is_open());
+    send(endpoint, Some(finder), (op, args, &[]), &|| Ok(None))
 }
 
 /// `account.find`: the only call with no record behind it.
 pub fn find(endpoint: &dyn Endpoint, args: &[u8]) -> Result<Vec<u8>, Error> {
-    let header = Header {
-        op: Op::AccountFind,
-        finder: None,
-        signed: None,
-        args_len: u32::try_from(args.len()).unwrap_or(u32::MAX),
-        payload_len: 0,
-    };
-    endpoint.call(&header.to_bytes(), args)
+    send(endpoint, None, (Op::AccountFind, args, &[]), &|| Ok(None))
 }
 
 #[cfg(test)]

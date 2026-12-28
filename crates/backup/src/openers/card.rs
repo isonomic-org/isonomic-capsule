@@ -71,12 +71,16 @@ fn fresh() -> Result<(Secret, Zeroizing<[u8; 32]>), String> {
     }
 }
 
+/// The encryption key of `secret`, as a card holds it.
+pub(crate) fn encryption(secret: &Secret) -> Vec<u8> {
+    [&[P256][..], &secret.public_key()].concat()
+}
+
 /// The card of `secret`, signed by `by`.
 pub(crate) fn write(secret: &Secret, by: &dyn Signer) -> Result<Vec<u8>, String> {
-    let encryption = [&[P256][..], &secret.public_key()].concat();
     let card = Card {
         version: VERSION,
-        encryption: ByteBuf::from(encryption),
+        encryption: ByteBuf::from(encryption(secret)),
     };
     let payload = to_cbor(&card).map_err(|e| e.to_string())?;
     let signed = Signed::seal(DOMAIN, payload, by).map_err(|e| e.to_string())?;

@@ -7,15 +7,18 @@
 //! A save seals the backup key to this computer, every established
 //! computer of the account, every computer one of them approved (it has a
 //! wrap in the list already, or this computer approved it), and the
-//! recorded root, each computer only once its card is there to seal to. A
-//! computer on probation keeps the root and its wrap as they are
-//! (`Wraps::rewrite`), so it can't add a way in.
+//! recorded root, each other computer only once its card is there to seal
+//! to. A computer whose card is not there keeps the wrap it has, while the
+//! key is the same: a destination that keeps no cards (the account's Cloud
+//! Vault) still opens for every computer it opened for. A computer on
+//! probation keeps the root and its wrap as they are (`Wraps::rewrite`), so
+//! it can't add a way in.
 
 use std::collections::BTreeSet;
 
 use archive::{ArchiveKey, Refused};
 use id_backup::hpke::Secret;
-use id_backup::wraps::{self, Opener, RootRecord, Wraps};
+use id_backup::wraps::{self, Opener, RootRecord, Wrap, Wraps};
 use id_core::{from_cbor, to_cbor, Signed};
 use isonomic_proto::backup::{Opener as Shown, Openers, WalletOpener};
 use isonomic_proto::{ErrorCode, WireError};
@@ -40,9 +43,17 @@ fn failed(e: impl std::fmt::Display) -> WireError {
     WireError::new(ErrorCode::BackupFailed, e.to_string())
 }
 
+/// Why the destination refused; another list there first is a conflict,
+/// which the writer meets by reading again ([`WRITE_TRIES`]).
 fn refused(e: Refused) -> WireError {
-    failed(e)
+    match e {
+        Refused::Conflict => WireError::new(ErrorCode::BackupConflict, e.to_string()),
+        e => failed(e),
+    }
 }
+
+/// Times a list is read and written again when another got there first.
+pub(crate) const WRITE_TRIES: usize = 3;
 
 impl At<'_> {
     /// The list there, as the key log says now. One the account did not
@@ -116,36 +127,51 @@ impl At<'_> {
 
     /// Write the list there for `key`, after `current`, and give it.
     /// `approved` are the computers this one let in; `root` a root it just
-    /// recorded.
+    /// recorded; `own` this computer's opening key.
     pub(crate) fn write(
         &self,
         key: &ArchiveKey,
         current: Option<&Wraps>,
-        approved: &BTreeSet<String>,
-        root: Option<RootRecord>,
+        (approved, root): (&BTreeSet<String>, Option<RootRecord>),
+        own: &Secret,
     ) -> Result<Wraps, WireError> {
         let this = self.member.this_key();
-        let wrapped = |fingerprint| {
-            current.is_some_and(|list| {
+        let epoch = u64::from(key.epoch());
+        let wrap_of = |fingerprint| {
+            current.and_then(|list| {
                 list.to
                     .iter()
-                    .any(|wrap| wrap.to == Opener::Computer(fingerprint))
+                    .find(|wrap| wrap.to == Opener::Computer(fingerprint))
             })
         };
-        let mut to = Vec::new();
+        let (mut to, mut kept) = (Vec::new(), Vec::new());
         for computer in &self.member.computers {
             let fingerprint = computer.key.fingerprint();
             let opens = computer.key == this
                 || self.member.established(&computer.key)
                 || approved.contains(&fingerprint.to_hex())
-                || wrapped(fingerprint);
-            if opens {
-                to.extend(self.sealable(&computer.key)?);
+                || wrap_of(fingerprint).is_some();
+            if !opens {
+                continue;
+            }
+            let sealable = match computer.key == this {
+                true => Some(Sealable {
+                    key: this.clone(),
+                    encryption: card::encryption(own),
+                }),
+                false => self.sealable(&computer.key)?,
+            };
+            match (sealable, wrap_of(fingerprint)) {
+                (Some(sealable), _) => to.push(sealable),
+                // No card to seal to: its wrap, while it opens this key.
+                (None, Some(wrap)) if current.is_some_and(|list| list.key == epoch) => {
+                    kept.push(wrap.clone());
+                }
+                (None, _) => {}
             }
         }
         let to: Vec<_> = to.iter().map(Sealable::to).collect();
         let by = &*self.member.this;
-        let epoch = u64::from(key.epoch());
         let signed = match current {
             // On probation, the root and its wrap stay as they are, and a
             // list a wallet opens keeps its key.
@@ -173,7 +199,7 @@ impl At<'_> {
                 )
             }
         };
-        let signed = signed.map_err(failed)?;
+        let signed = keeping(signed.map_err(failed)?, kept, by)?;
         let bytes = to_cbor(&signed).map_err(failed)?;
         self.store
             .put_side(SHELF, self.backup, &bytes)
@@ -181,6 +207,17 @@ impl At<'_> {
         let list: Wraps = from_cbor(signed.payload()).map_err(failed)?;
         Ok(list)
     }
+}
+
+/// `signed` with the wraps `kept` beside its own, signed again by `by`.
+fn keeping(signed: Signed, kept: Vec<Wrap>, by: &dyn id_core::Signer) -> Result<Signed, WireError> {
+    if kept.is_empty() {
+        return Ok(signed);
+    }
+    let mut list: Wraps = from_cbor(signed.payload()).map_err(failed)?;
+    list.to.extend(kept);
+    let payload = to_cbor(&list).map_err(failed)?;
+    Signed::seal(id_core::backup::WRAPS, payload, by).map_err(failed)
 }
 
 /// Who opens the backup, as the window shows it: this computer, the

@@ -12,16 +12,16 @@ mod reply;
 mod request;
 
 pub use args::{
-    FindArgs, HeadGetArgs, HeadPutArgs, OpenArgs, PackFetchArgs, PackGetArgs, PackIds,
-    PackLinkArgs, PackSentArgs, WrapsArgs,
+    FindArgs, HeadGetArgs, HeadPutArgs, LogArgs, OpenArgs, PackFetchArgs, PackGetArgs, PackIds,
+    PackLinkArgs, PackSentArgs, Purge, UndoArgs, WrapsArgs,
 };
 pub use failure::{Code, Failure};
 pub use head::{Checkpoint, Head, HeadRow, Row};
 pub use reply::{
-    AccountReply, CapsuleInfo, FetchReply, FindReply, HasReply, HeadReply, Link, PackStatus,
-    PointerVersion, Usage,
+    AccountReply, CapsuleInfo, FetchReply, FindReply, HasReply, HeadReply, Link, LogReply,
+    PackStatus, PointerVersion, UndoProof, Usage,
 };
-pub use request::{body_digest, Header, Op, RequestFields, SignedRequest};
+pub use request::{body_digest, Header, Op};
 
 /// A pack's name: the SHA-256 of its bytes.
 pub type PackId = [u8; 32];
@@ -45,7 +45,8 @@ pub mod limits {
     /// Headers sent with a link.
     pub const LINK_HEADERS: usize = 8;
     pub const PACK_IDS: usize = 4096;
-    pub const WRAPS_BYTES: usize = MIB;
+    /// One signed list, which the library's codec reads no more of.
+    pub const WRAPS_BYTES: usize = 64 * KIB;
     pub const POINTER_BYTES: usize = 64 * KIB;
     pub const LABEL_BYTES: usize = KIB;
     pub const ENGINE_HEAD_BYTES: usize = 4 * KIB;
