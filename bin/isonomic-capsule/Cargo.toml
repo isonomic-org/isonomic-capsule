@@ -87,3 +87,7 @@ required-features = ["test-sign-in"]
 name = "local_only"
 harness = false
 required-features = ["test-sign-in"]
+
+[[test]]
+name = "hosted_vault"
+required-features = ["test-sign-in"]
