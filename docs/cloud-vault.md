@@ -45,6 +45,10 @@ A request through a cloud's front door carries a few megabytes (an API gateway a
 
 A head is written only after the one the engine took to be the newest: the client reads the stream first, and answers a conflict without writing when the head at the position to restore is another. Each read checks that the rows follow one another, that the checkpoint is over the newest, and that a device of the account signed it.
 
+## Against a hosted test Vault
+
+`crates/backup/tests/hosted_vault.rs` runs the backup calls through this client against a hosted test Vault when `ISONOMIC_TEST_VAULT_URL` and `ISONOMIC_TEST_VAULT_KEY` name one, and is skipped otherwise: a save holding a 5 MiB file (its pack goes by link), the snapshot listed, then listed and restored on a new computer with the same kit, the file checked whole. Each run makes up its own kit, so it opens a new test account. Run it with `cargo test -p backup --test hosted_vault`.
+
 ## Not there yet
 
 - Vault's statements are not checked, so a head's freshness is `NotProved`; an undo is taken as the account reports it.
