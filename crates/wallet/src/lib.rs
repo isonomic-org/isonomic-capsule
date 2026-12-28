@@ -34,7 +34,7 @@ mod wire;
 use std::sync::Arc;
 
 pub use address::{AccountSource, FixedHolder, Holder, SignedInAccount, WalletAddress};
-pub use book::MAX_WAITING;
+pub use book::{KEEP_DECIDED, MAX_WAITERS, MAX_WAITING};
 pub use gate::{Confirmed, Effect, Gate, Operation};
 pub use presence::{system_presence, NoPresence, Presence, PresenceError, StandInPresence};
 pub use rpc::{Rpc, RpcError, ENV_RPC};

@@ -35,6 +35,7 @@ objc2-local-authentication = { version = "0.3", default-features = false, featur
 ] }
 
 [dev-dependencies]
+futures-util.workspace = true
 appdb.workspace = true
 isonomic-client.workspace = true
 registry.workspace = true

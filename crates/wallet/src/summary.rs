@@ -43,7 +43,7 @@ impl Token {
 }
 
 /// `0x8c2f…5b62`: an address short enough to read, long enough to check.
-pub fn short(address: &str) -> String {
+pub(crate) fn short(address: &str) -> String {
     let tail = address.len().saturating_sub(4);
     format!("{}…{}", &address[..6.min(tail)], &address[tail..])
 }

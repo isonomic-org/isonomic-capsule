@@ -153,3 +153,16 @@ async fn a_request_being_approved_is_decided_by_nothing_else() {
     assert!(matches!(approving.await.unwrap(), Ok(Reply::WalletSent(_))));
     assert_eq!(served.sender.sent.lock().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_computer_that_cannot_ask_is_not_a_no_from_the_person() {
+    let cannot = PresenceError::Unavailable("no screen".into());
+    let served = served(
+        Some(built_in()),
+        Arc::new(StandInPresence::answering([Err(cannot)])),
+    );
+    let asked = served.ask(None, send("1")).await;
+    let approve = served.call(None, Call::WalletApprove(id(&asked))).await;
+    assert_eq!(code(approve), ErrorCode::WalletUnavailable);
+    still_waits(&served, &asked).await;
+}

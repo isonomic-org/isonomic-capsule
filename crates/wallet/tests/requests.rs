@@ -145,3 +145,45 @@ async fn signing_out_declines_what_waits_and_forgets_the_rest() {
     let gone = served.call(Some(APP), Call::WalletResult(id(&asked))).await;
     assert_eq!(code(gone), ErrorCode::NotFound);
 }
+
+#[tokio::test]
+async fn another_account_signed_in_starts_with_none_of_the_last_ones() {
+    let served = served(Some(phone()), Arc::new(NoPresence));
+    let asked = served.ask(Some(APP), send("1")).await;
+    let waiting = served.call(Some(APP), Call::WalletResult(id(&asked)));
+    // Another account, with no sign-out between: the next call sees it.
+    let switch = async {
+        tokio::task::yield_now().await;
+        served.account.set(Some(built_in()));
+        served.call(None, Call::WalletPending(Read {})).await
+    };
+    let (result, sheet) = tokio::join!(waiting, switch);
+    assert_eq!(code(result), ErrorCode::WalletDeclined);
+    let Ok(Reply::WalletPending(sheet)) = sheet else {
+        panic!("no sheet");
+    };
+    assert!(sheet.requests.is_empty());
+}
+
+#[tokio::test]
+async fn only_so_many_calls_wait_on_one_request() {
+    let served = served(Some(phone()), Arc::new(NoPresence));
+    let asked = served.ask(Some(APP), send("1")).await;
+    let waits: Vec<_> = (0..wallet::MAX_WAITERS)
+        .map(|_| served.call(Some(APP), Call::WalletResult(id(&asked))))
+        .collect();
+    let over = async {
+        tokio::task::yield_now().await;
+        let over = served.call(Some(APP), Call::WalletResult(id(&asked))).await;
+        served
+            .call(None, Call::WalletDecline(id(&asked)))
+            .await
+            .unwrap();
+        over
+    };
+    let (answers, over) = tokio::join!(futures_util::future::join_all(waits), over);
+    assert_eq!(code(over), ErrorCode::RateLimited);
+    for answer in answers {
+        assert_eq!(code(answer), ErrorCode::WalletDeclined);
+    }
+}

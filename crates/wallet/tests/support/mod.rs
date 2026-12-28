@@ -43,6 +43,7 @@ impl AccountSource for Signed {
 /// The built-in wallet: its address isn't known yet.
 pub fn built_in() -> Holder {
     Holder {
+        account: "isonomic-id-1".into(),
         address: None,
         built_in: true,
         key_store: Some(isonomic_proto::account::KeyStore::SecureChip),
@@ -52,6 +53,7 @@ pub fn built_in() -> Holder {
 /// A phone wallet's account at [`ADDRESS`].
 pub fn phone() -> Holder {
     Holder {
+        account: ADDRESS.into(),
         address: account::parse_address(ADDRESS),
         built_in: false,
         key_store: None,

@@ -11,11 +11,13 @@
 //! meanwhile. Its asker waits on [`Book::result`] and hears the outcome
 //! once, whenever it asks.
 //!
-//! Kept in memory for the account signed in now: when it leaves the
-//! computer, [`Book::forget`] declines what waits and drops the rest.
+//! Kept in memory for one account, its owner: whenever the account signed
+//! in is another, or none ([`Book::belongs_to`]), what waits is declined
+//! and the rest is dropped. A decided request's answer is kept for its
+//! asker until the oldest decided requests past [`KEEP_DECIDED`] go.
 
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use isonomic_proto::agents::AppId;
 use isonomic_proto::wallet::{
@@ -30,7 +32,9 @@ pub(crate) type Outcome = Result<Sent, WireError>;
 /// The most requests one asker may have waiting at once.
 pub const MAX_WAITING: usize = 16;
 /// How many decided requests are kept for their askers to read.
-const KEEP_DECIDED: usize = 64;
+pub const KEEP_DECIDED: usize = 64;
+/// The most `wallet.result` calls waiting on one request at once.
+pub const MAX_WAITERS: usize = 4;
 /// How many operations the activity keeps, newest first.
 const KEEP_ACTIVITY: usize = 200;
 
@@ -52,6 +56,8 @@ impl Asked {
 
 #[derive(Default)]
 struct Shelf {
+    /// The account it is kept for (`Holder::account`).
+    owner: Option<String>,
     /// Oldest first.
     requests: Vec<Asked>,
     /// Requests being approved now.
@@ -80,6 +86,24 @@ impl Shelf {
             return Err(refused("That request is being approved."));
         }
         Ok(at)
+    }
+
+    /// Decline what waits and drop the rest, for `owner` from now on.
+    fn hand_to(&mut self, owner: Option<&str>, book: &Book) {
+        let message = "The account left this computer. Nothing was signed.";
+        for asked in self.requests.iter().filter(|a| a.is_waiting()) {
+            let left = WireError::new(ErrorCode::WalletDeclined, message);
+            asked.outcome.send_replace(Some(Err(left)));
+            book.tell(
+                WalletChangeKind::RequestEnded,
+                Some(&asked.pending.id),
+                None,
+            );
+        }
+        *self = Shelf {
+            owner: owner.map(str::to_string),
+            ..Shelf::default()
+        };
     }
 
     /// Drop the oldest decided requests past what is kept.
@@ -134,12 +158,16 @@ impl Book {
     /// and tell the window it waits.
     pub(crate) fn ask(
         &self,
+        owner: &str,
         id: String,
         app: Option<String>,
         request: Request,
         summary: String,
     ) -> Result<String, WireError> {
         let mut shelf = self.shelf();
+        if shelf.owner.as_deref() != Some(owner) {
+            shelf.hand_to(Some(owner), self);
+        }
         let asker = app.as_deref();
         let same =
             |a: &&Asked| a.is_waiting() && a.pending.app.as_ref().map(AppId::as_str) == asker;
@@ -171,8 +199,12 @@ impl Book {
         asker: Option<&str>,
     ) -> Result<watch::Receiver<Option<Outcome>>, WireError> {
         let shelf = self.shelf();
-        let at = shelf.at(id, asker)?;
-        Ok(shelf.requests[at].outcome.subscribe())
+        let outcome = &shelf.requests[shelf.at(id, asker)?].outcome;
+        if outcome.receiver_count() >= MAX_WAITERS {
+            let why = "Too many calls are waiting on that request already.";
+            return Err(WireError::new(ErrorCode::RateLimited, why));
+        }
+        Ok(outcome.subscribe())
     }
 
     /// The requests waiting for the person, oldest first.
@@ -189,13 +221,13 @@ impl Book {
 
     /// Hold request `id` while it is approved, so nothing else decides it
     /// meanwhile. The hold ends when the [`Approval`] is dropped.
-    pub(crate) fn approve(&self, id: &str) -> Result<Approval<'_>, WireError> {
+    pub(crate) fn approve(self: &Arc<Self>, id: &str) -> Result<Approval, WireError> {
         let mut shelf = self.shelf();
         let at = shelf.undecided(id)?;
         let pending = shelf.requests[at].pending.clone();
         shelf.approving.insert(id.to_string());
         Ok(Approval {
-            book: self,
+            book: Arc::clone(self),
             pending,
         })
     }
@@ -211,32 +243,25 @@ impl Book {
         Ok(())
     }
 
-    /// The account left this computer (signed out or closed): every
-    /// waiting request answers `wallet_declined`, and the requests and the
-    /// activity go with the account.
-    pub(crate) fn forget(&self) {
+    /// Keep the book for `owner`, the account signed in now (`None`:
+    /// nobody). Another account than the book's: every waiting request
+    /// answers `wallet_declined`, and the requests and the activity go.
+    pub(crate) fn belongs_to(&self, owner: Option<&str>) {
         let mut shelf = self.shelf();
-        let message = "The account left this computer. Nothing was signed.";
-        for asked in shelf.requests.iter().filter(|a| a.is_waiting()) {
-            let left = WireError::new(ErrorCode::WalletDeclined, message);
-            asked.outcome.send_replace(Some(Err(left)));
-            self.tell(
-                WalletChangeKind::RequestEnded,
-                Some(&asked.pending.id),
-                None,
-            );
+        if shelf.owner.as_deref() != owner {
+            shelf.hand_to(owner, self);
         }
-        *shelf = Shelf::default();
     }
 }
 
-/// A request held while the window approves it.
-pub(crate) struct Approval<'a> {
-    book: &'a Book,
+/// A request held while the window approves it, until it is sent or
+/// dropped.
+pub(crate) struct Approval {
+    book: Arc<Book>,
     pub(crate) pending: Pending,
 }
 
-impl Approval<'_> {
+impl Approval {
     /// The operation went to the chain at `at` (Unix seconds): it joins
     /// the activity and the asker hears it was sent. Nothing is kept if
     /// the account left meanwhile.
@@ -268,7 +293,7 @@ impl Approval<'_> {
     }
 }
 
-impl Drop for Approval<'_> {
+impl Drop for Approval {
     fn drop(&mut self) {
         self.book.shelf().approving.remove(&self.pending.id);
     }

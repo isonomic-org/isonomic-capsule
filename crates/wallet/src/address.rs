@@ -27,6 +27,9 @@ use isonomic_proto::account::KeyStore;
 /// The account the wallet belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holder {
+    /// The account's own address, as the account crate keeps it: what
+    /// tells one account from the next on this computer.
+    pub account: String,
     /// Its address on the chain; none while it has none yet.
     pub address: Option<WalletAddress>,
     /// Isonomic's built-in wallet, signed for by this computer's key: the
@@ -55,6 +58,7 @@ impl AccountSource for SignedInAccount {
             let key_store = self.0.key_place().and_then(account::key_store);
             Holder {
                 address: account::parse_address(&account.address),
+                account: account.address,
                 built_in,
                 key_store: key_store.filter(|_| built_in),
             }
@@ -70,6 +74,7 @@ impl FixedHolder {
     /// A wallet account of its own at `address`, as a phone wallet's.
     pub fn at(address: Option<WalletAddress>) -> Self {
         Self(Some(Holder {
+            account: address.map_or_else(String::new, |a| account::show_address(&a)),
             address,
             built_in: false,
             key_store: None,

@@ -3912,6 +3912,7 @@ dependencies = [
  "block2",
  "broker",
  "capsule-core",
+ "futures-util",
  "identity",
  "isonomic-client",
  "isonomic-proto",

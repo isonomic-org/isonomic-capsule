@@ -13,14 +13,15 @@
 //!   asks for the person's touch ([`Gate`](crate::Gate)), then sends what
 //!   was confirmed. Any refusal leaves the request waiting.
 //!
-//! The book follows the account: when it signs out or closes,
-//! [`Wire::follow`] forgets it.
+//! The book is the account's: every call, and every change of the account
+//! ([`Wire::follow`]), hands it to the account signed in now, and another
+//! account starts with none of it.
 
 use std::sync::{Arc, Weak};
 
 use broker::agents::BoxFuture;
 use capsule_core::Clock;
-use isonomic_proto::account::{AccountChange, ChangeKind};
+use isonomic_proto::account::AccountChange;
 use isonomic_proto::wallet::{
     check, Activity, PendingList, RequestId, Wallet as Shown, WalletChange,
 };
@@ -30,6 +31,7 @@ use tokio::sync::broadcast;
 
 use crate::book::Book;
 use crate::gate::{Effect, Operation};
+use crate::presence::PresenceError;
 use crate::send::Sender;
 use crate::summary::{summary, NATIVE};
 use crate::{Holder, Wallet, WalletError};
@@ -41,7 +43,7 @@ struct Inner {
     wallet: Wallet,
     sender: Arc<dyn Sender>,
     clock: Arc<dyn Clock>,
-    book: Book,
+    book: Arc<Book>,
 }
 
 fn error(code: ErrorCode, message: impl Into<String>) -> WireError {
@@ -54,6 +56,10 @@ fn wire_error(e: WalletError) -> WireError {
         WalletError::NotSignedIn => error(ErrorCode::AccountRefused, e.to_string()),
         WalletError::Account(_) => error(ErrorCode::IdentityUnavailable, e.to_string()),
         WalletError::NoAddress | WalletError::Chain(_) => {
+            error(ErrorCode::WalletUnavailable, e.to_string())
+        }
+        // This computer could not ask: nobody said no.
+        WalletError::NotConfirmed(PresenceError::Unavailable(_)) => {
             error(ErrorCode::WalletUnavailable, e.to_string())
         }
         WalletError::NotConfirmed(_) => error(ErrorCode::WalletDeclined, e.to_string()),
@@ -78,13 +84,14 @@ impl Wire {
             wallet,
             sender,
             clock,
-            book: Book::new(),
+            book: Arc::new(Book::new()),
         }))
     }
 
-    /// Forget the requests and the activity whenever the account leaves
-    /// this computer, for as long as this service lasts. Needs a Tokio
-    /// runtime; without one nothing is started.
+    /// Hand the book to the account signed in after each of its changes,
+    /// so what waits is declined as soon as the account leaves, for as
+    /// long as this service lasts. Needs a Tokio runtime; without one
+    /// nothing is started.
     pub fn follow(&self, mut account: broadcast::Receiver<AccountChange>) {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return;
@@ -92,27 +99,32 @@ impl Wire {
         let inner: Weak<Inner> = Arc::downgrade(&self.0);
         runtime.spawn(async move {
             loop {
-                let left = match account.recv().await {
-                    Ok(change) => matches!(change.what, ChangeKind::SignedOut | ChangeKind::Closed),
-                    // A change was missed: whether it left is read again.
-                    Err(broadcast::error::RecvError::Lagged(_)) => true,
-                    Err(broadcast::error::RecvError::Closed) => return,
-                };
+                // A missed change is read again from the account.
+                if let Err(broadcast::error::RecvError::Closed) = account.recv().await {
+                    return;
+                }
                 let Some(inner) = inner.upgrade() else {
                     return;
                 };
-                if left && inner.wallet.holder().ok().flatten().is_none() {
-                    inner.book.forget();
-                }
+                let _ = inner.hand_over();
             }
         });
     }
 }
 
 impl Inner {
+    /// The account signed in now, to which the book is handed; none when
+    /// nobody is.
+    fn hand_over(&self) -> Result<Option<Holder>, WireError> {
+        let holder = self.wallet.holder().map_err(wire_error)?;
+        self.book
+            .belongs_to(holder.as_ref().map(|h| h.account.as_str()));
+        Ok(holder)
+    }
+
     /// The account signed in now; `account_refused` when nobody is.
     fn holder(&self) -> Result<Holder, WireError> {
-        let holder = self.wallet.holder().map_err(wire_error)?;
+        let holder = self.hand_over()?;
         holder.ok_or_else(|| wire_error(WalletError::NotSignedIn))
     }
 
@@ -159,12 +171,17 @@ impl Inner {
         };
         let confirmed = self.wallet.gate().confirm_async(operation).await;
         let confirmed = confirmed.map_err(wire_error)?;
-        let sender = Arc::clone(&self.sender);
-        let sent = tokio::task::spawn_blocking(move || sender.send(confirmed)).await;
-        let sent = sent.unwrap_or(Err(crate::SendError::Unavailable("stopped".into())));
-        let operation = sent.map_err(unavailable)?;
-        let at = u64::try_from(self.clock.now_unix()).unwrap_or_default();
-        Ok(Reply::WalletSent(approval.sent(operation, at)))
+        // From here the request stays held until what was sent is kept,
+        // even if the window stops waiting: it can't be approved twice.
+        let (sender, clock) = (Arc::clone(&self.sender), Arc::clone(&self.clock));
+        let sending = tokio::task::spawn_blocking(move || {
+            let operation = sender.send(confirmed)?;
+            let at = u64::try_from(clock.now_unix()).unwrap_or_default();
+            Ok(approval.sent(operation, at))
+        });
+        let stopped = || crate::SendError::Unavailable("the sending stopped".into());
+        let sent = sending.await.unwrap_or_else(|_| Err(stopped()));
+        sent.map(Reply::WalletSent).map_err(unavailable)
     }
 
     /// Wait until request `id` is decided, for `app` or the window.
@@ -178,12 +195,13 @@ impl Inner {
 
     async fn answer(&self, app: Option<String>, call: Call) -> Result<Reply, WireError> {
         check(&call)?;
+        self.hand_over()?;
         match call {
             Call::WalletGet(_) => self.get().await,
             Call::WalletRequest(request) => {
-                self.holder()?;
+                let owner = self.holder()?.account;
                 let words = summary(&request.calls, NATIVE);
-                let id = self.book.ask(new_id()?, app, request, words)?;
+                let id = self.book.ask(&owner, new_id()?, app, request, words)?;
                 Ok(Reply::WalletRequest(RequestId { id }))
             }
             Call::WalletResult(RequestId { id }) => self.result(&id, app.as_deref()).await,
