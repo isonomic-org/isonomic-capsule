@@ -10,13 +10,14 @@
 //! through `backup`'s `CloudVault`; see `docs/backup.md`.
 //!
 //! **Vault's format is a draft**, and so is everything here that follows
-//! it: a later Vault may refuse what this one sends. The parts that come
-//! from the identity library once it has them (the signed request, the key
-//! log, the stream and checkpoint) are each in one module.
+//! it: a later Vault may refuse what this one sends. The signed request,
+//! the key log, the keys and the backup root are the identity library's
+//! (`id_core`, `id_backup`); the rows and checkpoint of a Capsule's heads
+//! stay Vault's own until the library's streams take a 32-byte name.
 //!
-//! - [`codec`]: the one encoding.
-//! - [`keys`], [`seal`], [`log`], [`identity`]: digests, signatures,
-//!   sealing, the key log and the keys that reach an account.
+//! - [`codec`]: the one encoding; [`log`]: the library's values in it.
+//! - [`keys`]: digests and the finder; [`opening`]: the root's public
+//!   parts, and what is sealed to it.
 //! - [`wire`]: requests, arguments, replies, failures.
 //! - [`transport`]: how a request reaches Vault ([`Http`]).
 //! - [`Account`]: the calls, checked.
@@ -24,15 +25,14 @@
 pub mod account;
 pub mod codec;
 mod error;
-pub mod identity;
 pub mod keys;
 pub mod log;
-pub mod seal;
+pub mod opening;
 mod session;
 pub mod transport;
 pub mod wire;
 
-pub use account::{Account, Capsule, Heads, Seeds};
+pub use account::{Account, Capsule, Finders, Heads, Me, Way};
 pub use error::Error;
-pub use identity::{capsule_id, Computer, Opening};
+pub use opening::{capsule_id, Opening};
 pub use transport::{Endpoint, Http};

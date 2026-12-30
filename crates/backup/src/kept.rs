@@ -28,6 +28,10 @@ pub(crate) struct Kept {
     pub last: Option<Head>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<Problem>,
+    /// The backup this Capsule's saves go on with, once it was restored
+    /// from one; none for its own, named by its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<String>,
 }
 
 pub(crate) fn folder(root: &Path) -> PathBuf {
@@ -74,6 +78,27 @@ pub(crate) fn write_waiting(root: &Path, ready: &RestoreReady) -> Result<(), Str
     capsule_core::private::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let bytes = serde_json::to_vec(ready).map_err(|e| e.to_string())?;
     capsule_core::durable::write(&waiting(root), &bytes).map_err(|e| e.to_string())
+}
+
+/// The restore waiting here is in place: saves go on with its backup.
+pub(crate) fn restored(root: &Path) -> Result<(), String> {
+    let Some(ready) = read_waiting(root) else {
+        return Ok(());
+    };
+    // The root this computer recorded, the last head and the failure were
+    // of this Capsule's own backup; the restored one's list keeps its root.
+    let mut openers = crate::openers::kept::read(root);
+    if openers.root.is_some() || openers.shown.is_some() {
+        (openers.root, openers.shown) = (None, None);
+        crate::openers::kept::write(root, &openers)?;
+    }
+    let mut kept = read(root);
+    kept.backup = Some(ready.snapshot.backup);
+    kept.last = None;
+    kept.problem = None;
+    write(root, &kept)?;
+    forget_waiting(root);
+    Ok(())
 }
 
 pub(crate) fn forget_waiting(root: &Path) {

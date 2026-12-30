@@ -3,9 +3,10 @@
 
 //! The account's Cloud Vault as the destination, through the backup calls.
 //! Vault is a stand-in here: a folder behind [`CloudVault`], which can be
-//! cut off. What is checked is the engine's side: choosing it, saving,
-//! listing, restoring on a new computer, the remote switch, and a build
-//! with no way to Vault.
+//! cut off, and which can ask for a way to find the account as Vault does.
+//! What is checked is the engine's side: choosing it, saving, listing,
+//! restoring on a new computer, finding the account with the phone wallet,
+//! the remote switch, and a build with no way to Vault.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,28 +15,35 @@ use std::sync::Arc;
 use archive::Folder;
 mod common;
 
-use backup::openers::stand_in::{account, fingerprint, Account, Shared};
+use backup::openers::stand_in::{account, fingerprint, join_by_wallet, Account, Shared};
 use backup::{
-    BackupService, BoxFuture, CloudVault, NoPause, Options, Pause, Still, Store, Unopened,
+    BackupService, BoxFuture, CloudVault, NoPause, Options, Pause, Reach, Still, Store, Unopened,
 };
 use broker::Backup as _;
 use capsule_core::{CapsulePaths, ManualClock};
 use common::refused;
 use isonomic_proto::backup::{
     Approve, BackUpNow, Configure, Destination, ListSnapshots, Plan, Restore, Snapshot, Vault,
+    WalletLink,
 };
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 
 /// The account's Vault: a folder every computer shares, unless cut off.
+/// One that `finds` only opens for a computer that brings the account's
+/// opening, or the wallet's root, as Vault finds an account by them.
 struct StandIn {
     folder: PathBuf,
     away: AtomicBool,
+    finds: bool,
 }
 
 impl CloudVault for StandIn {
-    fn open(&self) -> Result<Arc<dyn Store>, Unopened> {
+    fn open(&self, reach: &Reach<'_>) -> Result<Arc<dyn Store>, Unopened> {
         if self.away.load(Ordering::SeqCst) {
             return Err(Unopened::Unreachable("no answer".into()));
+        }
+        if self.finds && reach.opening.is_none() && reach.root.is_none() {
+            return Err(Unopened::NeedsWallet);
         }
         std::fs::create_dir_all(&self.folder).map_err(|e| Unopened::Unreachable(e.to_string()))?;
         Ok(Arc::new(Folder::new(&self.folder)))
@@ -62,10 +70,14 @@ impl Pause for SwitchOff {
 struct Computer {
     service: BackupService,
     remote: Arc<AtomicBool>,
+    /// What a start of the engine again keeps.
+    at: (PathBuf, Option<Arc<StandIn>>, Arc<dyn backup::Account>),
+    keys: Arc<dyn vault::Vault>,
 }
 
+/// The only computer of an account, saving to `cloud`.
 fn computer(root: &Path, cloud: Option<Arc<StandIn>>) -> Computer {
-    computer_with(root, cloud, |_| Arc::new(NoPause), None)
+    computer_with(root, cloud, |_| Arc::new(NoPause))
 }
 
 /// Computer `seed` of `book`, saving to `cloud`.
@@ -75,14 +87,39 @@ fn in_account(root: &Path, cloud: &Arc<StandIn>, book: &Shared, seed: u8) -> Com
         seed,
     };
     let cloud = Some(Arc::clone(cloud));
-    computer_with(root, cloud, |_| Arc::new(NoPause), Some(Arc::new(account)))
+    built(
+        root,
+        cloud,
+        |_| Arc::new(NoPause),
+        Arc::new(account),
+        keys(),
+    )
 }
 
+fn keys() -> Arc<dyn vault::Vault> {
+    Arc::new(vault::MemoryVault::default())
+}
+
+/// The only computer of an account, saving to `cloud` and stilling its
+/// services with `pause`.
 fn computer_with(
     root: &Path,
     cloud: Option<Arc<StandIn>>,
     pause: impl FnOnce(Arc<AtomicBool>) -> Arc<dyn Pause>,
-    account: Option<Arc<dyn backup::Account>>,
+) -> Computer {
+    let only = Account {
+        book: account(false, vec![(1, 0)]),
+        seed: 1,
+    };
+    built(root, cloud, pause, Arc::new(only), keys())
+}
+
+fn built(
+    root: &Path,
+    cloud: Option<Arc<StandIn>>,
+    pause: impl FnOnce(Arc<AtomicBool>) -> Arc<dyn Pause>,
+    account: Arc<dyn backup::Account>,
+    keys: Arc<dyn vault::Vault>,
 ) -> Computer {
     let paths = CapsulePaths::new(root);
     let capsule_id = capsule_core::format::open(&paths, "0.9.0")
@@ -95,17 +132,30 @@ fn computer_with(
         paths,
         capsule_id,
         engine: "0.9.0".into(),
-        vault: Arc::new(vault::MemoryVault::default()),
-        account,
+        vault: Arc::clone(&keys),
+        account: Some(Arc::clone(&account)),
         pause,
         clock: Arc::new(ManualClock::at(1_800_000_000)),
-        cloud: cloud.map(|c| c as Arc<dyn CloudVault>),
+        cloud: cloud.clone().map(|c| c as Arc<dyn CloudVault>),
         remote: Arc::new(move || on.load(Ordering::SeqCst)),
     });
-    Computer { service, remote }
+    Computer {
+        service,
+        remote,
+        at: (root.to_path_buf(), cloud, account),
+        keys,
+    }
 }
 
 impl Computer {
+    /// The engine started again: a fetched restore goes in place first.
+    fn restarted(self) -> Computer {
+        let ((root, cloud, account), keys) = (self.at, self.keys);
+        drop(self.service);
+        backup::apply_at_start(&CapsulePaths::new(&root), "restored").unwrap();
+        built(&root, cloud, |_| Arc::new(NoPause), account, keys)
+    }
+
     async fn call(&self, call: Call) -> Result<Reply, WireError> {
         self.service.call(call).await
     }
@@ -144,6 +194,7 @@ fn stand_in(dir: &Path) -> Arc<StandIn> {
     Arc::new(StandIn {
         folder: dir.join("vault"),
         away: AtomicBool::new(false),
+        finds: false,
     })
 }
 
@@ -221,12 +272,7 @@ async fn a_save_under_way_stops_reaching_vault_once_only_this_device_is_on() {
     let dir = tempfile::tempdir().unwrap();
     let cloud = stand_in(dir.path());
     let switch = |remote| Arc::new(SwitchOff(remote)) as Arc<dyn Pause>;
-    let one = computer_with(
-        &dir.path().join("one"),
-        Some(Arc::clone(&cloud)),
-        switch,
-        None,
-    );
+    let one = computer_with(&dir.path().join("one"), Some(Arc::clone(&cloud)), switch);
     one.to_vault().await.unwrap();
     let error = one.now().await.unwrap_err();
     assert_eq!(error.code, ErrorCode::BackupFailed, "{error:?}");
@@ -238,4 +284,45 @@ async fn a_save_under_way_stops_reaching_vault_once_only_this_device_is_on() {
     // Nothing reached it: no snapshot there.
     one.remote.store(true, Ordering::SeqCst);
     assert!(one.list(true).await.unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fresh_computer_the_wallet_lets_in_finds_restores_and_goes_on_saving() {
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = Arc::new(StandIn {
+        folder: dir.path().join("vault"),
+        away: AtomicBool::new(false),
+        finds: true,
+    });
+    let book = account(true, vec![(1, 0)]);
+    let one = in_account(&dir.path().join("one"), &cloud, &book, 1);
+    // Choosing Vault asks the phone once; saves then find it on their own.
+    one.to_vault().await.unwrap();
+    let saved = one.now().await.unwrap();
+    one.now().await.unwrap();
+    let link = Call::BackupWalletLink(WalletLink {});
+    one.call(link).await.unwrap();
+    drop(one);
+
+    // Computer 1 is lost, though still in the key log; the wallet lets a
+    // new one in.
+    join_by_wallet(&book, 3);
+    let new = in_account(&dir.path().join("new"), &cloud, &book, 3);
+    let listed = new.list(true).await.unwrap();
+    assert!(listed.contains(&saved), "{listed:?}");
+    let restore = Restore {
+        wallet: true,
+        ..Restore::of(&Destination::Vault {}, &saved).unwrap()
+    };
+    let Reply::RestoreReady(ready) = new.call(Call::BackupRestore(restore)).await.unwrap() else {
+        panic!("a restore")
+    };
+    assert_eq!(ready.snapshot, saved);
+
+    // Started again as the restored Capsule, it goes on with that backup.
+    let new = new.restarted();
+    new.to_vault().await.unwrap();
+    let again = new.now().await.unwrap();
+    assert_eq!(again.backup, saved.backup);
+    assert!(again.number > saved.number, "{again:?}");
 }

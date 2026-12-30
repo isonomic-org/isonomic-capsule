@@ -30,9 +30,9 @@ pub struct Saved {
     pub left_out: Vec<String>,
 }
 
-/// Saves the Capsule `quiet` holds still. `last` is the head of the last
-/// snapshot known here. `engine` is this build's version, `now` Unix
-/// seconds.
+/// Saves the Capsule `quiet` holds still, as the backup its id names.
+/// `last` is the head of the last snapshot known here. `engine` is this
+/// build's version, `now` Unix seconds.
 ///
 /// Packs go first, then the list, then the head, so a save that is cut
 /// short leaves the last snapshot as it was; the next one sends only what
@@ -45,15 +45,17 @@ pub fn save(
     engine: &str,
     now: u64,
 ) -> Result<Saved, Error> {
-    save_watched(quiet, key, to, last, engine, now, &Unwatched)
+    let backup = capsule_core::format::open(quiet.paths(), engine)?.capsule_id;
+    save_watched(quiet, key, (to, &backup), last, engine, now, &Unwatched)
 }
 
-/// [`save`], telling `watch` the bytes sent as each pack goes. A save is
-/// never stopped part-way: `watch.stopped` is not asked.
+/// [`save`] as the backup `backup` names, which a Capsule restored from
+/// another's goes on with, telling `watch` the bytes sent as each pack
+/// goes. A save is never stopped part-way: `watch.stopped` is not asked.
 pub fn save_watched(
     quiet: &Quiet,
     key: &ArchiveKey,
-    to: &dyn Destination,
+    (to, backup): (&dyn Destination, &str),
     last: Option<&Head>,
     engine: &str,
     now: u64,
@@ -64,7 +66,7 @@ pub fn save_watched(
         return Err(Error::Unfinished);
     }
     let marker = capsule_core::format::open(quiet.paths(), engine)?;
-    let stored = to.head(&marker.capsule_id)?.map(|found| found.head);
+    let stored = to.head(backup)?.map(|found| found.head);
     match (&stored, last) {
         (None, Some(_)) => return Err(Error::WentBack),
         (Some(theirs), Some(mine)) if theirs.number < mine.number => return Err(Error::WentBack),
@@ -133,7 +135,7 @@ pub fn save_watched(
         bytes: index.stored() + list.bytes.len() as u64,
         at: now,
     };
-    to.put_head(&marker.capsule_id, stored.as_ref(), &head)?;
+    to.put_head(backup, stored.as_ref(), &head)?;
     if quiet.live() {
         // Only ever a copy.
         let _ = std::fs::remove_file(&registry);

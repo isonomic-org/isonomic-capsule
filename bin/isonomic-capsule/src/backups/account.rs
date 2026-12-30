@@ -36,6 +36,7 @@ impl backup::Account for BackupAccount {
             .collect();
         Ok(Member {
             state: member.state,
+            log: member.entries,
             this: Arc::new(member.this),
             computers,
         })

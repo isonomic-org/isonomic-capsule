@@ -12,16 +12,16 @@ mod reply;
 mod request;
 
 pub use args::{
-    FindArgs, HeadGetArgs, HeadPutArgs, OpenArgs, PackFetchArgs, PackGetArgs, PackIds,
-    PackLinkArgs, PackSentArgs, WrapsArgs,
+    FindArgs, HeadGetArgs, HeadPutArgs, LogArgs, OpenArgs, PackFetchArgs, PackGetArgs, PackIds,
+    PackLinkArgs, PackSentArgs, Purge, UndoArgs, UndoCapsule, WrapsArgs,
 };
 pub use failure::{Code, Failure};
 pub use head::{Checkpoint, Head, HeadRow, Row};
 pub use reply::{
-    AccountReply, CapsuleInfo, FetchReply, FindReply, HasReply, HeadReply, Link, PackStatus,
-    PointerVersion, Usage,
+    AccountReply, CapsuleInfo, CapsuleWraps, FetchReply, FindReply, HasReply, HeadReply, Link,
+    LogReply, PackStatus, PointerVersion, UndoProof, Usage,
 };
-pub use request::{body_digest, Header, Op, RequestFields, SignedRequest};
+pub use request::{body_digest, Header, Op};
 
 /// A pack's name: the SHA-256 of its bytes.
 pub type PackId = [u8; 32];
@@ -32,6 +32,8 @@ pub type CapsuleId = [u8; 32];
 pub mod limits {
     const KIB: usize = 1024;
     const MIB: usize = 1024 * KIB;
+    pub const CAPSULES: usize = 4;
+    pub const UNDO_ARGS_BYTES: usize = 8 + 4 + CAPSULES * (32 + 8);
     pub const HEADER_BYTES: usize = 64 * KIB;
     pub const PACK_BYTES: usize = 56 * MIB;
     /// The largest pack sent inside `pack.put` or answered inside
@@ -45,7 +47,8 @@ pub mod limits {
     /// Headers sent with a link.
     pub const LINK_HEADERS: usize = 8;
     pub const PACK_IDS: usize = 4096;
-    pub const WRAPS_BYTES: usize = MIB;
+    /// One signed list, which the library's codec reads no more of.
+    pub const WRAPS_BYTES: usize = 64 * KIB;
     pub const POINTER_BYTES: usize = 64 * KIB;
     pub const LABEL_BYTES: usize = KIB;
     pub const ENGINE_HEAD_BYTES: usize = 4 * KIB;

@@ -25,7 +25,12 @@ zeroize.workspace = true
 
 [features]
 # A made-up account for tests (`openers::stand_in`).
-stand-in = []
+stand-in = ["wallet-join-draft"]
+# Key logs may hold the entry an owner wallet signs to let a computer in,
+# whose format is a draft in isonomic-iam. Test builds only, as Cloud
+# Vault's test version turns it on: a build without it can't read such a
+# log.
+wallet-join-draft = ["id-core/wallet-join-draft"]
 
 [dev-dependencies]
 backup = { path = ".", features = ["stand-in"] }

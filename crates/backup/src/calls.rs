@@ -16,7 +16,7 @@ use isonomic_proto::backup::{
 use isonomic_proto::{Call, ErrorCode, Reply, WireError};
 
 use crate::errors::{self, code};
-use crate::opening::{self, Closed};
+use crate::opening;
 use crate::place::Store;
 use crate::progress::Progress;
 use crate::{kept, key, Inner};
@@ -53,7 +53,7 @@ async fn configure(inner: &Arc<Inner>, change: Configure) -> Result<State, WireE
     };
     if let Some(to @ Destination::Vault {}) = change.destination.as_ref() {
         if leaving(&inner.kept.lock().unwrap_or_else(|p| p.into_inner())) {
-            inner.open_off(to).await?;
+            inner.open_off(to, true).await?;
         }
     }
     let kept = inner.kept.lock().unwrap_or_else(|p| p.into_inner()).clone();
@@ -101,8 +101,9 @@ pub(crate) async fn save(inner: &Arc<Inner>, after: Option<u64>) -> Result<Snaps
         .clone()
         .ok_or_else(errors::no_destination)?;
     let progress = Arc::new(Progress::start(inner, Work::Saving).ok_or_else(errors::running)?);
-    let saved = match inner.open_off(&destination).await {
-        Ok(to) => saving(inner, to, kept.last, after, Arc::clone(&progress)).await,
+    // A save never asks the phone wallet: it may run on its own.
+    let saved = match inner.open_off(&destination, false).await {
+        Ok(to) => saving(inner, to.store, kept.last, after, Arc::clone(&progress)).await,
         Err(e) => Err(e),
     };
     let now = inner.now();
@@ -135,7 +136,7 @@ pub(crate) async fn save(inner: &Arc<Inner>, after: Option<u64>) -> Result<Snaps
     inner.changed();
     let head = saved?;
     kept_now?;
-    Ok(inner.snapshot(&inner.options.capsule_id, &head))
+    Ok(inner.snapshot(&inner.backup(), &head))
 }
 
 /// A conflict or a place that went back, found before anything is
@@ -161,7 +162,7 @@ async fn saving(
     let failed = |e: String| code(ErrorCode::BackupFailed, e);
     let (looking, at) = (Arc::clone(inner), Arc::clone(&to));
     let looked = tokio::task::spawn_blocking(move || {
-        let (id, to) = (&looking.options.capsule_id, &*at);
+        let (id, to) = (&looking.backup(), &*at);
         let refused = |e: archive::Refused| failed(e.to_string());
         let stored = to.head(id).map_err(refused)?.map(|found| found.head);
         let epoch = stored.as_ref().map(|head| head.epoch);
@@ -202,7 +203,8 @@ async fn saving(
     let work: crate::Still = Box::new(move || {
         let to = &*to;
         let saved = archive::Quiet::paused(&saving.options.paths).and_then(|quiet| {
-            let (now, engine) = (saving.now(), &saving.options.engine);
+            let (now, engine, backup) = (saving.now(), &saving.options.engine, saving.backup());
+            let to: (&dyn archive::Destination, &str) = (to, &backup);
             archive::save_watched(&quiet, &key, to, last.as_ref(), engine, now, &*progress)
         });
         if saved.is_ok() {
@@ -214,7 +216,7 @@ async fn saving(
     let saved = answered
         .await
         .map_err(|_| code(ErrorCode::BackupFailed, "the save stopped before it ended"))?;
-    let id = &inner.options.capsule_id;
+    let id = &inner.backup();
     let saved = saved.map_err(|e| errors::of_save(e, |head| inner.snapshot(id, head)))?;
     Ok(saved.head)
 }
@@ -225,14 +227,14 @@ async fn snapshots(inner: &Arc<Inner>, list: ListSnapshots) -> Result<Snapshots,
         None => {
             let kept = inner.kept.lock().unwrap_or_else(|p| p.into_inner()).clone();
             match kept.destination {
-                Some(own) => (own, Some(inner.options.capsule_id.clone())),
+                Some(own) => (own, Some(inner.backup())),
                 None => return Ok(Snapshots::default()),
             }
         }
     };
+    let to = inner.open_off(&place, true).await?.store;
     let inner = Arc::clone(inner);
     let listed = tokio::task::spawn_blocking(move || {
-        let to = inner.open(&place)?;
         let failed = |e: archive::Refused| code(ErrorCode::BackupFailed, e.to_string());
         let names = match only {
             Some(own) => vec![own],
@@ -277,11 +279,12 @@ async fn fetching(
     progress: Arc<Progress>,
 ) -> Result<RestoreReady, WireError> {
     let place = restore.place()?;
+    let opened = inner.open_off(&place, true).await?;
     let (finding, backup, number) = (Arc::clone(inner), restore.backup.clone(), restore.number);
-    // Opening, finding the head and its key, and fetching may each block
-    // on the network: all off the runtime.
+    let to = opened.store;
+    // Finding the head and its key, and fetching may each block on the
+    // network: all off the runtime.
     let found = tokio::task::spawn_blocking(move || {
-        let to = finding.open(&place)?;
         let failed = |e: archive::Refused| code(ErrorCode::BackupFailed, e.to_string());
         let head = to
             .head_numbered(&backup, number)
@@ -296,12 +299,9 @@ async fn fetching(
     let (to, head, key) = found;
     let key = match key {
         Ok(key) => key,
-        Err(Closed::Sealed {
-            owner: Some(owner),
-            list,
-            ..
-        }) if restore.wallet => opening::open_with_wallet(inner, owner, *list).await?,
-        Err(closed) => return Err(closed.error()),
+        Err(closed) => {
+            opening::open_closed(inner, closed, opened.root.as_deref(), restore.wallet).await?
+        }
     };
     let (fetching, restore) = (Arc::clone(inner), restore.clone());
     tokio::task::spawn_blocking(move || {

@@ -3,121 +3,128 @@
 
 //! Vault's format, byte for byte: what this client makes from fixed keys is
 //! compared with what Vault's own encoder made from the same (by SHA-256 of
-//! the bytes, or the value itself). A change here is a change of format.
+//! the bytes, or the bytes themselves). A change here is a change of format.
 
 use cloud_vault::codec::{Put as _, Take as _};
-use cloud_vault::keys::{sha256, Digest, Finder, Fingerprint, SignKey};
-use cloud_vault::log::{Change, Commitment, Device, Entry, EntryBody, Role, Tip};
+use cloud_vault::keys::{digest, domain, sha256, Digest, Finder};
+use cloud_vault::log::Tip;
 use cloud_vault::wire::{
-    body_digest, Checkpoint, FetchReply, HeadPutArgs, HeadRow, Header, Link, Op, PackFetchArgs,
-    PackLinkArgs, PackSentArgs, RequestFields, Row, SignedRequest,
+    body_digest, Checkpoint, FetchReply, HeadPutArgs, HeadRow, Header, Link, LogReply, Op,
+    OpenArgs, PackFetchArgs, PackLinkArgs, PackSentArgs, Row,
 };
-use cloud_vault::Opening;
+use id_core::backup::Request;
+use id_core::log::{self, Commitment, Entry, Genesis, Kind, Log, Op as LogOp, Outcome};
+use id_core::{to_cbor, Error, KeyAlg, PublicKey, Signed, Signer};
+use ring::signature::{Ed25519KeyPair, KeyPair as _};
+
+const AT: u64 = 1_800_000_000;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn entry(opening: &Opening, sign: &SignKey) -> Entry {
-    let device = Device {
-        key: sign.public(),
-        seal: [2; 32],
-        phone: false,
-    };
-    let body = EntryBody {
+/// An Ed25519 key from a seed, as Vault's tests make one.
+struct Key(Ed25519KeyPair);
+
+impl Key {
+    fn new(n: u8) -> Self {
+        Key(Ed25519KeyPair::from_seed_unchecked(&[n; 32]).unwrap())
+    }
+}
+
+impl Signer for Key {
+    fn public_key(&self) -> PublicKey {
+        PublicKey::new(KeyAlg::Ed25519, self.0.public_key().as_ref().to_vec()).unwrap()
+    }
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
+        Ok(self.0.sign(message).as_ref().to_vec())
+    }
+}
+
+/// A person's key log of one computer, key 1, whose next entry key 4
+/// signs. Its random part is fixed here.
+fn log() -> Log {
+    let (key, next) = (Key::new(1), Key::new(4));
+    let entry = Entry {
+        version: log::VERSION,
         seq: 0,
-        prev: Digest::default(),
-        at: 0,
-        nonce: [3; 16],
-        changes: vec![Change::Add(device)],
-        next: vec![
-            Commitment {
-                key: Fingerprint([4; 32]),
-                role: Role::Device(sign.public().fingerprint()),
-            },
-            Commitment {
-                key: opening.recovery(0).public().fingerprint(),
-                role: Role::Recovery,
-            },
-        ],
+        prev: None,
+        genesis: Some(Genesis {
+            kind: Kind::Person,
+            controller: None,
+            nonce: [3; 16],
+        }),
+        ops: vec![LogOp::add(key.public_key())],
+        next: vec![Commitment::device(&next.public_key())],
+        at: AT,
+        vouch: None,
     };
-    Entry::sign(body, sign)
+    let first = Signed::seal(log::DOMAIN, to_cbor(&entry).unwrap(), &key).unwrap();
+    Log::open(vec![first], &[]).unwrap()
 }
 
 #[test]
-fn the_opening_key_is_derived_as_vault_expects() {
-    let opening = Opening::from_secret(&[5; 32]);
+fn a_key_log_and_its_person() {
+    let log = log();
     assert_eq!(
-        hex(&opening.lookup_name()),
-        "ba3e29dce5d4e15a6a5138310fc2920c29a498a983e83d26d24723776797019a"
+        hex(&sha256(&log.entries()[0].to_bytes().unwrap())),
+        "12e25397fdc5da6f2d38697549294fd3d885ad18bbd0db40f0f4a25b0719058d"
     );
     assert_eq!(
-        hex(&opening.authority().public().0),
-        "f2a6a5820117bb245fe8e244c28841851d8561bf509d0e9e67796d6fee016e07"
+        log.state().id.as_str(),
+        "did:iso:b74a87d30052c8d10bf026b032d65491ae2a4f1d01b7d637e115c7862b3aa798"
     );
+    let reply =
+        "010000000000000000b74a87d30052c8d10bf026b032d65491ae2a4f1d01b7d637e115c7862b3aa798";
+    let tip = Tip::of(log.state());
+    let read = LogReply::from_bytes(&unhex(reply));
     assert_eq!(
-        hex(&opening.sealing().public()),
-        "b2e21219aa96c48ac056eee5932a5abe97d8f3e0e8f9f6db5f859cb15b2be547"
-    );
-}
-
-#[test]
-fn a_key_log_entry_and_a_person() {
-    let (opening, sign) = (Opening::from_secret(&[5; 32]), SignKey::from_seed(&[1; 32]));
-    let entry = entry(&opening, &sign);
-    assert_eq!(
-        hex(&sha256(&entry.to_bytes())),
-        "42997590b380bafcc2185b222ee5c64da5eb81880b42dfeaa5cf0557ff47446a"
-    );
-    assert_eq!(
-        hex(&entry.digest().0),
-        "14c16a8c59a2799f0a67e04a1c52fa80e47f9ddbe2755f98b8e15f9e882de0fb"
+        read,
+        Ok(LogReply {
+            outcome: Outcome::Advanced,
+            tip
+        })
     );
 }
 
 #[test]
 fn a_signed_request_header_and_a_head() {
-    let (opening, sign) = (Opening::from_secret(&[5; 32]), SignKey::from_seed(&[1; 32]));
-    let entry = entry(&opening, &sign);
-    let person = cloud_vault::keys::PersonId(entry.digest().0);
+    let (log, key) = (log(), Key::new(1));
+    let person = log.state().id.clone();
     let finder = Finder::new([6; 32]);
     assert_eq!(
         hex(&finder.leaf().0),
         "499bfc3e596e50d56a218590ef56a22f0e15bf5b59cb1f6266e393e51b67f886"
     );
 
-    let fields = RequestFields {
-        op: Op::HeadPut,
-        person,
-        key: sign.public().fingerprint(),
-        leaf: finder.leaf(),
-        machine: Fingerprint([7; 32]),
+    let request = Request {
+        version: 1,
+        op: Op::HeadPut.signed_name(),
+        person: person.clone(),
+        leaf: finder.leaf().into(),
+        to: Digest([7; 32]).into(),
         counter: 9,
-        body: body_digest(b"args", &[8; 32], 5),
-        at: 1_800_000_000,
+        body: body_digest(b"args", &sha256(&[8; 32]), 5),
+        at: AT,
     };
-    let sig = sign.sign(cloud_vault::keys::domain::OP, &fields.message());
     let header = Header {
         op: Op::HeadPut,
         finder: Some(&finder),
-        signed: Some(SignedRequest { fields, sig }),
+        signed: Some(request.seal(&key).unwrap()),
         args_len: 4,
         payload_len: 5,
     };
     assert_eq!(
         hex(&sha256(&header.to_bytes())),
-        "0bf9770966eaed48364f6b3f4a03f5c248ef6904ab527c71bf8ed3c7590fbf87"
+        "7d10f729407f255a742e6eafba7c6d85964be047036c2e7921a8d34b2719a63a"
     );
 
     let capsule = [10; 32];
     let row = HeadRow {
         head: b"{}".to_vec(),
         root: [11; 32],
-        tip: Tip {
-            seq: 0,
-            digest: entry.digest(),
-        },
-        wraps: cloud_vault::keys::digest(cloud_vault::keys::domain::WRAPS, b"w"),
+        tip: Tip::of(log.state()),
+        wraps: digest(domain::WRAPS, b"w"),
     };
     let row = Row {
         seq: 1,
@@ -125,7 +132,7 @@ fn a_signed_request_header_and_a_head() {
         payload: row.to_bytes(),
     };
     let at = (1, row.digest(&capsule));
-    let checkpoint = Checkpoint::sign(person, capsule, at, 1_800_000_000, &sign);
+    let checkpoint = Checkpoint::sign(person, capsule, at, AT, &key).unwrap();
     let args = HeadPutArgs {
         capsule,
         rows: vec![row],
@@ -134,7 +141,22 @@ fn a_signed_request_header_and_a_head() {
     };
     assert_eq!(
         hex(&sha256(&args.to_bytes())),
-        "18d97f923d27fac2d010ef391318719f9a44e2f6692a59c48d0ec2edf92610b4"
+        "56e8e4232f15ccc6522f308a3eea79fe6edc4822eac985c407d058507643b68f"
+    );
+}
+
+#[test]
+fn an_account_opened() {
+    let args = OpenArgs {
+        log: log().entries().to_vec(),
+        wraps: Vec::new(),
+        auth: Key::new(9).public_key(),
+        lookup_name: [13; 32],
+        pointer: b"p".to_vec(),
+    };
+    assert_eq!(
+        hex(&sha256(&args.to_bytes())),
+        "2d193125bcb61b2c8c2fdbb51c404849629349d9e49bbfb2b66d8f55300b0cde"
     );
 }
 
@@ -188,4 +210,42 @@ fn a_pack_sent_and_read_by_link() {
             link: None,
         })
     );
+}
+
+#[test]
+fn opening_keeps_each_capsules_wraps_before_the_auth_key() {
+    use cloud_vault::wire::{limits, CapsuleWraps};
+
+    let mut args = OpenArgs {
+        log: vec![],
+        wraps: vec![
+            CapsuleWraps {
+                capsule: [3; 32],
+                blob: vec![5],
+            },
+            CapsuleWraps {
+                capsule: [6; 32],
+                blob: vec![7, 8],
+            },
+        ],
+        auth: Key::new(10).public_key(),
+        lookup_name: [12; 32],
+        pointer: vec![13, 14],
+    };
+    let bytes = args.checked_bytes().unwrap();
+    assert_eq!(&bytes[..8], &[0, 0, 0, 0, 0, 0, 0, 2]);
+    let read = OpenArgs::from_bytes(&bytes).unwrap();
+    assert_eq!(read.wraps, args.wraps);
+    assert_eq!(read.auth, args.auth);
+    assert_eq!(read.lookup_name, args.lookup_name);
+    assert_eq!(read.pointer, args.pointer);
+    args.wraps.reverse();
+    assert!(args.checked_bytes().is_err());
+    assert!(OpenArgs::from_bytes(&args.to_bytes()).is_err());
+    args.wraps[1].capsule = [6; 32];
+    assert!(args.checked_bytes().is_err());
+    args.wraps[1].capsule = [7; 32];
+    args.wraps[0].blob.resize(limits::WRAPS_BYTES + 1, 0);
+    assert!(args.checked_bytes().is_err());
+    assert!(OpenArgs::from_bytes(&args.to_bytes()).is_err());
 }

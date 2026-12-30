@@ -9,21 +9,57 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use cloud_vault::Opening;
 use id_backup::wraps::RootRecord;
+use id_core::PublicKey;
 use isonomic_proto::backup::Openers;
 use serde::{Deserialize, Serialize};
+use serde_bytes::ByteBuf;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Kept {
     /// The root this computer recorded with `backup.wallet_link`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<RootRecord>,
+    /// The public parts of the owner wallet's root, from when it last
+    /// signed here: what the account's Cloud Vault is opened with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening: Option<KeptOpening>,
     /// The computers this computer approved, by fingerprint.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub approved: BTreeSet<String>,
     /// Who could open the backup, as the list said last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown: Option<Openers>,
+}
+
+/// [`Opening`] as it is kept.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct KeptOpening {
+    find: ByteBuf,
+    wrap: ByteBuf,
+    auth: PublicKey,
+}
+
+impl From<Opening> for KeptOpening {
+    fn from(opening: Opening) -> Self {
+        Self {
+            find: ByteBuf::from(opening.lookup_name.to_vec()),
+            wrap: ByteBuf::from(opening.wrap.to_vec()),
+            auth: opening.auth,
+        }
+    }
+}
+
+impl KeptOpening {
+    /// What it keeps; none if it was damaged.
+    pub(crate) fn opening(&self) -> Option<Opening> {
+        Some(Opening {
+            lookup_name: self.find.as_slice().try_into().ok()?,
+            wrap: self.wrap.as_slice().try_into().ok()?,
+            auth: self.auth.clone(),
+        })
+    }
 }
 
 fn file(root: &Path) -> PathBuf {
@@ -74,6 +110,14 @@ mod tests {
         };
         write(dir.path(), &kept).unwrap();
         assert_eq!(read(dir.path()), kept);
+        let opening = Opening::of(&id_backup::Root::of_kit_seed(&[3; 32]));
+        let with = Kept {
+            opening: Some(opening.clone().into()),
+            ..kept
+        };
+        write(dir.path(), &with).unwrap();
+        let read_back = read(dir.path()).opening.and_then(|o| o.opening());
+        assert_eq!(read_back, Some(opening));
         std::fs::write(file(dir.path()), b"{").unwrap();
         assert_eq!(read(dir.path()), Kept::default());
     }

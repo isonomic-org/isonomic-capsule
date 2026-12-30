@@ -6,15 +6,25 @@
 //! for.
 //!
 //! A Capsule is named at Vault by the digest of its name, and labelled with
-//! its name sealed. Each head row carries the engine's head as JSON. Vault
-//! checks only a row's position, so a head is written after the one
-//! the caller took to be the newest, or not at all ([`Refused::Conflict`]).
+//! its name sealed to the owner wallet's root. Each head row carries the
+//! engine's head as JSON. Vault checks only a row's position, so a head is
+//! written after the one the caller took to be the newest, or not at all
+//! ([`Refused::Conflict`]).
+//!
+//! Beside each Capsule's snapshots Vault keeps one file: its list of
+//! wraps, which it takes only as the identity library writes one, signed
+//! by a computer of the account's key log and sealed to computers of it
+//! alone. A Capsule there is listed by the backup its list names, where
+//! that name is the Capsule's own. Computers' cards are not kept there: a
+//! computer seals to its own key, the computers the list already opens
+//! for, and the wallet's root.
 
 use archive::{Found, Freshness, Head, PackId, Refused};
 use cloud_vault::wire::{Code, HeadRow};
 use cloud_vault::{capsule_id, Account, Error, Heads};
+use id_backup::wraps::Wraps;
 
-use super::sides;
+use crate::openers::{card, list};
 use crate::{Store, Unopened};
 
 pub(crate) struct VaultStore {
@@ -35,6 +45,7 @@ impl VaultStore {
 pub(crate) fn unopened(e: Error) -> Unopened {
     match e {
         Error::Unreachable(why) => Unopened::Unreachable(why),
+        Error::NeedsRoot => Unopened::NeedsWallet,
         Error::Refused(f)
             if matches!(
                 f.code,
@@ -52,9 +63,12 @@ fn refused(e: Error) -> Refused {
     match e.code() {
         Some(Code::HeadConflict) => Refused::Conflict,
         Some(Code::PackMissing) => Refused::Missing,
+        // Another list got there first: the caller reads it and writes the
+        // next.
+        Some(Code::Contended) => Refused::Conflict,
         _ if e == Error::ReadOnly => Refused::Other(
-            "This computer can restore from Cloud Vault, but saving there from a second computer \
-             isn't built yet. Save to a folder for now"
+            "This computer isn't in your account at Cloud Vault yet, so it can restore from it but \
+             not save there"
                 .into(),
         ),
         _ => Refused::Other(match e {
@@ -137,16 +151,24 @@ impl archive::Destination for VaultStore {
     }
 }
 
+/// The backup the wraps blob `blob` names itself for, before any check of
+/// who wrote it.
+fn named(blob: &[u8]) -> Option<String> {
+    let signed = cloud_vault::log::canonical(blob)?;
+    let list: Wraps = id_core::from_cbor(signed.payload()).ok()?;
+    Some(list.backup)
+}
+
 impl Store for VaultStore {
     fn backups(&self) -> Result<Vec<String>, Refused> {
+        // Each saved Capsule there, by the backup its list names, where
+        // that name is the Capsule's.
         let capsules = self.account.capsules().map_err(refused)?;
-        let mut names: Vec<String> = capsules
-            .into_iter()
-            .filter(|c| !c.deleted)
-            .filter_map(|c| c.name.filter(|name| capsule_id(name) == c.id))
-            .collect();
-        names.sort();
-        Ok(names)
+        let names = capsules.iter().filter(|c| !c.deleted).filter_map(|c| {
+            let name = named(&self.account.wraps(&c.id)?)?;
+            (capsule_id(&name) == c.id).then_some(name)
+        });
+        Ok(names.collect())
     }
 
     fn snapshots(&self, capsule: &str) -> Result<Vec<Head>, Refused> {
@@ -165,15 +187,26 @@ impl Store for VaultStore {
     }
 
     fn side(&self, shelf: &str, name: &str) -> Result<Option<Vec<u8>>, Refused> {
-        let sides = sides::read(&self.account.wraps()).map_err(Refused::Other)?;
-        Ok(sides.get(&sides::name(shelf, name)).cloned())
+        match shelf {
+            list::SHELF => {
+                let blob = self.account.wraps(&capsule_id(name));
+                Ok(blob.filter(|blob| named(blob).as_deref() == Some(name)))
+            }
+            card::SHELF => Ok(None),
+            _ => Err(Refused::Other(format!("Cloud Vault keeps no {shelf}"))),
+        }
     }
 
     fn put_side(&self, shelf: &str, name: &str, bytes: &[u8]) -> Result<(), Refused> {
-        self.account.refresh().map_err(refused)?;
-        let mut sides = sides::read(&self.account.wraps()).map_err(Refused::Other)?;
-        sides.insert(sides::name(shelf, name), bytes.to_vec());
-        let blob = sides::write(&sides).map_err(Refused::Other)?;
-        self.account.put_wraps(blob).map_err(refused)
+        match shelf {
+            list::SHELF => self
+                .account
+                .put_wraps(&capsule_id(name), bytes.to_vec())
+                .map_err(refused),
+            // Not kept there: a list seals to the computers it opens for
+            // already.
+            card::SHELF => Ok(()),
+            _ => Err(Refused::Other(format!("Cloud Vault keeps no {shelf}"))),
+        }
     }
 }

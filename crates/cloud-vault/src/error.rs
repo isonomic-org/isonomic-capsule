@@ -12,9 +12,12 @@ pub enum Error {
     Refused(Failure),
     /// Nothing usable came back, in plain words.
     Unreachable(String),
-    /// This computer reads the account with the opening key and isn't one
-    /// of its devices, so it doesn't write there.
+    /// Vault's key log doesn't hold this computer, so it doesn't write
+    /// there.
     ReadOnly,
+    /// Only the owner wallet's root finds the account's record now: no
+    /// finder kept here names it, and the wallet's name is taken by it.
+    NeedsRoot,
     /// Vault's answer doesn't hold together, in plain words.
     Damaged(String),
 }
@@ -27,6 +30,7 @@ impl std::fmt::Display for Error {
             Self::ReadOnly => {
                 f.write_str("this computer can read the account's backups but not save there yet")
             }
+            Self::NeedsRoot => f.write_str("only the phone wallet that owns the account finds it"),
         }
     }
 }
