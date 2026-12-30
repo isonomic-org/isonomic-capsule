@@ -211,3 +211,41 @@ fn a_pack_sent_and_read_by_link() {
         })
     );
 }
+
+#[test]
+fn opening_keeps_each_capsules_wraps_before_the_auth_key() {
+    use cloud_vault::wire::{limits, CapsuleWraps};
+
+    let mut args = OpenArgs {
+        log: vec![],
+        wraps: vec![
+            CapsuleWraps {
+                capsule: [3; 32],
+                blob: vec![5],
+            },
+            CapsuleWraps {
+                capsule: [6; 32],
+                blob: vec![7, 8],
+            },
+        ],
+        auth: Key::new(10).public_key(),
+        lookup_name: [12; 32],
+        pointer: vec![13, 14],
+    };
+    let bytes = args.checked_bytes().unwrap();
+    assert_eq!(&bytes[..8], &[0, 0, 0, 0, 0, 0, 0, 2]);
+    let read = OpenArgs::from_bytes(&bytes).unwrap();
+    assert_eq!(read.wraps, args.wraps);
+    assert_eq!(read.auth, args.auth);
+    assert_eq!(read.lookup_name, args.lookup_name);
+    assert_eq!(read.pointer, args.pointer);
+    args.wraps.reverse();
+    assert!(args.checked_bytes().is_err());
+    assert!(OpenArgs::from_bytes(&args.to_bytes()).is_err());
+    args.wraps[1].capsule = [6; 32];
+    assert!(args.checked_bytes().is_err());
+    args.wraps[1].capsule = [7; 32];
+    args.wraps[0].blob.resize(limits::WRAPS_BYTES + 1, 0);
+    assert!(args.checked_bytes().is_err());
+    assert!(OpenArgs::from_bytes(&args.to_bytes()).is_err());
+}

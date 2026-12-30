@@ -59,6 +59,7 @@ codes! {
     Unavailable = 30 => "it isn't available",
     NoStatement = 31 => "it has no statement yet",
     BadWraps = 32 => "the account's key log doesn't stand behind who can open its backups",
+    UndoMismatch = 33 => "the restore positions have changed",
 }
 
 /// A refusal.

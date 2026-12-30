@@ -13,7 +13,7 @@ mod request;
 
 pub use args::{
     FindArgs, HeadGetArgs, HeadPutArgs, LogArgs, OpenArgs, PackFetchArgs, PackGetArgs, PackIds,
-    PackLinkArgs, PackSentArgs, Purge, UndoArgs, WrapsArgs,
+    PackLinkArgs, PackSentArgs, Purge, UndoArgs, UndoCapsule, WrapsArgs,
 };
 pub use failure::{Code, Failure};
 pub use head::{Checkpoint, Head, HeadRow, Row};
@@ -32,6 +32,8 @@ pub type CapsuleId = [u8; 32];
 pub mod limits {
     const KIB: usize = 1024;
     const MIB: usize = 1024 * KIB;
+    pub const CAPSULES: usize = 4;
+    pub const UNDO_ARGS_BYTES: usize = 8 + 4 + CAPSULES * (32 + 8);
     pub const HEADER_BYTES: usize = 64 * KIB;
     pub const PACK_BYTES: usize = 56 * MIB;
     /// The largest pack sent inside `pack.put` or answered inside

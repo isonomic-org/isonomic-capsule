@@ -11,7 +11,7 @@ use id_core::{PublicKey, Signed};
 use crate::codec::{In, Malformed, Take};
 use crate::keys::Digest;
 use crate::log::{KeyLog, Tip};
-use crate::wire::{limits, CapsuleId, Checkpoint, Row};
+use crate::wire::{limits, CapsuleId, Checkpoint, Row, UndoArgs};
 
 const MANY: usize = usize::MAX;
 
@@ -79,6 +79,8 @@ pub struct AccountReply {
     /// Each Capsule's wraps list, for those that have one.
     pub wraps: Vec<CapsuleWraps>,
     pub capsules: Vec<CapsuleInfo>,
+    /// Positions still available for undo and the earlier heads they select.
+    pub undo_names: Vec<UndoArgs>,
     pub usage: Usage,
 }
 
@@ -244,10 +246,15 @@ impl Take for AccountReply {
         let position = from.u64()?;
         let log = from.get()?;
         let auth = from.get()?;
-        let wraps = from.list(MANY)?;
+        let wraps = from.list(limits::CAPSULES)?;
+        super::args::check_wraps(&wraps)?;
         past_wraps(from)?;
         let capsules = from.list(MANY)?;
         past_history(from)?;
+        let undo_names = from.list::<UndoArgs>(MANY)?;
+        if undo_names.windows(2).any(|w| w[0].to >= w[1].to) {
+            return Err(Malformed::BadValue);
+        }
         let usage = from.get()?;
         Ok(Self {
             state,
@@ -257,6 +264,7 @@ impl Take for AccountReply {
             auth,
             wraps,
             capsules,
+            undo_names,
             usage,
         })
     }
@@ -283,7 +291,7 @@ impl Take for UndoProof {
     fn read(from: &mut In<'_>) -> Result<Self, Malformed> {
         Ok(Self {
             request: from.get()?,
-            args: from.bytes(64)?,
+            args: from.bytes(limits::UNDO_ARGS_BYTES)?,
         })
     }
 }

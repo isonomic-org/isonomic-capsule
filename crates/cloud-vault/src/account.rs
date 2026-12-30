@@ -16,6 +16,7 @@
 //!   key, when it has the root, and saves nothing.
 
 mod packs;
+mod undo;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -25,16 +26,16 @@ use id_core::{PrincipalId, Signed, Signer};
 
 use crate::codec::{Put as _, Take as _};
 use crate::error::Error;
-use crate::keys::{digest, domain, sha256, Digest, Finder};
+use crate::keys::{digest, domain, Digest, Finder};
 use crate::log::{KeyLog, Tip};
 use crate::opening::{self, Opening, Sealing};
 use crate::session::{self, find, Session};
 use crate::transport::Endpoint;
 use crate::wire::head::chain;
 use crate::wire::{
-    body_digest, AccountReply, CapsuleId, CapsuleWraps, Checkpoint, Code, Failure, FindArgs,
-    FindReply, HasReply, HeadGetArgs, HeadPutArgs, HeadReply, HeadRow, LogArgs, Op, OpenArgs,
-    PackId, PackIds, PackStatus, Purge, Row, UndoArgs, UndoProof, Usage, WrapsArgs,
+    AccountReply, CapsuleId, CapsuleWraps, Checkpoint, Code, Failure, FindArgs, FindReply,
+    HasReply, HeadGetArgs, HeadPutArgs, HeadReply, HeadRow, LogArgs, Op, OpenArgs, PackId, PackIds,
+    PackStatus, Purge, Row, UndoArgs, Usage, WrapsArgs,
 };
 
 /// Where this computer keeps the finder of its account's record.
@@ -101,6 +102,7 @@ struct Read {
     log: KeyLog,
     /// Each Capsule's wraps list.
     wraps: BTreeMap<CapsuleId, Vec<u8>>,
+    undo_names: Vec<UndoArgs>,
     usage: Usage,
 }
 
@@ -207,6 +209,7 @@ impl Account {
             read: Mutex::new(Read {
                 log: reply.log,
                 wraps: lists(reply.wraps),
+                undo_names: reply.undo_names,
                 usage: reply.usage,
             }),
             refused: None,
@@ -286,7 +289,7 @@ impl Account {
             finder,
             person: me.person.clone(),
         };
-        match session.call(Op::AccountOpen, &args.to_bytes(), &[], &*me.key) {
+        match session.call(Op::AccountOpen, &args.checked_bytes()?, &[], &*me.key) {
             Ok(_) => {}
             Err(e) if e.code() == Some(Code::AlreadyOpen) => {}
             // The wallet's name finds another record: only the wallet's
@@ -336,6 +339,7 @@ impl Account {
         *lock(&self.read) = Read {
             log: reply.log,
             wraps: lists(reply.wraps),
+            undo_names: reply.undo_names,
             usage: reply.usage,
         };
         Ok(())
@@ -413,7 +417,9 @@ impl Account {
             return Err(damaged("the checkpoint isn't over the newest head"));
         }
         self.signed_by_the_account(checkpoint)?;
-        if reply.live != checkpoint.seq && !self.undo_holds(reply.undone.as_ref(), checkpoint) {
+        if reply.live != checkpoint.seq
+            && !self.undo_holds(reply.undone.as_ref(), checkpoint, reply.live)
+        {
             return Err(damaged(
                 "an earlier head is to be restored, and the wallet didn't ask",
             ));
@@ -444,23 +450,6 @@ impl Account {
             true => Ok(()),
             false => Err(damaged("no computer of the account signed the newest head")),
         }
-    }
-
-    /// Whether the root's backup-auth key asked for the undo `proof` is
-    /// of, for this record, after the newest head was signed.
-    fn undo_holds(&self, proof: Option<&UndoProof>, newest: &Checkpoint) -> bool {
-        proof.is_some_and(|proof| {
-            let request = id_core::backup::Request::open(&proof.request);
-            let leaf: id_core::Digest = self.session.finder.leaf().into();
-            *proof.request.signer() == self.opening.auth
-                && request.is_ok_and(|request| {
-                    request.op == Op::AccountUndo.signed_name()
-                        && request.person == self.me.person
-                        && request.leaf == leaf
-                        && request.at >= newest.at
-                        && request.body == body_digest(&proof.args, &sha256(&[]), 0)
-                })
-        })
     }
 
     /// Writes the row after `after` (the newest position and digest, or
@@ -534,12 +523,6 @@ impl Account {
             }
             Err(e) => Err(e),
         }
-    }
-
-    /// Takes the record back to position `to` of its history, signed by
-    /// the root's backup-auth key: nothing else may.
-    pub fn undo(&self, root: &Root, to: u64) -> Result<(), Error> {
-        self.by_root(root, Op::AccountUndo, &UndoArgs { to }.to_bytes())
     }
 
     /// Takes `what` away at once, signed by the root's backup-auth key.
