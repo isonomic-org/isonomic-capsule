@@ -145,8 +145,8 @@ fn refused(message: impl Into<String>) -> WireError {
 }
 
 /// The answer for a provider that is not connected.
-fn not_found(id: &str) -> WireError {
-    WireError::new(ErrorCode::ProviderNotFound, format!("no provider {id}"))
+fn not_found() -> WireError {
+    WireError::new(ErrorCode::ProviderNotFound, "No such provider.")
 }
 
 fn info(provider: &str, model: &Listed) -> ModelInfo {
@@ -394,7 +394,7 @@ impl Providers {
     pub fn remove(&self, id: &str) -> Result<(), WireError> {
         let mut held = self.held();
         let Some(at) = held.iter().position(|h| h.record.id == id) else {
-            return Err(not_found(id));
+            return Err(not_found());
         };
         let removed = held.remove(at);
         if let Err(e) = self.save(&held) {
@@ -434,13 +434,16 @@ impl Providers {
     /// Test the provider `id`: list its models with the key its handle
     /// names, read now. Its state, models and error show the outcome.
     pub async fn test(&self, id: &str) -> Result<ModelProvider, WireError> {
+        if !self.held().iter().any(|h| h.record.id == id) {
+            return Err(not_found());
+        }
         self.retry_orphans();
         if !self.relist(id).await {
-            return Err(not_found(id));
+            return Err(not_found());
         }
         let held = self.held();
         let shown = held.iter().find(|h| h.record.id == id).map(Held::shown);
-        shown.ok_or_else(|| not_found(id))
+        shown.ok_or_else(not_found)
     }
 
     /// List every provider's models again (at engine start), after

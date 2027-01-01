@@ -18,13 +18,14 @@ jobs:
   rust:
     # A full commit of isonomic-sdk main. Move it by hand after reading what
     # changed in the shared workflow.
-    uses: isonomic-org/isonomic-sdk/.github/workflows/rust-ci-shared.yml@66c95cf8ac3141143e2e26d666d2d778f0694cd1
+    uses: isonomic-org/isonomic-sdk/.github/workflows/rust-ci-shared.yml@5ab465c665bc865c77d3e6797a8cad51e4a99811
     secrets:
       SDK_DEPLOY_KEY: ${{ secrets.SDK_DEPLOY_KEY }}
       UI_DEPLOY_KEY: ${{ secrets.UI_DEPLOY_KEY }}
       INFERENCE_DEPLOY_KEY: ${{ secrets.INFERENCE_DEPLOY_KEY }}
       ID_DEPLOY_KEY: ${{ secrets.ID_DEPLOY_KEY }}
     with:
+      rust-cache: false
       toolchain: "1.97"
       # A test that hangs fails the job after this many minutes.
       timeout-minutes: 20

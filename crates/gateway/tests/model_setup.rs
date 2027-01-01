@@ -22,6 +22,7 @@ use isonomic_proto::models::{
 };
 use isonomic_proto::{Capabilities, ErrorCode};
 use registry::GrantStore;
+use vault::{MemoryVault, Vault};
 
 const SLEEPER: &str = "#!/bin/sh\nexec /bin/sleep 3600\n";
 const GIB: u64 = 1 << 30;
@@ -59,6 +60,10 @@ struct Rig {
 }
 
 async fn rig(total_memory_bytes: u64) -> Rig {
+    rig_with_providers(total_memory_bytes, None).await
+}
+
+async fn rig_with_providers(total_memory_bytes: u64, keys: Option<Arc<MemoryVault>>) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let paths = CapsulePaths::new(dir.path());
     let models = dir.path().join("models");
@@ -80,6 +85,18 @@ async fn rig(total_memory_bytes: u64) -> Rig {
             config.idle_unload = None;
             config.probe_interval = Duration::from_millis(20);
         }));
+    let gateway = if let Some(keys) = keys {
+        std::fs::write(
+            dir.path().join("providers.json"),
+            r#"{"version":1,"providers":[],"orphaned":["provider:orphan"]}"#,
+        )
+        .unwrap();
+        gateway.with_providers(Arc::new(
+            gateway::providers::Providers::open(dir.path(), keys).unwrap(),
+        ))
+    } else {
+        gateway
+    };
     let services = Services {
         apps: Arc::new(Apps::new(
             GrantStore::in_memory().unwrap(),
@@ -280,4 +297,75 @@ async fn removing_a_loaded_model_unloads_it_first() {
         code(models.stream(hello).await),
         ErrorCode::ModelUnavailable
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unknown_provider_calls_do_not_echo_the_id_or_change_storage() {
+    use isonomic_proto::providers::EditProvider;
+
+    const MARKER: &str = "unknown-provider-public-marker";
+    const ORPHAN: &str = "provider:orphan";
+    let keys = Arc::new(MemoryVault::default());
+    keys.set(ORPHAN, b"synthetic orphan").unwrap();
+    let rig = rig_with_providers(16 * GIB, Some(keys.clone())).await;
+    let records = rig._dir.path().join("providers.json");
+    let before = std::fs::read(&records).unwrap();
+    let edit = EditProvider {
+        id: MARKER.into(),
+        name: Some("A change that must not be saved".into()),
+        url: None,
+        secret: None,
+    };
+    let shell = rig.shell.models();
+    let errors = [
+        shell.remove_provider(MARKER).await.unwrap_err(),
+        shell.test_provider(MARKER).await.unwrap_err(),
+        shell.edit_provider(edit.clone()).await.unwrap_err(),
+    ];
+    for error in errors {
+        let ClientError::Engine(error) = error else {
+            panic!("expected a provider refusal");
+        };
+        assert_eq!(error.code, ErrorCode::ProviderNotFound);
+        assert_eq!(error.message, "No such provider.");
+        assert!(!serde_json::to_string(&error).unwrap().contains(MARKER));
+    }
+
+    let manifest = isonomic_proto::Manifest {
+        id: "com.isonomic.chat".into(),
+        name: "Chat".into(),
+        version: "0.1.0".into(),
+        icon: "sparkle".into(),
+        capabilities: Capabilities {
+            models: Some(ModelAccess {
+                any: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        schemas: vec![],
+    };
+    let app = rig.shell.scoped(rig.shell.grant(manifest).await.unwrap());
+    let models = app.models();
+    assert_eq!(
+        code(models.remove_provider(MARKER).await),
+        ErrorCode::CapabilityDenied
+    );
+    assert_eq!(
+        code(models.test_provider(MARKER).await),
+        ErrorCode::CapabilityDenied
+    );
+    assert_eq!(
+        code(models.edit_provider(edit).await),
+        ErrorCode::CapabilityDenied
+    );
+    assert_eq!(std::fs::read(records).unwrap(), before);
+    assert_eq!(
+        keys.get(ORPHAN).unwrap().as_deref(),
+        Some(b"synthetic orphan".as_slice())
+    );
+    assert!(keys
+        .get("provider:unknown-provider-public-marker")
+        .unwrap()
+        .is_none());
 }

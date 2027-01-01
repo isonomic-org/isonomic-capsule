@@ -33,7 +33,7 @@ impl Providers {
         let (record, before) = {
             let held = self.held();
             let found = held.iter().find(|h| h.record.id == id);
-            let found = found.ok_or_else(|| not_found(id))?;
+            let found = found.ok_or_else(not_found)?;
             (found.record.clone(), found.serial)
         };
         let name = edit.name.as_deref().map(str::trim);
@@ -73,7 +73,7 @@ impl Providers {
         let at = held
             .iter()
             .position(|h| h.record.id == id && h.serial == before)
-            .ok_or_else(|| not_found(id))?;
+            .ok_or_else(not_found)?;
         let old = &held[at];
         let new = match http {
             Some(http) => Held {
