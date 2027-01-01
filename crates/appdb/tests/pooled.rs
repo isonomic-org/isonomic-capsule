@@ -379,7 +379,9 @@ async fn a_connection_the_server_dropped_is_replaced() {
     let n = Runner::App(&notes);
     rig.db.query(n, "main", "select 1", &[]).await.unwrap();
     let lost = rig.db.query(n, "main", "select die", &[]).await;
-    assert_eq!(lost.unwrap_err().code, ErrorCode::Internal);
+    let lost = lost.unwrap_err();
+    assert_eq!(lost.code, ErrorCode::Internal);
+    assert_eq!(lost.message, "the database is not available");
     rig.db.query(n, "main", "select 1", &[]).await.unwrap();
     assert_eq!(rig.server.opened(&role_name(&notes.id)), 2);
 }
@@ -419,11 +421,6 @@ async fn a_call_stopped_by_a_time_limit_is_told_so_plainly() {
     assert_eq!(stopped.code, ErrorCode::SqlError);
     assert_eq!(stopped.message, appdb::STATEMENT_STOPPED);
 
-    let ended = rig.db.query(n, "main", "select idle_ended", &[]).await;
-    let ended = ended.unwrap_err();
-    assert_eq!(ended.code, ErrorCode::SqlError);
-    assert_eq!(ended.message, appdb::IDLE_ENDED);
-
     // A cancel from elsewhere keeps the database's own words.
     let other = rig.db.query(n, "main", "select cancelled", &[]).await;
     let other = other.unwrap_err();
@@ -431,6 +428,19 @@ async fn a_call_stopped_by_a_time_limit_is_told_so_plainly() {
     assert!(other.message.contains("user request"), "{other:?}");
 
     // The role's next call answers.
+    let rows = rig.db.query(n, "main", "select 1", &[]).await.unwrap();
+    assert_eq!(rows.rows, [[SqlValue::Text("ok".into())]]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_timeout_database_error_is_told_so_plainly() {
+    let rig = rig();
+    let notes = app("notes");
+    let n = Runner::App(&notes);
+    let ended = rig.db.query(n, "main", "select idle_ended", &[]).await;
+    let ended = ended.unwrap_err();
+    assert_eq!(ended.code, ErrorCode::SqlError);
+    assert_eq!(ended.message, appdb::IDLE_ENDED);
     let rows = rig.db.query(n, "main", "select 1", &[]).await.unwrap();
     assert_eq!(rows.rows, [[SqlValue::Text("ok".into())]]);
 }
