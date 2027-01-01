@@ -488,8 +488,8 @@ impl Conn {
         }
         if sql.contains("idle_ended") {
             let says = "terminating connection due to idle-in-transaction timeout";
-            self.send(severe("FATAL", "25P03", says)).await?;
-            return Ok(false);
+            self.fail("25P03", says).await?;
+            return Ok(true);
         }
         if self.refused(&sql) {
             self.fail("XX000", "refused by the test").await?;
